@@ -53,6 +53,13 @@
  * with digits that is not a plain number is refused too ({@link isLooseNumber}).
  * An integer or a `bit` answers one as before.
  *
+ * [#44967] A key that is WRITTEN is turned into the column's type before it is
+ * stored, so it can be rounded where a comparison is exact. PostgreSQL's
+ * `numeric(20,0)` and MySQL's `decimal(20,0)` find no row by `'1.4'` and store it
+ * as 1. A row is therefore judged by the column's scale too
+ * ({@link KeyColumn.stores}). An exponent both read, so `'10e-1'` is stored as the
+ * 1 it names. Without strict mode MySQL also stores 0 for a blank lookup.
+ *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
  * (`InternalHelpersFacet.fixedReadLeafSubquery`). A host with a
@@ -68,8 +75,10 @@
  *    refusal passes the withheld-diagnostic seam with every other one. The
  *    compiler cannot wait for a catalog, so each door first calls
  *    {@link primeKeyColumnTypes}.
- *  - The doors that take ids, and those that store one, call
- *    {@link assertExactKeys}.
+ *  - The doors that take ids call {@link assertExactKeys}.
+ *  - The doors that store a row call {@link assertExactRowKeys}, which judges its
+ *    `id` and every field that holds a related record's id. A number is stored as
+ *    it is sent: only a text is judged.
  *
  * ## What it costs
  *
@@ -79,6 +88,8 @@
  * costs that one read too. On SQL Server it is a fraction, an exponent, a text
  * with no letter and no digit, or another text with digits that is not a plain number,
  * so an ordinary whole id, and most ids with a letter, cost no read there.
+ * A row that is written follows the same rule: on MySQL its door reads the
+ * catalog already, and elsewhere only a suspect text in a key of it adds the read.
  * A read that fails, or finds no table, records nothing, so the next statement
  * asks again.
  *
@@ -127,6 +138,8 @@ interface KeyColumn {
   readonly single?: boolean;
   /** Set where a text is read as a decimal of the column's scale: the digits after the point it keeps. It reads no exponent. */
   readonly scale?: number;
+  /** Set where storing a text rounds though comparing it does not: the digits after the point the column keeps. */
+  readonly stores?: number;
 }
 
 /** The smallest and largest signed, and the largest unsigned, 64-bit integers. */
@@ -178,13 +191,17 @@ function longInteger(text: string): bigint | undefined {
   return text.length < 19 || !INTEGER.test(text) ? undefined : BigInt(text.trim().replace(/^\+/, ''));
 }
 
-/** Whether a decimal that keeps `scale` digits after the point holds `number`, a match of {@link FRACTION_OR_EXPONENT}. */
+/** Whether `scale` digits after the point hold `number`, a match of {@link FRACTION_OR_EXPONENT}, unchanged. */
 function fitsScale(number: string, scale: number): boolean {
-  if (/e/i.test(number)) return false;
-  const point = number.indexOf('.');
-  let end = number.length;
-  while (number[end - 1] === '0') end -= 1;
-  return end - 1 - point <= scale;
+  const [mantissa, exponent = '0'] = number.toLowerCase().split('e') as [string, string?];
+  const point = mantissa.indexOf('.');
+  const digits = mantissa.replace(/[+-]/, '').replace('.', '');
+  let end = digits.length;
+  while (digits[end - 1] === '0') end -= 1;
+  // Zero has no digit to lose, whatever its exponent.
+  if (end === 0) return true;
+  const places = point === -1 ? 0 : mantissa.length - 1 - point;
+  return places - (digits.length - end) - Number(exponent) <= scale;
 }
 
 /** `number`, a match of {@link FRACTION_OR_EXPONENT}, with a digit before its point and no bare point: `.5` as `0.5`, `1.` as `1`. */
@@ -213,15 +230,19 @@ function isSuspect(text: unknown, dialect: string): text is string {
   return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
 
-/** Why comparing `column` with `text` could reach a row `text` does not name; `undefined` when it could not. */
-function whyRefused(text: unknown, column: KeyColumn): string | undefined {
+/** Whether a text is compared with the column, or stored in it. */
+type KeyUse = 'compared' | 'stored';
+
+/** Why comparing `column` with `text`, or storing it there, could name a row `text` does not; `undefined` when it could not. */
+function whyRefused(text: unknown, column: KeyColumn, use: KeyUse): string | undefined {
   if (typeof text !== 'string') return undefined;
   if (column.misreads?.(text)) return NOT_A_NUMBER;
+  const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
+  if (use === 'stored' && number !== undefined && column.stores !== undefined && !fitsScale(number, column.stores)) return ROUNDED;
   if (column.exact) return undefined;
   if (column.loose && isLooseNumber(text)) return NOT_PLAIN;
-  const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
   if (number !== undefined) {
-    if (column.scale !== undefined) return fitsScale(number, column.scale) ? undefined : ROUNDED;
+    if (column.scale !== undefined) return !/e/i.test(number) && fitsScale(number, column.scale) ? undefined : ROUNDED;
     const exact = column.whole ? undefined : exactNumberOf(column.loose ? withDigits(number) : number.replace(/^\+/, ''));
     if (exact === undefined || (column.single && !heldBySingle(exact))) return ROUNDED;
     return column.loose && !column.single && exact !== 0 && Math.abs(exact) < SMALLEST_NORMAL ? ROUNDED : undefined;
@@ -230,11 +251,11 @@ function whyRefused(text: unknown, column: KeyColumn): string | undefined {
   return value !== undefined && (value < SMALLEST || value > column.largest) ? ROUNDED : undefined;
 }
 
-/** The reason the first of `texts` that `column` must not be compared with is refused for. */
-function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined): string | undefined {
+/** The reason the first of `texts` that `column` must not be given is refused for. */
+function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined, use: KeyUse): string | undefined {
   if (column === undefined) return undefined;
   for (const text of texts) {
-    const why = whyRefused(text, column);
+    const why = whyRefused(text, column, use);
     if (why !== undefined) return why;
   }
   return undefined;
@@ -295,40 +316,54 @@ const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
   sqlite3: sqliteColumns,
 };
 
-/** `to_regclass` resolves the name as the statement does; a domain answers as the type under it. */
+/**
+ * `to_regclass` resolves the name as the statement does; a domain answers as the
+ * type under it, and as that type's modifier. A `numeric` is read for its scale
+ * alone, which rounds a text that is stored; a comparison with one is exact.
+ */
 async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
   const { rows } = (await runner.raw(
     `WITH RECURSIVE col AS (
-       SELECT a.attname::text AS name, a.atttypid AS oid FROM pg_catalog.pg_attribute a
+       SELECT a.attname::text AS name, a.atttypid AS oid, a.atttypmod AS modifier FROM pg_catalog.pg_attribute a
         WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped
        UNION ALL
-       SELECT col.name, t.typbasetype FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype = 'd'
+       SELECT col.name, t.typbasetype, t.typtypmod FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype = 'd'
      )
-     SELECT col.name, t.typname::text AS type FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype <> 'd'`,
+     SELECT col.name, t.typname::text AS type, col.modifier FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype <> 'd'`,
     [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.')],
-  )) as unknown as { rows: Array<{ name: string; type: string }> };
-  return rows.map(({ name, type }) => [name, /^int[248]$/.test(type) ? PG_INTEGER : /^float[48]$/.test(type) ? PG_FLOAT : undefined]);
+  )) as unknown as { rows: Array<{ name: string; type: string; modifier: number | string }> };
+  return rows.map(({ name, type, modifier }) => [name, postgresKind(type, Number(modifier))]);
+}
+
+function postgresKind(type: string, modifier: number): KeyColumn | undefined {
+  if (/^int[248]$/.test(type)) return PG_INTEGER;
+  if (/^float[48]$/.test(type)) return PG_FLOAT;
+  // A `numeric` with no precision (its modifier is -1) rounds nothing. The scale is
+  // the low 11 bits, signed since PostgreSQL 15.
+  return type === 'numeric' && modifier >= 4 ? { ...PG_FLOAT, exact: true, stores: (((modifier - 4) & 0x7ff) ^ 0x400) - 0x400 } : undefined;
 }
 
 /**
  * MySQL compares a `decimal` with a single number text as a decimal, exactly, so
  * `'1.00'` names the key 1.00 and `'1.004'` names none. A list of texts it
- * compares as doubles, plain digits too (#43363).
+ * compares as doubles, plain digits too (#43363). It rounds a text it stores in
+ * a column that declares a scale, a `double(20,0)` included.
  */
 async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
   const [rows] = (await runner.raw(
-    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length FROM information_schema.COLUMNS ' +
+    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length, NUMERIC_SCALE AS scale FROM information_schema.COLUMNS ' +
       'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
-  )) as unknown as [Array<{ name: string; type: string; length: number | string | null }>];
-  return rows.map(({ name, type, length }) => [name, mysqlKind(type, Number(length))]);
+  )) as unknown as [Array<{ name: string; type: string; length: number | string | null; scale: number | string | null }>];
+  return rows.map(({ name, type, length, scale }) => [name, mysqlKind(type, Number(length), scale)]);
 }
 
-function mysqlKind(type: string, length: number): ColumnKind {
+function mysqlKind(type: string, length: number, scale: number | string | null): ColumnKind {
   if (/^binary$/i.test(type) && length === 16) return 'uuid';
   if (/^(?:tiny|small|medium|big)?int$/i.test(type)) return MYSQL_INTEGER;
-  if (/^(?:float|double)$/i.test(type)) return MYSQL_FLOAT;
-  return /^decimal$/i.test(type) ? MYSQL_DECIMAL : undefined;
+  const kind = /^(?:float|double)$/i.test(type) ? MYSQL_FLOAT : /^decimal$/i.test(type) ? MYSQL_DECIMAL : undefined;
+  // A `float` or `double` with no scale of its own answers NULL.
+  return kind === undefined || scale == null ? kind : { ...kind, stores: Number(scale) };
 }
 
 /**
@@ -510,6 +545,7 @@ const NOT_A_NUMBER =
   'The database would read it as the number it starts with, or as 0, so it could reach another record.';
 const NOT_PLAIN = 'is not a plain number, and the key is a number in the database.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
+const RELATED_REMEDY = "Send the related record's key as a string of its digits, the way that record answers it, or null for no related record.";
 
 /** What {@link assertExactKeyText} reads from the driver. */
 export interface KeyTextFilterHost {
@@ -549,7 +585,7 @@ export function assertExactKeyText(
   if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
   const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);
   const kind = kindOf(columns, column) ?? kindOf(columns, unqualified(column));
-  const why = firstRefusal(members, kind);
+  const why = firstRefusal(members, kind, 'compared');
   if (why === undefined) return;
   throw withheldFilterError(
     `This filter compares a record's key with a value that ${why} ${REMEDY} The filter was NOT applied. ` +
@@ -559,37 +595,71 @@ export function assertExactKeyText(
   );
 }
 
+/** What the doors that write, or that take ids, read from the driver. */
+type KeyDoorHost = KeyColumnHost & { remoteColumn: SqlDriver['remoteColumn']; readonly physicalTableByObject: SqlDriver['physicalTableByObject'] };
+
 /**
  * Refuse (`VALIDATION_FAILED` / 400, naming `id`) a door that was handed the
- * keys `ids` of `object`, or rows that carry them, when the key column would
- * round or misread one, or holds uuids as bytes and one is no uuid. Asked before the statement, so nothing was written.
+ * keys `ids` of `object`, when the key column would round or misread one, or
+ * holds uuids as bytes and one is no uuid. Asked before the statement, so nothing was written.
  */
-export async function assertExactKeys(
-  host: KeyColumnHost & { remoteColumn: SqlDriver['remoteColumn']; readonly physicalTableByObject: SqlDriver['physicalTableByObject'] },
+export async function assertExactKeys(host: KeyDoorHost, object: string, ids: readonly unknown[], options?: DriverOptions): Promise<void> {
+  await assertExactValues(host, object, [['id', ids]], 'compared', options);
+}
+
+/**
+ * [#44967] {@link assertExactKeys} for `rows` a door is about to store: their
+ * `id`, and every field that holds a related record's id, judged as its own
+ * column stores it. One refused row refuses the batch. `null` is no key, and
+ * passes; so does a field a row does not name.
+ */
+export async function assertExactRowKeys(
+  host: KeyDoorHost & { readonly valueShapeFields: SqlDriver['valueShapeFields'] },
   object: string,
-  ids: readonly unknown[],
+  rows: readonly unknown[],
+  options?: DriverOptions,
+): Promise<void> {
+  const shapes = host.valueShapeFields[object] ?? {};
+  const related = Object.keys(shapes).filter((field) => field !== 'id' && REFERENCE_VALUE_TYPES.has(String(shapes[field]?.type)));
+  const sent = ['id', ...related].map((field): [string, unknown[]] => [field, rows.map((row) => (row as Record<string, unknown> | null | undefined)?.[field])]);
+  await assertExactValues(host, object, sent, 'stored', options);
+}
+
+/** Judge the values `sent` for each field against that field's column, and refuse every field that has one it must not be given. */
+async function assertExactValues(
+  host: KeyDoorHost,
+  object: string,
+  sent: ReadonlyArray<readonly [field: string, values: readonly unknown[]]>,
+  use: KeyUse,
   options?: DriverOptions,
 ): Promise<void> {
   // Filled by `registerExternalObject` alone, so a name in it is an external object,
   // but for a host that registers its own tables there too.
   if (host.physicalTableByObject[object] === undefined || host.ownsTableOf?.(object)) return;
   const dialect = dialectOf((host.getBuilder(object) as Knex.QueryBuilder).client);
-  if (dialect !== 'mysql' && !ids.some((id) => isSuspect(id, dialect))) return;
+  if (dialect !== 'mysql' && !sent.some(([, values]) => values.some((value) => isSuspect(value, dialect)))) return;
   const columns = await keyColumnsOf(host, object, options);
-  const column = host.remoteColumn(object, 'id', 'id');
-  if (columns?.uuids.has(column.toLowerCase())) {
-    if (ids.every(namesUuid)) return;
-    const message = `id ${NOT_A_BINARY_UUID} Nothing was written.`;
-    throw keyRefusal(object, { field: 'id', code: 'invalid_format' satisfies FieldErrorCode, message });
+  const findings: KeyFinding[] = [];
+  for (const [field, values] of sent) {
+    const column = host.remoteColumn(object, field, field);
+    // A related uuid is judged where the row is formatted (`writtenUuidBytes`).
+    if (field === 'id' && columns?.uuids.has(column.toLowerCase())) {
+      if (!values.every(namesUuid)) findings.push({ field, code: 'invalid_format', message: `id ${NOT_A_BINARY_UUID}` });
+      continue;
+    }
+    const why = firstRefusal(values, kindOf(columns, column), use);
+    if (why !== undefined) findings.push({ field, code: 'invalid_number', message: `${field} ${why} ${field === 'id' ? REMEDY : RELATED_REMEDY}` });
   }
-  const why = firstRefusal(ids, kindOf(columns, column));
-  if (why === undefined) return;
-  const message = `id ${why} ${REMEDY} Nothing was written.`;
-  throw keyRefusal(object, { field: 'id', code: 'invalid_number' satisfies FieldErrorCode, message });
+  if (findings.length > 0) throw keyRefusal(object, findings);
 }
 
-function keyRefusal(object: string, finding: { field: string; code: FieldErrorCode; message: string }): Error {
-  const err = validationFailure(finding.message, [finding]) as Error & { status?: number; object?: string };
+interface KeyFinding { field: string; code: FieldErrorCode; message: string }
+
+function keyRefusal(object: string, findings: readonly KeyFinding[]): Error {
+  const err = validationFailure(
+    `${findings.map(({ message }) => message).join(' ')} Nothing was written.`,
+    findings.map((finding) => ({ ...finding, message: `${finding.message} Nothing was written.` })),
+  ) as Error & { status?: number; object?: string };
   err.status = VALIDATION_FAILED_STATUS;
   err.object = object;
   return err;
