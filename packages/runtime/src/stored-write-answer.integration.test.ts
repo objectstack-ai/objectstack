@@ -180,7 +180,7 @@ describe('a write that is rolled back says nothing of the kind', () => {
 });
 
 describe('an insert that a hook leaves without a record answers the record it stored', () => {
-  const NOTHING = [['null', 'ctx.result = null;'], ['undefined', 'ctx.result = undefined;']] as const;
+  const NOTHING: Array<[string, string]> = ['null', 'undefined', `'done'`, '7', 'false', '[]', '[ctx.result]', 'new Date(0)'].map((value) => [value, `ctx.result = ${value};`]);
   const POLICY = [['log', { onError: 'log' }], ['the default', { onError: undefined }]] as const;
   const TWO = [{ name: 'a' }, { name: 'b' }];
   const record = (name: string) => expect.objectContaining({ id: expect.any(String), name });
@@ -205,9 +205,10 @@ describe('an insert that a hook leaves without a record answers the record it st
     for (const row of body.results ?? []) expect(row).not.toHaveProperty('error');
   });
 
-  it.each([[`'done'`, 'done'], ['7', 7], ['[]', []], [`{ name: 'x' }`, { name: 'x' }]])('any other value is answered as it is: %s', async (value, left) => {
+  it.each([[`{ name: 'x' }`, { name: 'x' }], [`{ id: 'x' }`, { id: 'x' }], ['{}', {}]])('a record of another shape is answered as it is: %s', async (value, left) => {
     const { send, stored } = await boot(TABLES[0], { events: ['afterInsert'], source: `ctx.result = ${value};` });
-    expect(await send('POST', '', { name: 'a' })).toMatchObject({ status: 201, body: { record: left } });
+    const { status, body } = await send('POST', '', { name: 'a' });
+    expect({ status, record: body.record }).toEqual({ status: 201, record: left });
     expect((await stored()).map((r) => r.name)).toEqual(['a', 'before']);
   });
 
