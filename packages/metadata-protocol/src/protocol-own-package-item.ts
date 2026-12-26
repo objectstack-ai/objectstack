@@ -50,9 +50,11 @@
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { projectViewForms } from '@objectstack/spec/ui';
 import { getOverrideTypeClassification, namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import {
     PACKAGE_SCOPED_TYPES,
+    appOf,
     bareNameHoldersMeet,
     isBareNameOneHolderType,
     isPairOf,
@@ -201,14 +203,110 @@ export function isNameHolderRow(
 }
 
 /**
+ * [#44111, ADR-0150 D1 bucket 1, ADR-0048 §3.3, ADR-0146 D2] Is a stored
+ * `view` row bound to a package, of a name another package ships, that
+ * package's OWN published view, which a list wears that package's stamp for?
+ *
+ * A view's name is a global literal (ADR-0150 D1 bucket 1), not a
+ * `(package, name)` address, so a view never joins
+ * {@link OWN_PACKAGE_ITEM_TYPES} or {@link isNameHolderType}: those feed the
+ * doors that count a name's holders (the read naming no package, which would
+ * refuse the name `409`; the save's holder count) and the registry slot, and a
+ * literal name keeps one bare slot there (#22057). What a view's row is asked
+ * for is only the stamp a list serves it under. Bound to a package, the row
+ * overlays that package's view alone (ADR-0048), and where that package ships
+ * no view of the name the artifact lookup falls back to the shipper's, so the
+ * list served the row under the shipper's `_packageId` and provenance.
+ *
+ * The row is its package's own view when that package is no shipper of the
+ * name, no shipper's customization pair, depends on no shipper (ADR-0146 D2:
+ * inside a base's dependency closure an item bearing a base item's name is
+ * never that package's own; `view` is an overridable type), is in no
+ * shipper's dependency closure and belongs to no shipper's App (ADR-0130 D4:
+ * a row bound to the App, or to another package of the App, overlays the view
+ * a package composed into that App ships, and the read serves it at that
+ * package's address), and its body declares no `overrides` and carries no
+ * form (ADR-0159 D7: a stored view that carries a form keeps the address the
+ * stored-form census reads it at). Unlike {@link overridesShippedItem}, no namespace
+ * is judged: a literal name carries its prefix in itself, so the holders-meet
+ * predicate of a `(package, name)` type has no say in it. `false` for any other
+ * type, a row bound to no package, and a name no package ships.
+ */
+export function isOwnViewRow(
+    engine: unknown,
+    type: string,
+    name: unknown,
+    row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+    shippers?: ReadonlySet<string>,
+): boolean {
+    if (pluralToSingular(type) !== 'view') return false;
+    if (row === null || row === undefined || typeof name !== 'string' || name === '') return false;
+    const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
+    if (packageId === undefined || packageId === '' || packageId === 'sys_metadata') return false;
+    if (declaresOverride(row.metadata ?? {})) return false;
+    if (carriesStoredForm(row.metadata)) return false;
+    const shipping = shippers ?? ownItemShippersOf(engine, 'view', name);
+    if (shipping.size === 0 || shipping.has(packageId)) return false;
+    const installed = installedManifestsOfEngine(engine);
+    const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
+    const dependencies = dependenciesOf(packageId, registry);
+    const app = appOf(packageId, installed);
+    return ![...shipping].some((shipper) => isPairOf(packageId, shipper, installed)
+        || dependencies.includes(shipper)
+        || dependenciesOf(shipper, registry).includes(packageId)
+        || (app !== undefined && appOf(shipper, installed) === app));
+}
+
+/**
+ * [#44111, ADR-0159 D5/D7] Does a stored `view` body carry a form (the
+ * container's `form`, a `formViews` entry, a `viewKind: 'form'` item's
+ * `config`), or an old form shape the projection cannot read? Such a row is
+ * the stored-form ceremony's: its census plans it at the address the read
+ * serves it at today, which ruling records fix, so {@link isOwnViewRow} leaves
+ * its address as it was.
+ */
+function carriesStoredForm(body: unknown): boolean {
+    let value = body;
+    if (typeof value === 'string') {
+        try {
+            value = JSON.parse(value);
+        } catch {
+            return false;
+        }
+    }
+    const projection = projectViewForms(value);
+    return projection.forms.length > 0 || projection.unreadable !== undefined;
+}
+
+/**
+ * [#44111] The one question a list asks of a bound item beside the packages
+ * that ship its name: is it its package's own item, which keeps its package's
+ * stamp and its own entry? {@link isNameHolderRow} for the `(package, name)`
+ * types, {@link isOwnViewRow} for a `view`.
+ */
+export function isListedOwnItemRow(
+    engine: unknown,
+    type: string,
+    name: unknown,
+    row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+    shippers?: ReadonlySet<string>,
+): boolean {
+    return isOwnViewRow(engine, type, name, row, shippers) || isNameHolderRow(engine, type, name, row, shippers);
+}
+
+/**
  * [#44110] `items`, a list of one type, with each package's own `dashboard`,
  * `report` or `email_template` placed after the shipped items of its name, and
  * every other item where it was. A reader that takes the first item of a name
  * (an app that holds none of its own, say) so keeps the shipped one it got
  * before the own item was listed, whichever package registered first.
+ * [#44111] …and each package's own `view` ({@link isOwnViewRow}): the bare
+ * by-name read of a literal name serves the shipped view, so the list names
+ * it first too.
  */
 export function shippedItemsFirst<T>(engine: unknown, type: string, items: T[]): T[] {
-    if (!isNameHolderType(type) || isOwnPackageItemType(type)) return items;
+    const view = pluralToSingular(type) === 'view';
+    if (!view && (!isNameHolderType(type) || isOwnPackageItemType(type))) return items;
     const stampOf = (item: T) => (item ?? {}) as { name?: unknown; _packageId?: unknown };
     const last = new Map<unknown, number>();
     items.forEach((item, index) => last.set(stampOf(item).name, index));
@@ -223,7 +321,7 @@ export function shippedItemsFirst<T>(engine: unknown, type: string, items: T[]):
             shippers = ownItemShippersOf(engine, type, name);
             shippersByName.set(name, shippers);
         }
-        return isNameHolderRow(engine, type, name, { package_id: _packageId, metadata: item }, shippers);
+        return isListedOwnItemRow(engine, type, name, { package_id: _packageId, metadata: item }, shippers);
     };
     const held = new Map<unknown, T[]>();
     const placed: T[] = [];
