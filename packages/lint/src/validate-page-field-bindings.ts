@@ -885,13 +885,17 @@ export interface BlockObjectBinding {
  * `object-tree` is not behind that gate and never reads the node's binding, and
  * a `list-view`'s object prop IS `data.object`, which only fills an empty name.
  * `undefined` for rows written into the page or fetched from an API: their keys
- * are not an object's fields.
+ * are not an object's fields. `staticData` is such rows only where it is read: a
+ * block in {@link DATA_OBJECT_FIRST} reads an object under `data` before it, and
+ * an `object-timeline`, whose inline rows are `items`, never reads it.
  */
 export function blockObjectBinding(
   type: string, props: AnyRec, dataSource: AnyRec | undefined,
 ): BlockObjectBinding | undefined {
   const { data } = props;
-  if (Array.isArray(data) || Array.isArray(props.staticData)) return undefined;
+  const readsDataObject = DATA_OBJECT_FIRST.has(type) && isRec(data) && data.provider === 'object';
+  if (Array.isArray(data)) return undefined;
+  if (Array.isArray(props.staticData) && !readsDataObject && type !== 'object-timeline') return undefined;
   if (type === 'object-timeline' && Array.isArray(props.items)) return undefined;
   if (isRec(data) && data.provider !== undefined && data.provider !== 'object') return undefined;
   const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type] ?? (type.startsWith('element:') ? 'object' : 'objectName');
