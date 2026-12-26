@@ -28,13 +28,12 @@
  * driver-sql's refusal, and a by-id update or delete it scopes fails closed at
  * the pre-image gate (403) before any check runs.
  *
- * PostgreSQL runs when `OS_TEST_POSTGRES_URL` names a server (CI's live-dialect
- * job does not run this package, so there it is skipped; it was measured
- * locally on PostgreSQL 16). driver-memory's cells were measured out of tree —
- * this package cannot declare `@objectstack/driver-memory` without a
- * `driver-memory-census` disposition — and are reported on the PR: its write
- * answers as here (the check is evaluated in-process, before any driver), and
- * its read, which has no `{ $field }` arm, is unchanged.
+ * PostgreSQL runs when `OS_TEST_POSTGRES_URL` names a server (CI sets it).
+ * driver-memory's cells were measured out of tree — this package cannot declare
+ * `@objectstack/driver-memory` without a `driver-memory-census` disposition —
+ * and are reported on the PR: its write answers as here (the check is evaluated
+ * in-process, before any driver), and its read, which has no `{ $field }` arm,
+ * is unchanged.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';

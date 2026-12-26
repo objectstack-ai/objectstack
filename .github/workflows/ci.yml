@@ -162,7 +162,9 @@ concurrency:
 # also runs on a `merge_group` entry whose diff hits the filter's
 # `temporal_live` paths (never on `pull_request`). It is in the required set
 # again (ruling record 7238262118), so a red on that queue run ejects the
-# entry instead of landing on `main`. Nothing is deleted: the jobs moved off the per-PR
+# entry instead of landing on `main`. `dogfood-live-databases` (#45972) runs
+# on the same events by the `live_packages` paths, and its red ejects the
+# entry through `Dogfood Regression Gate`, which counts it. Nothing is deleted: the jobs moved off the per-PR
 # path, `ui-published-artifacts` never had one (#26717). A red in one of them is a main-red
 # for the owning lane, and the publish lane reads the full battery before its
 # approval (release.yml's `full-battery` job,
@@ -412,7 +414,7 @@ jobs:
       #
       # On merge_group the step RUNS (the diff is the queue base_sha against
       # the group head, see the step below), but only the three ui outputs
-      # and `temporal_live` (#37095) read it. `docs`, `core` and `crosspkg` stay 'true' there through the
+      # and the two live-database ones (#37095, #45972) read it. `docs`, `core` and `crosspkg` stay 'true' there through the
       # `github.event_name != 'merge_group' &&` guard: the queue build is the
       # last validation before main, and those jobs run on every entry, as
       # they did before the step ran on this event. On any other event the
@@ -422,7 +424,8 @@ jobs:
       # Read by `test-plan`, `test` (ORed with `crosspkg`) and `build-core`,
       # on merge_group / push / schedule by `dogfood`, and on push / schedule
       # by `dogfood-verify` and `temporal-conformance` (which on merge_group
-      # reads `temporal_live` instead, #37095) — see the `core` filter below
+      # reads `temporal_live` instead, #37095; `dogfood-live-databases` does the
+      # same with `live_packages`) — see the `core` filter below
       # and each job's `if:`.
       core: ${{ github.event_name != 'merge_group' && steps.changes.outputs.core || 'true' }}
       # Gates the `test` job ONLY, ORed with `core` — see the `crosspkg`
@@ -434,6 +437,8 @@ jobs:
       # #22998 for this one job). Every other event ignores it. Fail-open like
       # the ui outputs: a queue build whose step failed reads '' → 'true'.
       temporal_live: ${{ steps.changes.outputs.temporal_live || 'true' }}
+      # [#45972] The same, for `dogfood-live-databases`.
+      live_packages: ${{ steps.changes.outputs.live_packages || 'true' }}
       # The objectui tree under `ui/` (objectstack#25677). Three outputs, read
       # together by the five `* UI` jobs at the bottom of this file (Type Check
       # UI, Test UI, Lint UI, Build & E2E UI and Live E2E UI):
@@ -1120,6 +1125,23 @@ jobs:
               - 'scripts/js-comment-mask.mjs'
               - 'scripts/invoked-as.mjs'
               # [#38528] The guard that holds this list to the closures.
+              - 'scripts/check-temporal-live-filter.mjs'
+              - '.github/workflows/ci.yml'
+            # [#45972] What makes the merge queue run `dogfood-live-databases`,
+            # held to its tests' closures by the same guard. The whole of
+            # `packages/`, not a list of sources: cli, verify and dogfood boot
+            # the platform, and between them those tests load a file of nearly
+            # every package. Over 400 merges the exact closure would have
+            # started the job 223 times and this row does 243.
+            live_packages:
+              - 'packages/**'
+              # What the tests' vitest configs and setup files load.
+              - 'scripts/nightly-tiers.mjs'
+              - 'scripts/vitest-memory-tmp.mjs'
+              - 'scripts/vitest-workspace-dist-maps.mjs'
+              - 'scripts/workspace-enumerator.mjs'
+              - 'scripts/js-comment-mask.mjs'
+              - 'scripts/invoked-as.mjs'
               - 'scripts/check-temporal-live-filter.mjs'
               - '.github/workflows/ci.yml'
 
@@ -3280,8 +3302,8 @@ jobs:
       # its field check reads what a missing column answers, and its run record
       # keeps JSON lists: three answers that differ by dialect. One file runs one
       # pass of each on SQLite, PostgreSQL and MySQL, source and target alike, in
-      # schemas named from its own path. The rest of the package has no server
-      # axis and runs in Test Core. The positional is a SUBSTRING, not a glob.
+      # schemas named from its own path. The package's other live cells run in
+      # `dogfood-live-databases`. The positional is a SUBSTRING, not a glob.
       - name: Build service-automation and its dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
@@ -3298,6 +3320,264 @@ jobs:
           OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
         run: |
           pnpm --filter @objectstack/service-automation exec vitest run pull-live-dialects
+
+  # ── THE OTHER LIVE-DATABASE TESTS (#45972) ─────────────────────────────────
+  #
+  # The live PostgreSQL and MySQL cells of the packages `temporal-conformance`
+  # does not run. Without a server each is a named skip, so in Test Core they
+  # are green and prove nothing. A second job, not more steps of that one: they
+  # add about ten minutes to a job that takes up to 20 of its 30.
+  #
+  # The id starts with `dogfood-` because `Dogfood Regression Gate` counts this
+  # job as a leg, by the `shard-attest-dogfood-*` artifacts: that is what makes
+  # its red eject a queue entry, with no context added to the required set.
+  dogfood-live-databases:
+    name: Live Database Tests (PostgreSQL + MySQL)
+    needs: filter
+    # See THE FILTER CONTRACT on the filter job's outputs (#4928). The events of
+    # `temporal-conformance`, by its own path list.
+    if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.live_packages != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    # The two servers of `temporal-conformance`, image for image: its comments
+    # hold the reasons for the registry, the digest and the health checks.
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+      mysql:
+        image: mirror.gcr.io/library/mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: conformance
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Point both servers at a non-UTC timezone
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET timezone='Asia/Shanghai'"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "SELECT pg_reload_conf()"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -tAc "SHOW timezone"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -e "SET GLOBAL time_zone = '+08:00'"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -N -e "SELECT @@global.time_zone"
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      # Restore-only, as in `temporal-conformance`.
+      - name: Restore Turbo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ github.job }}-
+            ${{ runner.os }}-turbo-build-core-${{ github.ref_name }}-
+            ${{ runner.os }}-turbo-build-core-
+
+      # The four TURBO_* lines are Build Core's, verbatim (#22077); its "Turbo
+      # remote cache (#21186)" comment holds the write rule and the signing.
+      - name: Build what these tests load
+        env:
+          TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+          TURBO_TOKEN: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
+        run: |
+          pnpm exec turbo run build \
+            --filter=@objectstack/cli... \
+            --filter=@objectstack/dogfood... \
+            --filter=@objectstack/plugin-approvals... \
+            --filter=@objectstack/plugin-auth... \
+            --filter=@objectstack/plugin-security... \
+            --filter=@objectstack/rest... \
+            --filter=@objectstack/service-automation... \
+            --filter=@objectstack/service-datasource... \
+            --filter=@objectstack/service-messaging... \
+            --filter=@objectstack/trigger-record-change... \
+            --filter=@objectstack/verify... \
+            --concurrency=4
+
+      # Every step below: the positionals are SUBSTRINGS of the test path, held
+      # complete by `check-temporal-live-filter` (Build Core), which also reds
+      # when a step stops setting an address its tests read. `${VAR:?}` ends
+      # the step when one is empty: most of these files read a missing address as
+      # a named skip and do not know the flag. The rest of each package runs in
+      # Test Core.
+      - name: Run the REST live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/rest exec vitest run --project local \
+            aggregation-filter-array-membership \
+            aggregation-filter-json-column-refusal \
+            analytics-contains-membership-door \
+            analytics-dataset-aggregate-policies-door \
+            analytics-dataset-json-dimension-door \
+            analytics-dataset-measure-number-door \
+            analytics-dataset-multi-value-door \
+            cross-object-batch-version-lock \
+            data-aggregate-field-type-door \
+            data-bigint-key \
+            data-boolean-comparand-door \
+            data-date-read-year-below-100 \
+            data-date-write-iso-only \
+            data-door-missing-relation-registered-object \
+            data-group-by-json-door \
+            data-json-stored-group-distinct-door \
+            data-nested-object-door \
+            data-no-operator-object-door \
+            data-number-comparand-door \
+            data-query-calendar-day-last-day \
+            data-query-calendar-day-year-below-100 \
+            data-search-multi-valued-membership \
+            data-temporal-write-real-day-iso \
+            data-temporal-year-range \
+            engine-unit-isolation-dialects \
+            import-database-made-key \
+            import-inexact-match-key \
+            import-time-cell-fraction \
+            rest-aggregate-numeric-having \
+            stored-expression-fresh-row-dialects \
+            stored-expression-predicate-fresh-rows-dialects \
+            update-each-dialects \
+            update-increment-dialects
+
+      - name: Run the permission live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/plugin-security exec vitest run \
+            comment-read-scope-semi-join \
+            controlled-by-parent-leaf-switch \
+            explain-cross-class-refusal \
+            explain-json-column-refusal \
+            rls-boolean-comparand-door \
+            rls-check-cross-class-field-refused
+
+      - name: Run the flow live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/service-automation exec vitest run \
+            answered-in-another-process-44951 \
+            builtin/create-record-list \
+            builtin/notify-dedup-key-44393 \
+            builtin/notify-dedup-key-open-unit-44573 \
+            consumed-suspension-put-back-once \
+            failed-by-own-id-45098
+
+      - name: Run the approval, sign-in, datasource, messaging and trigger live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm \
+            --filter @objectstack/plugin-approvals \
+            --filter @objectstack/plugin-auth \
+            --filter @objectstack/service-datasource \
+            --filter @objectstack/service-messaging \
+            --filter @objectstack/trigger-record-change \
+            exec vitest run \
+            approval-transition-race-42744 \
+            driver-fault-auth-log-carriers \
+            external-same-name-other-schema \
+            inbox-exactly-once \
+            concurrent-predicate-write
+
+      - name: Run the verify live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/verify exec vitest run \
+            locked-record-action \
+            postgres-store
+
+      - name: Run the dogfood live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/dogfood exec vitest run \
+            actor-name-read-in-transaction \
+            base-quantity-projection \
+            base-quantity-recompute \
+            comment-threads-query \
+            external-import-digits-45055 \
+            federated-writes-stamp-only-real-columns \
+            home-amount-added-to-existing-object \
+            home-amount-projection \
+            import-documents-44963 \
+            raw-statement-fault-redaction \
+            record-currency-backfill-organizations \
+            rollup-grouped-recompute-33795 \
+            set-null-clear-without-holder-rights
+
+      - name: Run the CLI live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/cli exec vitest run \
+            src/commands/migrate/preview-read-only \
+            src/utils/schema-migrate.text-collation-drift \
+            src/utils/schema-migration-lock \
+            test/installed-app-drift-report-45343
+
+      # This leg's positive attestation (#6082), a 1-of-1 credential as for
+      # `dogfood-verify`: `Dogfood Regression Gate` counts it like a shard.
+      - name: Attest this leg ran and passed
+        run: |
+          node scripts/check-shard-attestation.mjs --emit \
+            --job dogfood-live-databases --shard 1 --total 1 \
+            --out "$RUNNER_TEMP/shard-attestation"
+
+      - name: Publish this leg's attestation
+        uses: actions/upload-artifact@v7
+        with:
+          name: shard-attest-dogfood-live-databases-1-of-1
+          path: ${{ runner.temp }}/shard-attestation/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   dogfood:
     # Sharded 6-way: vitest sorts the test files by the sha1 of their path and
@@ -3661,11 +3941,12 @@ jobs:
 
   dogfood-gate:
     # Stable check name for a SHARDED job (#3622 follow-up), a required
-    # context again since #30461 (THE TWO SPEEDS above `jobs:`). On a PR both
-    # legs skip and this gate counts zero expected attestations; on a
+    # context again since #30461 (THE TWO SPEEDS above `jobs:`). On a PR every
+    # leg skips and this gate counts zero expected attestations; on a
     # queue build (since #30461) the dogfood shards run and are counted,
-    # while `dogfood-verify` skips and is judged with zero expected; the full
-    # battery runs and counts both. The history below is why the name and the
+    # `dogfood-live-databases` runs and is counted when its paths changed, and
+    # `dogfood-verify` skips and is judged with zero expected; the full
+    # battery runs and counts all three. The history below is why the name and the
     # `if: always()` stay.
     #
     # Branch protection required the context "Dogfood Regression Gate". Once
@@ -3679,7 +3960,8 @@ jobs:
     # from #22998 until #30461) — treat it as contract.
     #
     # Also aggregates dogfood-verify (the CLI pass that used to ride shard 1),
-    # so the one context still covers everything it covered before the split.
+    # so the one context still covers everything it covered before the split;
+    # and `dogfood-live-databases` (#45972), so its red ejects a queue entry.
     #
     # `if: always()` + attestation counting so a legitimately skipped matrix
     # (the `filter` job says no core paths changed) still satisfies the gate —
@@ -3697,7 +3979,7 @@ jobs:
     # undocumented `abandoned` that runner starvation produces, in both of
     # those runs — either paints a false red or, once whitelisted, swallows a
     # sibling's real `failure`. Every leg this context covers (each dogfood
-    # shard and the CLI pass) publishes its own "I ran and passed" artifact,
+    # shard, the CLI pass and the live-database job) publishes its own "I ran and passed" artifact,
     # and this gate passes only when it counts one from each.
     #
     # `cancelled` still passes without counting, for #3668's reason: it is a
@@ -3715,24 +3997,24 @@ jobs:
     # supersession: a partially attested matrix it cut short reads red. That dominance is what does NOT hold for `abandoned`, which
     # is why `abandoned` gets counting rather than a place in a word list.
     name: Dogfood Regression Gate
-    needs: [dogfood, dogfood-verify, filter, queue-verdict]
+    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter, queue-verdict]
     # ── ROSTER DECLARATION (#10490) ───────────────────────────────────────
-    # Both legs this context covers, named. See test-gate above for the full
+    # The legs this context covers, named. See test-gate above for the full
     # note; the same gate asserts this list equals `needs:` in both directions
     # and equals the `--leg` tokens the verdict actually counts. `filter` is
     # the #4928 input, not a lane.
     env:
-      OS_AGGREGATOR_MEMBERS: dogfood dogfood-verify
+      OS_AGGREGATOR_MEMBERS: dogfood dogfood-verify dogfood-live-databases
       OS_AGGREGATOR_NON_MEMBERS: filter queue-verdict
     # Skipped on a push that borrowed the queue's verdict (#31519): the
-    # shards were seed-only. `Dogfood Verify CLI` still runs on
-    # that push, and its own job conclusion is the push run's verdict on it.
+    # shards were seed-only. `Dogfood Verify CLI` and the live-database job
+    # still run on that push, and their own conclusions are its verdict on them.
     if: always() && needs.queue-verdict.outputs.covered != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `actions: read` + `checks: read` (#22606) pay for ONE question, asked
-    # only when `dogfood-verify` — a single-leg roster, which has no sibling
-    # shard to show the leg ran — reads `cancelled` with zero attestations
+    # only when a single-leg roster (`dogfood-verify`, `dogfood-live-databases`),
+    # which has no sibling shard to show the leg ran, reads `cancelled` with zero attestations
     # while the dogfood matrix attested: was that leg KILLED by its own
     # `timeout-minutes`, or SUPERSEDED by a newer push? The aggregate word is
     # `cancelled` either way, so the verdict reads the cause the platform
@@ -3747,9 +4029,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # One pattern covers both legs: `shard-attest-dogfood-*` matches the
-      # `…-dogfood-<n>-of-6` shard credentials and `…-dogfood-verify-1-of-1`
-      # alike. See test-gate for why continue-on-error and why no new
+      # One pattern covers every leg: `shard-attest-dogfood-*` matches the
+      # `…-dogfood-<n>-of-6` shard credentials, `…-dogfood-verify-1-of-1` and
+      # `…-dogfood-live-databases-1-of-1` alike. See test-gate for why continue-on-error and why no new
       # permission is needed.
       - name: Download dogfood attestations
         id: attestations
@@ -3765,6 +4047,7 @@ jobs:
           OS_ATTEST_DIR: ${{ runner.temp }}/shard-attestations
           OS_DOGFOOD_RESULT: ${{ needs.dogfood.result }}
           OS_VERIFY_RESULT: ${{ needs['dogfood-verify'].result }}
+          OS_LIVE_RESULT: ${{ needs['dogfood-live-databases'].result }}
           OS_FILTER_RESULT: ${{ needs.filter.result }}
           OS_DOWNLOAD_OUTCOME: ${{ steps.attestations.outcome }}
           # Read ONLY on the cancelled-single-leg path above, never otherwise;
@@ -3777,7 +4060,8 @@ jobs:
             --filter-result "$OS_FILTER_RESULT" \
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
             --leg "dogfood/6:$OS_DOGFOOD_RESULT" \
-            --leg "dogfood-verify/1:$OS_VERIFY_RESULT"
+            --leg "dogfood-verify/1:$OS_VERIFY_RESULT" \
+            --leg "dogfood-live-databases/1:$OS_LIVE_RESULT"
 
   build-core:
     name: Build Core
@@ -3836,16 +4120,18 @@ jobs:
       - name: prune-turbo-cache self-test
         run: node scripts/ci/prune-turbo-cache.mjs --self-test
 
-      # [#38528] The `temporal_live` filter above must hold every workspace
-      # source the live-server tests of `temporal-conformance` load, or a queue
-      # entry changing only that source skips the live job and goes red first on
-      # `main`. This gate walks those tests' import closures and reds on a file
-      # no row matches (its header is the authority). Here because Build Core
+      # [#38528] The `temporal_live` and `live_packages` filters above must hold
+      # every workspace source the live-server tests of their job load, or a
+      # queue entry changing only that source skips the live job and goes red
+      # first on `main`. This gate walks those tests' import closures and reds on
+      # a file no row matches, on a live test no step selects, and on a step that
+      # sets no address for a server its tests read (its header is the
+      # authority). Here because Build Core
       # starts on every diff that can move a closure or the list (`packages/**`,
       # this file, the gate itself are `core` rows) and installs the workspace
       # the gate reads vitest configs with; it reads no `dist/`, so it runs
       # before the build, like the self-tests above.
-      - name: temporal_live covers every source a live test loads
+      - name: every live-database test is selected, and its sources are on the job's path list
         run: node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs
 
       # [#40122] The skill eval gate's own-answer walk over the WHOLE catalog

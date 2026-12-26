@@ -27,12 +27,12 @@
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
- * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; no CI job
- * provisions it for this package. It owns one table, dropped before and after.
- * An in-memory cell is not here, for the reason
- * `data-temporal-write-real-day-iso.test.ts` gives: `@objectstack/driver-memory`
- * has no binding in this package. The helper's own pins, every year edge and
- * the impossible days included, are `packages/spec/src/data/calendar-day.test.ts`.
+ * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; CI sets it. It
+ * owns one table, dropped before and after. An in-memory cell is not here, for
+ * the reason `data-temporal-write-real-day-iso.test.ts` gives:
+ * `@objectstack/driver-memory` has no binding in this package. The helper's own
+ * pins, every year edge and the impossible days included, are
+ * `packages/spec/src/data/calendar-day.test.ts`.
  *
  * ## [#20280] A `datetime` begins at year 1000
  *

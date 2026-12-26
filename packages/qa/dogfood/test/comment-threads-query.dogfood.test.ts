@@ -58,9 +58,7 @@
 // the backfill (no reply stamped) and after it. The PostgreSQL cell runs
 // where `OS_TEST_POSTGRES_URL` is set (it
 // creates a database of its own there and drops it) and is a named skip
-// otherwise; no CI job provisions that variable for this suite, so it is
-// red-capable and un-run in CI, and the PR that landed this file names its
-// local PostgreSQL 16 run.
+// otherwise; CI sets it.
 //
 // `@objectstack/plugin-audit` resolves through its BUILT output here.
 // Fixtures are synthetic.

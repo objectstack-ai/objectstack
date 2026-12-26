@@ -22,9 +22,7 @@
  *
  * Every case runs on SQLite. The cases also run on PostgreSQL where
  * `OS_TEST_POSTGRES_URL` is set, in a schema of their own, and are a named skip
- * otherwise. No CI job provisions that variable for this package, so the
- * PostgreSQL cells are red-capable and un-run in CI; the change that landed
- * them carries its local PostgreSQL run.
+ * otherwise. CI sets it.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';

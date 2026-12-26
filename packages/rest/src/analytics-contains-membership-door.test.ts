@@ -24,10 +24,8 @@
  * the filter a row policy compiles to (the policy itself is driven through a
  * real security plugin in `packages/qa/dogfood/test/analytics-contains-membership.dogfood.test.ts`,
  * on SQLite). The SQLite cell always runs. The PostgreSQL cell runs where
- * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; no CI step
- * provisions that variable for this package, so the live cell is red-capable
- * and un-run in CI, and the PR that landed this file carries its local
- * PostgreSQL 16 run. The live cell owns its table, dropped before and after.
+ * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; CI sets it. The
+ * live cell owns its table, dropped before and after.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';

@@ -507,8 +507,8 @@ async function selfTest() {
       label: 'dogfood-gate loses the CLI pass from needs:',
       file: 'ci.yml',
       member: 'dogfood-verify',
-      from: '    needs: [dogfood, dogfood-verify, filter, queue-verdict]\n',
-      to: '    needs: [dogfood, filter, queue-verdict]\n',
+      from: '    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter, queue-verdict]\n',
+      to: '    needs: [dogfood, dogfood-live-databases, filter, queue-verdict]\n',
     },
     { label: 'test-ui-gate loses its matrix from needs:', file: 'ci.yml', member: 'test-ui', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [filter, test-ui-plan]\n' },
   ];
@@ -536,8 +536,8 @@ async function selfTest() {
     {
       label: 'dogfood-gate needs a job that was deleted',
       file: 'ci.yml',
-      from: '    needs: [dogfood, dogfood-verify, filter, queue-verdict]\n',
-      to: '    needs: [dogfood, dogfood-verify, filter, queue-verdict, dogfood-ghost]\n',
+      from: '    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter, queue-verdict]\n',
+      to: '    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter, queue-verdict, dogfood-ghost]\n',
       ghost: 'dogfood-ghost',
     },
     { label: 'test-ui-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [test-ui, filter, test-ui-plan, test-ui-ghost]\n', ghost: 'test-ui-ghost' },
@@ -631,7 +631,7 @@ async function selfTest() {
   // ── (6) The declaration cannot drift from how the gate actually counts ────
   battery('(6) The declaration cannot drift from how the gate actually counts');
   const legDrift = fixture('dogfood-gate stops counting a declared member', 'ci.yml', (s) =>
-    s.replace("            --leg \"dogfood-verify/1:$OS_VERIFY_RESULT\"\n", ''),
+    s.replace("            --leg \"dogfood-verify/1:$OS_VERIFY_RESULT\" \\\n", ''),
   );
   assert(
     legDrift.problems.some((p) => p.includes("declares 'dogfood-verify' as a member but counts no --leg")),

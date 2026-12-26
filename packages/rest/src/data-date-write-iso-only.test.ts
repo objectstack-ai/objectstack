@@ -27,12 +27,11 @@
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
- * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; no CI job
- * provisions it for this package. It owns one table, dropped before and after.
- * An in-memory cell is not here: `@objectstack/driver-memory` has no binding in
- * this package, and a new one is a census decision
- * (`scripts/driver-memory-census.ledger.json`), not a test's; the memory driver
- * stores what this door admits as its day in
+ * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; CI sets it. It
+ * owns one table, dropped before and after. An in-memory cell is not here:
+ * `@objectstack/driver-memory` has no binding in this package, and a new one is
+ * a census decision (`scripts/driver-memory-census.ledger.json`), not a test's;
+ * the memory driver stores what this door admits as its day in
  * `packages/drivers/driver-memory/src/memory-20481-date-write-iso-only.test.ts`.
  */
 
