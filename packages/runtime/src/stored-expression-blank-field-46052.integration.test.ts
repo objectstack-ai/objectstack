@@ -25,67 +25,85 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ObjectKernel, type IHttpServer } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQLPlugin } from '@objectstack/objectql';
+import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
+import { AuthPlugin } from '@objectstack/plugin-auth';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
+import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { createRestApiPlugin } from '@objectstack/rest';
-// The protocol implementation loads this on its first request: paid here, not inside a clocked test.
+// Paid at collection, not inside a test's clock: the source under test loads it dynamically.
 import '@objectstack/metadata';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { AppPlugin } from './app-plugin.js';
 import { DriverPlugin } from './driver-plugin.js';
 
-const PACKAGE = 'objectstack-test';
-const ORDER = {
-  name: 'norder',
-  label: 'Order',
-  fields: {
-    name: { type: 'text', label: 'Name' },
-    total: { type: 'summary', label: 'Total', summaryOperations: { object: 'nline', field: 'amount', function: 'sum' } },
-  },
-};
-const LINE = {
-  name: 'nline',
-  label: 'Line',
-  fields: {
-    name: { type: 'text', label: 'Name' },
-    order: { type: 'master_detail', label: 'Order', reference: 'norder' },
-    quantity: { type: 'number', label: 'Quantity' },
-    price: { type: 'number', label: 'Price', scale: 2 },
-    discount: { type: 'number', label: 'Discount' },
-    amount: {
-      type: 'number', label: 'Amount', scale: 2,
-      expression: 'double(round(record.quantity * record.price * (100 - coalesce(record.discount, 0)))) / 100',
+const APP = {
+  manifest: { id: 'com.pin.blankfield46052', name: 'Blank field', version: '1.0.0' },
+  objects: [
+    {
+      name: 'norder',
+      label: 'Order',
+      sharingModel: 'public_read_write',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        total: { type: 'summary', label: 'Total', summaryOperations: { object: 'nline', field: 'amount', function: 'sum' } },
+      },
     },
-  },
-};
+    {
+      name: 'nline',
+      label: 'Line',
+      sharingModel: 'public_read_write',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        order: { type: 'master_detail', label: 'Order', reference: 'norder' },
+        quantity: { type: 'number', label: 'Quantity' },
+        price: { type: 'number', label: 'Price', scale: 2 },
+        discount: { type: 'number', label: 'Discount' },
+        amount: {
+          type: 'number', label: 'Amount', scale: 2,
+          expression: 'double(round(record.quantity * record.price * (100 - coalesce(record.discount, 0)))) / 100',
+        },
+      },
+    },
+  ],
+} as never;
 
 const dir = mkdtempSync(join(tmpdir(), 'os-46052-'));
 const file = join(dir, 'data.db');
 let kernel: ObjectKernel;
 let base: string;
+let token = '';
+let prevNodeEnv: string | undefined;
 
 beforeAll(async () => {
-  const engine = new ObjectQL();
-  engine.registry.registerObject(ORDER as never, PACKAGE);
-  engine.registry.registerObject(LINE as never, PACKAGE);
+  prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development'; // the seeded admin, as `os dev` has it
   kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
   await kernel.use(new DriverPlugin(new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true }) as never));
-  await kernel.use(new ObjectQLPlugin({ ql: engine }));
-  await kernel.use(new HonoServerPlugin({ port: 0 }) as never);
-  await kernel.use(createRestApiPlugin({ api: { requireAuth: false } } as never) as never);
+  await kernel.use(new ObjectQLPlugin());
+  await kernel.use(new HonoServerPlugin({ port: 0 }));
+  await kernel.use(new AppPlugin(APP));
+  await kernel.use(new PlatformObjectsPlugin());
+  await kernel.use(new AuthPlugin({ secret: 'blank-field-46052-secret-of-the-test' }));
+  await kernel.use(new SecurityPlugin(appSecurityPluginOptions(APP)));
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+  await kernel.use(createRestApiPlugin({}));
   await kernel.bootstrap();
-  await installDefaultOrganization(engine as never);
   base = `http://127.0.0.1:${kernel.getService<IHttpServer>('http.server').getPort!()}/api/v1`;
-}, 60_000);
+  token = (await call('POST', '/auth/sign-in/email', { email: 'admin@objectos.ai', password: 'admin123' })).token;
+}, 180_000);
 
 afterAll(async () => {
   await kernel?.shutdown();
+  if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = prevNodeEnv;
   rmSync(dir, { recursive: true, force: true });
-});
+}, 60_000);
 
 async function call(method: string, path: string, body?: unknown): Promise<any> {
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const answer = await res.json();
