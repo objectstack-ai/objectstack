@@ -53,6 +53,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** An absent part and an empty list say the same. */
 const isEmpty = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.length === 0);
 
+/** `part` of a view without what says nothing: an absent key, an empty list. */
+const said = (part: unknown): unknown =>
+  isRecord(part)
+    ? Object.fromEntries(Object.entries(part).filter(([, value]) => !isEmpty(value)).map(([key, value]) => [key, said(value)]))
+    : part;
+
+/** Whether two bodies declare the same view: an edit taken back can leave an empty list where the author wrote nothing. */
+export function sameStoredView(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  return isSameOptionsValue(said(a), said(b));
+}
+
 /**
  * `body`, the stored view, with the parts that differ between the view as
  * `shown` and as `edited` taken from `edited`: a part the edit removed is

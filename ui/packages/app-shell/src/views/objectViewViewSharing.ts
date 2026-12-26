@@ -29,15 +29,14 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { buildAddViewSpec } from './objectViewTabs.js';
 import { saveAndPublishRuntimeMetadata, unwrapDraftBody, viewEnvelope } from './runtime-metadata-persistence.js';
 import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
-import { designModeItemKey, useDesignModeActive, useDesignModeChange, useDesignModeRefusal } from '../layout/designMode.js';
+import { designModeItemKey, useDesignMode, useDesignModeActive, useDesignModeChange, useDesignModeRefusal } from '../layout/designMode.js';
 import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { publishedPinAt } from './inPlacePublishPin.js';
 import { loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { openItemInPlace, type InPlaceItemReader, type InPlaceItemRefusal } from './inPlaceItemOpening.js';
-import { isSameOptionsValue } from './objectViewOptions.js';
-import { sharedViewBody, type SharedViewSource } from './sharedViewInPlaceEdit.js';
+import { sameStoredView, sharedViewBody, type SharedViewSource } from './sharedViewInPlaceEdit.js';
 import { authoredBuffer, type AuthoredLayers } from '@object-ui/data-objectstack';
 
 type TFn = ReturnType<typeof useObjectTranslation>['t'];
@@ -292,10 +291,12 @@ export function useSharedViewStaging({
         }
         let draft: unknown;
         let layers: unknown;
+        let schemas: Awaited<ReturnType<typeof loadDraftPinSchemas>>;
         try {
-            [draft, layers] = await Promise.all([
+            [draft, layers, schemas] = await Promise.all([
                 metadataClient.getDraft('view', viewId),
                 typeof metadataClient.layered === 'function' ? metadataClient.layered('view', viewId) : null,
+                loadDraftPinSchemas(),
             ]);
         } catch {
             return texts.unreadable;
@@ -304,11 +305,12 @@ export function useSharedViewStaging({
         const authored = authoredBuffer('view', layers as AuthoredLayers, null);
         if (authored.kind === 'unserved' || Object.keys(authored.body).length === 0) return texts.unreadable;
         const stored = authored.body as Record<string, unknown>;
-        hold({ pin: publishedPinAt(await loadDraftPinSchemas(), layers), stored, body: stored });
+        hold({ pin: publishedPinAt(schemas, layers), stored, body: stored });
         return null;
     };
     const refusal = useDesignModeRefusal(asked, check);
     const { stage: changeStage, unstage } = change;
+    const saving = useDesignMode()?.saving ?? false;
     const selected = useDesignModeActive() && item !== null;
     const reason = selected && asked ? refusal.reason : null;
     // A view is written over what the selection read, or not at all.
@@ -319,8 +321,9 @@ export function useSharedViewStaging({
         const over = (staged && STAGED_VIEW_SOURCES.get(staged)) ?? read;
         if (!over) return;
         const source = { ...over, body: sharedViewBody(objectName, over.body, shown ?? {}, view) };
-        // Changed back to what is stored: there is nothing to save.
-        if (isSameOptionsValue(source.body, over.stored)) {
+        // Changed back to what is stored: there is nothing to save, unless a
+        // save is already on its way with what is staged.
+        if (!saving && sameStoredView(source.body, over.stored)) {
             unstage();
             return;
         }
@@ -329,6 +332,6 @@ export function useSharedViewStaging({
             await commit(value, source);
             setGeneration((n) => n + 1);
         }, { label });
-    }, [stageable, changeStage, unstage, commit, staged, read, objectName, shown]);
+    }, [stageable, changeStage, unstage, saving, commit, staged, read, objectName, shown]);
     return { selected, stageable, reason, stage };
 }

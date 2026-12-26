@@ -425,7 +425,7 @@ describe('objectstack#35955 + objectstack#39377 — under the design mode, the l
     expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a view of a read-only package that records no version is offered no save into it (Save as my view stays the reader\'s)', async () => {
+  it('a view of a read-only package whose listing cannot be read is offered no save into it (Save as my view stays the reader\'s)', async () => {
     mount(SHIPPED.name);
     await settle();
     await sortByAmount();

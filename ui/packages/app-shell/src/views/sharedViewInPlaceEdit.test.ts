@@ -9,7 +9,7 @@
 
 import '@objectstack/spec/kernel'; // paid here, not inside the first case that saves
 import { describe, it, expect } from 'vitest';
-import { sharedViewBody } from './sharedViewInPlaceEdit';
+import { sameStoredView, sharedViewBody } from './sharedViewInPlaceEdit';
 
 const OBJECT = 'crm_lead';
 const BODY = {
@@ -55,5 +55,14 @@ describe('sharedViewBody', () => {
       config: { type: 'grid', columns: ['amount'], data: { provider: 'object', object: OBJECT } },
       ...own,
     });
+  });
+
+  it('an edit taken back declares the stored view again, an empty list left behind included', () => {
+    const bare = { ...BODY, config: { type: 'grid', data: BODY.config.data } };
+    const edited = { ...SHOWN, columns: undefined, sort: [{ field: 'name', order: 'asc' }] };
+    const back = { ...edited, sort: [] };
+    const body = sharedViewBody(OBJECT, sharedViewBody(OBJECT, bare, { ...edited, sort: undefined }, edited), edited, back);
+    expect(sameStoredView(body, bare)).toBe(true);
+    expect(sameStoredView({ ...body, label: 'Other' }, bare)).toBe(false);
   });
 });
