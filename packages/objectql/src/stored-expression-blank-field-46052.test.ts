@@ -81,9 +81,18 @@ const MIXED = {
     computed_later: { type: 'number', expression: 'coalesce(record.size, 0) + 10' },
   },
 };
+/** Two required stored fields: one handles the blank, one guards with `has()`, which is no guard for it. */
+const STRICT = (guard: string) => ({
+  name: guard === 'has' ? 'nstricthas' : 'nstrict',
+  fields: {
+    price: { type: 'number' },
+    discount: { type: 'number' },
+    net: { type: 'number', required: true, expression: guard === 'has' ? 'has(record.discount) ? record.price - record.discount : record.price' : 'record.price - coalesce(record.discount, 0)' },
+  },
+});
 const PARENT = { name: 'nparent', fields: { name: { type: 'text' } } };
 
-const ALL = [LINE, TYPO, NUMBERED, MIXED, PARENT];
+const ALL = [LINE, TYPO, NUMBERED, MIXED, PARENT, STRICT('coalesce'), STRICT('has')];
 
 /** What `driver.create` / `bulkCreate` was handed, and a store in one of the two row shapes. */
 function makeDriver(shape: 'full' | 'sparse') {
@@ -216,6 +225,22 @@ describe('what the driver and the caller are handed', () => {
     const drop: any = await engine.insert('nline', { name: 'drop', quantity: 1, price: 100, discount: 40 });
     expect(stored('nline', fill.id).amount).toBe(90);
     expect(stored('nline', drop.id).amount).toBe(100);
+  });
+});
+
+describe('a required stored field answers for the value it has over the row as stored', () => {
+  it('is stored where the expression handles the blank', async () => {
+    const { engine, stored } = await boot();
+    const left: any = await engine.insert('nstrict', { price: 5 });
+    expect(stored('nstrict', left.id).net).toBe(5);
+  });
+
+  it('is refused where `has()` alone guards it, by a field left out as by a null sent', async () => {
+    const { engine, storeFor } = await boot();
+    for (const row of [{ price: 5 }, { price: 5, discount: null }]) {
+      await expect(engine.insert('nstricthas', row)).rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'net', code: 'required' }] });
+    }
+    expect(storeFor('nstricthas').size).toBe(0);
   });
 });
 
