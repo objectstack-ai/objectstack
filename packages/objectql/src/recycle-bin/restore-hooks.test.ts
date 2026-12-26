@@ -154,11 +154,11 @@ describe('a beforeRestore hook cannot change the record', () => {
   it('and what an afterRestore hook does to its result reaches neither the store nor the event', async () => {
     const { engine, driver, entry } = await boot();
     const published: Row[] = [];
-    engine.setRealtimeService({ publish: async (e: Row) => void published.push(e.payload.after) } as never);
+    engine.setRealtimeService({ publish: async (e: Row) => { if (e.type === 'data.record.restored') published.push(e.payload.after); } } as never);
     engine.registerHook('afterRestore', (ctx: HookContext) => { const row = ctx.result as Row; row.name = 'Other'; row.tags.tier.push('silver'); ctx.result = { id: 'x' }; }, { object: 'account' });
     expect(await engine.restore(entry, SYSTEM)).toMatchObject({ recordId: 'a1' });
     expect(driver.rows('account')).toMatchObject([{ name: 'Acme', tags: { tier: ['gold'] } }]);
-    expect(published.find((row) => row.id === 'a1')).toMatchObject({ name: 'Acme', tags: { tier: ['gold'] } });
+    expect(published[0]).toMatchObject({ id: 'a1', name: 'Acme', tags: { tier: ['gold'] } });
   });
 });
 
