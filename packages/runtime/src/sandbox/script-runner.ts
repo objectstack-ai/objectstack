@@ -39,6 +39,7 @@ import type { HookBody, ScriptBody, ExpressionBody, HookContext } from '@objects
 import type { AgentChain } from '@objectstack/spec/kernel';
 import type { ActionSession } from '@objectstack/spec/ui';
 
+import type { ScriptBatchRecord, ScriptBatchRecordWrite } from './batch-records.js';
 import type { ActorUser } from '../security/actor-user.js';
 
 /**
@@ -460,7 +461,7 @@ export interface ScriptContext {
    * JSON-representable; `ctx.title() ?? '…'` reads the same either way, and
    * `=== undefined` does not, so the VM-facing contract is stated as `null`.
    */
-  title?: (field: string | undefined, api: unknown) => Promise<string | undefined>;
+  title?: (field: string | undefined, api: unknown, at?: number) => Promise<string | undefined>;
   /**
    * [#34374, ruling 6913660232 parameter 7] `ctx.text(key, params?)` for the
    * HOOK face and (#34374 PR2) the ACTION face — a sentence the hook declared
@@ -492,7 +493,16 @@ export interface ScriptContext {
    * non-empty string (a `TypeError` relayed into the VM). Absent on `find` /
    * `delete` dispatches and on the action and job faces.
    */
-  notice?: (message: string) => void;
+  notice?: (message: string, at?: number) => void;
+  /**
+   * [#46004] The records of one insert, for a hook with `batch: true`. Its
+   * `input`, `previous`, `result` and `dispatch` are then absent, reading one on
+   * `ctx` throws, and {@link title} and {@link notice} are handed the position
+   * of the record they are about (`batch-records.ts`).
+   */
+  records?: readonly ScriptBatchRecord[];
+  /** [#46004] The members `ctx` does not have beside {@link records}, each with what reading it throws. */
+  recordRefusals?: Readonly<Record<string, string>>;
   /**
    * Host-provided log seam for the `['log']` capability — four levels, matching
    * the four `installCtx` (quickjs-runner.ts) wires onto the VM's `ctx.log` and
@@ -548,6 +558,8 @@ export interface ScriptContext {
  */
 export interface ScriptResult {
   value: unknown;
+  /** [#46004] What a batch hook did to each of {@link ScriptContext.records}, in their order. */
+  mutatedRecords?: readonly ScriptBatchRecordWrite[];
   /** Total wall-clock time inside the sandbox, milliseconds. */
   durationMs: number;
   /**

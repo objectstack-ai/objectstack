@@ -207,8 +207,11 @@ function keysReadFrom(source: string, object: string, fields: NonNullable<NonNul
  *
  * A field that is not a summary may be in {@link RuleReads.read}; the caller asks only about
  * summary fields.
+ *
+ * The rules of the objects in `except` count as reading nothing (what their
+ * fields are computed from still counts for a rule of another object).
  */
-export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iterable<ChainLink> = []): RuleReads {
+export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iterable<ChainLink> = [], except?: ReadonlySet<string>): RuleReads {
   const out = new Set<string>();
   const converting: ConvertingAmount[] = [];
   /** `<object>.<field>` of a field a conversion fills → the amount it is converted from. */
@@ -229,6 +232,7 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
         for (const field of filled) convertedFrom.set(ruleReadKey(name, field), ruleReadKey(name, amount));
       }
     }
+    if (name && except?.has(name)) continue;
     // (iii) A rule reading its own row: validation rules, then field-level predicates.
     const own = new Set<string>();
     if (Array.isArray(schema?.validations)) for (const rule of schema.validations) ownFieldsReadByRule(rule, own);

@@ -26,6 +26,8 @@ import { materializeDeclaredFields } from './declared-fields.js';
 import { describeCelFault, type CelFault } from './cel-fault.js';
 import { nullPreviousReadDetail, ruleScope, type PreviousBinding } from './validation/rule-validator.js';
 import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
+import { batchHookRows, keepBatchRows, openBatchContext, reportBatchRefusal } from './batch-hooks.js';
+import { markHookTimeLimit } from './hook-time-limit.js';
 import { runDetachedHook, UNIT_ROLLED_BACK, waitsForUnitCommit } from './unit-detach.js';
 
 /**
@@ -424,7 +426,8 @@ export function wrapDeclarativeHook(
   const onError = meta.onError ?? 'abort';
   // `async` is only meaningful for after* events; ignore on before* (we must
   // wait for the handler to potentially mutate ctx.input).
-  const fireAndForget = Boolean(meta.async) && isAfterEvent;
+  const isBatch = meta.batch === true;
+  const fireAndForget = Boolean(meta.async) && isAfterEvent && !isBatch;
   // [#14010] Read ONCE at wrap time, and refused here for a non-member so the
   // binder skips (or, under `strict`, fails) the hook instead of running it
   // under an identity it never declared. `undefined` is the schema default.
@@ -454,7 +457,7 @@ export function wrapDeclarativeHook(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             wait.over = true;
-            reject(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`));
+            reject(markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
           }, timeoutMs);
         }),
       ]);
@@ -512,12 +515,16 @@ export function wrapDeclarativeHook(
     }
   };
 
-  return async (ctx: HookContext): Promise<void> => {
+  return async (dispatched: HookContext): Promise<void> => {
+    // [#46004] A hook with `batch: true` gets the records of the insert, not a
+    // record: the context the dispatch made for all of them, or one over the
+    // single record it was dispatched for.
+    const ctx = isBatch && !batchHookRows(dispatched) ? openBatchContext(dispatched.event, [dispatched]) : dispatched;
     // 1. Condition gate. Throws (#4775) when the condition cannot be
     //    evaluated — deliberately OUTSIDE `runWithErrorPolicy`, so `onError`
     //    never sees it and cannot soften it back into a silent skip.
     if (conditionFn) {
-      if (!conditionFn(ctx)) {
+      if (isBatch ? keepBatchRows(ctx, conditionFn) === 0 : !conditionFn(ctx)) {
         logger.debug('[hook] skipped by condition', {
           hook: meta.name,
           object: ctx.object,
@@ -528,7 +535,8 @@ export function wrapDeclarativeHook(
       }
     }
 
-    const restore = installFlatInput(ctx);
+    const restores = (batchHookRows(ctx) ?? [ctx]).map(installFlatInput);
+    const restore = () => { for (const undo of restores) undo(); };
     // [#33760] The engine-built api, held before a `runAs` install replaces it:
     // the unit an `async` run waits for is the one the TRIGGERING write is in,
     // and only this api knows it. A derived api need not — the unscoped one a
@@ -617,6 +625,7 @@ export function wrapDeclarativeHook(
         recordOutcome();
       } catch (err) {
         recordOutcome(err);
+        if (isBatch) reportBatchRefusal(ctx, err);
         throw err;
       }
     } finally {

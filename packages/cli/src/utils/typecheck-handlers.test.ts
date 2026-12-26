@@ -23,7 +23,7 @@ afterAll(() => {
 const CASE_TIMEOUT_MS = 60_000;
 
 type Files = Record<string, string>;
-const TYPES = "import type { HookContext } from '@objectstack/spec/data';\n"
+const TYPES = "import type { BatchHookContext, HookContext } from '@objectstack/spec/data';\n"
   + "import type { ActionContext } from '@objectstack/spec/ui';\n"
   + "import type { JobContext } from '@objectstack/spec/system';\n";
 
@@ -159,6 +159,27 @@ describe('a function in its slot', () => {
       'src/logic/code.ts:5: job "j": `move` needs `ctx.object`, `ctx.event`, `ctx.input`, `ctx.previous`, `ctx.result`, `ctx.title`, '
         + '`ctx.text`, which a job does not have.',
     ]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('a function of a hook with `batch: true`', () => {
+  const CODE = [
+    "export const lines = (ctx: BatchHookContext<'app_move', 'beforeInsert'>) => { for (const { input } of ctx.records) input.quantity = 1; };",
+    "export const one = (ctx: HookContext<'app_move', 'beforeInsert'>) => { ctx.input; };",
+    "export const wrong = (ctx: BatchHookContext<'app_move', 'beforeInsert'>) => { ctx.input; ctx.records[0]?.input.quantty; };",
+  ].join('\n');
+  const batch = (name: string) => hook(name, '[]', "'app_move'", "['beforeInsert']").replace('{ ', '{ batch: true, ');
+
+  it('takes `ctx.records`, and is refused with the context of one record or a member it has not', async () => {
+    const { messages } = await check(CODE, `hooks: [${batch('lines')}, ${batch('one')}]`, GENERATED);
+    expect(messages).toEqual([
+      expect.stringMatching(/:6: Property 'input' does not exist on type 'BatchHookContext/),
+      expect.stringMatching(/:6: Property 'quantty' does not exist/),
+      'src/logic/code.ts:5: hook "h_one": `one` needs `ctx.input`, `ctx.previous`, `ctx.result`, `ctx.title`, '
+        + 'which a hook with `batch: true` does not have.',
+    ]);
+    const single = await check(CODE, `hooks: [${hook('lines', '[]', "'app_move'", "['beforeInsert']")}]`, GENERATED);
+    expect(single.messages.at(-1)).toBe('src/logic/code.ts:4: hook "h_lines": `lines` needs `ctx.records`, which a hook does not have.');
   }, CASE_TIMEOUT_MS);
 });
 

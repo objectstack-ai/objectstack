@@ -308,6 +308,16 @@ export interface InsertRowListenersOptions {
    * is handed an array; a row that is refused may have reported before that.
    */
   listenersOfRow?: (index: number) => Omit<WriteObservabilityOptions, 'strictReadonlyWrites'>;
+
+  /**
+   * Called when a hook with `batch: true` refuses the insert itself, before the
+   * insert throws. Not for another cause: another hook, a rule, a time limit.
+   *
+   * For a caller that runs a refused insert again row by row. Such a hook can
+   * refuse what only the rows together show (two that are the same), so the
+   * second run may pass, and the refusal stands all the same.
+   */
+  onBatchHookRefusal?: () => void;
 }
 
 /**

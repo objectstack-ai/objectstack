@@ -618,7 +618,7 @@ function contextOf(slot: HandlerSlot, item: Definition, object: unknown = item.o
   const names = (value: unknown): string =>
     [value].flat().map((name) => (name === '*' ? 'string' : `'${String(name).replace(/[\\']/g, '\\$&')}'`)).join(' | ');
   if (slot === 'action') return `ActionContext<${typeof object === 'string' ? names(object) : 'string'}, any>`;
-  return `HookContext<${names(item.object)}, ${names(item.events)}>`;
+  return `${item.batch === true ? 'BatchHookContext' : 'HookContext'}<${names(item.object)}, ${names(item.events)}>`;
 }
 
 /** Replace the hook, action and job definitions of a stack, in each place a stack or a package holds them. */

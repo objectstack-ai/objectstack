@@ -185,6 +185,7 @@ export function withheldReadonlyHookFault(
   err: unknown,
   withheld: Record<string, unknown> | undefined,
   event: string,
+  read = 'ctx.input',
 ): HookWithheldReadonlyFaultError | undefined {
   if (!withheld) return undefined;
   const keys = Object.keys(withheld);
@@ -204,7 +205,7 @@ export function withheldReadonlyHookFault(
       `A \`${event}\` hook faulted while ${named} ${one ? 'was' : 'were'} withheld from it. ` +
       `${one ? 'That field is' : 'Those fields are'} read-only, and the engine withholds a ` +
       `caller-supplied value for a read-only field from \`${event}\` hooks, so ` +
-      `${keys.map((k) => `\`ctx.input.${k}\``).join(', ')} ` +
+      `${keys.map((k) => `\`${read}.${k}\``).join(', ')} ` +
       `${one ? 'holds' : 'hold'} only what the create will store — the field's \`defaultValue\`, or nothing — ` +
       `withheld by the platform, not missing by accident. ` +
       `A create never stores a caller's value for a read-only field, so derive nothing from it; ` +
@@ -238,15 +239,18 @@ export function withheldReadonlyHookFault(
  * ⛔ Rethrows the ORIGINAL error whenever {@link withheldReadonlyHookFault}
  * declines, so every path that does not meet all three conditions is
  * byte-identical to having no wrapper at all.
+ *
+ * `read` is where the hook reads a field: `record.input` in a batch hook.
  */
 export async function dispatchHooksExplainingWithheldReadonly<T>(
   withheld: Record<string, unknown> | undefined,
   event: string,
   run: () => Promise<T>,
+  read?: string,
 ): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    throw withheldReadonlyHookFault(err, withheld, event) ?? err;
+    throw withheldReadonlyHookFault(err, withheld, event, read) ?? err;
   }
 }

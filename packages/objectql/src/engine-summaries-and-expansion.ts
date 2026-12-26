@@ -191,7 +191,7 @@ function writeTransactionOf(host: Pick<SummariesAndExpansionHost, 'isClosedUnitH
  * when the index is (a registry change), so it is invalidated with metadata
  * changes exactly as the index is (`ensureSummaryIndexes`).
  */
-const ruleReadsByIndex = new WeakMap<object, RuleReads>();
+const ruleReadsByIndex = new WeakMap<object, Map<string, RuleReads>>();
 
 /**
  * [#33795, ruling 6928862195 B] Does a rule read any of `descriptors`'
@@ -332,12 +332,14 @@ function endConversions(scope: SummaryBatchScope, row?: string): void {
 }
 
 /** What a rule reads, cached per built summary index ({@link ruleReadsByIndex}). */
-function ruleReadsOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>): RuleReads {
+function ruleReadsOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, except?: ReadonlySet<string>): RuleReads {
   const index = host.summaryIndex;
-  let reads = index ? ruleReadsByIndex.get(index) : undefined;
+  const known = (index && ruleReadsByIndex.get(index)) ?? new Map<string, RuleReads>();
+  const key = [...except ?? []].sort().join(' ');
+  let reads = known.get(key);
   if (!reads) {
-    reads = summaryFieldsReadByRules(host._registry.getAllObjects(), index ? [...index.values()].flat() : []);
-    if (index) ruleReadsByIndex.set(index, reads);
+    reads = summaryFieldsReadByRules(host._registry.getAllObjects(), index ? [...index.values()].flat() : [], except);
+    if (index) ruleReadsByIndex.set(index, known.set(key, reads));
   }
   return reads;
 }
@@ -744,7 +746,7 @@ export class SummariesAndExpansionFacet {
       descriptorsOf: (child) => this.getSummaryDescriptors(child),
       fieldsOf: (name) => this._registry.getObject(name)?.fields as never,
       hooksOn: (event) => hooks.get(event) ?? [],
-      readByRules: () => ruleReadsOf(this).read,
+      readByRules: (except) => ruleReadsOf(this, except).read,
       hasOwnMiddleware: (name) => this.facade.hasObjectMiddleware(name),
     });
   }
@@ -1138,6 +1140,9 @@ export class SummariesAndExpansionFacet {
           // A hook of the platform may have swallowed the refusal.
           if (together.told) throw new RowsToldApartError(object);
           return stored;
+        } catch (error) {
+          // [#46004] A hook whose own read was refused here throws an error of its own.
+          throw together.told ? new RowsToldApartError(object) : error;
         } finally {
           scope.together = undefined;
           if (together.told && this.summaryIndex) toldApart.set(this.summaryIndex, (toldApart.get(this.summaryIndex) ?? new Set()).add(object));

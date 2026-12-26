@@ -86,7 +86,7 @@ export function checkHandlerTypes(configPath: string, bundled: readonly BundledH
   // The type of `ctx` in each slot, in a file that exists in memory only.
   const contexts = path.join(root, 'objectstack-handler-contexts.ts');
   const text = [
-    "import type { HookContext } from '@objectstack/spec/data';",
+    "import type { BatchHookContext, HookContext } from '@objectstack/spec/data';",
     "import type { ActionContext } from '@objectstack/spec/ui';",
     "import type { JobContext } from '@objectstack/spec/system';",
     'export declare const anyHook: HookContext;',
@@ -163,13 +163,14 @@ export function checkHandlerTypes(configPath: string, bundled: readonly BundledH
     }
     const wanted = takes[position];
     if (!wanted) return undefined;
+    const batch = context.startsWith('BatchHookContext');
     const missing = checker.getPropertiesOfType(wanted)
       .filter((member) => !(member.flags & ts.SymbolFlags.Optional))
       .map((member) => member.name)
-      // The untyped context of an in-process handler is a fair way to write a hook too.
-      .filter((member) => !given.getProperty(member) && !(slot === 'hook' && anyHook.getProperty(member)));
+      // The untyped context of an in-process handler is a fair way to write a hook too, but not one with `batch: true`.
+      .filter((member) => !given.getProperty(member) && !(slot === 'hook' && !batch && anyHook.getProperty(member)));
     if (missing.length > 0) {
-      return `needs ${missing.map((member) => `\`ctx.${member}\``).join(', ')}, which ${slot === 'action' ? 'an' : 'a'} ${slot} does not have.`;
+      return `needs ${missing.map((member) => `\`ctx.${member}\``).join(', ')}, which ${slot === 'action' ? 'an' : 'a'} ${slot}${batch ? ' with `batch: true`' : ''} does not have.`;
     }
     // A context type of the app's own is held to its members alone: how it
     // spells `api` is its own affair. The platform's type names the object.

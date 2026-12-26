@@ -1323,6 +1323,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Handler",
         helpText: "Nome da função handler (obsoleto — prefira `body`)"
       },
+      batch: {
+        label: "Em lote",
+        helpText: "Executa uma única vez para todos os registros de uma inserção, que o código lê em ctx.records, em vez de uma vez por registro. Somente eventos de inserção"
+      },
       async: {
         label: "Assíncrono",
         helpText: "Executar em segundo plano, sem bloquear a transação"

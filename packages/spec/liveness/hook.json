@@ -56,6 +56,12 @@
       "evidence": "packages/objectql/src/hook-wrappers.ts",
       "note": "fire-and-forget, after* only."
     },
+    "batch": {
+      "status": "live",
+      "verifiedAt": "2026-12-26",
+      "evidence": "packages/objectql/src/hook-wrappers.ts#wrapDeclarativeHook (`meta.batch === true`: the run gets a batch context whose `records` are the records the `condition` keeps); packages/objectql/src/batch-hooks.ts#dispatchInsertHooks (one run per insert, between the per-record hooks before and after it); packages/runtime/src/sandbox/body-runner.ts#hookBodyRunnerFactory (one sandbox run, and the change to each record carried back to that record)",
+      "note": "beforeInsert and afterInsert only; refused with async, retryPolicy, onError: 'log' and an expression body (#46004)."
+    },
     "condition": {
       "status": "live",
       "evidence": "packages/objectql/src/hook-wrappers.ts",

@@ -12,6 +12,7 @@
  */
 
 import type { AppLinkName, AppRecord, AppRecordWrite, BodyApi } from './app-objects';
+import type { BatchHookAbsentMember } from './hook-refusal-codes';
 import type { BodyActivityAppendInput, BodyMailSendInput } from './hook-body-doors.zod';
 import type { HookContext, HookDispatch, HookEventType, HookNoticeSetter, HookTextReader } from './hook.zod';
 
@@ -102,4 +103,43 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
   text: HookTextReader;
   /** Tell the person who saves what the save did. Insert and update events only. */
   notice?: HookNoticeSetter;
+}
+
+/** The events a hook with `batch: true` runs on. */
+export type BatchHookEventType = 'beforeInsert' | 'afterInsert';
+
+/** One record of a {@link BatchHookContext}. */
+export interface BatchHookRecord<O extends string, E extends BatchHookEventType = BatchHookEventType> {
+  /** Its place in the insert, from 0. A record the hook's `condition` rejected leaves a gap. */
+  readonly index: number;
+  /** The record being written, as `ctx.input` of a hook without `batch`. Read-only on `afterInsert`. */
+  readonly input: [E] extends ['afterInsert'] ? Readonly<HookBodyContext<O, E>['input']> : HookBodyContext<O, E>['input'];
+  /** The stored record, read-only. On `afterInsert` only. */
+  readonly result: E extends 'afterInsert' ? Readonly<AppRecord<O>> : undefined;
+  /** This record's title, or the title of the record reference field `field` points at; `null` when there is none. */
+  title(field?: AppLinkName<O>): Promise<string | null>;
+  /** Tell the person who saves what the save did with this record. */
+  notice: HookNoticeSetter;
+}
+
+/**
+ * `ctx` of a hook with `batch: true` on object `O`: every record of one insert
+ * at once, in order. What is about one record (`input`, `result`, `title`,
+ * `notice`) is on the record, not on `ctx`.
+ *
+ * ```ts
+ * import type { BatchHookContext } from '@objectstack/spec/data';
+ *
+ * export async function priceLines(ctx: BatchHookContext<'quote_line', 'beforeInsert'>) {
+ *   const ids = [...new Set(ctx.records.map((record) => record.input.product))];
+ *   const products = await ctx.api.object('product').find({ where: { id: { $in: ids } } });
+ *   for (const record of ctx.records) {
+ *     record.input.unit_price ??= products.find((product) => product.id === record.input.product)?.list_price;
+ *   }
+ * }
+ * ```
+ */
+export interface BatchHookContext<O extends string, E extends BatchHookEventType = BatchHookEventType>
+  extends Omit<HookBodyContext<O, E>, BatchHookAbsentMember | 'referentialFieldClear' | 'referentialCascadeDelete'> {
+  readonly records: ReadonlyArray<BatchHookRecord<O, E>>;
 }

@@ -14,9 +14,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { BodyApi, BodyLog, BodyObjectApi, HookContext } from '@objectstack/spec/data';
+import type { BatchHookContext, BatchHookRecord, BodyApi, BodyLog, BodyObjectApi, HookContext } from '@objectstack/spec/data';
 import type { ActionContext } from '@objectstack/spec/ui';
 import type { JobContext } from '@objectstack/spec/system';
+import { bindHooksToEngine, ObjectQL } from '@objectstack/objectql';
 import type { ActorUser } from '../security/actor-user.js';
 import { actionBodyRunnerFactory, hookBodyRunnerFactory, jobBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
@@ -47,7 +48,8 @@ const PROBE = `
     crypto: names(ctx.crypto),
     email: names(ctx.email),
     activity: names(ctx.activity),
-    dispatch: ctx.dispatch ? names(ctx.dispatch) : [],
+    // A batch hook has none, and reading it there is refused.
+    dispatch: Object.keys(ctx).includes('dispatch') && ctx.dispatch ? names(ctx.dispatch) : [],
   });
 `;
 
@@ -128,6 +130,38 @@ describe('the typed contexts name what the sandbox installs', () => {
     // `ctx.email` is there and refuses: a hook body cannot send mail.
     expect(members.ctx).toEqual([...typed, 'email'].sort());
     expect(members.dispatch).toEqual(membersOf<NonNullable<HookContext<'probe_article'>['dispatch']>>()(['mode', 'index']));
+  });
+
+  it('batch hook', async () => {
+    const { runner, options, seen } = harness();
+    const engine = new ObjectQL() as any;
+    let handler: ((ctx: any) => Promise<void>) | undefined;
+    engine.registerHook = (_event: string, wrapped: any) => { handler = wrapped; };
+    bindHooksToEngine(engine, [{
+      name: 'probe', object: 'probe_article', events: ['afterInsert'], batch: true,
+      body: { ...body, source: `${body.source}\nctx.log.info('record', { members: Object.keys(ctx.records[0]).sort() });` },
+    } as any], { bodyRunner: hookBodyRunnerFactory(runner, options), packageId: 'probe' });
+    await handler!({
+      event: 'afterInsert',
+      object: 'probe_article',
+      input: { data: { title: 'B' }, options: {} },
+      result: row,
+      user: { id: 'usr_1' },
+      session: { userId: 'usr_1' },
+      dispatch: { mode: 'record', index: 0, scope: {} },
+      provenance: { flowRunId: 'run_1' },
+      notice: () => {},
+      api: { executionContext },
+      ql: {},
+    });
+
+    const [members, record] = seen;
+    expectShared(members);
+    const typed = membersOf<BatchHookContext<'probe_article'>>()([
+      'event', 'object', 'records', 'user', 'session', 'provenance', 'api', 'log', 'crypto', 'timezone', 'currency', 'text', 'activity',
+    ]);
+    expect(members.ctx).toEqual([...typed, 'email'].sort());
+    expect((record as any).members).toEqual(membersOf<BatchHookRecord<'probe_article'>>()(['index', 'input', 'result', 'title', 'notice']));
   });
 
   it('action', async () => {
