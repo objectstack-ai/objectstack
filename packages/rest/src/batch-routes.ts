@@ -53,7 +53,7 @@ import type { DroppedFieldsEvent, ValidationAdvisoryEvent } from '@objectstack/s
 import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
-import { engineStoresSaveOnce, omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
+import { engineStoresSaveOnce, isSaveUnitOver, omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the rule every other data
 // route of this server asks at `enforceApiAccess`, asked per op here because
 // this route judges each op's object itself.
@@ -71,6 +71,7 @@ import { applyDroppedFieldsHeader, handleRouteError, type RouteErrorOptions } fr
  * (`toRowApiError`, `@objectstack/metadata-protocol`).
  */
 const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: true };
+import { createRunLength } from './batch-create-runs.js';
 import { lockVersionedRows, lockableVersionedRows } from './batch-version-lock.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
@@ -563,9 +564,18 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     context,
                 );
                 const stored: StoredSaveRecord[] = [];
+                // Which creates in a row one insert may store (`batch-create-runs.ts`).
+                let rowsTogether = typeof p.createRowsData === 'function' && typeof ql.rowsSavedTogether === 'function'
+                    ? (object: string) => ql.rowsSavedTogether!(object)
+                    : undefined;
+                let storedTogether = false;
+                let refusedInside = false;
                 const openSave = saveUnitOf(ql, named && { ...named, records: () => stored })!;
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
+                    // A second run answers for itself alone.
+                    for (const told of [dropped, warnings, stored]) told.length = 0;
+                    notices.clear();
                     // [#42729] The version phase: every operation that carries
                     // `expectedVersion` is judged by the protocol's comparison
                     // (`assertRecordVersion`, the `assertVersionMatch` that
@@ -601,8 +611,26 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     }
                     versionPhaseObject = undefined;
                     const out: any[] = [];
-                    for (const [index, op] of ops.entries()) {
+                    // What one create answers with, whichever insert stored it.
+                    const answerCreated = (index: number, created: any): void => {
+                        for (const e of (created?.droppedFields ?? []) as DroppedFieldsEvent[]) dropped.push({ ...e, index });
+                        for (const e of (created?.warnings ?? []) as ValidationAdvisoryEvent[]) warnings.push({ ...e, index });
+                        if (created?.notice) notices.set(index, created.notice);
+                        out.push(created?.record);
+                        stored.push({ object: ops[index]!.object, id: String(created?.record?.id ?? created?.id ?? ''), action: 'create' });
+                    };
+                    for (let index = 0; index < ops.length; index++) {
+                        const op = ops[index]!;
                         failedOperation = { index, object: op.object };
+                        const run = createRunLength(ops, index, rowsTogether);
+                        if (run > 1) {
+                            const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
+                            storedTogether = true;
+                            const created = await p.createRowsData!({ object: op.object, records, context: trxCtx });
+                            created.forEach((row, i) => { answerCreated(index + i, row); });
+                            index += run - 1;
+                            continue;
+                        }
                         const data = resolveRefs(op.data, out);
                         const wrote = (id: unknown) => { stored.push({ object: op.object, id: String(id ?? ''), action: op.action }); };
                         if (op.action === 'create') {
@@ -631,15 +659,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                                 object: op.object, data, context: trxCtx,
                             };
                             const created: any = await p.createData(batchCreateRequest);
-                            for (const e of (created?.droppedFields ?? []) as DroppedFieldsEvent[]) {
-                                dropped.push({ ...e, index });
-                            }
-                            for (const e of (created?.warnings ?? []) as ValidationAdvisoryEvent[]) {
-                                warnings.push({ ...e, index });
-                            }
-                            if (created?.notice) notices.set(index, created.notice);
-                            out.push(created?.record);
-                            wrote(created?.record?.id ?? created?.id);
+                            answerCreated(index, created);
                         } else if (op.action === 'update') {
                             // Update needs no ingress detour for the WRITE half:
                             // the engine enforces both static `readonly` (#2948)
@@ -689,9 +709,16 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // the batch rolls back and the answer names no operation.
                 // Optional on the contract: an engine without the member
                 // recomputes after each op, the same values.
-                const runOnce = (trxCtx: any): Promise<any[]> => typeof ql.deferSummaryRecompute === 'function'
-                    ? ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
-                    : runOps(trxCtx);
+                const runOnce = async (trxCtx: any): Promise<any[]> => {
+                    try {
+                        return typeof ql.deferSummaryRecompute === 'function'
+                            ? await ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
+                            : await runOps(trxCtx);
+                    } catch (error: unknown) {
+                        refusedInside = true;
+                        throw error;
+                    }
+                };
                 let results: any[];
                 // Who owns this unit: with none open, the engine opens it and
                 // commits or rolls it back itself; inside a unit an outer
@@ -703,8 +730,17 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // only, refused above before the unit opens), so its rollback
                 // never takes back a metadata write a cached read still serves.
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
+                const save = (): Promise<any[]> => openSave(runOnce, context, { require: true });
                 try {
-                    results = await openSave(runOnce, context, { require: true });
+                    results = await save().catch((error: unknown) => {
+                        // Refused with rows stored together: the refusal may name
+                        // no operation, or the wrong one. All of it is rolled back,
+                        // so the save runs again one by one, and that is the answer.
+                        // ⛔ Not when the commit failed: that save may be stored.
+                        if (!storedTogether || !refusedInside || isSaveUnitOver(error)) throw error;
+                        rowsTogether = undefined;
+                        return save();
+                    });
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();

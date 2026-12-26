@@ -49,6 +49,7 @@ import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary
 import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
+import { rowsSavedTogether } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
@@ -704,6 +705,18 @@ export class SummariesAndExpansionFacet {
     if (descriptors.length === 0) return [];
     const { read } = ruleReadsOf(this);
     return descriptors.filter((d) => read.has(ruleReadKey(d.parentObject, d.summaryField)));
+  }
+
+  /** The body of `ObjectQL#rowsSavedTogether`: `insert-rows-together.ts`, over this engine's hooks, objects and roll-ups. */
+  static rowsSavedTogether(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex'>, object: string): readonly string[] | undefined {
+    const { hooks } = hooksAndFunctionsHost.of(this.facade);
+    return rowsSavedTogether(object, {
+      descriptorsOf: (child) => this.getSummaryDescriptors(child),
+      fieldsOf: (name) => this._registry.getObject(name)?.fields as never,
+      hooksOn: (event) => hooks.get(event) ?? [],
+      readByRules: () => ruleReadsOf(this).read,
+      hasOwnMiddleware: (name) => this.facade.hasObjectMiddleware(name),
+    });
   }
 
   /** The body of `ObjectQL#getOwnedSummaryDescriptors`; the method's docblock there is its contract. */

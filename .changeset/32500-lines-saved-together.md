@@ -1,0 +1,15 @@
+---
+"@objectstack/spec": minor
+"@objectstack/objectql": minor
+"@objectstack/metadata-protocol": minor
+"@objectstack/rest": minor
+---
+
+A document saved with its lines stores the lines with one insert, where nothing can tell the difference (#32500).
+
+`POST /batch` stored each line by itself: its own reference check, statement and update of the parent, one after the other. On a remote database that is several round trips a line. Creates of one object that follow one another and belong to the same parent are now stored together.
+
+- **An app needs no change, and its hooks see what they saw.** The lines go one by one, as before, on an object with a hook that can reach other records, reads `ctx.dispatch`, or runs in the save after a row is stored; with a rule or a computed field that reads the parent's total; or with a hook or a middleware a plugin registered for it by name.
+- **A refused save says what it said**, naming the same operation: it is rolled back and run again line by line.
+- **For a plugin author:** a hook registered in code on every object may now be handed the lines of one `POST /batch` as rows of one insert (`ctx.dispatch.mode` is `'per-row'`), as an import and `createMany` already hand them.
+- `insert` takes `listenersOfRow`, which answers the listeners of one row of a multi-row insert. The engine answers `rowsSavedTogether(object)`, and the protocol gains `createRowsData`.

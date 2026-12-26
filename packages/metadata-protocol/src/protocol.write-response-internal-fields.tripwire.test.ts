@@ -202,6 +202,10 @@ const RECIPES: Record<string, Recipe> = {
     ],
     expectRecord: true,
   },
+  createRowsData: {
+    invocations: [(p) => p.createRowsData({ object: 'vault', records: [{ name: CONTROL }, { name: 'b' }] })],
+    expectRecord: true,
+  },
   insertManyData: {
     invocations: [(p) => p.insertManyData({ object: 'vault', records: [{ name: CONTROL }] })],
     expectRecord: true,

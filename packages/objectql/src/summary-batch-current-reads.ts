@@ -128,7 +128,7 @@ export interface RollUpReads {
  * up every chain of summaries: a line's write moves its invoice's total, and
  * the invoice's write moves its account's.
  */
-function pendingRollUps(childObjects: Iterable<string>, reads: RollUpReads): Map<string, Set<string>> {
+export function pendingRollUps(childObjects: Iterable<string>, reads: Pick<RollUpReads, 'descriptorsOf'>): Map<string, Set<string>> {
   const pending = new Map<string, Set<string>>();
   const queue = [...childObjects];
   const seen = new Set<string>();
@@ -223,6 +223,13 @@ async function recomputeMovesAccess(holder: string, moved: ReadonlySet<string>, 
   const grants = await answersOf('afterUpdate');
   if (grants.some(decides)) return true;
   return grants.some((answer) => answer!.length > 0) && (await answersOf('beforeUpdate')).some(decides);
+}
+
+/** Does a computed field of `object` read a roll-up over `object` through a reference (`record.order.total`)? */
+export function computesFromOwnRollUp(object: string, reads: Pick<RollUpReads, 'descriptorsOf' | 'fieldsOf'>): boolean {
+  const names = new Set<string>();
+  for (const [holder, fields] of pendingRollUps([object], reads)) for (const field of withComputed(fields, reads.fieldsOf(holder))) names.add(field);
+  return names.size > 0 && computesFrom(reads.fieldsOf(object), names);
 }
 
 /** Must the recomputes recorded for `childObjects` run before `op` does its own work? See the module header. */

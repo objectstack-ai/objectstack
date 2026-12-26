@@ -141,7 +141,7 @@ import {
     RouteGenerationConfigSchema,
 } from '@objectstack/spec/api';
 import { z } from 'zod';
-import { DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
+import { type CreateDataResponse, DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
 import type { ErrorCode } from '@objectstack/spec/api';
 // [#20061 / #20062 / #20139] The DECLARED request schemas the three
 // query-reading doors parse their numeric parameters through — see
@@ -311,6 +311,13 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * asks ([#43202], `batch-version-lock.ts`).
      */
     assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
+    /**
+     * Several records of one object with one insert, each answered as
+     * `createData` answers it (metadata-protocol's `createRowsData`), equally
+     * optional: the cross-object batch asks it for the lines of a document
+     * (`batch-create-runs.ts`); without it, each is created by itself.
+     */
+    createRowsData?(request: { object: string; records: unknown[]; context?: unknown }): Promise<Array<Pick<CreateDataResponse, 'record' | 'droppedFields' | 'warnings' | 'notice'> & { id: unknown }>>;
 };
 
 // [#23050 slice 10] `TransportScopedMetaRequest`, the meta doors' request envelope, moved to

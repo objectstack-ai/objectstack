@@ -37,8 +37,8 @@
 
 import { judgeClosedStateCreate } from './closed-state-lock.js';
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
-import type { DataEngineInsertOptions, EngineCountOptions, EngineQueryOptions, HookContext, QueryAST } from '@objectstack/spec/data';
-import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { DataEngineInsertOptions, DroppedFieldsEvent, EngineCountOptions, EngineQueryOptions, HookContext, QueryAST } from '@objectstack/spec/data';
+import type { InsertRowListenersOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import type { PendingSecretRow } from './engine-secret-internal-fields.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
@@ -347,7 +347,7 @@ export class InsertFacet {
   }
 
   /** The body of `ObjectQL#insert`; the method's docblock there is its contract. */
-  static async insert(this: Pick<InsertHost, '_registry' | 'admittedViolationSink' | 'applyAutonumbers' | 'applyFieldDefaults' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'assignment' | 'autonumberCounters' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'createWithAutonumberResync' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'getSummaryDescriptors' | 'homeAmountServing' | 'inAfterAbortUnit' | 'initializeSummaryFields' | 'insertRecomputeListeners' | 'invalidateOrganizationProbe' | 'isIssuedAutonumberCollision' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'releaseSecretHandles' | 'resolveDefaultPermissions' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'resolveSystemInsertOrganization' | 'staticReadonlyCreateStrip' | 'triggerHooks' | 'validationMessageContext' | 'valueShapeStrictFor' | 'warnAutonumberReadersUnserved'>, object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any> {
+  static async insert(this: Pick<InsertHost, '_registry' | 'admittedViolationSink' | 'applyAutonumbers' | 'applyFieldDefaults' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'assignment' | 'autonumberCounters' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'createWithAutonumberResync' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'getSummaryDescriptors' | 'homeAmountServing' | 'inAfterAbortUnit' | 'initializeSummaryFields' | 'insertRecomputeListeners' | 'invalidateOrganizationProbe' | 'isIssuedAutonumberCollision' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'releaseSecretHandles' | 'resolveDefaultPermissions' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'resolveSystemInsertOrganization' | 'staticReadonlyCreateStrip' | 'triggerHooks' | 'validationMessageContext' | 'valueShapeStrictFor' | 'warnAutonumberReadersUnserved'>, object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any> {
     object = this.resolveObjectName(object);
     // [#22782, #34412] An aborting `afterInsert`, or a refusal after a `beforeInsert` hook's
     // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -654,6 +654,12 @@ export class InsertFacet {
           .filter((_row, i) => undeclaredPerRow[i] === undefined),
         opCtx.context);
       const insertScope: Record<string, unknown> = {};
+      // Each row's own listeners, where the caller asked for them; a row's hooks
+      // find them where they find the write's (`ctx.input.options`).
+      const { listenersOfRow } = options ?? {};
+      const rowListeners = isBatch && typeof listenersOfRow === 'function'
+        ? (defaultedData as any[]).map((_row, i) => listenersOfRow(i))
+        : undefined;
       // ── [#14259] ARM the hook-write recording, one PER ROW ───────────────
       //
       // The insert-side twin of the update path's single recording (#14088),
@@ -702,7 +708,7 @@ export class InsertFacet {
           return {
             object,
             event: 'beforeInsert',
-            input: { data: recording?.payload ?? row, options: opCtx.options },
+            input: { data: recording?.payload ?? row, options: rowListeners ? { ...opCtx.options, ...rowListeners[rowIndex] } : opCtx.options },
             dispatch: { mode: isBatch ? 'per-row' : 'record', index: rowIndex, scope: insertScope },
             session: this.buildSession(opCtx.context),
             provenance: this.buildProvenance(opCtx.context),
@@ -1217,9 +1223,9 @@ export class InsertFacet {
       // Every driver call below is handed `driverOptions` — the declared driver
       // options and nothing else; the hooks keep their additive view of the bag.
       const hookOptions = mergeDriverOptionsIntoHookView(optionsBase, driverOptions);
-      for (const rowCtx of rowHookContexts) {
-        rowCtx.input.options = hookOptions;
-      }
+      rowHookContexts.forEach((rowCtx, i) => {
+        rowCtx.input.options = rowListeners ? { ...(hookOptions as object), ...rowListeners[i] } : hookOptions;
+      });
       // [#27495] The credential rows each row's secret fields are sealed into,
       // and the ones this write has actually written to `sys_secret`.
       const sealedSecrets: PendingSecretRow[][] = rows.map(() => []);
@@ -1350,6 +1356,12 @@ export class InsertFacet {
           });
         }
         const insertDrops = droppedFieldEvents(object, computedDropped, readonlyReported(), storedExpressionReplaced);
+        /** What the strips took from row `i` alone. */
+        const droppedFromRow = (i: number): DroppedFieldsEvent[] => droppedFieldEvents(
+          object, computedStrip.droppedPerRow[i] ?? [],
+          [...new Set([...(insertDroppedPerRow[i] ?? []), ...(insertSuperseded[i] ?? [])])],
+          storedExpressionReplacedPerRow[i] ?? [],
+        );
         if (insertDrops.length > 0 && options?.strictReadonlyWrites === true) {
           // Before the driver write and before validation — nothing is
           // written, and "you sent a runtime-owned field" should not depend on
@@ -1359,17 +1371,23 @@ export class InsertFacet {
             object, [...new Set(insertDrops.flatMap((d) => d.fields))], insertDrops, 'insert',
           );
         }
-        if (insertDrops.length > 0 && typeof options?.onFieldsDropped === 'function') {
-          // A strict write never reaches here with a drop (refused above), so
-          // the listener hears only a write that completes. A REFUSED write
-          // never fires the listener: it did not complete.
-          for (const drop of insertDrops) {
+        // A strict write never reaches here with a drop (refused above), so
+        // the listener hears only a write that completes. A REFUSED write
+        // never fires the listener: it did not complete.
+        const reportDrops = (listener: WriteObservabilityOptions['onFieldsDropped'], drops: readonly DroppedFieldsEvent[]) => {
+          if (typeof listener !== 'function') return;
+          for (const drop of drops) {
             try {
-              options.onFieldsDropped(drop);
+              listener(drop);
             } catch (err) {
               this.logger.warn('onFieldsDropped listener threw — ignored', { object, error: err });
             }
           }
+        };
+        if (rowListeners) {
+          rowListeners.forEach((own, i) => { if (rowErrors[i] === undefined) reportDrops(own.onFieldsDropped, droppedFromRow(i)); });
+        } else {
+          reportDrops(options?.onFieldsDropped, insertDrops);
         }
         // [ADR-0144 D5] The write-time home projection — after every hook,
         // strip and re-default, so the values it writes are the ones stored
@@ -1554,7 +1572,7 @@ export class InsertFacet {
             };
             if (referencesFirst) await checkReferences();
             const judgeRules = (schema: unknown, logger?: typeof this.logger) => evaluateValidationRules(schema as any, rows[i], 'insert', { logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone });
-            emitValidationAdvisories(options?.onValidationAdvisory, judgeRules(awaitedRequirements?.ruleSchema(rows[i], judgeRules) ?? schemaForValidation, this.logger), this.logger, object);
+            emitValidationAdvisories((rowListeners ? rowListeners[i] : options)?.onValidationAdvisory, judgeRules(awaitedRequirements?.ruleSchema(rows[i], judgeRules) ?? schemaForValidation, this.logger), this.logger, object);
             if (!referencesFirst) await checkReferences();
             // [#25579] Admitted: a later row of this batch reads it in the summary.
             batchSummaries?.accept(rows[i]);
@@ -1896,12 +1914,7 @@ export class InsertFacet {
           ? (partialMode
               ? rows.map((_r, i): InsertManyRowOutcome => {
                   if (rowErrors[i] !== undefined) return { ok: false as const, error: rowErrors[i] };
-                  const rowReadonly = [...(insertDroppedPerRow[i] ?? [])];
-                  for (const k of insertSuperseded[i] ?? []) if (!rowReadonly.includes(k)) rowReadonly.push(k);
-                  const droppedFields = droppedFieldEvents(
-                    object, computedStrip.droppedPerRow[i] ?? [], rowReadonly,
-                    storedExpressionReplacedPerRow[i] ?? [],
-                  );
+                  const droppedFields = droppedFromRow(i);
                   return {
                     ok: true as const,
                     record: rowHookContexts[i].result,

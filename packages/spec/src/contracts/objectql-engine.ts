@@ -316,8 +316,9 @@ export type EngineFixedReadLeafClass =
  * (#28001, that shape again), {@link deferSummaryRecompute} (#33795,
  * ruling 6922040858) and {@link fixedReadLeafClassOf} (#35946, ruling
  * 7051956587). Their callers must work with an engine that lacks them, so the
- * optional mark states that requirement in the type. A sixth,
- * {@link canRequireTransaction} (#44854), is optional for the same reason.
+ * optional mark states that requirement in the type. Two more,
+ * {@link canRequireTransaction} (#44854) and {@link rowsSavedTogether}
+ * (#32500), are optional for the same reason.
  */
 export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     // ── Schema access ────────────────────────────────────────────────────
@@ -928,4 +929,21 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * keeps the per-row recompute — the same values, more statements.
      */
     deferSummaryRecompute?<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T>;
+    /**
+     * May the rows of `object` that one save creates one after the other be
+     * stored with one multi-row `insert` instead, with nothing but the number of
+     * statements to tell the two apart?
+     *
+     * `undefined`: no, store them one by one. Otherwise the fields whose value
+     * must be the same in all the rows of one such insert (the parents they
+     * belong to, often one field); rows that differ in one go in another insert.
+     *
+     * The answer is about a save that is stored whole or not at all. One of the
+     * rows can be refused for a reason that names no row, so a caller rolls a
+     * refused save back and runs it again one by one: that says which row, and
+     * the hooks run a second time.
+     *
+     * OPTIONAL: an engine without it stores them one by one.
+     */
+    rowsSavedTogether?(object: string): readonly string[] | undefined;
 }

@@ -24,6 +24,7 @@
  */
 
 import { recordNotFoundError } from '@objectstack/core';
+import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent, ValidationAdvisoryEvent } from '@objectstack/spec/data';
 import { type SummaryRecomputeRefusal, staleSummaryRefusalOrThrow, withEarnedAnswer } from '@objectstack/types';
 import { byIdUpdateRecord } from './protocol-data-request-shapes.js';
@@ -39,6 +40,72 @@ export async function validateData(host: Pick<ProtocolHost, 'assertObjectRegiste
         ...(request.context !== undefined ? { context: request.context } : {}),
     });
 }
+
+/** What one created record tells the person who saved it, beside the record. */
+interface WriteReport {
+    /** The write's own listeners: what the engine and the hooks report to. */
+    listeners: Omit<WriteObservabilityOptions, 'strictReadonlyWrites'>;
+    /** What was reported, as the answer carries it: only what there is. */
+    told(): { droppedFields?: DroppedFieldsEvent[]; warnings?: ValidationAdvisoryEvent[]; withheldMentions?: string[]; notice?: string };
+}
+
+function writeReport(): WriteReport {
+    const dropped: DroppedFieldsEvent[] = [];
+    // [#22726] The advisory rule hits of THIS write, answered as `warnings`
+    // — the engine reports them through the write's own options, so a
+    // nested write a hook makes inside this one never adds to them.
+    const warnings: ValidationAdvisoryEvent[] = [];
+    // [#27703] The mentioned users the mention recipient gate withheld on
+    // THIS write, answered as `withheldMentions` to this request alone: the
+    // mention writer reads the listener off its `after*` hook's
+    // `ctx.input.options`, which is this bag, so neither a nested write
+    // nor any other request's answer ever carries them, and nothing is
+    // stored on the comment.
+    const withheldMentions = new Set<string>();
+    // [#28000] The one message a hook on THIS write set to tell the
+    // requester what the save set in motion, answered as `notice`. The hook
+    // reads the listener off `ctx.input.options`, which is this bag, so a
+    // nested write's hook never reaches it; a later call replaces an
+    // earlier one, and anything but a non-empty string sets nothing.
+    let notice: string | undefined;
+    const listeners: WriteReport['listeners'] = {
+        onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); },
+        onValidationAdvisory: (e: ValidationAdvisoryEvent) => { warnings.push(e); },
+        onMentionsWithheld: (ids: readonly string[]) => { for (const id of ids) withheldMentions.add(id); },
+        onNotice: (message: unknown) => { if (typeof message === 'string' && message.trim() !== '') notice = message; },
+    };
+    return {
+        listeners,
+        told: () => ({
+            ...(dropped.length > 0 ? { droppedFields: dropped } : {}),
+            ...(warnings.length > 0 ? { warnings } : {}),
+            ...(withheldMentions.size > 0 ? { withheldMentions: [...withheldMentions] } : {}),
+            ...(notice !== undefined ? { notice } : {}),
+        }),
+    };
+}
+
+/**
+ * Create several records of one object with one insert, each answered as
+ * {@link createData} answers it: its record, and what was reported of that one.
+ *
+ * All or none: an error is about the whole call, and the caller holds the
+ * transaction that takes back what was stored. The cross-object batch is that
+ * caller (`batch-create-runs.ts`, `@objectstack/rest`).
+ */
+export async function createRowsData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'engine'>, request: { object: string, records: any[], context?: any }): Promise<CreatedRow[]> {
+    host.assertObjectRegistered(request.object); // [#3770]
+    const reports = request.records.map(() => writeReport());
+    const records: any[] = await host.engine.insert(request.object, request.records, {
+        ...(request.context !== undefined ? { context: request.context } : {}),
+        listenersOfRow: (index: number) => reports[index]!.listeners,
+    } as any);
+    omitInternalFieldsFromWriteResponse(host.engine.registry?.getObject(request.object), records); // [#7823]
+    return records.map((record, i) => ({ id: record.id, record, ...reports[i]!.told() }));
+}
+
+/** One record of {@link createRowsData}. */
+export type CreatedRow = { id: any; record: any } & ReturnType<WriteReport['told']>;
 
 /** The body of `ObjectStackProtocolImplementation#createData`; the method's docblock there is its contract. */
 export async function createData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'engine'>, request: { object: string, data: any, context?: any }) {
@@ -58,30 +125,8 @@ export async function createData(host: Pick<ProtocolHost, 'assertObjectRegistere
     //  - and it is the engine's guards that decide, which are wider than a
     //    payload diff can be: a `beforeInsert` hook's own stamp is not a
     //    caller forgery (#5591/#14259), and the ingress ran before the hooks.
-    const dropped: DroppedFieldsEvent[] = [];
-    // [#22726] The advisory rule hits of THIS write, answered as `warnings`
-    // — the engine reports them through the write's own options, so a
-    // nested write a hook makes inside this one never adds to them.
-    const warnings: ValidationAdvisoryEvent[] = [];
-    // [#27703] The mentioned users the mention recipient gate withheld on
-    // THIS write, answered as `withheldMentions` to this request alone: the
-    // mention writer reads the listener off its `after*` hook's
-    // `ctx.input.options`, which is this bag, so neither a nested write
-    // nor any other request's answer ever carries them, and nothing is
-    // stored on the comment.
-    const withheldMentions = new Set<string>();
-    // [#28000] The one message a hook on THIS write set to tell the
-    // requester what the save set in motion, answered as `notice`. The hook
-    // reads the listener off `ctx.input.options`, which is this bag, so a
-    // nested write's hook never reaches it; a later call replaces an
-    // earlier one, and anything but a non-empty string sets nothing.
-    let notice: string | undefined;
-    const opts: any = {
-        onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); },
-        onValidationAdvisory: (e: ValidationAdvisoryEvent) => { warnings.push(e); },
-        onMentionsWithheld: (ids: readonly string[]) => { for (const id of ids) withheldMentions.add(id); },
-        onNotice: (message: unknown) => { if (typeof message === 'string' && message.trim() !== '') notice = message; },
-    };
+    const report = writeReport();
+    const opts: any = { ...report.listeners };
     if (request.context !== undefined) opts.context = request.context;
     // [#28661] A roll-up that cannot recompute after the row landed throws
     // `ERR_SUMMARY_RECOMPUTE` carrying the written row: the answer below is
@@ -102,10 +147,7 @@ export async function createData(host: Pick<ProtocolHost, 'assertObjectRegistere
         object: request.object,
         id: result.id,
         record: result,
-        ...(dropped.length > 0 ? { droppedFields: dropped } : {}),
-        ...(warnings.length > 0 ? { warnings } : {}),
-        ...(withheldMentions.size > 0 ? { withheldMentions: [...withheldMentions] } : {}),
-        ...(notice !== undefined ? { notice } : {}),
+        ...report.told(),
     };
     if (stale) throw withEarnedAnswer(stale, answer);
     return answer;
