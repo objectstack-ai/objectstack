@@ -1926,6 +1926,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // records carry no id, and for an object of an external datasource,
                 // whose service may take the ids in an address: read by offset.
                 let listed: unknown[] | undefined;
+                // A page after the one said to be the last: this source's count failed.
+                let miscounted = false;
                 // One read, or as many as the deployment's read limits ask for. A
                 // list as long as the row budget is counted, and one read more is
                 // refused in the budget's own words.
@@ -1955,6 +1957,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         const byId = new Map(read.map((row) => [row?.id, row]));
                         read = ids.map((id) => byId.get(id)).filter((row) => row !== undefined);
                     } else {
+                        miscounted ||= exportLastPage?.hasMore === false && read.length > 0;
                         exportLastPage = result && typeof result === 'object' && !Array.isArray(result)
                             ? { hasMore: result.hasMore, total: result.total }
                             : undefined;
@@ -2078,7 +2081,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     const isFirst = firstChunk;
                     firstChunk = false;
                     // At the row budget the count decides: one read more is refused.
-                    if (!ids && (rows.length < take || (skip >= rowBudget && result?.hasMore === false))) break;
+                    if (!ids && (rows.length < take
+                        || (skip >= rowBudget && result?.hasMore === false && !miscounted))) break;
                     if (isFirst && !federated && exported < limit && result?.hasMore !== false
                         && read.every((row) => row?.id != null)) {
                         const { ids: all, hasMore, total } = await listIds();
