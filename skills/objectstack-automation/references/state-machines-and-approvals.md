@@ -1,9 +1,5 @@
 ## State Machines & Approvals
 
-A record's **state machine** locks its status field's legal transitions so
-automation cannot drive it into an illegal state. Unmarked blocks are
-fragments.
-
 ### State Machine — a `state_machine` validation rule (ADR-0020)
 
 There is **no `workflow` metadata type** and no
@@ -147,15 +143,19 @@ round N+1 with a fresh approver slate.
    edge). `maxRevisions: 0` disables send-back, so never pair `0` with a `revise`
    edge.
 
+<!-- os:check -->
 ```typescript
-{
-  id: 'manager_review', type: 'approval', label: 'Manager Review',
-  config: { approvers: [{ type: 'position', value: 'crm_manager' }], lockRecord: true, maxRevisions: 2 },
-},
-{ id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
+import type { FlowEdge, FlowNode } from '@objectstack/spec/automation';
+const nodes: FlowNode[] = [
+  { id: 'manager_review', type: 'approval', label: 'Manager Review',
+    config: { approvers: [{ type: 'position', value: 'crm_manager' }], lockRecord: true, maxRevisions: 2 } },
+  { id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
+];
 // …among the approval's edges…
-{ id: 'rev', source: 'manager_review', target: 'wait_revision', label: 'revise' },
-{ id: 'back', source: 'wait_revision', target: 'manager_review', label: 'resubmit', type: 'back' },
+const edges: FlowEdge[] = [
+  { id: 'rev', source: 'manager_review', target: 'wait_revision', label: 'revise' },
+  { id: 'back', source: 'wait_revision', target: 'manager_review', label: 'resubmit', type: 'back' },
+];
 ```
 
 > Lint flags a `revise` edge into anything but `approval_revise`
