@@ -648,13 +648,14 @@ export const AUTH_PROVIDERS_RETIRED =
   + '`socialProviders: { google: { clientId, clientSecret } }`.';
 
 /**
- * What `tsc` and the editor show an author who writes `providers`. The mark
- * every `retiredKey()` carries sends its reader to `os validate`, which does not
- * read the options of a plugin instance, so this one names the replacement.
+ * A tombstone whose type carries `Mark`, the sentence `tsc` and the editor show
+ * an author who writes the key. The mark every `retiredKey()` carries sends its
+ * reader to `os validate`, which does not read the options of a plugin instance,
+ * so the mark on `providers` below names the replacement. It is written inline
+ * there, as `retired-key.ts` asks: a named type would be printed by its name and
+ * lose the sentence.
  */
-type RetiredAuthProviders = {
-  '[REMOVED] `providers` was not read by anything. Use `socialProviders`, a record keyed by the provider id.': never;
-};
+type RetiredAs<Mark> = z.ZodOptional<z.ZodType<Mark, Mark>>;
 
 export const AuthConfigSchema = lazySchema(() => z.object({
   secret: z.string().optional().describe('Encryption secret'),
@@ -680,9 +681,9 @@ export const AuthConfigSchema = lazySchema(() => z.object({
   // with it. No ADR-0087 D2 conversion: this is host plugin configuration, not
   // a stack collection member or a stored row. D3 record:
   // `auth-config-providers-array-retired`.
-  providers: retiredKey(AUTH_PROVIDERS_RETIRED) as unknown as z.ZodOptional<
-    z.ZodType<RetiredAuthProviders, RetiredAuthProviders>
-  >,
+  providers: retiredKey(AUTH_PROVIDERS_RETIRED) as unknown as RetiredAs<{
+    '[REMOVED] `providers` was not read by anything. Use `socialProviders`, a record keyed by the provider id.': never;
+  }>,
   plugins: AuthPluginConfigSchema.optional(),
   session: z.object({
     // `externalVocabulary` mirror (#14478 ruling B): better-auth's own
