@@ -28,10 +28,10 @@ export const RETIRED_COUNTS_REPAIR = [
   'git add -A docs/audits packages/spec/liveness .changeset',
 ] as const;
 
-/** One failure text per retired path that is on disk under `root`. */
-export function retiredCountErrors(root: string, retired: readonly string[]): string[] {
+/** One failure text per retired path that `exists`. */
+export function retiredCountErrors(retired: readonly string[], exists: (p: string) => boolean): string[] {
   return retired
-    .filter((p) => fs.existsSync(path.join(root, p)))
+    .filter(exists)
     .map(
       (p) =>
         `${p} is RETIRED: no count is committed any more, the gate computes it.\n` +

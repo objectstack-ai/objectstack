@@ -106,7 +106,7 @@ const errors: string[] = [...problems];
 
 /* ── A. every moved count is confirmed ─────────────────────────────────────── */
 
-errors.push(...retiredCountErrors(REPO, RETIRED_STRICTNESS_COUNTS));
+errors.push(...retiredCountErrors(RETIRED_STRICTNESS_COUNTS, (p) => fs.existsSync(path.join(REPO, p))));
 
 let confirmedMoves = '';
 try {

@@ -290,3 +290,48 @@ export const STALE_UNDRILLED_GUIDANCE = [
   'that never shrinks is just an allowlist, and an overstated debt is as',
   'misleading as an unrecorded one.',
 ];
+
+/**
+ * Every child key whose only verdict is its container's `childrenDefault`.
+ *
+ * A key that inherits adds one to its type's count with no row of its own, so without
+ * this list a schema change alone would move the count and no line of the diff would
+ * say that anybody looked. Written by hand, one key per line, and the gate holds it
+ * equal to what the walk inherits in both directions.
+ */
+export const CHILDREN_DEFAULT_KEYS: readonly string[] = [
+  'report/chart.type',
+  'report/chart.title',
+  'report/chart.subtitle',
+  'report/chart.description',
+  'report/chart.xAxis',
+  'report/chart.yAxis',
+  'report/chart.series',
+  'report/chart.colors',
+  'report/chart.height',
+  'report/chart.showLegend',
+  'report/chart.showDataLabels',
+  'report/chart.annotations',
+  'report/chart.interaction',
+];
+
+/** Where the walk and `CHILDREN_DEFAULT_KEYS` disagree. */
+export function reconcileChildrenDefault(
+  inherited: readonly string[],
+  recorded: readonly string[] = CHILDREN_DEFAULT_KEYS,
+): string[] {
+  const seen = new Set(inherited);
+  const known = new Set(recorded);
+  return [
+    ...inherited.filter((k) => !known.has(k)).map((k) => `${k} — takes the verdict of \`childrenDefault\`, and nobody recorded it`),
+    ...recorded.filter((k) => !seen.has(k)).map((k) => `${k} — recorded, and no longer takes \`childrenDefault\``),
+  ];
+}
+
+/** Prescription printed when they do. */
+export const CHILDREN_DEFAULT_GUIDANCE = [
+  'Read what the new key does. If the container\'s default verdict is true for it, add the',
+  'key to `CHILDREN_DEFAULT_KEYS` in packages/spec/scripts/liveness/drill.mts. If it is',
+  'not, write the key its own row under `children`. A recorded key that no longer inherits',
+  'leaves the list.',
+];
