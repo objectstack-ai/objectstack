@@ -144,6 +144,16 @@ export interface RelatedCountsSource {
   fieldsOf?: (objectName: string) => FieldContainerLike;
 }
 
+/** What {@link useRelatedCounts} reads besides the source of the counts. */
+export interface RelatedCountsOptions extends RelatedCountsSource {
+  /**
+   * Whether the page draws the list of relationship `id` in full now (its tab is
+   * open): that list compares its own rows and total after the assistant's turn,
+   * so its number is not asked a second time. Called when the turn is over.
+   */
+  isOpen?: (id: RelatedCardId) => boolean;
+}
+
 interface CountingDataSource {
   find: (objectName: string, query: any) => Promise<any>;
   getObjectSchema?: (objectName: string) => Promise<any>;
@@ -270,7 +280,7 @@ const targetsKeyOf = (targets: readonly ResolvedTarget[]): string =>
  */
 export function useRelatedCounts(
   targets: readonly RelatedCountTarget[],
-  source: RelatedCountsSource,
+  source: RelatedCountsOptions,
 ): RelatedCounts {
   const scope = useFilterScope();
   // Re-render on every store change; the effect below re-counts what an
@@ -360,13 +370,15 @@ export function useRelatedCounts(
   }, [ds, parentKey, targetsKey, storeVersion]);
 
   // objectstack#45464 — after a write nobody can name (the assistant's), the
-  // cards the record page's one request did not count are counted again. Over a
-  // source without that request the numbers stay, as a tab's do (`page:tabs`).
+  // numbers the record page's one request did not answer are counted again. The
+  // open list compares its own total. Over a source without that request the
+  // numbers stay, as a tab's do (`page:tabs`).
   useRelatedReader({
     windows: () => [],
     readAgain: async () => {
       if (typeof (ds as { getRecordPage?: unknown } | null)?.getRecordPage !== 'function') return [];
-      const due = resolved.filter((t) => !RelatedCountStore.isReading(t.objectName, t.relationshipField, parentKey, t.filter));
+      const due = resolved.filter((t) => !source.isOpen?.(t.id)
+        && !RelatedCountStore.isReading(t.objectName, t.relationshipField, parentKey, t.filter));
       await countTargets(due, { parentId: parentKey, dataSource: ds, fieldsOf: source.fieldsOf }, false, RelatedCountStore.recount);
       return [];
     },
