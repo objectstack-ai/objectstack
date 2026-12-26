@@ -109,6 +109,8 @@ export class UnitRowUpkeep {
   private running: Promise<UnitRowUpkeepReport> | undefined;
   /** Where each owed pass stood at the last run: one that has not moved since is run by nobody. */
   private seen: ReadonlyMap<string, string> = new Map();
+  /** The rules whose pass failed in the last run: nobody runs those either. */
+  private failedBefore: ReadonlySet<string> = new Set();
 
   constructor(private readonly deps: UnitRowUpkeepDeps) {}
 
@@ -159,6 +161,8 @@ export class UnitRowUpkeep {
     const standing = await this.standing();
     report.withdrawn = await this.withdrawUnserved(standing);
     const waiting = this.waiting(standing.passes);
+    const failed = new Set<string>();
+    this.failedBefore = failed;
     for (const rule of standing.rules.values()) {
       if (this.stopping) return { ...report, stopped: true };
       if (!this.deps.rules.storesUnitRows(rule)) continue;
@@ -168,6 +172,7 @@ export class UnitRowUpkeep {
       } catch (error) {
         if (this.stopping) return { ...report, stopped: true };
         report.failed.push(rule.id);
+        failed.add(rule.id);
         this.deps.logger?.warn?.(
           '[sharing-rule] the recompute of a sharing rule for a business unit failed; the next run takes the rule again',
           { rule: rule.name ?? rule.id, error: messageOf(error) },
@@ -226,7 +231,7 @@ export class UnitRowUpkeep {
 
   /**
    * The rules owed a pass that nobody runs: a pass was called for and none has begun,
-   * or the one that began has come no further since the last run.
+   * the one the last run began failed, or the one that began has come no further since.
    */
   private waiting(rows: ReadonlyMap<string, StandingRulePass>): ReadonlySet<string> {
     const now = new Map<string, string>();
@@ -234,7 +239,7 @@ export class UnitRowUpkeep {
     for (const [rule, { owed, begun, place }] of rows) {
       if (!owed) continue;
       now.set(rule, place);
-      if (!begun || this.seen.get(rule) === place) waiting.add(rule);
+      if (!begun || this.failedBefore.has(rule) || this.seen.get(rule) === place) waiting.add(rule);
     }
     this.seen = now;
     return waiting;
@@ -277,7 +282,9 @@ export class UnitRowUpkeep {
       if (this.stopping) return withdrawn;
       const rule = standing.rules.get(source);
       if (rule && rules.storesUnitRows(rule)) continue;
-      if (!atStart && this.mayBeServedElsewhere(source, standing)) continue;
+      // A stored rule is the same rule on every server; a declared one, or none, may not be.
+      const stored = rule !== undefined && !isDeclaredSharingRule(rule);
+      if (!atStart && !stored && this.mayBeServedElsewhere(source, standing)) continue;
       if (!(await this.holds({ source_id: source, recipient_type: { $in: [...UNIT_WORDS] } }))) continue;
       withdrawn += await rules.withdrawUnservedUnitRows(source);
     }

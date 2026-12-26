@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0170 P3] How a deployment stores a grant to a business unit: the answer
- * is `person rows` on every database today, it names every reason, it comes from
+ * [ADR-0170 P3] How a deployment stores a grant to a business unit: `unit rows` on
+ * PostgreSQL and SQLite and `person rows` elsewhere, with every reason; it comes from
  * the driver and its database alone, and nothing shipped can turn it over.
  */
 
@@ -12,13 +12,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, type PluginContext } from '@objectstack/core';
-import { driverEvaluatesFixedReadLeaf, ObjectQL } from '@objectstack/objectql';
+import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
 import { SysRecordShare } from './objects/sys-record-share.object.js';
 import { SharingServicePlugin } from './sharing-plugin.js';
 import { decideUnitRowStorage, readUnitRowFacts, reportUnitRowStorageAtBoot, type UnitRowEngine, type UnitRowFacts } from './unit-row-storage.js';
-import { EVERY_FACT, UNIT_ROWS } from './unit-row-storage.testkit.js';
+import { EVERY_FACT, storingPersonRows, UNIT_ROWS } from './unit-row-storage.testkit.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const unmetOf = (engine: unknown) => decideUnitRowStorage(readUnitRowFacts(engine as UnitRowEngine)).unmet.map((u) => u.condition);
@@ -44,11 +44,6 @@ async function engineWith(driver: unknown): Promise<ObjectQL> {
   return ql;
 }
 const sqlite = (filename = ':memory:') => new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true } as never);
-/** What the shipped SQLite driver leaves unmet. Whether it finds unit grants is its own declaration, read from it. */
-const sqliteUnmet = () => [
-  ...(driverEvaluatesFixedReadLeaf(sqlite() as never, 'UnitSharedRecordIds') ? [] : ['unitLeaf']),
-  'provedDialect',
-];
 
 describe('[ADR-0170 P3] the decision', () => {
   it('is unit rows only when every condition holds', () => {
@@ -66,25 +61,23 @@ describe('[ADR-0170 P3] the decision', () => {
 });
 
 describe('[ADR-0170 P3] the facts, from what the driver declares', () => {
-  /** What no driver has today, whatever it declares. */
-  const NOBODY = ['provedDialect'];
-
   it.each([
-    ['sqlite', declaring('sqlite'), NOBODY],
-    ['postgres', declaring('postgres'), ['lockedReadsCurrent', ...NOBODY]],
-    ['mysql', declaring('mysql'), ['lockedReadsCurrent', ...NOBODY]],
-    ['no transactions', declaring('sqlite', { transactionsUnsupported: true }), ['transactions', ...NOBODY]],
-    ['short transactions only', declaring('sqlite', { transactionsUnsupported: true, shortTransactions: true }), ['transactions', ...NOBODY]],
-    ['no row locks', declaring('sqlite', { lockRows: false }), ['rowLocks', ...NOBODY]],
-    ['no lock that does not wait', declaring('sqlite', { skipLockedRows: false }), ['lockWithoutWaiting', ...NOBODY]],
-    ['a driver that says nothing of it', declaring('sqlite', { skipLockedRows: undefined }), ['lockWithoutWaiting', ...NOBODY]],
-    ['no unit leaf', declaring('sqlite', { fixedReadLeaves: ['SharedRecordIds'] }), ['unitLeaf', ...NOBODY]],
+    ['sqlite', declaring('sqlite'), []],
+    ['postgres', declaring('postgres'), []],
+    ['mysql', declaring('mysql'), ['provedDialect']],
+    ['mssql', declaring('mssql'), ['lockedReadsCurrent', 'provedDialect']],
+    ['no transactions', declaring('sqlite', { transactionsUnsupported: true }), ['transactions']],
+    ['short transactions only', declaring('sqlite', { transactionsUnsupported: true, shortTransactions: true }), ['transactions']],
+    ['no row locks', declaring('sqlite', { lockRows: false }), ['rowLocks']],
+    ['no lock that does not wait', declaring('sqlite', { skipLockedRows: false }), ['lockWithoutWaiting']],
+    ['a driver that says nothing of it', declaring('sqlite', { skipLockedRows: undefined }), ['lockWithoutWaiting']],
+    ['no unit leaf', declaring('sqlite', { fixedReadLeaves: ['SharedRecordIds'] }), ['unitLeaf']],
   ])('%s', (_name, driver, unmet) => {
     expect(unmetOf(engineOn(driver))).toEqual(unmet);
   });
 
   it('grants stored beside the default datasource are outside its transactions', () => {
-    expect(unmetOf(engineOn(declaring('sqlite'), declaring('sqlite')))).toEqual(['onDefaultDatasource', ...NOBODY]);
+    expect(unmetOf(engineOn(declaring('sqlite'), declaring('sqlite')))).toEqual(['onDefaultDatasource']);
   });
 
   it('a driver that cannot be found holds nothing', () => {
@@ -101,8 +94,7 @@ describe('[ADR-0170 P3] the shipped drivers', () => {
     const engines = await Promise.all([1, 2].map(() => engineWith(sqlite(path.join(dir, 'one.db')))));
     try {
       const [one, two] = engines.map((engine) => decideUnitRowStorage(readUnitRowFacts(engine as never)));
-      expect(one!.storage).toBe('person rows');
-      expect(one!.unmet.map((u) => u.condition)).toEqual(sqliteUnmet());
+      expect(one).toEqual({ storage: 'unit rows', unmet: [] });
       expect(two).toEqual(one);
     } finally {
       for (const engine of engines) await engine.destroy();
@@ -123,8 +115,11 @@ describe('[ADR-0170 P3] the shipped drivers', () => {
 });
 
 describe('[ADR-0170 P3] it says so at boot', () => {
-  it('one line at info, with the storage and every reason', async () => {
-    const ql = await engineWith(sqlite());
+  it.each([
+    ['unit rows', sqlite, []],
+    ['person rows', () => storingPersonRows(sqlite()), ['lockWithoutWaiting']],
+  ] as const)('%s: one line at info, with the storage and every reason', async (storage, driver, unmet) => {
+    const ql = await engineWith(driver());
     const kernel = new ObjectKernel({ skipSystemValidation: true, gracefulShutdown: false } as never);
     const hooks: Record<string, Array<() => Promise<void> | void>> = {};
     const info = vi.fn();
@@ -139,7 +134,7 @@ describe('[ADR-0170 P3] it says so at boot', () => {
 
     const lines = info.mock.calls.filter(([, meta]) => meta?.storage !== undefined);
     expect(lines).toHaveLength(1);
-    expect(lines[0]![1]).toEqual({ storage: 'person rows', unmet: sqliteUnmet() });
+    expect(lines[0]![1]).toEqual({ storage, unmet });
     for (const { reason } of decideUnitRowStorage(readUnitRowFacts(ql as never)).unmet) expect(lines[0]![0]).toContain(reason);
     await ql.destroy();
   });

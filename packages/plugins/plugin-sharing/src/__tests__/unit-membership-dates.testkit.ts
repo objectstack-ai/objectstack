@@ -27,6 +27,7 @@ import { SysRecordShare } from '../objects/index.js';
 import { OwnershipQueueService } from '../ownership-queue-service.js';
 import { SharingService } from '../sharing-service.js';
 import { SharingRuleService } from '../sharing-rule-service.js';
+import { storingPersonRows } from '../unit-row-storage.testkit.js';
 
 export const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 export const ORG = 'org_a';
@@ -77,7 +78,8 @@ const RULES = [
 export async function bootDatedUnits(options: {
   logger?: { info?: (msg: string, meta?: Record<string, any>) => void; warn: (msg: string, meta?: Record<string, any>) => void };
 } = {}) {
-  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  // Rows of people, for a unit too: under rows of units no grant follows a membership date.
+  const driver = storingPersonRows(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }));
   const ql = new ObjectQL();
   ql.registerDriver(driver as never, true);
   await ql.init();
