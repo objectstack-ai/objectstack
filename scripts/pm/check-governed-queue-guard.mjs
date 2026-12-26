@@ -3928,8 +3928,8 @@ export function narrowedGuardVerdict({ event, repo, pulls = [], readings = new M
  * request that declares a narrowing: the review list (reused from the governed leg's `approvals` where that leg
  * read it), the timeline when no approval holds, the head's commits and pushes when the pull is a release-bot candidate
  * (`releaseBotCandidate`, off the author and head ref the pull read answered), and — unless those two lists make it the
- * release bot's own Version Packages PR (`releaseBotSkip`, `releaseBotPushReading`) — the record threads. A throw is caught into an
- * `unreadable` reading, never a pass and never an escaping rejection.
+ * release bot's own Version Packages PR (`releaseBotSkip`, `releaseBotPushReading`) — the record threads. A throw is
+ * caught into an `unreadable` reading, never a pass and never an escaping rejection.
  */
 export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, fetchComments = null, fetchLabels = null, fetchCommits = null, loadRecognisers = loadRecordRecognisers, approvals = new Map(), runGit = null, baseRef = null }) {
   assertGovernedRepo(repo, 'runNarrowedGuard');
