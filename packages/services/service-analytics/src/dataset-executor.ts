@@ -1029,8 +1029,8 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *
  * Returns {@link NO_CURRENT_COUNTERPART} — meaning "drop this row" — when the
  * key IS a bucket of this granularity but its shifted-back bucket falls outside
- * the CURRENT window, or is the 29 February of a year that has none. The two windows can tile into different bucket counts (a
- * 30-day window straddling a month boundary yields two month buckets, its
+ * the CURRENT window, or would be the 29 February of a year that has none.
+ * The two windows can tile into different bucket counts (a 30-day window straddling a month boundary yields two month buckets, its
  * neighbour one; March has a day 31 and April has none), and the ordinal rule
  * then has a last bucket with no counterpart. Moving it to a bucket the caller did not ask for would be a
  * plausible-looking wrong answer, and keeping its own key is no better: that
