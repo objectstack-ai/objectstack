@@ -450,8 +450,10 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // rows whose every number is 0.
     // [#44081] `object` 56 → 57: `owningCompany`, the lookups a new
     // record takes its company from (ADR-0117).
+    // [#45528] `field` 91 → 92: `nullLabel`, the word shown where a number's
+    // value is empty.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
-        agent: 28, app: 24, dashboard: 21, dataset: 17, field: 91, flow: 24,
+        agent: 28, app: 24, dashboard: 21, dataset: 17, field: 92, flow: 24,
         hook: 26, object: 57, page: 28, position: 14, report: 25, skill: 19, tool: 17,
     };
 

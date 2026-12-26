@@ -5289,6 +5289,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               status={statusOnAmountLine && showStatus ? statusChip('min-w-0 truncate text-xs') : undefined}
               amount={statusOnAmountLine && showAmount ? cardCell(amountCol, row) : undefined}
               amountLabel={typeof amountCol?.header === 'string' && amountCol.header !== '' ? amountCol.header : undefined}
+              amountIsWord={amountCol !== undefined && nullLabelOf(cardValueOf(amountCol, row), cardFieldDefs[amountCol.accessorKey]) !== undefined}
               amountSlot={amountCol !== undefined}
               emptyLabel={t('grid.empty')}
             />

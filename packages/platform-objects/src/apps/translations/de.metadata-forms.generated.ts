@@ -921,6 +921,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           plain: "Einfach"
         }
       },
+      nullLabel: {
+        label: "Text für leeren Wert",
+        helpText: "Wort, das anstelle eines Strichs angezeigt wird, wenn der Wert leer ist, z. B. Unbegrenzt. Nur Anzeige: In Filtern, Berichten und Exporten bleibt der Wert leer. Eine Formel, die nicht berechnet werden kann, ist ebenfalls leer und zeigt dieses Wort."
+      },
       currencyConfig: {
         label: "Währungskonfiguration",
         helpText: "In welcher Währung dieses Feld geführt wird – ein Währungsfeld oder eine Formel mit Rückgabetyp Currency. Nicht gesetzt: dynamischer Modus. Der Wert ist in jedem Modus eine bloße Zahl."

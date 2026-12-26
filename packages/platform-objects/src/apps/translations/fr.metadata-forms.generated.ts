@@ -921,6 +921,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           plain: "Simple"
         }
       },
+      nullLabel: {
+        label: "Texte de la valeur vide",
+        helpText: "Mot affiché à la place d'un tiret lorsque la valeur est vide, par ex. Illimité. Affichage uniquement : la valeur reste vide dans les filtres, les rapports et les exports. Une formule qui ne peut pas être calculée est vide aussi et affiche ce mot."
+      },
       currencyConfig: {
         label: "Configuration de la devise",
         helpText: "La devise de ce champ — un champ devise, ou une formule dont le type de retour est Currency. Non défini : mode dynamique. La valeur est un simple nombre dans tous les modes."

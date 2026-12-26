@@ -140,5 +140,7 @@ describe("a field's nullLabel reaches the list (objectstack#45528)", () => {
     const card = await screen.findByTestId('grid-mobile-card');
     await waitFor(() => expect(card).toHaveTextContent('Unlimited'));
     expect(card).not.toHaveTextContent('—');
+    // The amount slot names a figure by itself; a word there takes its label.
+    expect(screen.getByTestId('grid-card-amount')).toHaveTextContent(/^Credit Limit Unlimited$/);
   });
 });

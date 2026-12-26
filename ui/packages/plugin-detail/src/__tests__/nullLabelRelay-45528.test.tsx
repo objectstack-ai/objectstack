@@ -77,7 +77,8 @@ describe('the authored nullLabel reaches the detail cells (objectstack#45528)', 
     const { container } = render(
       <HeaderHighlight fields={fields} data={RECORD} objectSchema={{ fields: FIELDS }} />,
     );
-    expectDeclaredFaces(container);
+    // The strip leaves out a value-less chip; one that reads a word stays.
+    expect(words(container)).toEqual(['Unlimited']);
   });
 
   it('RecordDetailPanel: through the panel\'s own field build', async () => {
@@ -132,14 +133,15 @@ describe('a row that reads a word is not an empty row (objectstack#45528)', () =
   });
 
   it('DetailSection keeps it where its empty rows are hidden', () => {
-    const names = ['a', 'b', 'revenue', 'credit_limit'];
-    const fields = { ...FIELDS, a: { type: 'text', label: 'A' }, b: { type: 'text', label: 'B' } };
+    const names = ['a', 'b', 'c', 'revenue', 'credit_limit'];
+    const text = (label: string) => ({ type: 'text', label });
+    const fields = { ...FIELDS, a: text('A'), b: text('B'), c: text('C') };
     const { container } = render(
       <DetailSection section={sectionOf('S', names)} data={{ ...RECORD, a: 'x' }} objectSchema={{ fields }} />,
     );
-    expect(container).toHaveTextContent('Credit Limit');
-    expect(container).toHaveTextContent('Unlimited');
-    expect(container).not.toHaveTextContent('Revenue');
+    expect(container).toHaveTextContent('credit_limit');
+    expect(words(container)).toEqual(['Unlimited']);
+    expect(container).toHaveTextContent('Show 3 empty fields');
   });
 
   it('a value beside the word is never copied: the value is still empty', () => {

@@ -116,10 +116,15 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
   });
 
   // In read mode we hide value-less fields to keep the strip dense; WHILE
-  // EDITING we keep them so the user can fill an empty highlight in place.
+  // EDITING we keep them so the user can fill an empty highlight in place. A
+  // `null` the field's author gave a word ("Unlimited") says something, so its
+  // chip stays (objectstack#45528).
   const hasValue = (f: HighlightField) => {
     const val = data?.[f.name];
-    return val !== null && val !== undefined && val !== '';
+    return (
+      (val !== null && val !== undefined && val !== '') ||
+      nullLabelOf(val, objectSchema?.fields?.[f.name]) !== undefined
+    );
   };
   const visibleFields = editing ? drawnFields : drawnFields.filter(hasValue);
 

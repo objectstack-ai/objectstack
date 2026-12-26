@@ -921,6 +921,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           plain: "纯数字"
         }
       },
+      nullLabel: {
+        label: "空值显示文字",
+        helpText: "值为空时代替短横线显示的文字，例如：不限。仅影响显示：在筛选、报表和导出中，值仍为空。无法计算的公式也是空值，同样显示这段文字。"
+      },
       currencyConfig: {
         label: "货币配置",
         helpText: "此字段使用哪种货币——货币字段，或返回类型为“货币”的公式字段。未设置时为 dynamic 模式。任何模式下值都是一个纯数字。"
