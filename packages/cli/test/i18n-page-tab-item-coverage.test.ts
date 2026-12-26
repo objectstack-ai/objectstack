@@ -96,8 +96,10 @@ describe('coverage', () => {
     translations: [{ 'zh-CN': { pages: { sales_home_page: { components: { home_tabs: { items } } } } } }],
   });
 
+  // Held to `pages.`: the report also walks `metadataForms`, and a form row may
+  // itself be named `items` (the view form's inline data is, objectstack#45707).
   const itemIssues = (report: { issues: Array<{ key: string }> }) =>
-    report.issues.filter((i) => i.key.includes('.items.')).map((i) => i.key);
+    report.issues.filter((i) => i.key.startsWith('pages.') && i.key.includes('.items.')).map((i) => i.key);
 
   it('reports an untranslated tab label', () => {
     expect(itemIssues(computeI18nCoverage(config({})))).toEqual([

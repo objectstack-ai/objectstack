@@ -1461,6 +1461,8 @@ const pt = {
     exportColumnsNotServed: "O arquivo exportado não inclui estas colunas: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte ou remova essas colunas para não ver mais esta mensagem.",
     exportColumnsNothingToWrite: "Estas colunas não contêm nada que possa ser exportado: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte-as ou remova-as, mostre pelo menos outra coluna e exporte novamente.",
     exportNoFile: "Nenhum arquivo foi exportado. {{reasons}}",
+    exportFewerRecords: "O arquivo exportado contém {{held}} de {{total}} registros. Para exportar os demais, filtre a lista e exporte novamente.",
+    exportTooLarge: "Filtre a lista ou mostre menos colunas e exporte novamente. Nenhum arquivo foi criado, porque ficaria grande demais.",
     noObject: "Nenhum objeto indicado: defina {{property}} ou dataSource.object.",
   },
   designer: {
@@ -6325,6 +6327,7 @@ const pt = {
     waiting: 'O fluxo "{{flow}}" ainda não terminou. Ele está em espera e continuará quando a espera terminar.',
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
+    answerNotUsed: 'O fluxo continuou, mas o que você informou aqui não foi usado.',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',
     invalidScreenInput: 'Alguns valores desta etapa não foram aceitos. Verifique-os e tente novamente.',
     fieldNotAccepted: '{{field}}: este valor não é aceito',

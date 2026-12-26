@@ -185,9 +185,10 @@ describe('a change to ctx.result that cannot be carried back, at the REST doors'
     expect(await stored('hrw_task', 'by_action')).toMatchObject({ name: 'after' });
   });
 
-  it('an import reports the stored rows as failed, and stores none twice', async () => {
+  it('an import counts the stored rows as created, with a note, and stores none twice', async () => {
     const answer = await refused('POST', '/data/hrw_task/import', { format: 'json', rows: [{ name: 'i1', points: 1 }, { name: 'i2', points: 2 }] });
-    expect(answer).toMatchObject({ status: 200, body: { created: 0, errors: 2, results: [{ ok: false, action: 'failed' }, { ok: false, action: 'failed' }] } });
+    expect(answer).toMatchObject({ status: 200, body: { created: 2, errors: 0 } });
+    for (const row of answer.body.results) expect(row).toMatchObject({ ok: true, action: 'created', code: 'INTERNAL_ERROR', error: expect.stringMatching(/was saved, .*Do not save it again/) });
     const kept = ((await ql.getDriverForObject('hrw_task').find('hrw_task', {})) as Row[]).map((r) => r.name).filter((n) => /^i\d$/.test(n));
     expect(kept.sort()).toEqual(['i1', 'i2']);
   });

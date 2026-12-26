@@ -7,7 +7,8 @@
  *
  * Each server is `bootServer` (`rule-pass.testkit.ts`): its own engine, its own
  * connections and its own copy of the plugin's modules. The hooks that follow a
- * record's own write are left off, because they still store person rows (#45550).
+ * record's own write are off unless `recordHooks` asks for them, so that a test of
+ * a pass sees what the pass did.
  *
  * `.testkit.ts`, not `.test.ts`: it holds no assertions and is not collected as
  * a suite. Only tests import it, so it is never bundled into `dist`.
@@ -56,7 +57,10 @@ async function spaceIn(database: Database): Promise<{ config: Record<string, unk
     const dir = mkdtempSync(path.join(tmpdir(), 'unit-rule-pass-'));
     return {
       // No wait for a held file: both servers share this process, so the holder could not go on meanwhile.
-      config: { client: 'better-sqlite3', connection: { filename: path.join(dir, 'one.db'), options: { timeout: 0 } }, useNullAsDefault: true },
+      config: {
+        client: 'better-sqlite3', connection: { filename: path.join(dir, 'one.db') }, useNullAsDefault: true,
+        pool: { min: 1, max: 1, afterCreate: (db: any, done: (err: unknown, db: unknown) => void) => { db.pragma('busy_timeout = 0'); done(null, db); } },
+      },
       drop: async () => { rmSync(dir, { recursive: true, force: true }); },
     };
   }
@@ -95,6 +99,8 @@ export interface UnitDatabaseOptions {
   readonly patienceMs?: number;
   /** `false`: the servers store person rows, as every deployment does today. */
   readonly unitRows?: boolean;
+  /** `true`: the write of a record is followed by its rules, as in the product. */
+  readonly recordHooks?: boolean;
 }
 
 export async function bootUnitDatabase(database: Database, options: UnitDatabaseOptions = {}) {
@@ -106,10 +112,12 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     const server = await bootServer(config, modules, { declared: wanted.declared, organizations: wanted.organizations });
     server.ql.registerObject(SysSharingRulePass as never);
     await server.ql.syncObjectSchema(SysSharingRulePass.name);
-    server.ql.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
-    // Rebinding, which every rule write does, would bring them back.
-    (server.ql as any).registerHook = ((register) => (event: string, handler: unknown, opts: any) =>
-      (opts?.packageId === SHARING_RULE_HOOK_PACKAGE ? undefined : register(event, handler, opts)))(server.ql.registerHook.bind(server.ql) as any);
+    if (wanted.recordHooks !== true) {
+      server.ql.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
+      // Rebinding, which every rule write does, would bring them back.
+      (server.ql as any).registerHook = ((register) => (event: string, handler: unknown, opts: any) =>
+        (opts?.packageId === SHARING_RULE_HOOK_PACKAGE ? undefined : register(event, handler, opts)))(server.ql.registerHook.bind(server.ql) as any);
+    }
     server.rules.keepRulePasses(new RulePassProgress(server.ql as never));
     if (wanted.unitRows !== false) server.rules.storeUnitRows({ patienceMs: wanted.patienceMs ?? 10_000 });
 
@@ -165,6 +173,15 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     async rowsOf(rule = RULE) {
       const rows = await read('sys_record_share', { source: 'rule', source_id: rule });
       return rows.sort((a, b) => (String(a.record_id) < String(b.record_id) ? -1 : 1));
+    },
+    /** Give the first server the table of the audit trail, which a deployment may leave out. */
+    async keepAnAuditTrail(): Promise<void> {
+      const text = (name: string) => ({ name, type: 'text', label: name });
+      one.ql.registerObject({
+        name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
+        fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
+      } as never);
+      await one.ql.syncObjectSchema('sys_audit_log');
     },
     evaluate: (server: Server = one, rule = RULE) => server.rules.evaluateRule(rule, SYSTEM),
     /**

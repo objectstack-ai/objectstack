@@ -812,7 +812,8 @@ Two ways into an edit, one write path:
   nothing; a single select, a date, a record or a person opens its panel at
   once and saves on the pick; a check flips and saves on the click. A refused
   save keeps the editor open with the typed value and the server's reason
-  under the field. Offered where the record context can write the record the
+  under the field. An address opens in a layer up to 28rem wide, with the
+  parts its `requiredParts` lists marked. Offered where the record context can write the record the
   page shows; elsewhere the click enters the whole-record session below.
   A `markdown`, `html` or `richtext` value opens `LongContentEditorPanel`
   instead (objectstack#40011): a panel of its own size with Write | Preview

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Page, type Request, type Response } from '@playwright/test';
 import { readScreen } from './helpers/read-screen';
 import { findings, PLACES, type Finding, type ScreenText } from './helpers/screen-language';
 
@@ -21,7 +21,10 @@ import { findings, PLACES, type Finding, type ScreenText } from './helpers/scree
  * A page that does not open, or draws no Chinese at all, fails the walk. It is
  * never a page with no findings. It is opened a second time first, and the
  * output says so: about one load in 1,000 stayed blank when this was written, a
- * different page each time and right on the next load.
+ * different page each time and right on the next load. A page whose script did
+ * not load counts as not opened too (objectstack#45776): what the browser shows
+ * for it is an English error, which is no missing translation. The output names
+ * the script and the network error, also when the second opening is right.
  *
  * ## The debt
  *
@@ -155,16 +158,91 @@ class ApiRequests {
   }
 }
 
+/**
+ * What became of the scripts a page asked for, in words for the output: paths
+ * only, never a query. The Console's service worker fetches them for the page,
+ * which then sees a bare `net::ERR_FAILED`, or nothing while the worker waits.
+ * The browser's own network error, and the time it took, is on the worker's
+ * request, so both are read. A worker's request may be another tab's: it is
+ * printed with its owner and never fails this page by itself.
+ */
+class Scripts {
+  private readonly started = new Map<Request, number>();
+  private readonly lost: string[] = [];
+  /** The paths of the scripts the page asked for and did not get, by the last outcome of each. */
+  private readonly missing = new Set<string>();
+
+  constructor(
+    private readonly context: BrowserContext,
+    private readonly page: Page,
+  ) {
+    context.on('request', this.onRequest);
+    context.on('requestfinished', this.onFinished);
+    context.on('requestfailed', this.onFailed);
+    context.on('response', this.onResponse);
+  }
+
+  /** The context outlives the page, so its listeners are taken off again. */
+  stop(): void {
+    this.context.off('request', this.onRequest);
+    this.context.off('requestfinished', this.onFinished);
+    this.context.off('requestfailed', this.onFailed);
+    this.context.off('response', this.onResponse);
+  }
+
+  /** A script of the page never arrived, so a part of the page is missing. */
+  get failed(): boolean {
+    return this.missing.size > 0;
+  }
+
+  /** Each script that failed or is still without its end; empty when all arrived. */
+  report(): string {
+    const all = [...this.lost, ...[...this.started.keys()].map((r) => this.line(r, 'not finished'))];
+    const more = all.length > 5 ? `, and ${all.length - 5} more` : '';
+    return all.length > 0 ? `; scripts: ${all.slice(0, 5).join(', ')}${more}` : '';
+  }
+
+  private readonly onRequest = (r: Request) => {
+    if (!/\.m?js$/.test(new URL(r.url()).pathname)) return;
+    if (r.serviceWorker() || r.frame().page() === this.page) this.started.set(r, Date.now());
+  };
+  private readonly onFinished = (r: Request) => {
+    // Chrome often gives a preload up and asks again, so a later arrival counts.
+    if (this.started.delete(r) && !r.serviceWorker()) this.missing.delete(new URL(r.url()).pathname);
+  };
+  private readonly onFailed = (r: Request) => this.lose(r, r.failure()?.errorText ?? 'failed');
+  private readonly onResponse = (response: Response) => {
+    if (response.status() >= 400) this.lose(response.request(), `HTTP ${response.status()}`);
+  };
+
+  private lose(r: Request, why: string): void {
+    if (!this.started.has(r)) return;
+    this.lost.push(this.line(r, why));
+    this.started.delete(r);
+    if (!r.serviceWorker()) this.missing.add(new URL(r.url()).pathname);
+  }
+
+  private line(r: Request, what: string): string {
+    const by = r.serviceWorker() ? ' (service worker)' : '';
+    return `${new URL(r.url()).pathname} ${what} after ${Date.now() - (this.started.get(r) ?? 0)} ms${by}`;
+  }
+}
+
+/** What Chromium says, in English, where a page prints the error of a script that did not load. */
+const SCRIPT_ERROR = 'Failed to fetch dynamically imported module';
+
 /** Open the stops, a few at a time, each in a tab of its own, and read each. */
 async function walk(context: BrowserContext, stops: readonly Stop[], people: ReadonlySet<string>): Promise<{ found: DebtlessRow[]; broken: string[]; read: Set<string> }> {
   const found: DebtlessRow[] = [];
   const broken: string[] = [];
   const read = new Set<string>();
   const queue = [...stops];
+  const firstLine = (error: unknown) => (error as Error).message.split('\n')[0];
   const open = async (stop: Stop): Promise<ScreenText[]> => {
     const page = await context.newPage();
+    const requests = new ApiRequests(page);
+    const scripts = new Scripts(context, page);
     try {
-      const requests = new ApiRequests(page);
       await page.goto(stop.path, { waitUntil: 'commit' });
       requests.forget();
       await settle(page, requests);
@@ -173,13 +251,16 @@ async function walk(context: BrowserContext, stops: readonly Stop[], people: Rea
         await settle(page, requests);
       }
       const texts = await page.evaluate(readScreen, PLACES);
+      if (scripts.failed || texts.some((t) => t.text.includes(SCRIPT_ERROR))) throw new Error('a script of the page did not load');
       if (!texts.some((t) => !t.frame && /\p{Script=Han}/u.test(t.text))) throw new Error('the page draws no Chinese text at all');
       return texts;
+    } catch (error) {
+      throw new Error(`${firstLine(error)}${scripts.report()}`, { cause: error });
     } finally {
+      scripts.stop();
       await page.close();
     }
   };
-  const firstLine = (error: unknown) => (error as Error).message.split('\n')[0];
   const next = async () => {
     for (let stop = queue.shift(); stop; stop = queue.shift()) {
       const { page } = stop;
@@ -264,7 +345,7 @@ async function walkSignedOut(browser: Browser) {
 }
 
 test('the main screens in Chinese show no English text and no machine name', async ({ browser, context, request }) => {
-  test.setTimeout(5 * 60_000);
+  test.setTimeout(7 * 60_000);
 
   const account = await recordNamed(request, 'showcase_account', 'name', 'Northwind');
   const project = await recordNamed(request, 'showcase_project', 'name', 'Compliance Audit');

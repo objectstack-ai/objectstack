@@ -199,28 +199,23 @@ describe('[#43828] a related path elsewhere on the list view', () => {
     expect(findings[0]!.hint).toContain('search the related object instead');
   });
 
-  it('`sort`: warned, since the server answers 400 on every load', () => {
-    const finding = only({ sort: [{ field: 'title', order: 'asc' }, { field: 'account.industry', order: 'desc' }] });
-    expect(finding).toMatchObject({
-      rule: LIST_VIEW_FIELD_DOTTED,
-      severity: 'warning',
-      path: 'views[0].list.sort[1].field',
-    });
-    expect(finding.message).toContain('"account.industry"');
-    expect(finding.message).toContain('400 INVALID_SORT');
-    expect(finding.hint).toContain('Sort by a field of "crm_deal" itself');
-    // The sort rule says nothing about it, and keeps the head that resolves to nothing.
-    expect(validateSortableFields(stackOf({ sort: [{ field: 'account.industry', order: 'desc' }] }))).toEqual([]);
+  it('`sort`: refused by the sort rule, once (#43970)', () => {
+    const patch = { sort: [{ field: 'title', order: 'asc' }, { field: 'account.industry', order: 'desc' }] };
+    expect(judge(patch)).toEqual([]);
+    expect(validateSortableFields(stackOf(patch)).map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [LIST_VIEW_FIELD_DOTTED, 'error', 'views[0].list.sort[1]'],
+    ]);
     const unknown = { sort: [{ field: 'acount.industry', order: 'asc' }] };
     expect(judge(unknown)).toEqual([]);
     expect(validateSortableFields(stackOf(unknown)).map((f) => f.rule)).toEqual([SORT_FIELD_UNKNOWN]);
   });
 
-  it('a warning does not stop a save or a build', () => {
+  it('a dotted sort stops a build, and a dotted row colour does not', () => {
     const stack = stackOf({ sort: [{ field: 'account.industry', order: 'asc' }], rowColor: { field: 'account.industry', colors: {} } });
     const { errors, advisories } = splitBySeverity(runAuthoringRules('build', { normalized: stack }));
-    expect(errors.map((e) => e.rule)).not.toContain(LIST_VIEW_FIELD_DOTTED);
-    expect(advisories.filter((e) => e.rule === LIST_VIEW_FIELD_DOTTED)).toHaveLength(2);
+    const paths = (found: typeof errors) => found.filter((e) => e.rule === LIST_VIEW_FIELD_DOTTED).map((e) => e.path);
+    expect(paths(errors)).toEqual(['views[0].list.sort[0]']);
+    expect(paths(advisories)).toEqual(['views[0].list.rowColor.field']);
   });
 
   it('`rowColor`: warned, since every row still renders without its colour', () => {

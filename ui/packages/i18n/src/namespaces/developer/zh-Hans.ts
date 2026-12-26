@@ -83,6 +83,7 @@ const zh = {
         runFlow: '运行流程',
         failed: '失败',
         waitingForInput: '等待输入',
+        completedWithFailures: '已完成，有 {{failed}} 步失败',
         result: '结果',
         pausedAtScreen: '此运行已在界面 {{node}} 处暂停。',
         continueRun: '继续运行',

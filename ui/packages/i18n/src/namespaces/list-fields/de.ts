@@ -23,6 +23,7 @@ const de = {
       saved: 'Gespeichert. Das Feld {{fields}} ist jetzt für alle da.',
       savedOffRecordPage: 'Gespeichert. Das Feld {{fields}} ist jetzt für alle da. Die Datensatzseite hat ein eigenes Design: Fügen Sie das Feld dort gesondert hinzu.',
       takenSince: 'Das Objekt hat inzwischen ein Feld namens „{{name}}“. Es wurde nicht überschrieben.',
+      ownViewGone: 'Ihre Ansicht „{{view}}“ gibt es nicht mehr, daher wurde die Spalte nicht hinzugefügt.',
       name: 'Name',
       description: 'Beschreibung (optional)',
       descriptionPlaceholder: 'Was in dieses Feld gehört',

@@ -1456,6 +1456,8 @@ const zh = {
     exportColumnsNotServed: '导出的文件不含这些列：{{columns}}。关联的记录里已经没有这项内容，或者这类内容不能导出。隐藏或移除这些列后，不会再出现此提示。',
     exportColumnsNothingToWrite: '这些列没有可以导出的内容：{{columns}}。关联的记录里已经没有这项内容，或者这类内容不能导出。请隐藏或移除这些列，保留至少一个其他列，再重新导出。',
     exportNoFile: '没有导出文件。{{reasons}}',
+    exportFewerRecords: '导出的文件只有 {{total}} 条记录中的 {{held}} 条。要导出其余的记录，请筛选列表后再导出。',
+    exportTooLarge: '请筛选列表，或者减少显示的字段，然后再导出。这次没有生成文件，因为它会太大。',
     noObject: '未指定对象：请设置 {{property}} 或 dataSource.object。',
   },
   designer: {
@@ -6205,6 +6207,7 @@ const zh = {
     waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会继续。',
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
+    answerNotUsed: '流程已继续，但您在这里填写的内容没有被使用。',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',
     invalidScreenInput: '这一步有些值未被接受。请检查后重试。',
     fieldNotAccepted: '{{field}}：此值不被接受',

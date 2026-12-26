@@ -5113,17 +5113,21 @@ describe('RecordDetailView.closedLock-37773', () => {
     return `${described} ${button.getAttribute('title') ?? ''} ${button.parentElement?.getAttribute('title') ?? ''}`;
   }
 
-  async function mountPage(dataLock: Record<string, unknown>, requests: unknown[] = []) {
+  async function mountPage(
+    dataLock: Record<string, unknown>,
+    requests: unknown[] = [],
+    { objects = OBJECTS, values = {} }: { objects?: any[]; values?: Record<string, unknown> } = {},
+  ) {
     stubWire(dataLock, requests);
     const dataSource = {
       find: vi.fn(async () => ({ data: [] })),
-      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one' })),
+      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one', ...values })),
       create: vi.fn(async () => ({})),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
     } as any;
     const metadata = {
-      objects: OBJECTS, pages: [], loading: false, error: null,
+      objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
       getItem: async () => null, getItemsByType: () => [],
     } as any;
@@ -5134,7 +5138,7 @@ describe('RecordDetailView.closedLock-37773', () => {
           <MetadataCtx.Provider value={metadata}>
             <RecordDetailView
               dataSource={dataSource}
-              objects={OBJECTS}
+              objects={objects}
               onEdit={() => {}}
               objectNameOverride={OBJECT_NAME}
               recordIdOverride={RECORD_ID}
@@ -5218,6 +5222,35 @@ describe('RecordDetailView.closedLock-37773', () => {
     expect(headerEdit()).not.toBeDisabled();
     expect(screen.queryByTestId('record-closed-lock')).toBeNull();
     expect(await overflowItems()).toContain('Delete');
+  });
+
+  /**
+   * objectstack#45520 — 「已驳回」 / 「已退回修改」 name how the latest request
+   * ended, until the record itself ends another way. The rule's own cases are in
+   * `endedApprovalOutcome.test.ts`; these pin that the page asks it of the
+   * record and the object definition it holds.
+   */
+  it.each([
+    ['rejected, then cancelled', 'rejected', 'cancelled', null],
+    ['returned, then cancelled', 'returned', 'cancelled', null],
+    ['rejected and still open', 'rejected', 'draft', 'Rejected'],
+    ['closed because it was rejected', 'rejected', 'rejected', 'Rejected'],
+  ])('the approval tag of a record %s', async (_label, requestStatus, status, tag) => {
+    const objects = [{
+      ...OBJECTS[0],
+      fields: { ...OBJECTS[0]!.fields, status: { type: 'select', label: 'Status', options: ['draft', 'rejected', 'cancelled'] } },
+      closedStates: { status: ['rejected', 'cancelled'] },
+    }];
+    const closed = status !== 'draft';
+    await mountPage(
+      closed ? { locked: true, lockSource: 'record', lockReason: 'closed_state' } : { locked: false },
+      [{ ...PENDING, status: requestStatus, pending_approvers: [] }],
+      { objects, values: { status } },
+    );
+    // The scene: the page has the request, which its approvals tab lists.
+    await screen.findByRole('tab', { name: /approvals/i });
+    if (tag) await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(tag));
+    else expect(screen.queryByTestId('record-approval-tag')).toBeNull();
   });
 });
 

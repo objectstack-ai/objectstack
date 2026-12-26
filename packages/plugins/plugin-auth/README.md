@@ -22,7 +22,7 @@ Authentication & Identity Plugin for ObjectStack.
 
 ### Production Ready Features
 - ✅ **Email/Password Authentication** - Handled by better-auth
-- ✅ **OAuth Providers** - Configured via `providers` option
+- ✅ **OAuth Providers** - Configured via the `socialProviders` option
 - ✅ **Session Management** - Automatic session handling
 - ✅ **Password Reset** - Email-based password reset flow
 - ✅ **Email Verification** - Email verification workflow
@@ -71,13 +71,12 @@ await kernel.use(new AuthPlugin({
   secret: process.env.AUTH_SECRET,
   baseUrl: 'http://localhost:3000',
   // ObjectQL will be automatically injected by the kernel
-  providers: [
-    {
-      id: 'google',
+  socialProviders: {
+    google: {
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-    }
-  ]
+    },
+  },
 }));
 ```
 
@@ -104,7 +103,7 @@ The plugin accepts configuration via `AuthConfig` schema from `@objectstack/spec
 - `secret` - Encryption secret for session tokens
 - `baseUrl` - Base URL for auth routes
 - `databaseUrl` - Database connection string
-- `providers` - Array of OAuth provider configurations
+- `socialProviders` - OAuth providers, a record keyed by the provider id (`google`, `github`, …)
 - `plugins` - Enable additional auth features (organization, backend 2FA, passkeys, magic link)
 - `session` - Session configuration (expiry, update frequency)
 

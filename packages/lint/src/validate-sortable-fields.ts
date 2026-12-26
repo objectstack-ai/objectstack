@@ -39,7 +39,9 @@
  * 1. EXISTENCE (`sort-field-unknown`): a name that resolves to no field at all.
  *    Judged on the HEAD segment, which is the ingress gate's own rule
  *    (`!gate.known.has(f.split('.')[0])`) — so linter and gate agree about
- *    which names are "unknown" rather than disagreeing on dotted paths.
+ *    which names are "unknown" rather than disagreeing on dotted paths. A
+ *    dotted name whose head IS a field is the gate's second verdict, asked here
+ *    under `list-view-field-dotted` ({@link dottedSortFinding}, #43970).
  *
  * 2. VIRTUALITY (`sort-field-unsortable`): a `formula` entry names a real
  *    field, so check 1 passes it, but the value is computed on read with no
@@ -262,21 +264,21 @@
  * the SEARCH twin, and deliberately: `validate-searchable-fields` asks about
  * dotted entries because `resolveSearchFields` matches by exact string and
  * drops them like a typo, whereas a dotted SORT name is REFUSED by the ingress
- * gate as its own second verdict (`400 INVALID_SORT`, loudly, on every fetch).
- * The silent-degradation this finding reports therefore cannot happen on that
- * path, and answering there would give the SORT axis its own dotted verdict —
- * precisely what the paragraph below records this rule as declining to do.
- * `validate-page-field-bindings` takes the same posture, skipping a dotted ref
- * before either question (#8340).
+ * gate as its own second verdict (`400 INVALID_SORT`). The silent-degradation
+ * this finding reports therefore cannot happen on that path.
  *
- * A DOTTED name (`account.name`) is refused by the ingress gate as its own
- * second verdict, and this rule deliberately does not add a third finding for
- * it — it judges the head for existence and stops there, so a dotted path with
- * a known head passes here and is refused at request time. The dotted verdict
- * is a posture shared with the FILTER and PROJECTION axes (#4256 / #7532 /
- * #7589), so the rule that holds it for those two holds it here: on a list
- * view, `validate-list-view-field-refs.ts` warns about such a name (#43828),
- * under `list-view-field-dotted`.
+ * ── A DOTTED name (`account.name`) is refused (#43970) ───────────────────
+ *
+ * `error`, on a list view and on a stored page sort alike, whatever the head
+ * is: the gate refuses the path into a related record and the path into a
+ * stored value in the same place ({@link dottedSortFinding}). Measured on the
+ * showcase: a page grid shows the refusal in place of its records, and the
+ * Console leaves the entry out of a list view's request, so that list opens in
+ * another order while its toolbar still names the sort. Reported under
+ * `list-view-field-dotted`, the id `validate-list-view-field-refs.ts` gives the
+ * FILTER and PROJECTION axes' dotted refusals and gave this one while it was a
+ * warning on list views (#43828). It lives here because this file reads both
+ * spellings of `sort` and walks the page sorts.
  */
 
 import {
@@ -303,7 +305,7 @@ import {
   type ObjectGraph,
 } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
-import { LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, columnSummaryRefusal } from './validate-list-view-field-refs.js';
+import { LIST_VIEW_FIELD_DOTTED, LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, columnSummaryRefusal } from './validate-list-view-field-refs.js';
 import { PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED, blockObjectBinding, valuesAtSlot } from './validate-page-field-bindings.js';
 import type { UserTextParams } from './finding-user-text.js';
 import {
@@ -487,6 +489,11 @@ export function checkSortDeclaration(
     // (`!gate.known.has(f.split('.')[0])`); matching it keeps the two doors
     // from disagreeing about which names are unknown.
     const head = name.split('.')[0];
+    const dotted = dottedSortFinding(name, objectName, known, where, `${path}${key.at}`, subject);
+    if (dotted) {
+      findings.push(dotted);
+      continue;
+    }
     // ③ Registry-injected system column — real at runtime, absent from
     // authored `fields`. `created_at` is the platform's own most common list
     // ordering, and flagging it would be the false finding ADR-0072 D1 warns
@@ -502,10 +509,8 @@ export function checkSortDeclaration(
       // `target.fields`, so the virtuality check below is a no-op for it and
       // there is nothing to fall through to.
       //
-      // Undotted only — see the module note. A dotted SORT name is refused by
-      // the ingress gate as its own verdict, so the silent degradation this
-      // finding reports cannot happen on that path.
-      if (!name.includes('.') && anchors?.has(head)) {
+      // Undotted only: a dotted name was refused above.
+      if (anchors?.has(head)) {
         findings.push({
           severity: 'warning',
           rule: SORT_FIELD_UNPROVISIONED,
@@ -525,7 +530,6 @@ export function checkSortDeclaration(
     }
 
     if (!known.has(head)) {
-      const dotted = name.includes('.');
       findings.push({
         severity: 'error',
         rule: SORT_FIELD_UNKNOWN,
@@ -534,12 +538,11 @@ export function checkSortDeclaration(
         message:
           `${subject} orders by "${name}", which is not a field on object ` +
           `"${objectName}", so every load of this view answers 400 INVALID_SORT.` +
-          (dotted ? '' : suggestName(head, known)),
+          (name.includes('.') ? '' : suggestName(head, known)),
         // [#22161] One remedy line; the field roster is not echoed, since the
         // verdict's "Did you mean" names the near miss.
-        hint: dotted
-          ? `'sort' reaches only "${objectName}"'s own columns, never a related record's: denormalise ` +
-            `the value onto a stored field here and sort by that`
+        hint: name.includes('.')
+          ? dottedSortHint(objectName)
           : `Fix the name, or add "${name}" to ${objectName}.fields`,
       });
       continue;
@@ -558,6 +561,40 @@ export function checkSortDeclaration(
   }
 
   return findings;
+}
+
+/** What to write in place of a dotted sort name. */
+const dottedSortHint = (objectName: string): string =>
+  `'sort' reaches only "${objectName}"'s own columns, never a related record's: denormalise ` +
+  `the value onto a stored field here and sort by that`;
+
+/**
+ * [#43970] The finding for one sort key that is a DOTTED path from a field the
+ * object has, or `undefined` for any other name. It is the ingress gate's
+ * second verdict (`assertSortFieldsExist`: `unknown` > `dotted` >
+ * unmaterializable), which refuses the path whatever its head is. A head the
+ * object does not have is the unknown verdict, the caller's.
+ */
+function dottedSortFinding(
+  name: string,
+  objectName: string,
+  known: ReadonlySet<string>,
+  where: string,
+  path: string,
+  subject: string,
+): SortableFieldFinding | undefined {
+  const head = name.split('.')[0]!;
+  if (head === name || !(known.has(head) || SYSTEM_FIELDS.has(head))) return undefined;
+  return {
+    severity: 'error',
+    rule: LIST_VIEW_FIELD_DOTTED,
+    where,
+    path,
+    message:
+      `${subject} orders by "${name}", a dotted path, which the server refuses to sort ` +
+      `"${objectName}" by: 400 INVALID_SORT`,
+    hint: dottedSortHint(objectName),
+  };
 }
 
 /** One object's sortability projection: field name → its served verdict. */
@@ -729,8 +766,8 @@ function recordIdSortFindings(
  * against the spec in the test). Each block resolves its query as
  * `dataSource.<key> ?? properties.<key>`, so the node-level binding's `object`
  * wins over this position. A page `list-view` node's bag is a list view, so its
- * binding is the list view's own `data.object`. Rows written into the page have
- * no object to judge by: {@link blockSortObject}.
+ * binding is the list view's own `data.object`. `blockObjectBinding` reads this
+ * table and answers which object a block's fields and sort are judged against.
  */
 export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
   'list-view': 'data.object',
@@ -743,30 +780,6 @@ export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
   'object-timeline': 'objectName',
   'object-tree': 'objectName',
 };
-
-/**
- * The object a block's own `sort` is judged against. `blockObjectBinding`
- * answers which records the block reads, as it does for the block's other field
- * slots: `undefined` for inline rows, whose keys are not an object's fields, and
- * `data.object` ahead of the object prop on the blocks that read it first.
- *
- * [#45391] Where that answer is not the object {@link PAGE_BLOCK_SORT_OBJECT_PROP}
- * names, the sort is not judged. It used to be judged against the named object,
- * whose fields the block does not read. A sort of the object `data.object` names
- * is still not judged here, except on an `object-tree`.
- */
-function blockSortObject(type: string, props: AnyRec, dataSource: AnyRec | undefined): string | undefined {
-  if (type === 'object-tree') return blockObjectBinding(type, props, dataSource)?.object;
-  // These three read an object under `data` before `staticData`, which is then unread.
-  const readsData = (type === 'object-grid' || type === 'object-gantt' || type === 'object-map')
-    && isRec(props.data) && props.data.provider === 'object';
-  const read = blockObjectBinding(type, readsData ? { ...props, staticData: undefined } : props, dataSource)?.object;
-  const named = strName(dataSource?.object) ?? strName(valueAt(props, PAGE_BLOCK_SORT_OBJECT_PROP[type]!));
-  // A timeline's inline rows are `items`, or a `data` prop; it declares no
-  // `staticData`, and one written there leaves it reading the object.
-  if (type === 'object-timeline' && props.data === undefined && !Array.isArray(props.items)) return named;
-  return read === named ? named : undefined;
-}
 
 /**
  * [#30023] Judge one STORED PAGE sort. A page sort reaches the same list door a
@@ -792,9 +805,10 @@ function blockSortObject(type: string, props: AnyRec, dataSource: AnyRec | undef
  *   3. SORTABILITY (`sort-field-unsortable`, `error`) — the projection's
  *      `sortable: false`, a `formula` or an author-declared one.
  *
- * Two skips, the `page-field-unknown` family's own: a DOTTED name, which the
- * door refuses as its own verdict and this family does not judge, and an
- * object this stack does not define or that declares no field map.
+ * A DOTTED name is asked the door's first two verdicts (#43970): a head the
+ * object does not have is question 1, and any other is refused as a path
+ * ({@link dottedSortFinding}). Skipped: an object this stack does not define or
+ * that declares no field map.
  */
 function checkPageSortDeclaration(
   declared: unknown,
@@ -817,7 +831,14 @@ function checkPageSortDeclaration(
   for (const key of readSortKeys(declared)) {
     const name = key.field;
     const at = `${path}${key.at}`;
-    if (name.includes('.')) continue;
+    const dotted = name.includes('.');
+    if (dotted) {
+      const refused = target && dottedSortFinding(name, objectName, target.names, where, at, subject);
+      if (refused) {
+        findings.push(refused);
+        continue;
+      }
+    }
     if (SYSTEM_FIELDS.has(name)) {
       if (anchors?.has(name)) {
         findings.push({
@@ -847,7 +868,9 @@ function checkPageSortDeclaration(
           'so every load answers 400 INVALID_SORT.',
         // The `page-field-unknown` family's one remedy line: the nearest
         // declared field, never the field list.
-        hint: `Fix the field name, or add "${name}" to ${objectName}.${suggestName(name, target.names)}`,
+        hint: dotted
+          ? dottedSortHint(objectName)
+          : `Fix the field name, or add "${name}" to ${objectName}.${suggestName(name, target.names)}`,
       });
       continue;
     }
@@ -921,7 +944,10 @@ function validatePageSorts(
       if (PAGE_BLOCK_SORT_OBJECT_PROP[type]) {
         check(
           props.sort,
-          blockSortObject(type, props, dataSource),
+          // [#44717, #45391] The records the block reads, as for its other field
+          // slots: `data.object` first on the blocks that read it first, and none
+          // for inline rows, whose keys are not an object's fields.
+          blockObjectBinding(type, props, dataSource)?.object,
           where,
           `${path}.properties.sort`,
           `${type} sort`,

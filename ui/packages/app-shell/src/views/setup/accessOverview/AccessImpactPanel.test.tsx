@@ -171,6 +171,30 @@ describe('[#41802] S23: who really loses what', () => {
     expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
   });
 
+  it('what reaches a person\'s own records only is said apart from the other verbs', async () => {
+    const people = [
+      person({
+        userId: 'u1',
+        name: '王磊',
+        gained: { ...empty, objects: ['crm_account', 'crm_lead'].map((object) => ({ object, cells: ['allowDeleteOwn', 'allowEdit', 'allowRead', 'allowRestoreOwnDeleted'] })) },
+      }),
+      person({ userId: 'u2', name: '陈静', lost: { ...empty, objects: [{ object: 'crm_lead', cells: ['allowDeleteOwn'] }] } }),
+    ];
+    await draw(answer({ people }));
+    expect(lines()).toEqual([
+      '王磊 —— 将能查看、编辑客户、线索；删除自己负责的客户、线索（连同明细）；恢复自己删除的客户、线索。',
+      '陈静 —— 将不能删除自己负责的线索（连同明细）。',
+    ]);
+    cleanup();
+    held.locale = 'en-US';
+    const english: Record<string, string> = { crm_account: 'Account', crm_lead: 'Lead' };
+    await draw(answer({ people }), { labels: { object: (n) => english[n] ?? n } });
+    expect(lines()).toEqual([
+      '王磊 — will be able to view, edit Account, Lead; delete Account, Lead records they own (line items included); restore Account, Lead records they deleted.',
+      '陈静 — will no longer be able to delete Lead records they own (line items included).',
+    ]);
+  });
+
   it('S24, both directions: a field one person loses, one keeps through the other set, and one gains over the set that hides it', async () => {
     await draw(
       answer({

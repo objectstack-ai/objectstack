@@ -12,7 +12,8 @@ import React from 'react';
  * The host draws the page's title and description above the page
  * (objectstack#36111): the console's page route puts the page in its page
  * header (name left, the shell's button group right), as a dashboard's name
- * sits in the header and not in the dashboard.
+ * sits in the header and not in the dashboard. So does the dialog, sheet or
+ * drawer an action opens a page in, when it has a title (objectstack#45856).
  *
  * It is a host switch, never metadata: no page key says it. While a host sets
  * it, the page renderer draws neither its implicit title nor the page

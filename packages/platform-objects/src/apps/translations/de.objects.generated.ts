@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Zur Gruppierung und für Berichte. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Ein neuer Datensatz gehört zu einer Einheit der Art „Unternehmen“, in der Regel zur nächsten oberhalb seines Eigentümers; eine oberste Einheit, unter der es Unternehmen gibt, wird nie verwendet. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die anderen Arten dienen der Gruppierung und den Berichten. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",
@@ -3890,6 +3890,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Aktualisiert am"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.name }} jetzt erneut ausführen? Die letzte Ausführung, vom {{ record.last_run_at | datetime }}, hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Keine Jobausführungen",
           message: "Bisher ist kein Hintergrundjob gelaufen."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
       }
     }
   },

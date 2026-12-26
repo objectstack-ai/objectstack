@@ -117,6 +117,7 @@ import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
 import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
+import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
@@ -5496,7 +5497,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#35593 — the approval's short status tag in the header: 「待你
   // 审批」 for the approver, 「审批中」 for everyone else while the request is
   // pending (or the record lock says one is), 「已退回修改」 / 「已驳回」 for the
-  // latest request that ended there. It opens the approval's detail: today the
+  // latest request that ended there, unless the record has ended another way
+  // since (objectstack#45520). It opens the approval's detail: today the
   // approvals panel on this page (the 审批 tab takes it over).
   // objectstack#35890 (item 6) — for everyone but the approver, 「审批中 ·
   // 当前步骤」 names the step the request waits at, when it has one.
@@ -5504,6 +5506,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const approvalStep = approvals.pendingRequest
     ? stepDisplayText(approvals.pendingRequest.step_label, approvals.pendingRequest.current_step) ?? ''
     : '';
+  const endedOutcome = endedApprovalOutcome(
+    approvals.latestRequest?.status,
+    loadedRecord,
+    (objectDef as { closedStates?: unknown } | undefined)?.closedStates,
+  );
   // objectstack#39801 — a request whose step named no one and went to the
   // administrators says so here, to the submitter and to the administrators.
   const approvalTagText = adminRescueTagText(t, approvals.pendingRequest, approvalStep) ?? (approvals.pendingRequest
@@ -5514,14 +5521,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         : t('detail.approvalPending', { defaultValue: 'In approval' })
     : lockedForReader
       ? t('detail.approvalPending', { defaultValue: 'In approval' })
-      : approvals.latestRequest?.status === 'returned'
+      : endedOutcome === 'returned'
         ? t('approvalsInbox.statusReturned', { defaultValue: 'Returned for revision' })
-        : approvals.latestRequest?.status === 'rejected'
+        : endedOutcome === 'rejected'
           ? t('approvalsInbox.statusRejected', { defaultValue: 'Rejected' })
           : '');
   const approvalTagTone = approvals.pendingRequest && isActingApprover(approvals.pendingRequest)
     ? 'border-primary/30 bg-primary/10 text-primary'
-    : approvals.latestRequest?.status === 'rejected' && !approvals.pendingRequest && !lockedForReader
+    : endedOutcome === 'rejected' && !approvals.pendingRequest && !lockedForReader
       ? 'border-destructive/30 bg-destructive/10 text-destructive'
       : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300';
   // Open the record's approvals: the panel where the page draws it, else its

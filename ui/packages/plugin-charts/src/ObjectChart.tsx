@@ -1205,8 +1205,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // `resolveGroupByLabels` stashes the raw enum/id under `__raw_${groupByField}`,
   // and the drill filter compares against that value, never against the label.
   //
-  // A dataset's rows state it in `drillRawRows` instead, read through
-  // `datasetBucketRows`: the same ids the dataset chart below is built with.
+  // A dataset chart is not read here: `drillDatasetMark` finds its click among
+  // the rows it was drawn from, with the stored values of `drillRawRows`.
   //
   // The label alone names a group only while no other group reads the same: two
   // people can share a name (objectstack#43750). Those rows carry their group's
@@ -1237,11 +1237,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       ? finalData.map((row) => (isNoValue(row) ? { ...row, [groupByField]: noValueLabel, [rawKey]: null } : row))
       : finalData;
     const labelled = named.filter((row) => row?.[groupByField] != null);
-    const keyRows = datasetDrillRows
-      ? new Map(datasetBucketRows({ rows: finalData, drillRawRows: datasetDrillRows }).rows.map((key, i) => [finalData[i], key]))
-      : undefined;
-    const rawOf = (row: Record<string, unknown>) =>
-      rawKey in row ? row[rawKey] : (keyRows?.get(row) ?? row)[groupByField];
+    const rawOf = (row: Record<string, unknown>) => (rawKey in row ? row[rawKey] : row[groupByField]);
     const idsByLabel = new Map<string, Set<string>>();
     for (const row of labelled) {
       const label = String(row[groupByField]);
@@ -1256,7 +1252,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       ? named.map((row) => (isShared(row) ? { ...row, [CHART_BUCKET_ID_KEY]: chartBucketId(rawOf(row)) } : row))
       : named;
     return { rows, rawByLabel, rawByBucketId };
-  }, [finalData, groupByField, datasetDrillRows, drawsObjectGroups, noValueLabel]);
+  }, [finalData, groupByField, drawsObjectGroups, noValueLabel]);
 
   const compareToConfig: CompareToConfig | undefined = schema.compareTo;
   // The result column this aggregate projects its value under, and the column
@@ -1761,9 +1757,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
         // A click beside every mark names no group. A list of every record would
         // read as some group's.
         if (labelCategory === undefined && ev.categoryId === undefined) return;
-        // A chart with one grouping resolves its click only for the filter it
-        // derives; an authored `drillDown.filter` reads the event below.
-        if (splitByDimension || (datasetChart && !drillDown?.filter)) {
+        // Every click on a dataset chart is found among the rows it was drawn
+        // from, so an authored `drillDown.filter` reads the stored values too.
+        if (datasetChart) {
           drillDatasetMark(
             ev,
             {
@@ -1803,8 +1799,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
         };
         // The empty text is a stored value of its own here, another group than
         // the records without a value.
-        const categoryCondition = datasetChart ? undefined
-          : drillGroup?.granularity ? dateGroupCondition(rawCategory, drillGroup)
+        const categoryCondition = drillGroup?.granularity ? dateGroupCondition(rawCategory, drillGroup)
           : rawCategory === '' ? { $eq: '' } : undefined;
         setResolvedDrillFilter(categoryCondition
           && computeDrillFilter(drillDown, event, { groupByField: drillField, categoryCondition }));
