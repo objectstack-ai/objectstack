@@ -5507,8 +5507,9 @@ export { PERMISSION_SET_GRANT_COLUMNS } from './widgets/permissionSetHolders.js'
 export { FORM_OBJECT_KEY, withFormObject } from './widgets/permissionSetHolders.js';
 // A record form stamps any lookup whose `lookupFilters` read `{ $record }`: one record is being edited here,
 // with the object each hop points at. Only a field carrying a stamp `withRecordBeingEdited` issued resolves a
-// `{ $record }`; the key written as data is no stamp.
-export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited } from './widgets/lookupRecordReference.js';
+// `{ $record }`; the key written as data is no stamp. A host that edits lines under a header adds that header, as
+// the user has it, to the stamp of each line lookup (`withLineHeader`).
+export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited, withLineHeader, headerFieldsRead, type LineHeader } from './widgets/lookupRecordReference.js';
 // New widgets according to @objectstack/spec
 export * from './widgets/ColorField.js';
 export * from './widgets/SliderField.js';
