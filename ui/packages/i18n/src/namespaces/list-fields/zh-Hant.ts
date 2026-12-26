@@ -41,7 +41,7 @@ const zhHant = {
       systemNameTaken: '這個系統名稱已被別的欄位使用。',
       moreTypes: '要關聯其他記錄，或者用別的型別？',
       openSettings: '到物件設定裡新建',
-      ownView: '你開啟的是自己的檢視：欄位對所有人生效，列加到你的視圖裡。',
+      ownView: '你開啟的是自己的檢視：欄位對所有人生效，列只加到這個檢視。',
       checking: '正在檢查這個檢視能否修改…',
       objectNotWritable: '這個物件所在的包不能修改，不能在這裡新建欄位。',
       objectPendingDraft: '這個物件在應用工作室裡有還沒釋出的修改。請先在那裡釋出或放棄，再回來新建欄位。',

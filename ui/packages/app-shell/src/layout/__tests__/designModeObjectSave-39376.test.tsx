@@ -74,7 +74,7 @@ const TEXTS = {
 };
 
 /** A store of the object's published document; the layered read answers it, a publish promotes the draft. */
-function store(opts: { writable?: boolean; pending?: boolean } = {}) {
+function store(opts: { writable?: boolean; pending?: boolean; effective?: Record<string, unknown> } = {}) {
   const { _packageId: _p, actions: _a, ...doc } = ACCOUNT;
   let published: Record<string, unknown> = structuredClone(doc);
   let extension: Record<string, unknown> | null = null;
@@ -90,7 +90,7 @@ function store(opts: { writable?: boolean; pending?: boolean } = {}) {
       },
       layered: async () => {
         calls.push('layered');
-        return { code: structuredClone(published), ...(opts.pending ? { draft: { name: 'account' } } : {}) };
+        return { code: structuredClone(published), effective: opts.effective, ...(opts.pending ? { draft: { name: 'account' } } : {}) };
       },
       save: async (type, _name, body) => {
         calls.push(`save ${type}`);
@@ -361,6 +361,12 @@ describe('objectstack#45521 — the fields created on the object\'s list', () =>
   it.each([true, false])('a name taken since is refused, nothing written over it (own package: %s)', async (writable) => {
     const s = store({ writable });
     await expect(saveObjectChange(change({ phone: added.grade }), texts, s.doors)).rejects.toThrow('taken phone');
+    expect(s.calls.some((call) => call.startsWith('save'))).toBe(false);
+  });
+
+  it('a name another package\'s field took since is refused as well: the served object has it, the stored one does not', async () => {
+    const s = store({ effective: { name: 'account', fields: { grade: { type: 'number' } } } });
+    await expect(saveObjectChange(change(), texts, s.doors)).rejects.toThrow('taken grade');
     expect(s.calls.some((call) => call.startsWith('save'))).toBe(false);
   });
 

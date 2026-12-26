@@ -433,10 +433,13 @@ export function useDesignModeController({
   const results = on ? held.results : null;
   const studioReturn = active ? held.studioReturn : null;
   const dirty = changes.size > 0;
-  const notes = React.useMemo(
-    () => [...changes.values()].flatMap((change) => (change.note ? [change.note] : [])),
-    [changes],
-  );
+  const notes = React.useMemo(() => {
+    const said = [...changes.values()].flatMap((change) => (change.note ? [change.note] : []));
+    // A change that says nothing of itself is still lost on a reload.
+    return said.length > 0 && said.length < changes.size
+      ? [...said, t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })]
+      : said;
+  }, [changes, t]);
 
   const heldRef = React.useRef(held);
   React.useLayoutEffect(() => {

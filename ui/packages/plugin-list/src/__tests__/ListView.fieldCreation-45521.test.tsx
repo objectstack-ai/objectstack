@@ -1,0 +1,155 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#45521 — `ListView`'s `fieldCreation`, over the table it draws:
+ * the "+" after the last column and the mark on a header are there only when
+ * the host asks, the "+" opens "Add column" in one press whether or not the
+ * view settings are open, and a click elsewhere keeps the focus it took.
+ */
+import * as React from 'react';
+import { flushSync } from 'react-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@object-ui/components';
+import { ComponentRegistry } from '@object-ui/core';
+import { SchemaRenderer, SchemaRendererProvider } from '@object-ui/react';
+import type { ListViewSchema } from '@object-ui/types';
+import { ListView, type ListFieldCreation, type ListViewProps } from '../ListView';
+import { useListPhonePanels } from '../phone/PhoneListPanels';
+
+const RECORDS = [{ id: '1', name: 'Acme', stage: 'won' }];
+const SCHEMA = { type: 'list-view', objectName: 'account', viewType: 'grid', fields: ['name', 'stage'] } as ListViewSchema;
+const TABLE = {
+  type: 'data-table',
+  columns: [{ header: 'Name', accessorKey: 'name' }, { header: 'Stage', accessorKey: 'stage' }],
+  data: RECORDS,
+};
+
+let previousGrid: ReturnType<typeof ComponentRegistry.get>;
+
+function creation(more: Partial<ListFieldCreation> = {}): ListFieldCreation {
+  return {
+    label: 'New field',
+    note: 'For everyone',
+    onStart: () => true,
+    renderForm: () => <p>form</p>,
+    atTableEnd: true,
+    ...more,
+  };
+}
+
+function OpenSettings() {
+  const panels = useListPhonePanels();
+  return <button type="button" data-testid="open-settings" onClick={panels?.openViewSettings}>settings</button>;
+}
+
+async function mount(fieldCreation?: ListFieldCreation, props: Partial<ListViewProps> = {}) {
+  const dataSource = {
+    find: vi.fn().mockResolvedValue({ data: RECORDS, total: 1 }),
+    getObjectSchema: vi.fn().mockResolvedValue({
+      name: 'account',
+      fields: { name: { type: 'text', label: 'Name' }, stage: { type: 'text', label: 'Stage' } },
+    }),
+  };
+  render(
+    <SchemaRendererProvider dataSource={dataSource as never}>
+      <input data-testid="elsewhere" />
+      <ListView schema={SCHEMA} dataSource={dataSource as never} fieldCreation={fieldCreation} {...props} />
+    </SchemaRendererProvider>,
+  );
+  await screen.findByRole('table');
+}
+
+beforeEach(() => {
+  previousGrid = ComponentRegistry.get('object-grid');
+  ComponentRegistry.register('object-grid', () => <SchemaRenderer schema={TABLE as never} />);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  if (previousGrid) ComponentRegistry.register('object-grid', previousGrid as never);
+});
+
+describe('objectstack#45521 — creating a field on a list', () => {
+  it('draws nothing in the table for a list whose host does not ask', async () => {
+    await mount();
+    expect(screen.queryByTestId('grid-add-column')).toBeNull();
+  });
+
+  it('marks a column without the "+" while the host keeps it off the table', async () => {
+    await mount(creation({ atTableEnd: false, columnMarks: { stage: <b data-testid="mark">Not saved</b> } }));
+    expect(screen.getByRole('columnheader', { name: /Stage/ })).toContainElement(screen.getByTestId('mark'));
+    expect(screen.queryByTestId('grid-add-column')).toBeNull();
+  });
+
+  it('the "+" opens "Add column", and a click in a field elsewhere closes it and keeps the focus', async () => {
+    const user = userEvent.setup();
+    await mount(creation());
+    await user.click(screen.getByTestId('grid-add-column'));
+    expect(await screen.findByRole('button', { name: 'New field For everyone' })).toBeInTheDocument();
+    await user.click(screen.getByTestId('elsewhere'));
+    await waitFor(() => expect(screen.queryByTestId('view-settings-content')).toBeNull());
+    await user.keyboard('abc');
+    expect(screen.getByTestId('elsewhere')).toHaveValue('abc');
+  });
+
+  it('Escape gives the focus back to the "+"', async () => {
+    const user = userEvent.setup();
+    await mount(creation());
+    await user.click(screen.getByTestId('grid-add-column'));
+    await screen.findByTestId('options-new-field');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId('grid-add-column')).toHaveFocus());
+    expect(screen.queryByTestId('view-settings-content')).toBeNull();
+  });
+
+  it('with the view settings open, one press of the "+" turns them to "Add column"', async () => {
+    const user = userEvent.setup();
+    await mount(creation());
+    await user.click(screen.getByTestId('toolbar-display-trigger'));
+    expect(await screen.findByTestId('options-menu')).toBeInTheDocument();
+    // As in a browser, React has drawn what the press set before the document hears of it.
+    const draw = () => flushSync(() => {});
+    document.body.addEventListener('click', draw);
+    await user.click(screen.getByTestId('grid-add-column'));
+    document.body.removeEventListener('click', draw);
+    expect(await screen.findByTestId('options-new-field')).toBeInTheDocument();
+    expect(screen.queryByTestId('options-menu')).toBeNull();
+    // The trigger then opens them on their first level again.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('view-settings-content')).toBeNull());
+    await user.click(screen.getByTestId('toolbar-display-trigger'));
+    expect(await screen.findByTestId('options-menu')).toBeInTheDocument();
+  });
+});
+
+describe('objectstack#45521 — on a phone', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 639.98px)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })));
+  });
+
+  it('there is neither the "+" nor the row in "Add column"', async () => {
+    const user = userEvent.setup();
+    await mount(creation(), { toolbarTrailing: () => <OpenSettings /> });
+    expect(screen.queryByTestId('grid-add-column')).toBeNull();
+    await user.click(screen.getByTestId('open-settings'));
+    await user.click(await screen.findByText('Add column'));
+    expect(await screen.findByTestId('options-page-fields')).toBeInTheDocument();
+    expect(screen.queryByTestId('options-new-field')).toBeNull();
+  });
+});

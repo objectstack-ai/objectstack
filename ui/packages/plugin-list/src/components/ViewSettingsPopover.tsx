@@ -1336,6 +1336,11 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
   );
 }
 
+/** Whether `target` is in a table's own 「+」 (`GridFieldAuthoring`). */
+function isAddColumnButton(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[data-grid-add-column]') !== null;
+}
+
 export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
   const { t, changedCount = 0, addColumnFrom, onAddColumnFromClose } = props;
   const [openedHere, setOpenedHere] = React.useState(false);
@@ -1353,6 +1358,8 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
   const anchor = React.useRef<HTMLElement | null>(null);
   if (addColumnFrom) anchor.current = addColumnFrom;
   else if (openedHere) anchor.current = null;
+  // Closed by a click or a focus elsewhere: the focus stays there.
+  const leftOutside = React.useRef(false);
   // 「视图设置」, beside the view's name (objectstack#35878).
   const triggerLabel = t('list.viewSettings', { defaultValue: 'View settings' });
 
@@ -1397,18 +1404,25 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
         // The panel opens on itself, not in the view name's field: a key
         // pressed after opening must not start renaming the view.
         onOpenAutoFocus={(event) => {
+          leftOutside.current = false;
           event.preventDefault();
           (event.currentTarget as HTMLElement | null)?.focus?.();
+        }}
+        onInteractOutside={(event) => {
+          // The table's 「+」 turns the open panel to its columns; it does not close it.
+          if (onAddColumnFromClose && isAddColumnButton(event.detail.originalEvent.target)) event.preventDefault();
+          else leftOutside.current = true;
         }}
         onCloseAutoFocus={(event) => {
           // Opened from the table's 「+」: the focus goes back to it.
           const from = anchor.current;
-          if (!from?.isConnected) return;
+          if (!from?.isConnected || leftOutside.current) return;
           event.preventDefault();
           from.focus();
         }}
       >
-        <ViewSettingsContent {...props} closeMenu={closeMenu} startOnFields={!!addColumnFrom} />
+        {/* Keyed by where it was opened from: 「+」 pressed while it is open starts it over on its columns. */}
+        <ViewSettingsContent key={anchor.current ? 'add-column' : 'settings'} {...props} closeMenu={closeMenu} startOnFields={!!addColumnFrom} />
       </PopoverContent>
     </Popover>
   );

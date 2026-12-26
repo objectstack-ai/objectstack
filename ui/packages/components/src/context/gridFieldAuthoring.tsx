@@ -21,11 +21,14 @@
 import React from 'react';
 
 export interface GridFieldAuthoring {
+  /** Invoked when the user clicks the trailing "+" add-column header affordance. */
+  onAddColumn?: () => void;
   /**
-   * Invoked when the user clicks the trailing "+" add-column header affordance,
-   * with the button itself: what a host opens from it can be placed against it.
+   * The same, for a host that places what it opens against the "+": it is
+   * handed the button. Set, it is asked in place of `onAddColumn`
+   * (objectstack#45521).
    */
-  onAddColumn?: (button: HTMLElement) => void;
+  onAddColumnFrom?: (button: HTMLElement) => void;
   /** Optional tooltip/aria-label for the add-column button (defaults to "Add field"). */
   addColumnLabel?: string;
   /**

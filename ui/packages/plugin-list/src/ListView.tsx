@@ -8056,13 +8056,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   );
   // A design host around the list (Studio) keeps its own authoring.
   const hostAuthoring = useGridFieldAuthoring();
-  const createsFieldAtEnd = !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
+  const createsFieldAtEnd = !belowSm && !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
   const fieldCreationMarks = fieldCreation?.columnMarks;
   const addColumnLabel = t('list.optionsMenu.addColumn', { defaultValue: 'Add column' });
   const gridAuthoring = React.useMemo(
     () => hostAuthoring ?? (createsFieldAtEnd || fieldCreationMarks
       ? {
-          ...(createsFieldAtEnd ? { onAddColumn: setAddColumnFrom, addColumnLabel } : {}),
+          ...(createsFieldAtEnd ? { onAddColumnFrom: setAddColumnFrom, addColumnLabel } : {}),
           columnMarks: fieldCreationMarks,
           // An image, so the header keeps its opaque ground over the rows scrolling under it.
           markedColumnClassName: 'bg-linear-to-b from-primary/10 to-primary/10',
@@ -8528,7 +8528,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onFieldsOpen={() => setRelatedFieldsAskedOf(schema.objectName)}
       fieldCreation={belowSm ? undefined : fieldCreation}
       addColumnFrom={addColumnFrom}
-      onAddColumnFromClose={() => setAddColumnFrom(null)}
+      onAddColumnFromClose={createsFieldAtEnd ? () => setAddColumnFrom(null) : undefined}
       changedCount={displayChangedCount}
       // objectstack#35551 — the view's name and its rename head the
       // menu; the field order is the grid's column order, the state

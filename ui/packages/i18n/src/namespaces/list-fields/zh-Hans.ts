@@ -45,7 +45,7 @@ const zh = {
       systemNameTaken: '这个系统名称已被别的字段使用。',
       moreTypes: '要关联其他记录，或者用别的类型？',
       openSettings: '到对象设置里新建',
-      ownView: '你打开的是自己的视图：字段对所有人生效，列加到你的视图里。',
+      ownView: '你打开的是自己的视图：字段对所有人生效，列只加到这个视图。',
       checking: '正在检查这个视图能否修改…',
       objectNotWritable: '这个对象所在的包不能修改，不能在这里新建字段。',
       objectPendingDraft: '这个对象在应用工作室里有还没发布的修改。请先在那里发布或放弃，再回来新建字段。',

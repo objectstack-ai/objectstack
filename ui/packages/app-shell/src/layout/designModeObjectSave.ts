@@ -293,7 +293,8 @@ export async function saveObjectChange(
     if (body.fields !== undefined) body = { ...body, fields: withoutGroupMarks(body.fields, keys) };
   }
   if (newFields) {
-    refuseTaken(authored.fields);
+    // Another package's fields are on the served object alone.
+    refuseTaken(authored.fields, (layers?.effective as { fields?: unknown } | null | undefined)?.fields);
     body = withKey(body, 'fields', withNewFields(body.fields, newFields.added));
   }
   if (highlights) body = withKey(body, 'highlightFields', highlights.highlightFields ? [...highlights.highlightFields] : undefined);

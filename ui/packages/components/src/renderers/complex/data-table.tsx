@@ -1775,7 +1775,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // a trailing "+ add field" column header. `null` for every runtime table, so
   // existing tables render unchanged.
   const fieldAuthoring = useGridFieldAuthoring();
-  const addColumnEnabled = !!fieldAuthoring?.onAddColumn;
+  const addColumnEnabled = !!(fieldAuthoring?.onAddColumn || fieldAuthoring?.onAddColumnFrom);
   const editColumnEnabled = !!fieldAuthoring?.onEditColumn;
   // A host that takes the header click (Studio selects the field) asks for a
   // visible caret onto the column menu, so sort and hide stay one click away.
@@ -5244,10 +5244,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 <TableHead className="w-10 bg-background px-1 text-center">
                   <button
                     type="button"
-                    onClick={(event) => fieldAuthoring!.onAddColumn!(event.currentTarget)}
+                    onClick={(event) => {
+                      if (fieldAuthoring!.onAddColumnFrom) fieldAuthoring!.onAddColumnFrom(event.currentTarget);
+                      else fieldAuthoring!.onAddColumn!();
+                    }}
                     title={fieldAuthoring!.addColumnLabel ?? 'Add field'}
                     aria-label={fieldAuthoring!.addColumnLabel ?? 'Add field'}
                     data-testid="grid-add-column"
+                    data-grid-add-column=""
                     className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
                     <Plus className="h-4 w-4" />
