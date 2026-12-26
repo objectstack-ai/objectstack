@@ -144,7 +144,7 @@ const PINNED_FIELD_LIST = 'sticky start-4 w-[calc(100cqw-2rem)]';
  */
 const FIELD_LIST_SCROLLER = 'group/fields @max-4xl:overflow-x-auto @max-4xl:scroll-ps-32';
 const PINNED_FIELD_NAME =
-  'sticky start-0 z-[1] group-data-[scrolled-x=true]/fields:bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/fields:after:block';
+  'sticky start-0 z-[1] @max-4xl:pe-2 group-data-[scrolled-x=true]/fields:bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/fields:after:block';
 const PINNED_FIELD_NAME_HOVER =
   'group-data-[scrolled-x=true]/fields:group-hover/row:bg-gradient-to-r group-hover/row:from-muted/50 group-hover/row:to-muted/50';
 
