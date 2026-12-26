@@ -10,6 +10,8 @@
  */
 
 import { describe, expect, expectTypeOf, it } from 'vitest';
+// The write's module reaches this through a dynamic import: load it while collecting, not inside a timed case.
+import '@objectstack/lint';
 import {
     judgePermissionSetAdjustment, writePermissionSetAdjustment,
     type PermissionSetAdjustmentJudgeHost, type PermissionSetAdjustmentWriteHost, type PermissionSetAdjustmentWriteRequest,
