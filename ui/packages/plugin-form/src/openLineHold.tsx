@@ -13,7 +13,7 @@
  * stored document, whatever asked: while that form holds changes nobody applied,
  * nothing is written and no other line opens, the form stays as it is, and the
  * action bar says what to do. An open form nobody changed holds nothing. And the
- * form stays with its line when lines are removed or moved ({@link lineNowAt}).
+ * form stays with its line when lines are removed or moved ({@link openLineAt}).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFormChromeTranslation } from './formChrome';
@@ -34,24 +34,45 @@ export interface OpenLineHold {
 type Line = Record<string, unknown>;
 
 /**
- * Where the line at `index` of `before` stands in `after`, the lines as the
- * grid's own change left them; `-1` when it is gone. The grid hands the lines it
- * did not touch back as they were, unless the change renumbers `sortField`:
- * then every line is a copy, equal in all but that field.
+ * The opening (`opening`) of the full form that is open on a line. The line
+ * carries it, so its form finds it again after any change of the lines, also
+ * among lines alike in every cell (objectstack#45941). A symbol key, as the
+ * untouched mark of a new line is: the grid's own copies of the line keep it,
+ * and it reaches no payload.
  */
-export function lineNowAt(before: readonly Line[], after: readonly Line[], index: number, sortField: string | undefined): number {
-  const line = before[index];
-  const at = after.indexOf(line);
-  if (at >= 0 || !line) return at;
-  if (sortField && !after.some((row) => before.includes(row))) {
-    const isCopy = (row: Line) => Object.keys({ ...line, ...row }).every((name) => name === sortField || Object.is(line[name], row[name]));
-    const copies = after.flatMap((row, i) => (isCopy(row) ? [i] : []));
-    // Lines with the same cells keep their order.
-    const nth = before.slice(0, index).filter(isCopy).length;
-    if (copies.length > 0) return copies[Math.min(nth, copies.length - 1)];
-  }
-  // Its own cell was edited: no line came or went.
-  return after.length === before.length ? index : -1;
+const OPEN_LINE: unique symbol = Symbol('@object-ui/plugin-form.openLine');
+const openingOf = (line: Line): number | undefined => (line as { [OPEN_LINE]?: number })[OPEN_LINE];
+
+/**
+ * Marks `line` as the one opening `opening` is on. In place: a save under way
+ * gives a created line its id by the identity of its row.
+ */
+export function markOpenLine(line: Line, opening: number): void {
+  Object.assign(line, { [OPEN_LINE]: opening });
+}
+
+/**
+ * `lines` as the grid's own change left them, with each mark on one line. A
+ * duplicate takes over its original's mark and is put below it, so of two lines
+ * with one mark the first keeps it.
+ */
+export function withOwnMarks<T extends Line>(lines: T[]): T[] {
+  const seen = new Set<number>();
+  return lines.map((line) => {
+    const opening = openingOf(line);
+    if (opening === undefined) return line;
+    if (!seen.has(opening)) {
+      seen.add(opening);
+      return line;
+    }
+    const { [OPEN_LINE]: _copied, ...rest } = line as T & { [OPEN_LINE]?: number };
+    return rest as unknown as T;
+  });
+}
+
+/** Where the line `opening` is on stands in `lines`; `-1` when it is gone. */
+export function openLineAt(lines: readonly Line[], opening: number): number {
+  return lines.findIndex((line) => openingOf(line) === opening);
 }
 
 /**
