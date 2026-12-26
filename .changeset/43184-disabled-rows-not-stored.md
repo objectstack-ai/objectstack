@@ -15,7 +15,7 @@ Now, while an enabled package holds the name (it ships the item, or stores a pub
 
 **Now accepted, FROM `409 RESOURCE_CONFLICT`:**
 
-- a save, a draft save, a publish, a discard or a delete that means the enabled package's row or draft, or one stored under no package;
+- a save, a draft save, a publish, a discard or a delete that means the enabled package's row or draft, or one stored under no package (a publish of such a draft could also answer `404 NO_DRAFT`);
 - a delete beside a row stored under no package: it removes the enabled package's row, which the read serves.
 
 With two or more enabled packages the request is still refused, and the message names the enabled ones only.
@@ -23,6 +23,8 @@ With two or more enabled packages the request is still refused, and the message 
 **BREAKING**, no switch restores the old behaviour. For a request that names no package:
 
 - **A publish or a discard where only the disabled package, or its `.custom` package, has a draft.** FROM `409`, or publishing or removing that draft or one stored under no package that no read showed, TO `404 NO_DRAFT` for the publish and "no pending draft" for the discard.
+- **A save or a discard that two enabled holders answer for.** Beside a disabled package's row, a save of a `dashboard` or a `skill` that an enabled package and its own `.custom` package both store, and a save of an `action` that two enabled packages hold, FROM changing one of the two rows, TO `409 RESOURCE_CONFLICT` naming the two, as with nothing disabled. The same for a discard of a draft stored under no package there: FROM removing it, TO `409`.
+- **A save of an item an enabled package ships in code and only the disabled package stores a row of.** FROM storing a row for the enabled package, TO storing one under no package, the environment's own customization, as with nothing disabled. A publish of a draft follows the same address.
 - **A discard where the enabled package and no package both have a draft.** FROM removing the one stored under no package, or `409`, TO removing the enabled package's, the one the draft read shows.
 - **A save of an `action` whose body names an object only disabled packages use the name on**, while an enabled package uses the name on another object. FROM changing the row stored under no package there, which the list leaves out, TO `409 RESOURCE_CONFLICT`. A draft of no package on such an object is no longer read, published or discarded either.
 - **A draft read whose version was `null`**, because the draft save was refused, gives the draft's version where that save is now accepted.
