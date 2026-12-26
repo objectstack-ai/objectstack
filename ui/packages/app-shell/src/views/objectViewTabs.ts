@@ -428,13 +428,16 @@ export function buildViewTabs({
         }
     }
 
-    const keptBuiltIn = savedViews.some((sv) => sv?.object && viewRowId(sv) === builtInListName(String(sv.object)));
+    const keptBuiltIn = savedViews.find((sv) => sv?.object && viewRowId(sv) === builtInListName(String(sv.object)));
     if (viewList.length === 0 && !keptBuiltIn) viewList.push(fallbackTab());
 
     // Merge user-defined views (overlay rows) after metadata-defined views.
     // Dedup by id so a saved view that shadows a metadata view wins.
     const metaIds = new Set(viewList.map(v => v.id));
-    for (const sv of savedViews) {
+    // The generated list, once kept, stays where it was: first, so it is still
+    // what everyone opens on.
+    const rows = viewList.length === 0 && keptBuiltIn ? [keptBuiltIn, ...savedViews.filter((sv) => sv !== keptBuiltIn)] : savedViews;
+    for (const sv of rows) {
         const id = viewRowId(sv);
         if (!id) continue;
         // Drop undefined fields so a partial overlay (e.g. baseline row

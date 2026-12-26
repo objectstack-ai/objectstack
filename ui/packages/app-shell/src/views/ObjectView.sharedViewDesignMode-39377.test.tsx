@@ -242,8 +242,10 @@ function mount(viewId: string, { designMode, served = SHARED, packageId }: {
       <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`]}>
         <Shell>
           <Link to={`/apps/demo/${OTHER}/view/all`}>elsewhere</Link>
+          <Link to="/apps/demo/record">record</Link>
           <Link to={`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`}>back</Link>
           <Routes>
+            <Route path="/apps/demo/record" element={null} />
             <Route
               path="/apps/:appName/:objectName/view/:viewId"
               element={
@@ -726,6 +728,14 @@ describe('objectstack#45521 — a field created from 「Add column」 is staged 
     fireEvent.click(screen.getByTestId('new-field-add'));
     await waitFor(() => expect(barSave()).toBeEnabled());
   }
+  /** To a record's page, which takes the list off the screen, and back. */
+  async function leaveAndReturn() {
+    fireEvent.click(screen.getByText('record'));
+    await waitFor(() => expect(screen.queryByTestId('list-stand-in')).toBeNull());
+    listProps.current = null;
+    fireEvent.click(screen.getByText('back'));
+    await screen.findByTestId('list-stand-in');
+  }
   const written = () => meta.client.save.mock.calls.map(([type, name]: any[]) => `${type} ${name}`);
 
   it('on a shared view: the column is drawn at once and marked, nothing is written until 「Save」, then the object goes first', async () => {
@@ -778,9 +788,7 @@ describe('objectstack#45521 — a field created from 「Add column」 is staged 
   it('on their own view, left and opened again before 「Save」: the list on screen keeps the column', async () => {
     const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });
     await createStage();
-    fireEvent.click(screen.getByText('elsewhere'));
-    await waitFor(() => expect(listProps.current?.schema.objectName).toBe(OTHER));
-    fireEvent.click(screen.getByText('back'));
+    await leaveAndReturn();
     await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount', 'stage']));
     fireEvent.click(barSave());
     await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
@@ -788,6 +796,20 @@ describe('objectstack#45521 — a field created from 「Add column」 is staged 
     await waitFor(() => expect(screen.queryByTestId('design-mode-save')).toBeNull());
     expect(listProps.current?.schema.columns).toEqual(['name', 'amount', 'stage']);
   });
+
+  it.each([['a shared view', SHARED_NAME, SHARED], ['the generated list', 'all', null]])(
+    'on %s, left and opened again before 「Save」: the list on screen reads the views again',
+    async (_what, viewId, served) => {
+      const { dataSource } = mount(viewId, { designMode: true, packageId: CUSTOM_PACKAGE, served });
+      await createStage();
+      await leaveAndReturn();
+      await waitFor(() => expect(listProps.current?.schema.columns).toContain('stage'));
+      const reads = dataSource.listViews.mock.calls.length;
+      fireEvent.click(barSave());
+      await waitFor(() => expect(written()).toHaveLength(2));
+      await waitFor(() => expect(dataSource.listViews.mock.calls.length).toBeGreaterThan(reads));
+    },
+  );
 
   it('on their own view, deleted meanwhile: the column is reported not saved', async () => {
     const { dataSource } = mount(PERSONAL.id, { designMode: true, packageId: CUSTOM_PACKAGE });

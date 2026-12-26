@@ -1108,7 +1108,6 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         objectDef,
         // Beside its object, whichever app the list is open in.
         persist: { metadataClient, dataSource, objectName: objectDef.name, app: { ...sharingApp, packageId: studioPackageId(objectDef) ?? sharingApp.packageId } },
-        refresh: () => setRefreshKey((k) => k + 1),
         t,
     });
     const openShared = sharedViewKey && !activeIsPersonal ? sharedViewStaging : builtInListKey ? builtInListStaging : null;

@@ -173,5 +173,7 @@ describe('objectstack#45521 — the generated list once it is kept as a shared v
     expect(tabs([])).toEqual(['all']);
     expect(tabs([{ name: 'account.all', object: 'account' }])).toEqual(['account.all']);
     expect(tabs([{ name: 'account.mine', object: 'account' }])).toEqual(['all', 'account.mine']);
+    // Kept, it stays first: what everyone opens on does not move.
+    expect(tabs([{ name: 'account.active', object: 'account' }, { name: 'account.all', object: 'account' }])).toEqual(['account.all', 'account.active']);
   });
 });

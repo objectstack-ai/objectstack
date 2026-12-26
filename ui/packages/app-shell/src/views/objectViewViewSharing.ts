@@ -31,7 +31,7 @@ import { saveAndPublishRuntimeMetadata, unwrapDraftBody, viewEnvelope } from './
 import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
 import { designModeItemKey, useDesignMode, useDesignModeActive, useDesignModeChange, useDesignModeRefusal } from '../layout/designMode.js';
 import { objectChangeKey } from '../layout/designModeObjectChange.js';
-import { reportViewNotSaved } from './objectViewViewCrud.js';
+import { announceStagedViewSaved, reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { publishedPinAt } from './inPlacePublishPin.js';
@@ -349,13 +349,11 @@ export function useSharedViewStaging({
  * it draws and the change, which takes the generated list's place for
  * everyone. A view of that name made meanwhile is refused, never written over.
  */
-export function useBuiltInListStaging({ itemKey, objectDef, persist, refresh, t }: {
+export function useBuiltInListStaging({ itemKey, objectDef, persist, t }: {
     /** The key it is staged under; `null` when the open list is stored, or this reader may not keep it. */
     itemKey: string | null;
     objectDef: Record<string, any>;
     persist: Omit<RuntimePersistCtx, 'metadataClient'> & { metadataClient: RuntimePersistCtx['metadataClient'] | null | undefined };
-    /** Read the saved views again. */
-    refresh: () => void;
     t: TFn;
 }): SharedViewStaging {
     const { language } = useObjectTranslation();
@@ -373,7 +371,7 @@ export function useBuiltInListStaging({ itemKey, objectDef, persist, refresh, t 
             if (isRuntimeCreateTaken(err)) throw Object.assign(new Error(await runtimeCreateTakenText(err, metadataClient, language)), { cause: err });
             throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
         }
-        refresh();
+        announceStagedViewSaved();
     };
     return {
         selected,
