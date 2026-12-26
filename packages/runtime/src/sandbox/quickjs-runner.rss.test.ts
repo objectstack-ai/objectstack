@@ -2,9 +2,11 @@
 
 /**
  * RSS soak (ADR-0102 D2). Each invocation instantiates a FRESH sync WASM module
- * (`newQuickJSWASMModule()`) for per-invocation memory isolation. Unlike the old
- * asyncify path, the sync `QuickJSWASMModule` has no `dispose()` — its WebAssembly
- * instance + linear memory are reclaimed by GC when the reference is dropped.
+ * (`newQuickJSWASMModule()`). Unlike the old asyncify path, the sync
+ * `QuickJSWASMModule` has no `dispose()` — its WebAssembly instance is reclaimed
+ * by GC when the reference is dropped, and so is a linear memory the runner does
+ * not keep for a later run (`sandbox-memory.ts`). The second case holds the kept
+ * ones to what their runs touched.
  *
  * This guards the one behavioural delta of dropping asyncify: many back-to-back
  * invocations must NOT ratchet RSS. A true leak (module memory never reclaimed)
@@ -44,5 +46,25 @@ describe('QuickJSScriptRunner — RSS stays bounded across many invocations (ADR
     // would add ≳1GB over 300 runs. A generous 400MB bound distinguishes a leak
     // from GC slack / heap noise without being flaky.
     expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 300 runs`).toBeLessThan(400);
+  }, 60000);
+
+  it('keeps memories without holding all their pages: ten busy runners, four memories each', async () => {
+    const runners = Array.from({ length: 10 }, () => new QuickJSScriptRunner({ hookTimeoutMs: 10_000 }));
+    const opts: ScriptRunOptions = { origin: { kind: 'hook', name: 'rss' } };
+    const round = async () => {
+      for (const r of runners) {
+        await Promise.all(Array.from({ length: 4 }, () =>
+          r.runScript({ language: 'js', source: 'return 1;', capabilities: [] }, { input: { n: 1 } }, opts)));
+      }
+    };
+    const baseRss = process.memoryUsage().rss;
+    await round();
+    await round();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const growthMb = (process.memoryUsage().rss - baseRss) / 1024 / 1024;
+
+    // Forty memories of 16 MB, written in full, are 640 MB. What the runs touch
+    // of them, with the garbage of eighty runs, stays far below half of that.
+    expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB with 40 kept memories`).toBeLessThan(300);
   }, 60000);
 });

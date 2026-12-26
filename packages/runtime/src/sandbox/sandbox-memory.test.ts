@@ -130,6 +130,20 @@ describe('the memory of a sandboxed run', () => {
     expect(built[1].memory).not.toBe(built[0].memory);
   });
 
+  it('is dropped when the engine exports something that cannot be cut off', async () => {
+    const wasm = (globalThis as unknown as { WebAssembly: { Instance: new (...a: unknown[]) => { exports: object } } }).WebAssembly;
+    const Real = wasm.Instance;
+    wasm.Instance = function (...a: unknown[]) { return { exports: { ...new Real(...a).exports, table: {} } }; } as never;
+    const r = runner();
+    try {
+      await run(r, 'return 1;');
+      await run(r, 'return 1;');
+    } finally {
+      wasm.Instance = Real;
+    }
+    expect(built[1].memory).not.toBe(built[0].memory);
+  });
+
   it('is out of reach of the run that ended: a late host answer changes no byte of the next run', async () => {
     const r = runner({ hookTimeoutMs: 50, wallCeilingMs: 60 });
     let answerLate!: (n: number) => void;

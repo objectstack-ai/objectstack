@@ -47,6 +47,19 @@ const MAX_IDLE = 4;
 /** An idle runner gives its memories up after this long. */
 const IDLE_MS = 10_000;
 
+const ZEROES = new Uint8Array(PAGE_BYTES);
+/**
+ * Make every byte zero, and write only to the pages that are not. A run touches a
+ * small part of its memory; writing the rest would make the system hold all 16 MB
+ * of every kept memory.
+ */
+function zero(buffer: ArrayBuffer): void {
+  for (let at = 0; at < buffer.byteLength; at += PAGE_BYTES) {
+    const page = Buffer.from(buffer, at, PAGE_BYTES);
+    if (!page.equals(ZEROES)) page.fill(0);
+  }
+}
+
 /** One run's hold on a memory. */
 export interface EngineLease {
   /** The engine variant to build this run's module from. */
@@ -115,7 +128,7 @@ export class SandboxMemoryPool {
     if (memory.buffer.byteLength !== INITIAL_PAGES * PAGE_BYTES || this.idle.length >= MAX_IDLE) return;
     // Growing by nothing detaches the buffer the ended engine's views look at.
     memory.grow(0);
-    new Uint8Array(memory.buffer).fill(0);
+    zero(memory.buffer);
     this.idle.push(memory);
     this.trimLater();
   }
