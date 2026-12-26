@@ -38,6 +38,8 @@ const ticket = {
     assignee: { name: 'assignee', label: 'Assignee', type: 'lookup' as const, reference: 'sys_user' },
     reviewer: { name: 'reviewer', label: 'Reviewer', type: 'user' as const },
     watchers: { name: 'watchers', label: 'Watchers', type: 'lookup' as const, reference: 'sys_user', multiple: true },
+    approver: { name: 'approver', label: 'Approver', type: 'lookup' as const, reference: 'sys_user', readonlyWhen: "record.title == 'Closed'" },
+    part_of: { name: 'part_of', label: 'Part Of', type: 'tree' as const },
   },
 };
 
@@ -253,5 +255,60 @@ describe('[#30205] a new assignment to a banned user is refused', () => {
     } finally {
       logger.warn = warn;
     }
+  });
+
+  // [#44006] The preview of a by-id update answers for its references as the
+  // update does. It judged them on an insert only, so an import's dry run
+  // passed a row the import then refused.
+  describe('[#44006] the update preview gives the update\'s verdict', () => {
+    const sys = { context: { isSystem: true } } as any;
+    const STORED = { id: 't1', title: 'Open', assignee: 'u_alice', reviewer: 'u_carol', watchers: ['u_bob'] };
+    const preview = (data: unknown) => engine.validate('ban_ticket', data as any, { mode: 'update', context: ALICE } as any);
+    const findings = (fields: any[]) => fields.map(({ field, code, value, message }) => ({ field, code, value, message }));
+
+    it.each<[string, Record<string, unknown>, Array<[string, string]>]>([
+      ['a banned user', { assignee: 'u_bob' }, [['assignee', 'reference_user_banned']]],
+      ['a banned user in a `user` field, stored in another field', { reviewer: 'u_bob' }, [['reviewer', 'reference_user_banned']]],
+      ['a user that does not exist', { assignee: 'u_nobody' }, [['assignee', 'reference_not_found']]],
+      ['a banned member beside a stored banned member', { watchers: ['u_bob', 'u_carol'] }, [['watchers', 'reference_user_banned']]],
+      ['two fields', { assignee: 'u_bob', watchers: ['u_nobody'] }, [['assignee', 'reference_user_banned'], ['watchers', 'reference_not_found']]],
+      ['a tree loop beside a banned user: the loop answers', { assignee: 'u_bob', part_of: 't1' }, [['part_of', 'invalid_value']]],
+      ['the values the row holds', { title: 'x', assignee: 'u_alice', reviewer: 'u_carol', watchers: ['u_bob'] }, []],
+      ['an active user, and one whose ban has expired', { assignee: 'u_dave', reviewer: 'u_alice' }, []],
+      ['an emptied field', { assignee: null }, []],
+      ['a banned user in a field a lock does not hold', { approver: 'u_bob' }, [['approver', 'reference_user_banned']]],
+      ['a banned user in a field a lock keeps', { title: 'Closed', approver: 'u_bob' }, []],
+    ])('%s', async (_what, patch, expected) => {
+      await engine.insert('ban_ticket', { ...STORED }, sys);
+      const [row] = (await preview({ ...patch, id: 't1' })).results!;
+      expect(row!.errors.map((e) => [e.field, e.code])).toEqual(expected);
+      expect(row!.valid).toBe(expected.length === 0);
+      expect(stores.get('ban_ticket')!.get('t1')).toMatchObject(STORED);
+
+      const write = engine.update('ban_ticket', { ...patch }, { where: { id: 't1' }, context: ALICE } as any);
+      if (expected.length === 0) await write;
+      else expect(findings(row!.errors)).toEqual(findings((await refusalOf(() => write)).fields));
+    });
+
+    it('reads no user for a value the row holds, for a row it has no stored record of, or behind a refused write gate', async () => {
+      await engine.insert('ban_ticket', { ...STORED }, sys);
+      userReads = [];
+      expect((await preview({ id: 't1', assignee: 'u_alice', reviewer: 'u_carol', watchers: ['u_bob'] })).valid).toBe(true);
+      expect((await preview({ assignee: 'u_bob' })).valid).toBe(true);
+      expect((await preview({ id: 'no_such_ticket', assignee: 'u_bob' })).valid).toBe(true);
+      engine.registerWriteGateProbe(async () => false);
+      expect((await preview({ id: 't1', assignee: 'u_bob' })).valid).toBe(true);
+      expect(userReads).toEqual([]);
+    });
+
+    it('reads the users of several rows together, and answers each row on its own', async () => {
+      const ids = Array.from({ length: 20 }, (_, i) => `t_${i}`);
+      for (const id of ids) await engine.insert('ban_ticket', { id, title: id }, sys);
+      userReads = [];
+      const all = await preview(ids.map((id, i) => ({ id, assignee: i % 2 ? 'u_alice' : 'u_bob' })));
+      expect(all.results!.map((r) => r.errors.map((e) => e.code)))
+        .toEqual(ids.map((_, i) => (i % 2 ? [] : ['reference_user_banned'])));
+      expect(userReads.map((r) => r.elevated)).toEqual([false, true]);
+    });
   });
 });

@@ -43,13 +43,13 @@
  */
 
 import { withOperationTimezone } from './context-timezone.js';
-import { RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
+import { RAW_FILE_VALUES_CONTEXT_KEY, referenceTargetOf } from '@objectstack/spec/data';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ValidateDataIssue, ValidateDataResponse } from '@objectstack/spec/api';
 import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, authoredEntriesOf, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
-import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
+import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripReadonlyWhenFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import { formulaValuesFor, hookMatchesObject } from './engine-top-level.js';
@@ -61,7 +61,8 @@ import { isHomeAmountRefusal } from './home-amount-projection.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import { judgeNamedOwningCompany } from './owning-company-stamp.js';
 import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
-import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { masterDetailHeadersCallerReads, referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
 import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import {
@@ -153,6 +154,46 @@ function appMayFillBlanks(
   if (context?.skipAutomations) return false;
   return (host.hooks.get(mode === 'insert' ? 'beforeInsert' : 'beforeUpdate') ?? [])
     .some((entry) => entry.meta && hookMatchesObject(entry, object));
+}
+
+/**
+ * [#44006] The part of an update row whose references the write would judge:
+ * `row` without
+ *
+ *  - what `stored` holds already. The write forgives such a value (#29062);
+ *    taken out here, it is not read for either. `stored` holds only what this
+ *    caller's read door serves as stored, the image that forgiveness compares.
+ *  - a field its `readonlyWhen` lock keeps. The write drops that value before
+ *    it checks references. Named limit: a lock that cannot be judged here (it
+ *    reads a `parent` header this preview did not load, or it faults) leaves
+ *    its field unjudged, so the preview may accept what the write refuses.
+ *    It never refuses for that reason a row the write accepts.
+ */
+function addedReferences(
+  schema: { fields?: Record<string, any> } | undefined,
+  row: Record<string, unknown>,
+  stored: Record<string, unknown>,
+  parent: Record<string, unknown> | undefined,
+  timezone: string | undefined,
+): Record<string, unknown> {
+  const fields = schema?.fields ?? {};
+  let added = { ...row };
+  const references = Object.keys(added).filter((name) => fields[name] && referenceTargetOf(fields[name]));
+  if (references.some((name) => fields[name].readonlyWhen)) {
+    try {
+      added = { ...stripReadonlyWhenFields(schema, added, stored, undefined, parent, { timezone }) };
+    } catch {
+      for (const name of references) if (fields[name].readonlyWhen) delete added[name];
+    }
+  }
+  for (const name of references) {
+    if (!(name in added)) continue;
+    const value = added[name];
+    const members = Array.isArray(value) ? value : [value];
+    const left = referencesBesideStoredMembers({ [name]: members }, stored, name)[name] as unknown[];
+    if (left.length < members.length) added[name] = left;
+  }
+  return added;
 }
 
 /** The body of `ObjectQL#validate`; the method's docblock there is its contract. */
@@ -610,6 +651,28 @@ export async function validate(
     ? treeParentGuard(schemaForValidation as any, (o, q) => this.find(o, q), options?.context, messages)
     : undefined;
 
+  // [#44006] What each update row adds to the references of its stored row, for
+  // the write's reference check below. A row with no stored row here is not
+  // judged: the write answers "not found" for its id, or matches rows by a
+  // predicate this preview does not run. The records several rows name are read
+  // together, as a multi-row insert reads them (`reference-check-batch.ts`).
+  const updateReferences = mode === 'update' && mayWrite
+    ? rows.map((row, i) => (storedRows[i] && !wallRefusalOf(i)
+        ? addedReferences(schemaForValidation as any, row, storedRows[i]!, previewParents?.parents[i] ?? undefined, options?.context?.timezone)
+        : undefined))
+    : [];
+  const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages) =>
+    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers);
+  const updateReferenceAnswers = updateReferences.length > 1
+    ? await BatchReferenceAnswers.read({
+        resolveObjectName: (target) => this.resolveObjectName(target),
+        getObject: (name) => this._registry.getObject(name),
+        callerReads: (o, ids, context) => masterDetailHeadersCallerReads.call(this, o, ids, context, 'throw'),
+        find: (o, q) => this.find(o, q),
+        elevated: (context) => ObjectQLStatics.referenceCheckContext(context),
+      }, options?.context, rows.length, checkUpdateReferences)
+    : undefined;
+
   // [#26684] Judged one row after another, as the write's validation loop
   // judges them: a row's admission (the reference check below) is awaited
   // before the next row reads what the earlier rows added.
@@ -804,6 +867,8 @@ export async function validate(
           );
         }
         if (treeRow) await treeParents?.judge(row, [treeRow]);
+        // [#44006] …and the by-id update's own check, after the tree's as there.
+        if (updateReferences[i]) await checkUpdateReferences(i, updateReferenceAnswers, messages);
       };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
       if (referencesFirst) await checkReferences();
