@@ -686,7 +686,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     : Math.min(rawColumns, Math.max(1, layoutFieldCount));
 
   const renderField = (field: DetailViewField) => {
-    const value: any = recordFieldValue(data, field);
+    const value = data?.[field.name] ?? field.value;
     
     // If custom renderer provided
     if (field.render) {
@@ -799,7 +799,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
       // objectstack#45528 — a `null` the field's author gave a word reads that
       // word, before "Set <label>" and before the dash. The row's click still
       // opens the editor where the field takes one.
-      const nullLabel = nullLabelOf(value, enrichedField);
+      const nullLabel = nullLabelOf(recordFieldValue(data, field), enrichedField);
       if (nullLabel !== undefined) return <EmptyValue nullLabel={nullLabel} />;
       // On the record page's field face an empty value the reader can fill in
       // reads "Set <label>", light, and the row's one click opens its editor.

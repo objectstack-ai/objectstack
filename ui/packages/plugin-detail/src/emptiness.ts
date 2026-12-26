@@ -174,6 +174,8 @@ export function hasCellValue(value: unknown): boolean {
  * hand-built section gives its field. A stored `null` stays `null` where the
  * section gives none: `data?.[name] ?? field.value` alone turned it into
  * `undefined`, "not carried", and {@link nullLabelOf} draws only `null`.
+ * For the word alone: the renderers and editors keep taking the `undefined`
+ * form, which an emptied control settles on (objectui#7190).
  */
 export function recordFieldValue(
   data: Record<string, unknown> | null | undefined,
