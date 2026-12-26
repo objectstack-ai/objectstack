@@ -1,0 +1,343 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#32500] `POST /batch` stores the lines of a document with one insert where
+ * nothing on the object can tell the difference.
+ *
+ * What may change is the number of statements. So each behaviour below runs
+ * twice on the real route, engine, protocol and SQL driver: as shipped, and on
+ * an engine without `rowsSavedTogether`, where every line is stored by itself.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { RestServer } from './rest-server';
+import { createRunLength } from './batch-create-runs.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const ORDER = {
+  name: 't_order',
+  label: 'Order',
+  fields: {
+    name: { type: 'text' },
+    status: { type: 'text' },
+    total: { type: 'summary', summaryOperations: { object: 't_line', function: 'sum', field: 'amount' } },
+  },
+};
+const LINE = {
+  name: 't_line',
+  label: 'Line',
+  fields: {
+    order: { type: 'master_detail', reference: 't_order', deleteBehavior: 'cascade' },
+    amount: { type: 'number', max: 1000 },
+    code: { type: 'text', unique: 'global' },
+    no: { type: 'number' },
+    locked: { type: 'text', readonly: true },
+    secret_note: { type: 'text', internal: true },
+    parent_line: { type: 'lookup', reference: 't_line' },
+  },
+  validations: [
+    { name: 'dear', type: 'script', severity: 'warning', message: 'Large line', condition: 'record.amount > 500' },
+    { name: 'negative', type: 'script', severity: 'error', message: 'Not negative', condition: 'record.amount < 0' },
+  ],
+};
+const SYSTEM = { context: { isSystem: true } };
+/** An app hook whose body can reach no other record. */
+const CANNOT_LOOK = { body: { language: 'js', source: '', capabilities: [] } };
+type Rig = Awaited<ReturnType<typeof rig>>;
+type Handler = (ctx: any) => Promise<void> | void;
+
+/** An app's hook as the binder registers it. */
+const appHook = (r: Rig, event: string, handler: Handler, meta: Record<string, unknown> = {}, object: string | string[] = 't_line') =>
+  r.engine.registerHook(event, handler, { object, meta: { name: `h_${event}`, ...meta } });
+
+async function rig(mode: 'together' | 'one by one', objects: unknown[] = [ORDER, LINE]) {
+  const engine = new ObjectQL() as any;
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any) as any;
+  engine.registerDriver(driver, true);
+  await engine.init();
+  for (const object of objects) engine.registry.registerObject(object);
+  await engine.syncSchemas();
+  await installDefaultOrganization(engine);
+  if (mode === 'one by one') engine.rowsSavedTogether = undefined;
+  // How many rows each insert on the line was handed.
+  const inserts: number[] = [];
+  const insert = engine.insert.bind(engine);
+  engine.insert = (object: string, data: unknown, options: unknown) => {
+    if (object === 't_line') inserts.push(Array.isArray(data) ? data.length : 1);
+    return insert(object, data, options);
+  };
+
+  const noop = () => {};
+  const http = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+  const rest = new RestServer(
+    http as any, new ObjectStackProtocolImplementation(engine) as any, { api: { requireAuth: false } } as any,
+    undefined, undefined, undefined, undefined, (async () => engine) as any,
+  );
+  (rest as any).resolveExecCtx = async () => ({ userId: 'u1' });
+  rest.registerRoutes();
+  const route = rest.getRoutes().find((r: any) => r.method === 'POST' && r.path === '/api/v1/batch')!;
+  const batch = async (operations: unknown[]) => {
+    const answer: { status: number; body: any; inserts: number[] } = { status: 200, body: undefined, inserts: [] };
+    const res: any = {
+      write: () => true, end: noop, header: () => res,
+      status: (code: number) => { answer.status = code; return res; },
+      json: (body: unknown) => { answer.body = body; return res; },
+    };
+    inserts.length = 0;
+    await route.handler({ method: 'POST', params: {}, query: {}, headers: {}, body: { operations } } as any, res);
+    answer.inserts = [...inserts];
+    return answer;
+  };
+  const lines = async (): Promise<any[]> => (await engine.find('t_line', { orderBy: [{ field: 'code', order: 'asc' }] }, SYSTEM));
+  const total = async (name = 'o') => (await engine.findOne('t_order', { where: { name } }, SYSTEM))?.total;
+  return { engine, batch, lines, total };
+}
+
+const header = (name = 'o') => ({ object: 't_order', action: 'create', data: { name } });
+const line = (code: string, amount: number, more: Record<string, unknown> = {}) =>
+  ({ object: 't_line', action: 'create', data: { order: { $ref: 0 }, code, amount, ...more } });
+
+/** An answer without what two runs of one save never share: ids and times. */
+const comparable = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, v) =>
+  (['id', 'order', 'parent_line', 'created_at', 'updated_at', 'timestamp', 'requestId'].includes(key) ? undefined
+    : typeof v === 'string' ? v.replace(/(?<=^|")(?=.*[a-z])[\w-]{16}(?="|$)/g, 'an id') : v)));
+
+/** Run `scenario` both ways: one answer. Returns the one of the shipped route. */
+async function sameEitherWay<T>(scenario: (r: Rig) => Promise<T>, objects?: unknown[]): Promise<T> {
+  const alone = await scenario(await rig('one by one', objects));
+  const together = await scenario(await rig('together', objects));
+  expect(comparable(together)).toEqual(comparable(alone));
+  return together;
+}
+
+/** A save both ways: the same answer and the same stored rows; `inserts` is how the shipped route stored the lines. */
+async function sameSave(operations: unknown[], inserts: number[], prepare: (r: Rig) => void = () => {}, objects?: unknown[]) {
+  const sent: number[][] = [];
+  const outcome = await sameEitherWay(async (r) => {
+    prepare(r);
+    const answer = await r.batch(operations);
+    sent.push(answer.inserts);
+    return { status: answer.status, body: answer.body, rows: await r.lines(), total: await r.total() };
+  }, objects);
+  expect(sent[1]).toEqual(inserts);
+  return outcome;
+}
+
+describe('[#32500] POST /batch: the lines of a document in one insert', () => {
+  it('stores them with one insert, in order, with the same answer and total', async () => {
+    const { status, body, total } = await sameSave([header(), line('a', 1), line('b', 2), line('c', 3)], [3]);
+    expect([status, total]).toEqual([200, 6]);
+    expect(body.results.map((row: any) => row.code ?? row.name)).toEqual(['o', 'a', 'b', 'c']);
+    expect(body.results[1]).not.toHaveProperty('secret_note');
+  });
+
+  it('answers what each line lost, was warned of and was told, by its operation', async () => {
+    const { body } = await sameSave(
+      [header(), line('a', 1), line('b', 600, { locked: 'x' }), line('c', 3)], [3],
+      (r) => appHook(r, 'beforeInsert', (ctx) => { if (ctx.input.data.code !== 'b') ctx.notice(`saved ${ctx.input.data.code}`); }, CANNOT_LOOK),
+    );
+    expect(body.droppedFields).toEqual([expect.objectContaining({ index: 2, fields: ['locked'], reason: 'readonly' })]);
+    expect(body.warnings).toEqual([expect.objectContaining({ index: 2, rule: 'dear' })]);
+    expect(body.notices).toEqual([{ index: 1, notice: 'saved a' }, { index: 3, notice: 'saved c' }]);
+  });
+
+  it('a line of another parent, another operation or an earlier line in it starts another insert', async () => {
+    const other = (code: string) => line(code, 1, { order: { $ref: 1 } });
+    await sameSave([header(), header('p'), line('a', 1), line('b', 1), other('c'), other('d'), line('e', 1)], [2, 2, 1]);
+    // The third line names the second, so it waits for that one to be stored.
+    await sameSave([header(), line('a', 1), line('b', 1), line('c', 1, { parent_line: { $ref: 2 } }), line('d', 1)], [2, 2]);
+    await sameSave([header(), line('a', 1), { object: 't_order', action: 'update', data: { id: { $ref: 0 }, status: 'x' } }, line('b', 1)], [1, 1]);
+  });
+});
+
+describe('[#32500] POST /batch: a refused save says what it says one by one', () => {
+  const refused = async (operations: unknown[], index: number, prepare?: (r: Rig) => void) => {
+    const { status, body, rows, total } = await sameSave(operations, [operations.length - 1, ...Array.from({ length: index }, () => 1)], prepare);
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(body.failedOperation ?? body.details?.failedOperation).toEqual({ index, object: 't_line' });
+    expect([rows, total]).toEqual([[], undefined]);
+    return body;
+  };
+
+  it('a rule, a bound, a reference that names nothing', async () => {
+    await refused([header(), line('a', 1), line('b', -1), line('c', 1)], 2);
+    await refused([header(), line('a', 1), line('b', 1), line('c', 1001)], 3);
+    await refused([header(), line('a', 1), line('b', 1, { parent_line: 'nobody' })], 2);
+  });
+
+  it('an object that does not exist', async () => {
+    const lost = { object: 't_lost', action: 'create', data: {} };
+    await sameSave([header(), lost, lost], []);
+  });
+
+  it('a line that names an operation the save does not hold', async () => {
+    for (const $ref of [-1, 'x']) {
+      // Refused before the first insert, so the first run stores no line.
+      const { body } = await sameSave([header(), line('a', 1), line('b', 1, { parent_line: { $ref } })], [1]);
+      expect([body.code, body.failedOperation.index]).toEqual(['BATCH_UNRESOLVED_REF', 2]);
+    }
+  });
+
+  it('a value two lines of the save share', async () => {
+    const body = await refused([header(), line('a', 1), line('b', 1), line('a', 1)], 3);
+    expect(body.code).toBe('UNIQUE_VIOLATION');
+  });
+
+  it('a hook of the app', async () => {
+    const refuseB: Handler = (ctx) => { if (ctx.input.data.code.startsWith('b')) throw Object.assign(new Error('Not b'), { code: 'NOT_B', status: 422 }); };
+    await refused([header(), line('a', 1), line('b', 1), line('c', 1)], 2, (r) => appHook(r, 'beforeInsert', refuseB, CANNOT_LOOK));
+  });
+
+  it('the first of two refused lines, whichever check refuses it', async () => {
+    const hook = (r: Rig) => appHook(r, 'beforeInsert', (ctx) => {
+      if (ctx.input.data.code.startsWith('c')) throw Object.assign(new Error('Not c'), { code: 'NOT_C', status: 422 });
+    }, CANNOT_LOOK);
+    const body = await refused([header(), line('a', 1), line('b', -1), line('c', 1)], 2, hook);
+    expect(body.code).toBe('VALIDATION_FAILED');
+  });
+});
+
+describe('[#32500] POST /batch: a save whose commit failed', () => {
+  it('is not run again: it may be stored', async () => {
+    const r = await rig('together');
+    const driver = r.engine.getDriverForObject('t_line');
+    const commit = driver.commit.bind(driver);
+    driver.commit = async (transaction: unknown) => { await commit(transaction); throw new Error('connection lost'); };
+    const answer = await r.batch([header(), line('a', 1), line('b', 1)]);
+    expect([answer.status, answer.inserts]).toEqual([500, [2]]);
+    expect(await r.lines()).toHaveLength(2);
+  });
+});
+
+describe('[#32500] POST /batch: what keeps the lines one by one', () => {
+  const three = [header(), line('a', 1), line('b', 1), line('c', 1)];
+  /** Numbers a line after the highest one stored: wrong for every line but the first, were they stored together. */
+  const number: Handler = async (ctx) => {
+    const lines = await ctx.api.object('t_line').find({ where: { order: ctx.input.data.order }, fields: ['no'] });
+    ctx.input.data.no = Math.max(0, ...lines.map((row: any) => row.no)) + 1;
+  };
+
+  it('a hook that can read other lines', async () => {
+    for (const meta of [{}, { body: { language: 'js', source: '', capabilities: ['api.read'] } }]) {
+      const { rows } = await sameSave(three, [1, 1, 1], (r) => appHook(r, 'beforeInsert', number, meta));
+      expect(rows.map((row) => row.no)).toEqual([1, 2, 3]);
+    }
+  });
+
+  it('a hook that reads its place in the write', async () => {
+    const place = { body: { language: 'js', source: 'ctx.input.no = ctx.dispatch.index;', capabilities: [] } };
+    const { rows } = await sameSave(three, [1, 1, 1], (r) => appHook(r, 'beforeInsert', (ctx) => { ctx.input.data.no = ctx.dispatch.index; }, place));
+    expect(rows.map((row) => row.no)).toEqual([0, 0, 0]);
+  });
+
+  it('a hook after a row is stored: the total is current for each, and the header\'s own hooks run each time', async () => {
+    const revisions = async (r: Rig) => {
+      let revision = 0;
+      appHook(r, 'beforeUpdate', () => { revision += 1; }, CANNOT_LOOK, 't_order');
+      appHook(r, 'afterInsert', () => {}, CANNOT_LOOK);
+      const { status, inserts } = await r.batch(three);
+      return { status, inserts, revision };
+    };
+    expect(await sameEitherWay(revisions)).toEqual({ status: 200, inserts: [1, 1, 1], revision: 3 });
+  });
+
+  it('a hook that starts after the commit: the header\'s own hooks still run for each row', async () => {
+    const totals = async (r: Rig) => {
+      const seen: unknown[] = [];
+      appHook(r, 'beforeUpdate', (ctx) => { seen.push(ctx.input.data.total); }, CANNOT_LOOK, 't_order');
+      appHook(r, 'afterInsert', () => {}, { async: true });
+      const { status, inserts } = await r.batch(three);
+      return { status, inserts, seen };
+    };
+    expect(await sameEitherWay(totals)).toEqual({ status: 200, inserts: [1, 1, 1], seen: [1, 2, 3] });
+  });
+
+  // What the caller may read depends on the total the lines move, so the second
+  // line decides about the third. Seen only while the lines are stored.
+  const narrowReads = (where: Record<string, unknown>) => (r: Rig) => r.engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+    if (op.object === 't_order' && op.ast && !op.context?.isSystem) op.ast.where = op.ast.where ? { $and: [op.ast.where, where] } : where;
+    await next();
+  });
+
+  it('a permission on the header that names the total', async () => {
+    const { status, body, rows } = await sameSave(three, [3, 1, 1, 1], narrowReads({ total: { $lt: 2 } }));
+    expect([status, body.failedOperation.index, rows.length]).toEqual([400, 3, 0]);
+    await sameSave(three, [3, 1, 1, 1], narrowReads({ total: { $lt: 9 } }));
+    await sameSave(three, [3], narrowReads({ name: { $ne: 'closed' } }));
+  });
+
+  it('and once it has, the next save of the object goes one by one at once', async () => {
+    const r = await rig('together');
+    narrowReads({ total: { $lt: 9 } })(r);
+    expect((await r.batch(three)).inserts).toEqual([3, 1, 1, 1]);
+    expect((await r.batch([header('p'), line('d', 1), line('e', 1)])).inserts).toEqual([1, 1]);
+  });
+
+  it('a save inside a transaction its caller opened: a refusal could not be taken back first', async () => {
+    const kept = async (r: Rig) => {
+      const { status, inserts } = await r.engine.transaction(() => r.batch([header(), line('a', 1), line('b', -1)]));
+      return { status, inserts, orders: await r.engine.count('t_order', {}, SYSTEM) };
+    };
+    expect(await sameEitherWay(kept)).toEqual({ status: 400, inserts: [1, 1], orders: 1 });
+  });
+
+  it('a hook of the header that nothing takes back runs once', async () => {
+    const calls = async (r: Rig) => {
+      let called = 0;
+      appHook(r, 'beforeInsert', () => { called += 1; }, {}, 't_order');
+      const { status, inserts } = await r.batch([header(), line('a', 1), line('b', -1)]);
+      return { status, inserts, called };
+    };
+    expect(await sameEitherWay(calls)).toEqual({ status: 400, inserts: [1, 1], called: 1 });
+  });
+
+  it('but not a hook that cannot look, nor the platform\'s hooks on every object', async () => {
+    await sameSave(three, [3], (r) => appHook(r, 'beforeInsert', (ctx) => { ctx.input.data.no = 7; }, { body: { language: 'expression', source: '1' } }));
+    await sameSave(three, [3], (r) => r.engine.registerHook('beforeInsert', () => {}));
+  });
+
+  it('a hook or a middleware registered in code for the object', async () => {
+    await sameSave(three, [1, 1, 1], (r) => r.engine.registerHook('beforeInsert', () => {}, { object: 't_line' }));
+    await sameSave(three, [1, 1, 1], (r) => r.engine.registerMiddleware((_op: unknown, next: () => unknown) => next(), { object: 't_line' }));
+  });
+
+  it('a field of the line computed from the total', async () => {
+    const seen = { type: 'formula', returnType: 'number', expression: 'record.order.total' };
+    await sameSave(three, [1, 1, 1], undefined, [ORDER, { ...LINE, fields: { ...LINE.fields, seen } }]);
+  });
+
+  it('a rule of the line that reads the total', async () => {
+    const full = { name: 'full', type: 'script', severity: 'error', message: 'Full', condition: 'record.order.total > 1' };
+    await sameSave(three, [1, 1, 1], undefined, [ORDER, { ...LINE, validations: [full] }]);
+  });
+
+  it('a rule of the parent that reads the total', async () => {
+    const capped = { ...ORDER, validations: [{ name: 'cap', type: 'script', severity: 'error', message: 'Over the cap', condition: 'record.total > 10' }] };
+    // Over the cap on the way, and under it at the end: refused, as before.
+    const over = await sameSave([header(), line('a', 11), line('b', -5)], [1], undefined, [capped, { ...LINE, validations: [] }]);
+    expect(over.status).toBeGreaterThanOrEqual(400);
+    expect(over.rows).toEqual([]);
+  });
+
+  it('an engine that puts no roll-up off: nothing would see a rule read the total', async () => {
+    const { total } = await sameSave(three, [1, 1, 1], (r) => { r.engine.deferSummaryRecompute = undefined; });
+    expect(total).toBe(3);
+  });
+});
+
+describe('[#32500] createRunLength', () => {
+  it('asks the engine only for two creates of one object in a row', () => {
+    const asked: string[] = [];
+    const together = (object: string) => { asked.push(object); return []; };
+    const op = (object: string, action = 'create') => ({ object, action, data: {} });
+    expect(createRunLength([op('a'), op('b')], 0, together)).toBe(1);
+    expect(createRunLength([op('a'), op('a', 'update')], 0, together)).toBe(1);
+    expect(createRunLength([op('a')], 0, together)).toBe(1);
+    expect(asked).toEqual([]);
+    expect(createRunLength([op('a'), op('a'), op('a'), op('b')], 0, together)).toBe(3);
+    expect(createRunLength([op('a'), op('a')], 0, undefined)).toBe(1);
+  });
+});

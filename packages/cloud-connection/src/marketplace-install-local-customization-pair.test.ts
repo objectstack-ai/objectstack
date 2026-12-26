@@ -13,7 +13,10 @@
  *  - the package's own keys (identity, base, deployment) are not items, and
  *    seed `data` is reported, not refused;
  *  - every key with no item form, a nameless item, a non-array collection and
- *    two items claiming one name are refused, every one of them at once.
+ *    two items claiming one name are refused, every one of them at once;
+ *  - [#43949] `translations` bundles are one `translation` item per language,
+ *    named by the pair's namespace and the language, the bundles of one
+ *    language merged in order.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -41,6 +44,61 @@ function exportedPair(extra: Record<string, unknown> = {}): Record<string, unkno
         ...extra,
     };
 }
+
+// [#43949] An administrator's translations of an installed app live in its
+// pair, and the export carries them as bundles, one per item (a bundle names
+// no item). The install writes each language back as one item named by the
+// pair's namespace, so a second install saves over the same items and two
+// items of one language keep every text.
+describe('[#43949] planCustomizationPairInstall — translations are written as one item per language', () => {
+    it('names each language\'s item by the pair\'s namespace, and merges two bundles of one language in order', () => {
+        const plan = planCustomizationPairInstall(exportedPair({
+            translations: [
+                { 'zh-CN': { objects: { showcase_task: { label: '任务', fields: { title: { label: '标题' } } } } } },
+                { 'zh-CN': { dashboards: { showcase_overview: { label: '概览' } }, objects: { showcase_task: { label: '待办' } } } },
+                { 'ja-JP': { objects: { showcase_task: { label: 'タスク' } } } },
+            ],
+        }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
+        if (!plan.ok) return;
+        const translations = plan.items.filter((i) => i.type === 'translation');
+        expect(translations.map((i) => [i.name, i.path])).toEqual([
+            ['showcase_custom_zh_cn', 'translations.zh-CN'],
+            ['showcase_custom_ja_jp', 'translations.ja-JP'],
+        ]);
+        // Every text of both items survives; where both give one, the later
+        // item's wins, as it did where they were served from.
+        expect(translations[0]!.item).toEqual({
+            name: 'showcase_custom_zh_cn',
+            locale: 'zh-CN',
+            objects: { showcase_task: { label: '待办', fields: { title: { label: '标题' } } } },
+            dashboards: { showcase_overview: { label: '概览' } },
+        });
+        // Written after the items whose texts they give.
+        expect(plan.items.map((i) => i.type).indexOf('translation')).toBeGreaterThan(plan.items.map((i) => i.type).indexOf('dashboard'));
+    });
+
+    it('names the same items on every install of the same body', () => {
+        const body = exportedPair({ translations: [{ 'zh-CN': { objects: { showcase_task: { label: '任务' } } } }] });
+        const names = (plan: ReturnType<typeof planCustomizationPairInstall>) =>
+            (plan.ok ? plan.items.filter((i) => i.type === 'translation').map((i) => i.name) : plan.problems);
+        expect(names(planCustomizationPairInstall(body))).toEqual(['showcase_custom_zh_cn']);
+        expect(names(planCustomizationPairInstall(structuredClone(body)))).toEqual(['showcase_custom_zh_cn']);
+    });
+
+    it('refuses translations in a body that declares no namespace, and a bundle that is not one', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ namespace: undefined, translations: [{ 'zh-CN': {} }] }));
+        expect(plan.ok).toBe(false);
+        if (plan.ok) return;
+        expect(plan.problems).toEqual([
+            "`translations` is written as one translation item per language, named after the package's `namespace`, and the body declares none",
+        ]);
+        const shaped = planCustomizationPairInstall(exportedPair({ translations: ['zh-CN'] }));
+        expect(shaped.ok).toBe(false);
+        if (shaped.ok) return;
+        expect(shaped.problems).toEqual(['`translations[0]` is not a translation bundle (a map of locale to translations)']);
+    });
+});
 
 describe('planCustomizationPairInstall — the items of an exported pair', () => {
     it('reads every item the export carries, typed and named as the export writes them, in load order', () => {
@@ -86,7 +144,7 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
 
     it('refuses every key with no item form, every nameless item and every duplicate, at once', () => {
         const plan = planCustomizationPairInstall(exportedPair({
-            translations: [{ en: { showcase_task: { label: 'Task' } } }],
+            functions: [{ name: 'showcase_run', handler: 'x' }],
             unclassifiedKey: { anything: true },
             reports: { not: 'an array' },
             apps: [{ label: 'no name' }],
@@ -98,7 +156,7 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         expect(plan.ok).toBe(false);
         if (plan.ok) return;
         const text = plan.problems.join('\n');
-        expect(text).toContain('`translations` is not part of a paired customization package');
+        expect(text).toContain('`functions` is not part of a paired customization package');
         expect(text).toContain('`unclassifiedKey` is not part of a paired customization package');
         expect(text).toContain('`reports` is not an array of report definitions');
         expect(text).toContain('`apps[0]` has no name');

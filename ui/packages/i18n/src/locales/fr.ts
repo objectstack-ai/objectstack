@@ -287,6 +287,7 @@ const fr = {
       notLoaded: "Les lignes de cet enregistrement n'ont pas été chargées.",
       loadFailed: "Échec du chargement des lignes",
       saveFailed: "Échec de l'enregistrement des lignes",
+      totalNotSaved: "Les lignes ont été enregistrées, mais le total n’a pas pu être mis à jour",
       untouchedNotSaved: "{{count}} ligne vide n’a pas été enregistrée",
       untouchedNotSaved_one: "{{count}} ligne vide n’a pas été enregistrée",
       untouchedNotSaved_many: "{{count}} de lignes vides n’ont pas été enregistrées",
@@ -693,6 +694,7 @@ const fr = {
       removeRow: "Supprimer la ligne",
       columnHelp: "Aide",
       untouchedHint: "Les lignes estompées ne sont ni comptées ni enregistrées tant que vous ne les modifiez pas.",
+      refusedColumns: "Vous n'avez pas l'autorisation de modifier : {{columns}}.",
     },
   },
   table: {

@@ -128,7 +128,7 @@ export interface RollUpReads {
  * up every chain of summaries: a line's write moves its invoice's total, and
  * the invoice's write moves its account's.
  */
-function pendingRollUps(childObjects: Iterable<string>, reads: RollUpReads): Map<string, Set<string>> {
+export function pendingRollUps(childObjects: Iterable<string>, reads: Pick<RollUpReads, 'descriptorsOf'>): Map<string, Set<string>> {
   const pending = new Map<string, Set<string>>();
   const queue = [...childObjects];
   const seen = new Set<string>();
@@ -225,10 +225,22 @@ async function recomputeMovesAccess(holder: string, moved: ReadonlySet<string>, 
   return grants.some((answer) => answer!.length > 0) && (await answersOf('beforeUpdate')).some(decides);
 }
 
-/** Must the recomputes recorded for `childObjects` run before `op` does its own work? See the module header. */
-export async function needsPendingRollUps(op: Pick<OperationContext, 'object' | 'operation' | 'ast'>, childObjects: Iterable<string>, reads: RollUpReads): Promise<boolean> {
+/** Does a computed field of `object` read a roll-up over `object` through a reference (`record.order.total`)? */
+export function computesFromOwnRollUp(object: string, reads: Pick<RollUpReads, 'descriptorsOf' | 'fieldsOf'>): boolean {
+  const names = new Set<string>();
+  for (const [holder, fields] of pendingRollUps([object], reads)) for (const field of withComputed(fields, reads.fieldsOf(holder))) names.add(field);
+  return names.size > 0 && computesFrom(reads.fieldsOf(object), names);
+}
+
+/**
+ * Must the recomputes recorded for `childObjects` run before `op` does its own
+ * work? See the module header. With `decidesOnly`, only when a roll-up decides
+ * what `op` reaches (its filter, a permission, a grant), not when the row it
+ * reads or writes merely holds one.
+ */
+export async function needsPendingRollUps(op: Pick<OperationContext, 'object' | 'operation' | 'ast'>, childObjects: Iterable<string>, reads: RollUpReads, decidesOnly = false): Promise<boolean> {
   const afterEvent = AFTER_EVENT_OF[op.operation];
-  if (afterEvent && reads.hooksOn(afterEvent).some((entry) => entry.meta && hookMatchesObject(entry, op.object))) return true;
+  if (!decidesOnly && afterEvent && reads.hooksOn(afterEvent).some((entry) => entry.meta && hookMatchesObject(entry, op.object))) return true;
 
   const pending = pendingRollUps(childObjects, reads);
   const { fields: projection, object: _object, ...predicate } = (op.ast ?? {}) as unknown as Record<string, unknown>;
@@ -239,11 +251,12 @@ export async function needsPendingRollUps(op: Pick<OperationContext, 'object' | 
     if (op.object === RECORD_SHARES) return false;
   }
   const held = pending.get(op.object);
-  if (op.operation === 'update' && held) return true;
+  if (!decidesOnly && op.operation === 'update' && held) return true;
 
   const names = new Set<string>();
   for (const [object, fields] of pending) for (const field of withComputed(fields, reads.fieldsOf(object))) names.add(field);
   if (namesOneOf(predicate, names)) return true;
+  if (decidesOnly) return false;
   if (afterEvent && computesFrom(reads.fieldsOf(op.object), names)) return true;
   if (!held || afterEvent || op.operation === 'count' || ENGINE_WORK.getStore() === true) return false;
   return !Array.isArray(projection) || projection.length === 0 || namesOneOf(projection, names);

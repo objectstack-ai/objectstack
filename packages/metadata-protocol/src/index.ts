@@ -477,6 +477,13 @@ export { stripDerivedProvenance } from './protocol-package-bindings.js';
 // instead of keeping a second copy of the requested-posture rule.
 export { unmanagedInstallPostureRefusal } from './package-unmanaged-install.js';
 
+// [#43949] A package body's `translations` bundles as the `translation` items a
+// package holds, named by language — the conversion the unmanaged install
+// runs, exported so the install of a paired customization package
+// (`@objectstack/cloud-connection` install-local) names them alike instead of
+// keeping a second copy of the rule.
+export { packageTranslationItems } from './package-unmanaged-install.js';
+
 // [#40601] The refusal of a package that declares a platform-reserved marker
 // (namespace "base"/"system"/"sys", `scope: 'system'`, an id under
 // `com.objectstack.`). It lives in `@objectstack/metadata-core`, below every

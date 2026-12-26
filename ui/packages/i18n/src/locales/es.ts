@@ -292,6 +292,7 @@ const es = {
       notLoaded: "Las líneas de detalle de este registro no se han cargado.",
       loadFailed: "No se pudieron cargar las líneas de detalle",
       saveFailed: "No se pudieron guardar las líneas de detalle",
+      totalNotSaved: "Las líneas de detalle se guardaron, pero no se pudo actualizar el total",
       untouchedNotSaved: "{{count}} línea vacía no se guardó",
       untouchedNotSaved_one: "{{count}} línea vacía no se guardó",
       untouchedNotSaved_many: "{{count}} de líneas vacías no se guardaron",
@@ -698,6 +699,7 @@ const es = {
       removeRow: "Quitar fila",
       columnHelp: "Ayuda",
       untouchedHint: "Las líneas atenuadas no se cuentan ni se guardan hasta que las edite.",
+      refusedColumns: "No tiene permiso para editar: {{columns}}.",
     },
   },
   table: {
