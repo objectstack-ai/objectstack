@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-rule-record-write.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D4 and D5 (pair 3): after a record write, each rule for a business unit has at most one row on that record, decided by the rules as read while the record's row is held, by the write's own transaction or by a short one that locks the row without waiting. After the commit the rules are read once more, and a record judged by other rules is judged again. No membership is read. What could not be settled is reported and leaves the rules owed a whole pass."
+}
