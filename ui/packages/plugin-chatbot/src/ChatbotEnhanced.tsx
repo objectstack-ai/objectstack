@@ -76,7 +76,7 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { CitedAnswer } from './CitedAnswer';
-import { DraftReviewCard } from './chat/DraftReviewCard';
+import { HeldDraftReviewCard, type DraftPublishStates } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { ConversationWindowLine } from './chat/conversationWindow';
@@ -244,8 +244,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onSendMessage,
       onClear,
       onStop,
-      onReload,
-      onResumeTurn,
+      onReload: reloadTurn,
+      onResumeTurn: resumeTurn,
       onUpgrade,
       creditAction,
       creditActionLabel,
@@ -348,6 +348,28 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // Guards the restore effect so it fires once per failure (not on every
     // re-render while the error sits in state).
     const restoredErrorRef = React.useRef<unknown>(null);
+    // Retry, Regenerate and Continue send nothing that was typed: refused, they
+    // put no text back in the composer (objectstack#45716). A question nothing
+    // had answered when its Retry was pressed is remembered: refused, it keeps
+    // its Retry, since there is no answer to offer Regenerate under.
+    const [retriedQuestion, setRetriedQuestion] = React.useState<string | undefined>();
+    const lastMessage = messages[messages.length - 1];
+    const onReload =
+      reloadTurn &&
+      (() => {
+        lastSubmittedRef.current = '';
+        setRetriedQuestion(lastMessage?.role === 'user' ? lastMessage.id : undefined);
+        reloadTurn();
+      });
+    const onResumeTurn =
+      resumeTurn &&
+      ((turnId: string) => {
+        lastSubmittedRef.current = '';
+        resumeTurn(turnId);
+      });
+    // The results of the draft review cards' Publish clicks: they outlive a
+    // redraw of the thread, which mounts a card anew (objectstack#45717).
+    const draftPublishes = React.useState<DraftPublishStates>({});
 
     // objectui#7254 — the pack lookup for every string this component owns.
     // `useSafeTranslate` is provider-safe: with no I18nProvider (tests,
@@ -497,6 +519,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         // clears any prior send-failure restore guard.
         lastSubmittedRef.current = text;
         restoredErrorRef.current = null;
+        setRetriedQuestion(undefined);
         onSendMessage?.(text, files);
         followThreadToBottom();
       },
@@ -1174,8 +1197,10 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       ) : null}
                       {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}
                       {!isUser && message.draftReview ? (
-                        <DraftReviewCard
+                        <HeldDraftReviewCard
                           review={message.draftReview}
+                          publishes={draftPublishes}
+                          turn={message.turnId ?? message.id}
                           onOpenReviewLink={onOpenReviewLink}
                           reviewLinkHref={reviewLinkHref}
                           onPublishDraft={onPublishDraft}
@@ -1374,8 +1399,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
               // message is kept" notice — the input was restored above, so a
               // "Response failed / Retry" banner (which regenerates the wrong turn
               // after rollback) would mislead. Quota 429s still use ErrorBanner so
-              // its upgrade / top-up CTA shows; mid-stream failures keep Retry.
-              isUnsentSendError(error) && !parseAiQuotaError(error) ? (
+              // its upgrade / top-up CTA shows; mid-stream failures keep Retry, and
+              // so does a question whose Retry was refused: it was not rolled back.
+              isUnsentSendError(error) &&
+              !parseAiQuotaError(error) &&
+              (retriedQuestion === undefined || retriedQuestion !== lastMessage?.id) ? (
                 <SendErrorNotice
                   error={error}
                   rateLimitedLabel={L.sendFailedRateLimited}
