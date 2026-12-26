@@ -1226,7 +1226,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // written below, and the table draws the authored entries: a plain field name
   // has no heading and no cell. Every key of the bag is on the node already.
   // Pinned by `ObjectDataTable.propertiesBag-45846.test.tsx`.
-  const { bind: _consumedBind, properties: _consumedBag, ...forwarded } = schema;
+  const { bind: _consumedBind, properties: _consumedBag, ...forwarded }: ObjectDataTableSchema & { properties?: unknown } = schema;
   const tableSchema: DataTableSchema = {
     ...forwarded,
     type: 'data-table',
