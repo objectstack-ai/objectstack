@@ -44,6 +44,10 @@ const es = {
       takesChoice: 'Esta columna no tiene ninguna opción con ese nombre.',
       takesYesNo: 'Esta columna admite sí o no.',
       undoneSome: 'Registros deshechos: {{count}}. Sin deshacer: {{left}}.',
+      selectedMissing: '{{count}} de los {{total}} registros seleccionados ya no existen o no tiene acceso a ellos.',
+      selectedMissing_one: '{{count}} de los {{total}} registros seleccionados ya no existe o no tiene acceso a él.',
+      selectedMissing_many: '{{count}} de los {{total}} registros seleccionados ya no existen o no tiene acceso a ellos.',
+      selectedMissing_other: '{{count}} de los {{total}} registros seleccionados ya no existen o no tiene acceso a ellos.',
     },
   },
 };

@@ -39,6 +39,8 @@ import {
   isLookupishParam,
   lookupTargetObject,
 } from './bulkParamToField';
+import { GridRangeStrings } from '../objectGridRangeSave';
+import { useGridRangeTranslation } from '../objectGridTranslations';
 import { unresolvedFieldOf } from '../resolveBulkActions';
 import { bulkConfirmText } from './bulkConfirmText';
 import { BulkAggregateMessage } from './BulkAggregateMessage';
@@ -165,6 +167,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   notOwnedCount = 0,
 }) => {
   const { t } = useObjectTranslation();
+  const { t: tRange } = useGridRangeTranslation();
   // The viewer's display locale, the one every date, number and currency
   // renderer and the console's action runners read: the confirm sentence's
   // formatters render in it (objectstack#26307). ⛔ No second resolution.
@@ -479,6 +482,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           if (popperOpenAtPointerDown.current) e.preventDefault();
         }}
       >
+        <GridRangeStrings />
         <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2">
             {step === 'running' && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -631,10 +635,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
               data-testid="bulk-aggregate-rejection-message"
             >
               {result.aggregateRejection.missing && result.total > 1
-                ? t('grid.bulk.selectedMissing', {
+                ? tRange('grid.range.selectedMissing', {
                   count: result.aggregateRejection.missing,
                   total: result.total,
-                  defaultValue: `${result.aggregateRejection.missing} of the ${result.total} selected records no longer exist, or you do not have access to them.`,
                 })
                 : result.aggregateRejection.message}
             </p>

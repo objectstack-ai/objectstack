@@ -42,6 +42,9 @@ const en = {
       takesChoice: 'This column has no option with that name.',
       takesYesNo: 'This column takes yes or no.',
       undoneSome: 'Records undone: {{count}}. Not undone: {{left}}.',
+      selectedMissing: '{{count}} of the {{total}} selected record(s) no longer exist, or you do not have access to them.',
+      selectedMissing_one: '{{count}} of the {{total}} selected records no longer exists, or you do not have access to it.',
+      selectedMissing_other: '{{count}} of the {{total}} selected records no longer exist, or you do not have access to them.',
     },
   },
 };

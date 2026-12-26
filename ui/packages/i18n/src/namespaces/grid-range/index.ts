@@ -15,6 +15,11 @@
  * (`ui/scripts/check-eager-closure-budget.mjs`), and a list says none of this
  * before a person has pasted.
  *
+ * `grid.range.selectedMissing` is the bulk action window's: how many of the
+ * selected records are gone after a refused run (objectstack#45728). It is said
+ * as rarely, so it is kept out of the eager pack here too; the window fetches
+ * the catalogue when it opens.
+ *
  * Only `@object-ui/plugin-grid` reads it. The grid fetches it once its cells
  * can be selected (`GridRangeStrings` in `objectGridRangeSave.tsx`) and waits
  * for nothing: a sentence asked for before the catalogue has landed, or after
