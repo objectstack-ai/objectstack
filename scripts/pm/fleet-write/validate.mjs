@@ -586,7 +586,8 @@ export function validateAction(action, index, repo) {
   const errors = [];
   if (!isPlainObject(action)) return [`${where} must be an object, got ${Array.isArray(action) ? 'an array' : typeof action}`];
   const op = action.op;
-  if (typeof op !== 'string' || !(op in OPS)) {
+  // Own rows only: `in` also answers for `constructor` and the other names every object inherits.
+  if (typeof op !== 'string' || !Object.hasOwn(OPS, op)) {
     return [`${where}.op ${quote(op ?? null)} is not an op the relay executes — the closed list is ${OP_NAMES.join(', ')}`];
   }
   const spec = OPS[op];
