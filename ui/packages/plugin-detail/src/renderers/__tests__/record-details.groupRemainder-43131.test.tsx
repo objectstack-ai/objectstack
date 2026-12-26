@@ -8,7 +8,8 @@
 
 /**
  * objectstack#43131 — a `record:details` section `{ group: '*' }` draws the
- * rest: the fields no other section of the block draws, each declared group
+ * rest: the fields no other section of the page's details blocks draws (the
+ * other blocks: objectstack#45872), each declared group
  * under its own heading, then the ungrouped fields.
  *
  * The object below is an owner's object as an extension leaves it once merged:

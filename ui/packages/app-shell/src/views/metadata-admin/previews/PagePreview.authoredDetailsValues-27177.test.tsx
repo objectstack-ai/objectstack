@@ -20,6 +20,10 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, waitFor, within, cleanup } from '@testing-library/react';
+// Loaded here, not in the first case that reaches them: the source imports them lazily.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 // Registers `record:details`, which the canvas resolves through the registry.
 import { buildDefaultPageSchema } from '@object-ui/plugin-detail';
 
