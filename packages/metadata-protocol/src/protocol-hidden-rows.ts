@@ -28,9 +28,9 @@
  *  - the item is an `object`, whose registered name belongs to one package, or
  *    a `package`, which a disable never hides.
  *
- * A package that stores a draft alone holds the name for the draft doors only
- * where no package publishes it: beside a disabled package's published item it
- * is a name that item still has.
+ * A package that stores only a draft does not hold the name. Beside a disabled
+ * package that stores no published row its draft is still the one the draft
+ * doors reach; beside one that does, today's refusals stay.
  *
  * FROM (`main` b3d02b5c): each door read the raw bindings and corrected them
  * with a refusal of its own, so beside an enabled package's item most of these
@@ -139,12 +139,16 @@ export function hiddenRowsOf<R extends StoredRow>(engine: unknown, at: NameRows<
     // pair as the one holder, by load order: the reads then serve the pair's
     // row, so it counts, and the doors act on what the reads show.
     const enabled = besidePairs.length === 0 && registry.readsByPackage?.(type) === true ? holding : besidePairs;
-    // No enabled package publishes the name: its drafts say who holds it,
-    // unless a disabled package stores a row of it.
+    // No enabled package holds the name: one that only drafts it is counted
+    // beside a disabled package that stores no row of it, as ADR-0048's note
+    // of 2026-12-22 counts it (the disabled package's pair with it, of a type
+    // not read by package).
     if (enabled.length === 0 && rows.disabled.length > 0) return undefined;
     const enabledPairs = pairsOfAny(enabled);
-    const hidesPackage = (id: string): boolean => off(id) || (disabledPairs.has(id) && !enabledPairs.has(id) && !enabled.includes(id));
-    if (enabled.length === 0 && at.draftPackages.every(hidesPackage)) return undefined;
+    const ofDisabled = (id: string): boolean => off(id) || (disabledPairs.has(id) && !enabledPairs.has(id) && !enabled.includes(id));
+    if (enabled.length === 0 && at.draftPackages.every(ofDisabled)) return undefined;
+    const pairCounts = enabled.length === 0 && registry.readsByPackage?.(type) !== true;
+    const hidesPackage = (id: string): boolean => (pairCounts ? off(id) : ofDisabled(id));
     /** Whether an enabled holder uses the action's name on the object `item` binds; `undefined` where no package does. */
     const usedByEnabled = (item: unknown): boolean | undefined => {
         const here = [

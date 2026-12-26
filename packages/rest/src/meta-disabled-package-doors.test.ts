@@ -809,7 +809,7 @@ describe('[#42922] RestServer: the draft doors naming no package of an object a 
  * disabled base is withheld while every package the REGISTRY counts as a
  * holder of the name (`packageScopedHoldersOf`) is disabled, though that
  * pair's draft still counts beside an enabled package's (ADR-0048, the #42670
- * amendment). A package that holds only a draft of the name is no such holder.
+ * amendment). [#43184] It is withheld while an enabled package holds the name too. A package that holds only a draft of the name is no such holder.
  *
  * `seed` and not `doc` stands beside `view`: a read naming no package of a
  * `doc` two enabled packages ship is refused naming them before it reaches a
@@ -879,8 +879,16 @@ describe('[#43550] RestServer: the draft doors naming no package, a draft in the
         }
     }, 60_000);
 
+    // [#43184] …and holds no name beside two enabled holders either.
+    it.each(TYPES)('%s, two enabled packages also ship the name: the pair\'s draft is on no door', async (type) => {
+        const doors = await arrange(type, [BASE, OTHER, THIRD], [PAIR]);
+        doors.registry.disablePackage(BASE);
+        await expect(doors.strict()).rejects.toMatchObject({ code: 'NO_DRAFT', status: 404 });
+        expect((await doors.preview()).item?.label).not.toBe(`draft ${PAIR}`);
+        expect((await doors.layered()).draft).toBeNull();
+    }, 60_000);
+
     it.each([
-        ['two enabled packages also ship the name', [BASE, OTHER, THIRD], [PAIR]],
         ['the disabled base holds only a draft of the name, so the registry counts no holder', [], [BASE, PAIR]],
     ].flatMap(([label, ships, drafted]) => TYPES.map((type) => [type, label, ships, drafted] as [typeof type, string, string[], string[]])))('%s, %s: the pair\'s draft is served on every door', async (type, _label, ships, drafted) => {
         const doors = await arrange(type, ships, drafted);
