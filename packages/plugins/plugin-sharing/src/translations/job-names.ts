@@ -17,15 +17,15 @@ import type { SharingLocale } from './pages.js';
 const NAME = `jobName_${PASSED_DATES_JOB_NAME}`;
 
 export const sharingJobNames: Readonly<Record<SharingLocale, NonNullable<TranslationData['messages']>>> = {
-  en: { [NAME]: 'Update access after a date has passed' },
+  en: { [NAME]: 'Update access after dates pass' },
   'zh-CN': { [NAME]: '日期过后更新访问权限' },
   'ja-JP': { [NAME]: '日付の経過後にアクセス権を更新' },
-  'es-ES': { [NAME]: 'Actualizar el acceso cuando ha pasado una fecha' },
+  'es-ES': { [NAME]: 'Actualizar acceso al vencer fechas' },
   'zh-Hant': { [NAME]: '日期過後更新存取權限' },
   ar: { [NAME]: 'تحديث الوصول بعد انقضاء تاريخ' },
-  fr: { [NAME]: 'Mettre à jour l’accès une fois une date passée' },
-  'pt-BR': { [NAME]: 'Atualizar o acesso depois que uma data passa' },
-  ru: { [NAME]: 'Обновление доступа после наступления даты' },
-  de: { [NAME]: 'Zugriff nach Ablauf eines Datums aktualisieren' },
+  fr: { [NAME]: 'Actualiser l’accès après échéance' },
+  'pt-BR': { [NAME]: 'Atualizar acesso ao vencerem datas' },
+  ru: { [NAME]: 'Обновление доступа по датам' },
+  de: { [NAME]: 'Zugriff nach Fristende aktualisieren' },
   ko: { [NAME]: '날짜가 지난 뒤 액세스 업데이트' },
 };

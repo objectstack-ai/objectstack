@@ -47,9 +47,9 @@ const jobNames = {
   'es-ES': { 'jobName_mailbox:imap-sync': 'Recibir el correo de los buzones' },
   'zh-Hant': { 'jobName_mailbox:imap-sync': '從郵件信箱收取郵件' },
   ar: { 'jobName_mailbox:imap-sync': 'جلب الرسائل من صناديق البريد' },
-  fr: { 'jobName_mailbox:imap-sync': 'Relever le courrier des boîtes aux lettres' },
+  fr: { 'jobName_mailbox:imap-sync': 'Relever les boîtes aux lettres' },
   'pt-BR': { 'jobName_mailbox:imap-sync': 'Buscar e-mails das caixas de correio' },
-  ru: { 'jobName_mailbox:imap-sync': 'Получение писем из почтовых ящиков' },
+  ru: { 'jobName_mailbox:imap-sync': 'Получение писем из ящиков' },
   de: { 'jobName_mailbox:imap-sync': 'E-Mails aus den Postfächern abrufen' },
   ko: { 'jobName_mailbox:imap-sync': '메일함에서 메일 가져오기' },
 } satisfies Record<string, NonNullable<TranslationData['messages']>>;

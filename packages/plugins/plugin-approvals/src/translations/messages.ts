@@ -1384,7 +1384,7 @@ export const ptBRMessages: ApprovalMessages = {
 };
 
 export const ruMessages: ApprovalMessages = {
-  'jobName_approvals-sla-escalation': 'Обработка просроченных согласований',
+  'jobName_approvals-sla-escalation': 'Просроченные согласования',
   approvalRequestedTitle: 'Требуется согласование',
   approvalRequestedBody: 'Решение по {{object}} {{record}} ждёт вас.',
   approvalReminderTitle: 'Напоминание о согласовании',
@@ -1526,7 +1526,7 @@ export const ruMessages: ApprovalMessages = {
 };
 
 export const deMessages: ApprovalMessages = {
-  'jobName_approvals-sla-escalation': 'Überfällige Genehmigungen bearbeiten',
+  'jobName_approvals-sla-escalation': 'Überfällige Genehmigungen',
   approvalRequestedTitle: 'Genehmigung angefordert',
   approvalRequestedBody: 'Eine Entscheidung zu {{object}} {{record}} wartet auf Sie.',
   approvalReminderTitle: 'Genehmigungserinnerung',

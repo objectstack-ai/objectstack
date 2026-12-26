@@ -502,7 +502,7 @@ describe('objectstack#41947 — the Record cell names an import job and a settin
 
 describe('objectstack#45905 — the `job-ref` face names a platform job in the reader\'s language', () => {
   const MESSAGES = {
-    en: { 'jobName_sharing_passed_dates_recompute': 'Update access after a date has passed' },
+    en: { 'jobName_sharing_passed_dates_recompute': 'Update access after dates pass' },
     'zh-CN': {
       'jobName_sharing_passed_dates_recompute': '日期过后更新访问权限',
       'jobName_approvals-sla-escalation': '处理逾期审批',
@@ -542,7 +542,7 @@ describe('objectstack#45905 — the `job-ref` face names a platform job in the r
 
   it('draws the English name for an English reader', () => {
     renderJobs('en', ['sharing_passed_dates_recompute']);
-    expect(cell(0).textContent).toBe('Update access after a date has passed');
+    expect(cell(0).textContent).toBe('Update access after dates pass');
   });
 
   it('draws any other job as stored, not muted: a flow, a stored pull, an app job whose name only resembles a platform one', () => {
