@@ -139,9 +139,9 @@ A check outside the required set is advisory and rides through, and an advisory 
    `UI Published Artifacts` stay full-battery only. Two exceptions: Temporal Conformance also runs on a queue
    entry whose diff hits `ci.yml`'s `temporal_live` paths (ruling record 7146156389), and it is a required
    context again (ruling record 7238262118), so a red there ejects the entry; and `Live Database Tests
-   (PostgreSQL + MySQL)` runs on one whose diff hits the `live_packages` paths (#45972). The `Dogfood Regression
-   Gate` context is in the required set again (ruling record 6669982756) and counts that job as a leg, so a
-   dogfood or live-database red ejects the entry.
+   (PostgreSQL + MySQL)` runs on one whose diff hits the `live_packages` paths (#45972), where a red shows but
+   does not stop the merge. The `Dogfood Regression Gate` context is in the required set again (ruling record
+   6669982756), so a dogfood red ejects the entry.
 
 **The queue runs one package of `Test Core` and no `Test UI`** (#43502, a trial; ruling record 7994413674). A queue
 run tests `@objectstack/runtime` when the group's affected set holds it or cannot be read, and a red, cancelled or

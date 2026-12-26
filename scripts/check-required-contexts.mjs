@@ -503,8 +503,7 @@ export const REQUIRED_CONTEXTS = [
     carries:
       'the sharded dogfood matrix, `Dogfood Regression Gate (k/N)` with N the `dogfood` job\'s own matrix size ' +
       '(ci-shard-matrix.mjs, never spelled here), read through the aggregate by check:shard-attestation, ' +
-      'the `Dogfood Verify CLI` leg, which its `if:` skips on merge_group and pull_request, and the live-database ' +
-      'leg (#45972), which a merge_group entry runs when its paths match',
+      'and the `Dogfood Verify CLI` leg, which its `if:` skips on merge_group and pull_request',
   },
   {
     workflow: 'ci.yml',

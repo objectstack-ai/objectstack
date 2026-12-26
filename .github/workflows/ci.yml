@@ -163,8 +163,8 @@ concurrency:
 # `temporal_live` paths (never on `pull_request`). It is in the required set
 # again (ruling record 7238262118), so a red on that queue run ejects the
 # entry instead of landing on `main`. `dogfood-live-databases` (#45972) runs
-# on the same events by the `live_packages` paths, and its red ejects the
-# entry through `Dogfood Regression Gate`, which counts it. Nothing is deleted: the jobs moved off the per-PR
+# on the same events by the `live_packages` paths; no required context counts
+# it, so its red shows on the queue build and ejects nothing. Nothing is deleted: the jobs moved off the per-PR
 # path, `ui-published-artifacts` never had one (#26717). A red in one of them is a main-red
 # for the owning lane, and the publish lane reads the full battery before its
 # approval (release.yml's `full-battery` job,
@@ -3328,9 +3328,10 @@ jobs:
   # are green and prove nothing. A second job, not more steps of that one: they
   # add about ten minutes to a job that takes up to 20 of its 30.
   #
-  # The id starts with `dogfood-` because `Dogfood Regression Gate` counts this
-  # job as a leg, by the `shard-attest-dogfood-*` artifacts: that is what makes
-  # its red eject a queue entry, with no context added to the required set.
+  # No required context counts this job: a red shows on the queue build and is a
+  # main-red on `main`, and ejects no queue entry. Counting it is a second step,
+  # taken on a reading of its runs and a ruling, as for the dogfood shards
+  # (ruling record 6669982756) and `temporal-conformance` (7238262118).
   dogfood-live-databases:
     name: Live Database Tests (PostgreSQL + MySQL)
     needs: filter
@@ -3561,23 +3562,6 @@ jobs:
             src/utils/schema-migrate.text-collation-drift \
             src/utils/schema-migration-lock \
             test/installed-app-drift-report-45343
-
-      # This leg's positive attestation (#6082), a 1-of-1 credential as for
-      # `dogfood-verify`: `Dogfood Regression Gate` counts it like a shard.
-      - name: Attest this leg ran and passed
-        run: |
-          node scripts/check-shard-attestation.mjs --emit \
-            --job dogfood-live-databases --shard 1 --total 1 \
-            --out "$RUNNER_TEMP/shard-attestation"
-
-      - name: Publish this leg's attestation
-        uses: actions/upload-artifact@v7
-        with:
-          name: shard-attest-dogfood-live-databases-1-of-1
-          path: ${{ runner.temp }}/shard-attestation/
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
 
   dogfood:
     # Sharded 6-way: vitest sorts the test files by the sha1 of their path and
@@ -3941,12 +3925,11 @@ jobs:
 
   dogfood-gate:
     # Stable check name for a SHARDED job (#3622 follow-up), a required
-    # context again since #30461 (THE TWO SPEEDS above `jobs:`). On a PR every
-    # leg skips and this gate counts zero expected attestations; on a
+    # context again since #30461 (THE TWO SPEEDS above `jobs:`). On a PR both
+    # legs skip and this gate counts zero expected attestations; on a
     # queue build (since #30461) the dogfood shards run and are counted,
-    # `dogfood-live-databases` runs and is counted when its paths changed, and
-    # `dogfood-verify` skips and is judged with zero expected; the full
-    # battery runs and counts all three. The history below is why the name and the
+    # while `dogfood-verify` skips and is judged with zero expected; the full
+    # battery runs and counts both. The history below is why the name and the
     # `if: always()` stay.
     #
     # Branch protection required the context "Dogfood Regression Gate". Once
@@ -3960,8 +3943,7 @@ jobs:
     # from #22998 until #30461) — treat it as contract.
     #
     # Also aggregates dogfood-verify (the CLI pass that used to ride shard 1),
-    # so the one context still covers everything it covered before the split;
-    # and `dogfood-live-databases` (#45972), so its red ejects a queue entry.
+    # so the one context still covers everything it covered before the split.
     #
     # `if: always()` + attestation counting so a legitimately skipped matrix
     # (the `filter` job says no core paths changed) still satisfies the gate —
@@ -3979,7 +3961,7 @@ jobs:
     # undocumented `abandoned` that runner starvation produces, in both of
     # those runs — either paints a false red or, once whitelisted, swallows a
     # sibling's real `failure`. Every leg this context covers (each dogfood
-    # shard, the CLI pass and the live-database job) publishes its own "I ran and passed" artifact,
+    # shard and the CLI pass) publishes its own "I ran and passed" artifact,
     # and this gate passes only when it counts one from each.
     #
     # `cancelled` still passes without counting, for #3668's reason: it is a
@@ -3997,24 +3979,24 @@ jobs:
     # supersession: a partially attested matrix it cut short reads red. That dominance is what does NOT hold for `abandoned`, which
     # is why `abandoned` gets counting rather than a place in a word list.
     name: Dogfood Regression Gate
-    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter, queue-verdict]
+    needs: [dogfood, dogfood-verify, filter, queue-verdict]
     # ── ROSTER DECLARATION (#10490) ───────────────────────────────────────
-    # The legs this context covers, named. See test-gate above for the full
+    # Both legs this context covers, named. See test-gate above for the full
     # note; the same gate asserts this list equals `needs:` in both directions
     # and equals the `--leg` tokens the verdict actually counts. `filter` is
     # the #4928 input, not a lane.
     env:
-      OS_AGGREGATOR_MEMBERS: dogfood dogfood-verify dogfood-live-databases
+      OS_AGGREGATOR_MEMBERS: dogfood dogfood-verify
       OS_AGGREGATOR_NON_MEMBERS: filter queue-verdict
     # Skipped on a push that borrowed the queue's verdict (#31519): the
-    # shards were seed-only. `Dogfood Verify CLI` and the live-database job
-    # still run on that push, and their own conclusions are its verdict on them.
+    # shards were seed-only. `Dogfood Verify CLI` still runs on
+    # that push, and its own job conclusion is the push run's verdict on it.
     if: always() && needs.queue-verdict.outputs.covered != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `actions: read` + `checks: read` (#22606) pay for ONE question, asked
-    # only when a single-leg roster (`dogfood-verify`, `dogfood-live-databases`),
-    # which has no sibling shard to show the leg ran, reads `cancelled` with zero attestations
+    # only when `dogfood-verify` — a single-leg roster, which has no sibling
+    # shard to show the leg ran — reads `cancelled` with zero attestations
     # while the dogfood matrix attested: was that leg KILLED by its own
     # `timeout-minutes`, or SUPERSEDED by a newer push? The aggregate word is
     # `cancelled` either way, so the verdict reads the cause the platform
@@ -4029,9 +4011,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # One pattern covers every leg: `shard-attest-dogfood-*` matches the
-      # `…-dogfood-<n>-of-6` shard credentials, `…-dogfood-verify-1-of-1` and
-      # `…-dogfood-live-databases-1-of-1` alike. See test-gate for why continue-on-error and why no new
+      # One pattern covers both legs: `shard-attest-dogfood-*` matches the
+      # `…-dogfood-<n>-of-6` shard credentials and `…-dogfood-verify-1-of-1`
+      # alike. See test-gate for why continue-on-error and why no new
       # permission is needed.
       - name: Download dogfood attestations
         id: attestations
@@ -4047,7 +4029,6 @@ jobs:
           OS_ATTEST_DIR: ${{ runner.temp }}/shard-attestations
           OS_DOGFOOD_RESULT: ${{ needs.dogfood.result }}
           OS_VERIFY_RESULT: ${{ needs['dogfood-verify'].result }}
-          OS_LIVE_RESULT: ${{ needs['dogfood-live-databases'].result }}
           OS_FILTER_RESULT: ${{ needs.filter.result }}
           OS_DOWNLOAD_OUTCOME: ${{ steps.attestations.outcome }}
           # Read ONLY on the cancelled-single-leg path above, never otherwise;
@@ -4060,8 +4041,7 @@ jobs:
             --filter-result "$OS_FILTER_RESULT" \
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
             --leg "dogfood/6:$OS_DOGFOOD_RESULT" \
-            --leg "dogfood-verify/1:$OS_VERIFY_RESULT" \
-            --leg "dogfood-live-databases/1:$OS_LIVE_RESULT"
+            --leg "dogfood-verify/1:$OS_VERIFY_RESULT"
 
   build-core:
     name: Build Core

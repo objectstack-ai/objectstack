@@ -1915,7 +1915,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "#22606 single-leg cancel cause: the platform's recorded cause decides": 29,
   '#22606 the cause read, offline: two documented GETs, and every failure is unreadable': 32,
   "#22653 partial cancel cause: every unattested shard's recorded cause decides": 32,
-  '#22653 the cause read, offline: one jobs list, then one annotations read per unattested shard': 22,
+  '#22653 the cause read, offline: one jobs list, then one annotations read per unattested shard': 21,
   'foreign / stale credentials': 3,
   '#11998: attempt scoping, in both directions': 26,
   'missing input is a failure, never a pass (#4690)': 2,
@@ -1930,7 +1930,6 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#26084 the static guard holds the planned matrix and the gate to one expression': 10,
   '#31519 a borrowed push: the gate skip and the seed-only credential guard': 8,
   '#31517 merge-queue fail-fast: one shard red, the rest cancelled by the strategy': 8,
-  '#45972 the live-database leg: only a skip by paths, or a recorded supersession, passes without its credential': 10,
   '#43281 a pull request that owes its tests: no cancelled or unexplained skip passes': 14,
   '#43502 a merge queue build: one package’s shards, counted, and an empty plan is green': 7,
   '#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag': 17,
@@ -1939,7 +1938,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 31;
+const SELF_TEST_BATTERY_FLOOR = 30;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -2522,34 +2521,6 @@ async function selfTest() {
   );
   assert(!dogfood('failure', 'success', [fullDogfood[0], fullDogfood[3]]).ok, '#31517: dogfood 2/3 red, 3/3 cancelled by fail-fast, the CLI leg green ⇒ the Dogfood Regression Gate reads red');
 
-  // ── #45972: the live-database leg, a second single leg ───────────────────
-  // The merge queue's shape: the CLI leg skipped, the shards attested, and this
-  // leg run only when the entry's paths match.
-  battery('#45972 the live-database leg: only a skip by paths, or a recorded supersession, passes without its credential');
-  const LIVE_ID = attestationId('dogfood-live-databases', 1, 1);
-  const LIVE_CREDENTIAL = attest('dogfood-live-databases', 1, 1);
-  const liveLeg = (result, { ids = matrix3, cause, filterResult = 'success' } = {}) =>
-    judge({
-      gate: 'Dogfood Regression Gate',
-      legs: [...dogfoodLegs('success', 'skipped'), { job: 'dogfood-live-databases', total: 1, result }],
-      filterResult,
-      present: new Map(ids),
-      runId: '99',
-      cancelCauses: cause && new Map([[LIVE_ID, cause]]),
-    });
-  assert(liveLeg('success', { ids: [...matrix3, LIVE_CREDENTIAL] }).ok, '#45972: it ran and attested ⇒ green');
-  const liveRed = liveLeg('failure');
-  assert(!liveRed.ok && liveRed.errors.some((e) => e.includes('dogfood-live-databases')), '#45972: a red live test ⇒ the gate reads red, naming the leg');
-  assert(liveLeg('skipped').ok, '#45972: skipped by its path list, the filter green ⇒ green, nothing expected of it');
-  assert(!liveLeg('skipped', { filterResult: 'failure' }).ok, '#45972: skipped under a filter that did not conclude ⇒ red (#4928)');
-  assert(!liveLeg('skipped', { ids: [...matrix3, LIVE_CREDENTIAL] }).ok, '#45972: skipped beside a credential of its own ⇒ red');
-  const liveKilled = liveLeg('cancelled', { cause: TIMEOUT_CAUSE });
-  assert(!liveKilled.ok && liveKilled.errors.some((e) => e.includes('leg dogfood-live-databases') && e.includes('own job timeout')), '#45972: killed by its own timeout ⇒ red, and says so');
-  assert(!liveLeg('cancelled', { cause: manualCause }).ok, '#45972: cancelled by hand ⇒ red');
-  assert(!liveLeg('cancelled').ok, '#45972: cancelled with no cause read ⇒ red');
-  assert(liveLeg('cancelled', { cause: SUPERSEDED_CAUSE }).ok, '#45972: superseded by a newer run ⇒ green, as for every leg (#3668)');
-  assert(!liveLeg('abandoned').ok && !liveLeg('success').ok, '#45972: never started, or a success that attested nothing ⇒ red');
-
   // ── #22653: the per-shard cause read itself, offline ─────────────────────
   battery('#22653 the cause read, offline: one jobs list, then one annotations read per unattested shard');
   const CI_TEXT = readFileSync(join(scriptRepoRoot(), '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -2659,7 +2630,6 @@ async function selfTest() {
   assert(oneTo(LIVE_TEST_TOTAL).every((n) => workflowJobDisplayName(CI_TEXT, 'test', n) === `Test Core (${n}/${LIVE_TEST_TOTAL})`), '#22653: the real ci.yml names each Test Core shard as the jobs API lists it');
   assert(oneTo(LIVE_DOGFOOD_TOTAL).every((n) => workflowJobDisplayName(CI_TEXT, 'dogfood', n) === `Dogfood Regression Gate (${n}/${LIVE_DOGFOOD_TOTAL})`), '#22653: …and each dogfood shard');
   assert(workflowJobDisplayName(CI_TEXT, 'dogfood-verify') === 'Dogfood Verify CLI', "#22653 control: the single leg's literal name reads as before");
-  assert(workflowJobDisplayName(CI_TEXT, 'dogfood-live-databases') === 'Live Database Tests (PostgreSQL + MySQL)', '#45972: …and so does the live-database leg, whose check run a cancel is looked up by');
   assert(workflowJobDisplayName(CI_TEXT, 'test') === undefined, '#22653: a matrix template asked WITHOUT a shard is still unresolvable ⇒ undefined');
   assert(workflowJobDisplayName('jobs:\n  m:\n    runs-on: x\n', 'm', 1) === undefined, '#22653: a nameless matrix job is not guessed at — GitHub appends the matrix values itself');
   assert(workflowJobDisplayName('jobs:\n  m:\n    name: M (${{ matrix.shard }}, ${{ matrix.os }})\n', 'm', 1) === undefined, '#22653: any expression besides the shard ⇒ undefined');
@@ -3121,7 +3091,7 @@ async function selfTest() {
       '#31519: the borrowed conjunct does not license dropping always() ⇒ red',
     );
     assert(
-      (await fixture('a borrowed gate without the probe in needs', (s) => s.replace('    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter, queue-verdict]\n', '    needs: [dogfood, dogfood-verify, dogfood-live-databases, filter]\n'))).problems.some((p) => p.includes("reads needs.queue-verdict in its if: without listing")),
+      (await fixture('a borrowed gate without the probe in needs', (s) => s.replace('    needs: [dogfood, dogfood-verify, filter, queue-verdict]\n', '    needs: [dogfood, dogfood-verify, filter]\n'))).problems.some((p) => p.includes("reads needs.queue-verdict in its if: without listing")),
       '#31519: a gate reading an output it cannot see ⇒ red',
     );
 
@@ -3234,9 +3204,8 @@ async function selfTest() {
 
     // ── the emit step's own --total ──────────────────────────────────────────
     battery('the static guard holds the emit --total to the matrix size');
-    const SINGLE_LEGS = ['dogfood-verify', 'dogfood-live-databases']; // no matrix
     for (const id of baseline.attesterIds) {
-      const size = SINGLE_LEGS.includes(id) ? 1 : shardTotal(good, id);
+      const size = id === 'dogfood-verify' ? 1 : shardTotal(good, id); // the one leg with no matrix
       const { problems } = await fixture(`${id} emits another --total`, inJob(id, ` --total ${size} `, ` --total ${size + 1} `));
       assert(
         problems.length === 1 && problems[0].includes(`job '${id}' declares ${size} shard(s)`) && problems[0].includes(`--total ${size + 1}`),
