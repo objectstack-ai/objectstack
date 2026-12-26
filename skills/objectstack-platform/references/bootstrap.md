@@ -251,13 +251,13 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { InMemoryDriver } from '@objectstack/driver-memory';
 import appConfig from './objectstack.config';
 
-const runtime = new Runtime();
-const kernel = runtime.getKernel();
-// Not runtime.use(): it does not await the kernel's async use()
-await kernel.use(new ObjectQLPlugin());
-await kernel.use(new DriverPlugin(new InMemoryDriver()));
-await kernel.use(new AppPlugin(appConfig));
-await runtime.start();
+// start() waits for every use(), and rejects if a plugin is refused.
+// Booting with getKernel().bootstrap(): await getKernel().use(plugin)
+const runtime = await new Runtime()
+  .use(new ObjectQLPlugin())
+  .use(new DriverPlugin(new InMemoryDriver()))
+  .use(new AppPlugin(appConfig))
+  .start();
 ```
 
 ## Multi-App Composition
