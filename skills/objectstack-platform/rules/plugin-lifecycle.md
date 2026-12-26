@@ -1,7 +1,6 @@
 # Plugin Lifecycle
 
-`check:skill-examples` skips every block here: it does not resolve
-`@objectstack/core`.
+`check:skill-examples` skips the unmarked blocks: method fragments.
 
 ## Three-Phase Lifecycle
 
@@ -35,6 +34,7 @@ kernel.shutdown()
 
 ## Plugin Interface
 
+<!-- os:check -->
 ```typescript
 import type { PluginContext, PluginType } from '@objectstack/core';
 

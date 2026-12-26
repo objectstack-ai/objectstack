@@ -106,8 +106,11 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 ## Mobile push
 
-`requires: ['push']` reads the top-level `push` key (`PushServiceConfigSchema`).
-Served today: `transport: 'direct'` only, one block per vendor, at least one:
+`requires: ['push']` reads the `push` key (`PushServiceConfigSchema`).
+No key or `{}` is the hosted relay under the server's cloud binding (unbound,
+the server boots and sends nothing); boot refuses it only with
+`OS_CLOUD_URL=off`. White-label: `transport: 'direct'`, one block per vendor,
+at least one:
 
 <!-- os:check -->
 ```ts
@@ -117,10 +120,8 @@ export default defineStack({ requires: ['push'], push: { transport: 'direct',
   fcm: { projectId: 'acme', credentialRef: 'FCM_SA_JSON' } } });
 ```
 
-`credentialRef` names each secret (the `.p8` key, the service-account JSON; an
-env-var name in the open tier), never holds it: `privateKey`, `serviceAccount` or
-a PEM/JSON value is refused. The relay transport (also what `{}` or no key reads
-as) is refused at boot until its sender ships.
+`credentialRef` names each secret (an env-var name in the open tier); an inline
+`privateKey`, `serviceAccount` or PEM/JSON value is refused.
 
 ## Shipping a plugin
 
