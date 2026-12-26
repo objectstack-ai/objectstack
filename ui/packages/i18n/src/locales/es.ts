@@ -2225,9 +2225,10 @@ const es = {
       vsLastWeek: "vs. semana anterior",
       vsLastYear: "vs. año anterior",
       vsYesterday: "vs. ayer",
+      vsPreviousMonth: "vs. mes anterior",
+      vsPreviousQuarter: "vs. trimestre anterior",
+      vsPreviousYear: "vs. año anterior",
       vsPreviousPeriod: "vs. período anterior",
-      vsThisMonth: "vs. este mes",
-      vsThisQuarter: "vs. este trimestre",
     },
   },
   appDesigner: {

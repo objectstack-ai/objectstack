@@ -623,6 +623,56 @@ describe('useBulkExecutor', () => {
       expect(result.current.result?.errors).toEqual([]);
     });
 
+    describe('a record was not found (objectstack#45728)', () => {
+      const notFound = () => Object.assign(new Error('Record r7 not found in deal'), {
+        userMessage: 'This record does not exist, or you do not have access to it.',
+        recordNotFound: true,
+      });
+      const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}` }));
+      type Find = (resource: string, query?: Record<string, unknown>) => Promise<unknown>;
+      /** Answers the asked ids that are still there, as the server does. */
+      const holding = (gone: string[]) => vi.fn<Find>(async (_resource, query) => {
+        const asked = (query?.$filter as { id: { $in: string[] } }).id.$in;
+        return { data: asked.filter((id) => !gone.includes(id)).map((id) => ({ id })) };
+      });
+      const rejected = async (find: Find | undefined, n: number, error: () => unknown = notFound) => {
+        const runAggregate = vi.fn(async () => { throw error(); });
+        const { result } = renderHook(() =>
+          useBulkExecutor({ resource: 'deal', dataSource: { ...ds(), find } as never, runAggregate }));
+        await act(async () => {
+          await result.current.run(agg(), rows(n), {});
+        });
+        expect(runAggregate).toHaveBeenCalledTimes(1);
+        return result.current.result?.aggregateRejection;
+      };
+      const message = 'This record does not exist, or you do not have access to it.';
+
+      it('counts the selected records that are gone, 200 ids to a read', async () => {
+        const find = holding(['r7', 'r420']);
+        expect(await rejected(find, 450)).toEqual({ message, missing: 2 });
+        expect(find.mock.calls.map(([resource, query]) => [resource, query!.$select, query!.$top]))
+          .toEqual([['deal', ['id'], 200], ['deal', ['id'], 200], ['deal', ['id'], 50]]);
+      });
+
+      it('no selected record is gone (the code spoke of another record): no count', async () => {
+        expect(await rejected(holding([]), 3)).toEqual({ message });
+      });
+
+      it.each<[string, Find | undefined]>([
+        ['there is no find', undefined],
+        ['the read fails', async () => { throw new Error('offline'); }],
+        ['the read answers no list', async () => ({})],
+      ])('the count is not known when %s: no count', async (_case, find) => {
+        expect(await rejected(find, 3)).toEqual({ message });
+      });
+
+      it('another refusal asks nothing', async () => {
+        const find = holding(['r1']);
+        expect(await rejected(find, 3, () => new Error('r1 is closed'))).toEqual({ message: 'r1 is closed' });
+        expect(find).not.toHaveBeenCalled();
+      });
+    });
+
     it('a resolved aggregate call carries no rejection', async () => {
       const runAggregate = aggregateStub();
       const { result } = renderHook(() =>

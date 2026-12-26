@@ -44,6 +44,10 @@ const pt = {
       takesChoice: 'Esta coluna não tem uma opção com esse nome.',
       takesYesNo: 'Esta coluna aceita sim ou não.',
       undoneSome: 'Registros desfeitos: {{count}}. Não desfeitos: {{left}}.',
+      selectedMissing: '{{count}} dos {{total}} registros selecionados não existem mais ou você não tem acesso a eles.',
+      selectedMissing_one: '{{count}} dos {{total}} registros selecionados não existe mais ou você não tem acesso a ele.',
+      selectedMissing_many: '{{count}} dos {{total}} registros selecionados não existem mais ou você não tem acesso a eles.',
+      selectedMissing_other: '{{count}} dos {{total}} registros selecionados não existem mais ou você não tem acesso a eles.',
     },
   },
 };

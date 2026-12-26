@@ -47,6 +47,9 @@
  *   ("none of these"); a single value there is left out and said the same way.
  *   An empty list leaves the entry out, which offers what "none of nobody"
  *   offers.
+ * - A `dependsOn` entry that names a line's relationship to its header reads
+ *   the header's id the same way ({@link dependsOnValue}): a line not saved
+ *   yet does not hold it.
  * - A line's hop through the relationship to its header reads the header as
  *   its host holds it, unsaved values included (`withLineHeader`), whether or
  *   not the line is saved. Any other hop reads the stored row.
@@ -195,14 +198,22 @@ export interface LineHeader {
   record: Readonly<Record<string, unknown>>;
 }
 
+/** The `dependsOn` of a lookup or person `def`, when it names `field`. */
+function dependsOnNaming(def: unknown, field: string): object | undefined {
+  const entries = (def as { dependsOn?: unknown } | null | undefined)?.dependsOn;
+  if (!Array.isArray(entries) || !referenceTargetOf(def)) return undefined;
+  return entries.some((e) => (typeof e === 'string' ? e : e?.field) === field) ? entries : undefined;
+}
+
 /**
  * The fields of the header that the `{ $record }` entries of the lookups
- * `defs` read through their relationship `field`; `id` where an entry names
- * the relationship itself.
+ * `defs` read through their relationship `field`; `id` where an entry, or a
+ * `dependsOn`, names the relationship itself.
  */
 export function headerFieldsRead(defs: Iterable<unknown>, field: string): string[] {
   const names = new Set<string>();
   for (const def of defs) {
+    if (dependsOnNaming(def, field)) names.add('id');
     const filters = (def as { lookupFilters?: unknown } | null | undefined)?.lookupFilters;
     if (!Array.isArray(filters)) continue;
     for (const entry of filters as LookupFilterEntry[]) {
@@ -214,7 +225,10 @@ export function headerFieldsRead(defs: Iterable<unknown>, field: string): string
   return [...names];
 }
 
-/** The last stamp {@link withLineHeader} issued over a stamp, so equal header values keep one identity. */
+/** What a lookup whose filters read no record is stamped over: it has no hop to name. */
+const NO_HOPS: RecordBeingEdited = Object.freeze({ hopObjects: Object.freeze({}) });
+
+/** The last stamp {@link withLineHeader} issued over a stamp or a `dependsOn`, so equal header values keep one identity. */
 const HEADER_STAMPS = new WeakMap<object, { key: string; stamp: RecordBeingEdited }>();
 
 /**
@@ -223,9 +237,15 @@ const HEADER_STAMPS = new WeakMap<object, { key: string; stamp: RecordBeingEdite
  * a line not saved yet reads it too. Only the header fields the filters name
  * travel, with its id. A field the header does not hold is read off the stored
  * header by that id. `def` itself when it carries no stamp or reads no header.
+ *
+ * A lookup whose filters read no record carries no stamp, and gets one here
+ * when its `dependsOn` names the header. One whose filters do read a record
+ * and that no host stamped stays as it is.
  */
 export function withLineHeader<T extends object>(def: T, header: LineHeader | undefined): T {
-  const base = readRecordBeingEdited(def);
+  const scoped = header && dependsOnNaming(def, header.field);
+  const base = readRecordBeingEdited(def)
+    ?? (scoped && !readsRecord((def as { lookupFilters?: LookupFilterEntry[] }).lookupFilters) ? NO_HOPS : undefined);
   const names = base && header ? headerFieldsRead([def], header.field) : [];
   if (!base || !header || names.length === 0) return def;
   const row: Record<string, unknown> = {};
@@ -233,12 +253,14 @@ export function withLineHeader<T extends object>(def: T, header: LineHeader | un
     if (holds(header.record, name)) row[name] = header.record[name] ?? null;
   }
   const key = JSON.stringify([header.field, row]);
-  let issued = HEADER_STAMPS.get(base);
+  // One per lookup: every unstamped one shares `NO_HOPS`.
+  const issuedFor = base === NO_HOPS && scoped ? scoped : base;
+  let issued = HEADER_STAMPS.get(issuedFor);
   if (issued?.key !== key) {
     const hopRows = Object.freeze({ [header.field]: Object.freeze(row) });
     issued = { key, stamp: Object.freeze({ hopObjects: base.hopObjects, hopRows }) };
     ISSUED_STAMPS.add(issued.stamp);
-    HEADER_STAMPS.set(base, issued);
+    HEADER_STAMPS.set(issuedFor, issued);
   }
   return { ...def, [RECORD_BEING_EDITED_KEY]: issued.stamp };
 }
@@ -252,6 +274,20 @@ export function readRecordBeingEdited(field: unknown): RecordBeingEdited | undef
   const value = (field as Record<string, unknown> | null | undefined)?.[RECORD_BEING_EDITED_KEY];
   if (!isRow(value) || !ISSUED_STAMPS.has(value)) return undefined;
   return value as unknown as RecordBeingEdited;
+}
+
+/**
+ * The value of a `dependsOn` parent on the record being edited. A line not
+ * saved yet does not hold its header; the host names it, as for a
+ * `{ $record }` path to the relationship itself.
+ */
+export function dependsOnValue(
+  record: Readonly<Record<string, unknown>>,
+  parent: string,
+  edited: RecordBeingEdited | undefined,
+): unknown {
+  const own = record[parent];
+  return isEmptyValue(own) ? edited?.hopRows?.[parent]?.id : own;
 }
 
 /** The one operator whose `{ $record }` names a list (`LookupFilterRecordReferenceSchema`, Operator). */

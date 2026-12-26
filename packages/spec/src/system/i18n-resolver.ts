@@ -4449,6 +4449,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
+  nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
   [key: string]: any;
 }
@@ -4472,7 +4474,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description',
+  attr: 'label' | 'help' | 'description' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -5576,8 +5578,8 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * Apply the active locale to an object metadata document. Translates the
  * object's `label` / `pluralLabel` / `description`, walks each field to
  * translate its `label`, its authored `inlineHelpText` or else its
- * `description` (from the bundle's field `help` entry — see below), and per-option
- * `label`s, walks any
+ * `description` (from the bundle's field `help` entry — see below), its
+ * authored `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -5795,6 +5797,14 @@ export function translateObject<T extends ObjectLike>(
         slotCatalog('description', def.description), objectName, name, 'help', opts,
       );
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The word an empty value reads. Only an authored one is translated: a
+    // catalog entry alone never gives a field a word its author did not.
+    if (typeof def.nullLabel === 'string' && def.nullLabel.length > 0) {
+      const translatedNullLabel = lookupObjectFieldAttr(
+        slotCatalog('nullLabel', def.nullLabel), objectName, name, 'nullLabel', opts,
+      );
+      if (translatedNullLabel) next.nullLabel = translatedNullLabel;
     }
     if (Array.isArray(def.options)) {
       // A picklist-bound field is served with its list's options resolved

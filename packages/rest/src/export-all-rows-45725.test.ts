@@ -272,7 +272,8 @@ describe('[#45725] a file is bounded by its bytes', () => {
         // The first page, the list of ids, and the page that went over.
         expect(findData).toHaveBeenCalledTimes(3);
         expect(recordDataExport).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failed', status: 413 }));
-    });
+        // The bound is reached only by writing over 150 MB: 0.8 s idle, 5.4 s on a busy CI runner.
+    }, 30_000);
 });
 
 describe('[#45725] a read that fails after rows were written answers its error', () => {

@@ -41,7 +41,12 @@ async function openList(answer: (store: Record<string, any>) => unknown, view: R
     b3: { id: 'b3', name: 'RESIN', status: 'draft' },
   };
   const drafts = () => Object.values(store).filter((r) => r.status === 'draft').map((r) => ({ ...r }));
-  const find = vi.fn(async (): Promise<unknown> => ({ data: drafts(), total: drafts().length }));
+  // A read by id answers any record there is; the list's own read, its filter's.
+  const find = vi.fn(async (_object?: string, query?: { $filter?: { id?: { $in: string[] } } }): Promise<unknown> => {
+    const ids = query?.$filter?.id?.$in;
+    const data = ids ? ids.filter((id) => store[id]).map((id) => ({ id })) : drafts();
+    return { data, total: data.length };
+  });
   /** The group headers of the rows the list matches; asked only by a grouped list. */
   const queryGroupHeaders = vi.fn(async (): Promise<unknown> => (drafts().length ? [{ status: 'draft', count: drafts().length }] : []));
   const ds = {
@@ -143,6 +148,59 @@ describe('a refused bulk action on an object list page (objectstack#45103)', () 
     await waitFor(() => expect(screen.queryByText('GLUE')).toBeNull());
     expect(find.mock.calls.length).toBe(before + 1);
     expect(ticked()).toEqual(['OIL']);
+  });
+});
+
+describe('a bulk action refused because ticked records are gone (objectstack#45728)', () => {
+  const MESSAGE = 'This record does not exist, or you do not have access to it.';
+  const notFound = {
+    success: false,
+    error: { code: 'RECORD_NOT_FOUND', httpStatus: 404, message: `Record b1 not found in ${OBJECT}`, userMessage: MESSAGE },
+  };
+  const said = () => screen.getByTestId('bulk-aggregate-rejection-message').textContent;
+
+  it('the window says how many, the others stay ticked, and only a second press runs the action again', async () => {
+    const { store, actionsFetch } = await openList((s) => {
+      delete s.b1;
+      return notFound;
+    });
+    const done = await run();
+    expect(said()).toMatch(/^1 of the 2 selected records /);
+    expect(said()).not.toContain(MESSAGE);
+
+    fireEvent.click(done);
+    await waitFor(() => expect(screen.queryByText('GLUE')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('bulk-selection-count')).toHaveTextContent('1'));
+    expect(ticked()).toEqual(['OIL']);
+    expect(actionsFetch).toHaveBeenCalledTimes(1);
+    expect(store.b2.status).toBe('draft');
+
+    fireEvent.click(await screen.findByTestId(`bulk-action-${ACTION.name}`));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(actionsFetch).toHaveBeenCalledTimes(2));
+    const body = JSON.parse((actionsFetch.mock.calls as unknown as Array<[string, { body: string }]>)[1][1].body);
+    expect(body.params._selectedIds).toEqual(['b2']);
+  });
+
+  it('a ticked record that only left the list\'s filter is not counted as gone', async () => {
+    await openList((store) => {
+      store.b1.status = 'active';
+      return notFound;
+    });
+    await run();
+    expect(said()).toBe(MESSAGE);
+  });
+
+  it('one ticked record, and it is gone: the refusal\'s own words say it', async () => {
+    await openList((store) => {
+      delete store.b1;
+      return notFound;
+    });
+    tick('GLUE');
+    fireEvent.click(await screen.findByTestId(`bulk-action-${ACTION.name}`));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+    await screen.findByRole('button', { name: 'Done' });
+    expect(said()).toBe(MESSAGE);
   });
 });
 

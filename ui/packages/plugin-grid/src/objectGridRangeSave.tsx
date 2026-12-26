@@ -124,8 +124,8 @@ async function updateOneByOne(dataSource: DataSource, resource: string, records:
   return outcomes;
 }
 
-/** Fetches the words of a range write in the page's language, and draws nothing. */
-function GridRangeStrings(): null {
+/** Fetches the `grid-range` words in the page's language, and draws nothing. */
+export function GridRangeStrings(): null {
   useGridRangeNamespace();
   return null;
 }

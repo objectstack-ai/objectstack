@@ -21,6 +21,7 @@ import {
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
   fieldGroupsPlaceRelationship,
+  referenceTargetOf,
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, withRecordBeingEdited, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
@@ -32,6 +33,7 @@ import {
   isExpressionComputedField,
   isOptionWithdrawn,
   quantityUnitCodePointers,
+  resolveDependsOnFields,
   withUnitCodePointer,
 } from '@object-ui/core';
 
@@ -232,38 +234,54 @@ function applyPickerColumnProps(col: GridColumn, d: any): void {
 }
 
 /**
- * The child lookup FIELD's picker keys, carried onto its `lookup` column in
- * memory (objectstack#41749): `lookupFilters` and `allowCreate`, read by the
- * grid's lookup cell exactly as the record form's picker reads them off the
- * field. Never authored `formColumns` keys: the spec's inline column
- * declares neither, so the field's declaration is the only one there is, and
- * an authored column, typed or not, carries it too.
+ * The child lookup or `user` FIELD's picker keys, carried onto its column in
+ * memory (objectstack#41749, objectstack#45414): `lookupFilters`,
+ * `allowCreate` and `dependsOn`, read by the grid's cell exactly as the record
+ * form's picker reads them off the field. Never authored `formColumns` keys:
+ * the spec's inline column declares none of them, so the field's declaration
+ * is the only one there is, and an authored column, typed or not, carries it
+ * too. `dependsOnLabels` names the parents as the line's form does: a line's
+ * grid need not draw a column for each.
  *
  * Carried only onto a column over the field's own target: the filters name
  * fields of that object, and a column an author pointed at another object
- * would send them to the wrong one.
+ * would send them to the wrong one. A person column's target is its type's.
  *
  * A line is one record being edited, so filters that read `{ $record }` get
  * the record form's own stamp (`withRecordBeingEdited`, objectstack#44929),
  * each hop's object named off the child's field map: the cell resolves the
  * entries against its line, unsaved cells included, as the line's form does.
  */
-type LookupColumnPicker = Pick<SpecField, 'lookupFilters' | 'allowCreate'>;
+type LookupColumnPicker = Pick<SpecField, 'lookupFilters' | 'allowCreate' | 'dependsOn'> & {
+  dependsOnLabels?: Record<string, string>;
+};
 
 function withLookupPicker(
   col: GridColumn,
   d: Record<string, unknown> | null | undefined,
   childSchema: ChildObjectSchemaLike | undefined,
 ): GridColumn {
-  if (col.type !== 'lookup' || !d || d.reference == null || col.reference !== d.reference) return col;
+  if ((col.type !== 'lookup' && col.type !== 'user') || !d) return col;
+  const target = referenceTargetOf(d);
+  if (!target || (referenceTargetOf(col) ?? col.reference) !== target) return col;
   const lookupFilters = Array.isArray(d.lookupFilters) && d.lookupFilters.length > 0
     ? (d.lookupFilters as LookupColumnPicker['lookupFilters'])
     : undefined;
   const allowCreate = typeof d.allowCreate === 'boolean' ? d.allowCreate : undefined;
-  if (lookupFilters === undefined && allowCreate === undefined) return col;
+  const dependsOn = Array.isArray(d.dependsOn) && d.dependsOn.length > 0
+    ? (d.dependsOn as NonNullable<LookupColumnPicker['dependsOn']>)
+    : undefined;
+  if (lookupFilters === undefined && allowCreate === undefined && dependsOn === undefined) return col;
   const next = { ...col } as GridColumn & LookupColumnPicker;
   if (lookupFilters !== undefined) next.lookupFilters = lookupFilters;
   if (allowCreate !== undefined) next.allowCreate = allowCreate;
+  if (dependsOn !== undefined) {
+    next.dependsOn = dependsOn;
+    next.dependsOnLabels = Object.fromEntries(resolveDependsOnFields(dependsOn).flatMap((name) => {
+      const label = childSchema?.fields?.[name]?.label;
+      return typeof label === 'string' && label ? [[name, label]] : [];
+    }));
+  }
   return withRecordBeingEdited(next, childSchema?.fields);
 }
 
@@ -521,7 +539,7 @@ export function hydrateColumns(
       if (col.type === 'currency') reportCurrencyColumnScale(col, childSchema?.name, false);
       // explicit type — respect the author's choice, save the child field's
       // hand lock, which no authored column may open (objectstack#36806), and
-      // its lookup's picker keys and its unit code, which no column declares
+      // its lookup's or person's picker keys and its unit code, which no column declares
       // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
       return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def);

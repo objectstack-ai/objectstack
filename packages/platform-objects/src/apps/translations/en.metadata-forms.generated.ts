@@ -921,6 +921,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           plain: "Plain"
         }
       },
+      nullLabel: {
+        label: "Empty value text",
+        helpText: "Word shown where the value is empty, instead of a dash, e.g. Unlimited. Display only: the value stays empty in filters, reports and exports. A formula that cannot be computed is empty too and shows this word."
+      },
       currencyConfig: {
         label: "Currency Config",
         helpText: "Which currency this field is in — a currency field, or a formula whose return type is Currency. Unset: dynamic mode. The value is a bare number in every mode."

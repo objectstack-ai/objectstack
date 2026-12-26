@@ -49,7 +49,7 @@
  *   failure directly.
  */
 
-import type { ActionFieldError, ActionRefusalLine } from '@object-ui/types';
+import { errorCodeIs, type ActionFieldError, type ActionRefusalLine } from '@object-ui/types';
 import { actionErrorDetail } from './actionErrorDetail.js';
 
 export interface ActionResponseOutcome {
@@ -76,6 +76,8 @@ export interface ActionResponseOutcome {
      * when it carried such a list. Only on a failure.
      */
     refusals?: ActionRefusalLine[];
+    /** The refusal's code was `RECORD_NOT_FOUND`. Only on a failure. */
+    recordNotFound?: true;
     /**
      * The ACTION ENVELOPE (`body.data`) — `{ success, data }`. Kept as-is
      * because `ActionResult.data` has always carried this level and
@@ -186,6 +188,7 @@ export function interpretActionResponse(
             ...(fieldErrors ? { fieldErrors } : {}),
             ...(userMessage !== undefined ? { userMessage } : {}),
             ...(refusals ? { refusals } : {}),
+            ...(errorCodeIs(json?.error, 'RECORD_NOT_FOUND') ? { recordNotFound: true as const } : {}),
         };
     }
 

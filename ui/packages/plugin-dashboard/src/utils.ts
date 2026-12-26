@@ -135,6 +135,7 @@ export { resolveDateMacros, resolveFilterPlaceholders } from '@object-ui/core';
 export {
   shiftFilterByCompareTo,
   compareToTrendLabelKey,
+  COMPARE_PERIOD_LABELS,
   type CompareToConfig,
 } from '@object-ui/core';
 

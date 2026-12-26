@@ -921,6 +921,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           plain: "Simple"
         }
       },
+      nullLabel: {
+        label: "Texto del valor vacío",
+        helpText: "Palabra que se muestra en lugar de un guion cuando el valor está vacío, p. ej. Ilimitado. Solo visualización: el valor sigue vacío en filtros, informes y exportaciones. Una fórmula que no se puede calcular también está vacía y muestra esta palabra."
+      },
       currencyConfig: {
         label: "Configuración de moneda",
         helpText: "En qué moneda está este campo: un campo de moneda, o una fórmula cuyo tipo de retorno es Moneda. Sin definir: modo dynamic. En todos los modos el valor es un número sin más."

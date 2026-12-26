@@ -209,6 +209,22 @@ describe('value-shapes over an installed app the release loads', () => {
   }, CASE_TIMEOUT_MS);
 });
 
+describe('value-shapes over an installed app whose JSON column holds a valid value', () => {
+  beforeEach(async () => {
+    install({ loads: true });
+    // The installed app's location in the shape the contract takes, stored as JSON text.
+    await sql(db, `UPDATE vsi_place SET spot = '${JSON.stringify({ lat: 1, lng: 2 })}' WHERE id = 'p1'`);
+  });
+
+  it('--apply reads it as JSON, finds no violation and records a verified run', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload.scan.scannedObjects).toEqual(expect.arrayContaining(['vsh_site', 'vsi_place']));
+    expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null, scan: { blocking: 0, findings: [] } });
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual([{ verified_at: expect.any(String), blocking: 0 }]);
+  }, CASE_TIMEOUT_MS);
+});
+
 describe('value-shapes over an installed app the release does not load', () => {
   beforeEach(() => install({ loads: false }));
 

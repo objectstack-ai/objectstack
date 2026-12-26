@@ -327,7 +327,7 @@ describe('DatasetWidget — showing the comparison the executor returned', () =>
     );
     const trend = await screen.findByTestId('dataset-compare-trend');
     expect(trend).toHaveTextContent('20%');
-    expect(trend).toHaveTextContent(/vs last year/i);
+    expect(trend).toHaveTextContent(/vs previous year/i);
   });
 
   it('shows no trend when the executor attached no comparison', async () => {
@@ -365,7 +365,7 @@ describe('DatasetWidget — showing the comparison the executor returned', () =>
     );
     const header = await screen.findByTestId('dataset-compare-column');
     expect(header).toHaveTextContent(/Revenue/);
-    expect(header).toHaveTextContent(/vs last year/i);
+    expect(header).toHaveTextContent(/vs previous year/i);
     // The comparison value carries the base measure's format — it is the same
     // measure over an earlier window, so "$100", never a bare 100.
     expect(screen.getByText('$100')).toBeInTheDocument();
@@ -396,7 +396,7 @@ describe('DatasetWidget — showing the comparison the executor returned', () =>
       dataKey: 'revenue__compare',
       variant: 'comparison',
     });
-    expect(lastChartSchema.series[1].label).toMatch(/vs last year/i);
+    expect(lastChartSchema.series[1].label).toMatch(/vs previous year/i);
   });
 
   it('adds no comparison series when no __compare column came back', async () => {
@@ -414,17 +414,14 @@ describe('DatasetWidget — showing the comparison the executor returned', () =>
 });
 
 /**
- * objectui#11632 — on this path the label names the window the EXECUTOR
- * compared, and `compareTo.kind` alone decides that window: `previousPeriod` is
- * the equal-length window right before the resolved one, `previousYear` the
- * same window a calendar year back. The label used to be guessed from the RAW
- * filter's date-macro tokens, a guess that only holds on the inline path, where
- * `shiftFilterByCompareTo` really does swap `{today}` for `{yesterday}`. So a
- * dashboard's `last_30_days` range compared the previous 30 days and read
- * "vs yesterday". The inline path keeps its guess; its pins live with
- * `compareToTrendLabelKey` in `@object-ui/core` and with `ObjectMetricWidget`.
+ * objectui#11632, objectstack#45811 — the label names the window the EXECUTOR
+ * compared, read off the window sent and never off the date words the filter is
+ * written with: whole calendar months step back by that many months, so a month,
+ * a quarter and a calendar year are named; any other window steps back by its
+ * number of days and reads "vs previous period". The naming itself is pinned
+ * with `comparePeriodLabelKey` in `@object-ui/core`.
  */
-describe('DatasetWidget — the comparison label comes from compareTo.kind (objectui#11632)', () => {
+describe('DatasetWidget — the comparison label names the window compared (objectui#11632, objectstack#45811)', () => {
   // The dashboard's `last_30_days` date range as `DashboardRenderer` merges it
   // into a widget's filter: `{30_days_ago}` to `{today}`.
   const LAST_30_DAYS = { created_at: { $gte: '{30_days_ago}', $lte: '{today}' } };
@@ -454,7 +451,7 @@ describe('DatasetWidget — the comparison label comes from compareTo.kind (obje
     expect(td.dateRange[0]).not.toBe(td.dateRange[1]);
   });
 
-  it('names the chart’s comparison series from the kind too (the line legend)', async () => {
+  it('names the chart’s comparison series the same way (the line legend)', async () => {
     const src = makeSource(async () => ({
       rows: [
         { stage: 'won', revenue: 120, revenue__compare: 100 },
@@ -477,23 +474,45 @@ describe('DatasetWidget — the comparison label comes from compareTo.kind (obje
     expect(lastChartSchema.series[1].label).not.toMatch(/yesterday/i);
   });
 
-  it('does not read a calendar unit off the macros: a quarter’s previousPeriod is "vs previous period"', async () => {
-    // The equal-length window before a quarter is a calendar quarter only by
-    // coincidence: Q1 (90 days) shifted back 90 days starts in October.
+  it.each([
+    ['{current_month_start}', '{current_month_end}', 'vs previous month'],
+    ['{current_quarter_start}', '{current_quarter_end}', 'vs previous quarter'],
+    ['{last_year_start}', '{last_year_end}', 'vs previous year'],
+    // The executor reads a timestamped bound as its UTC day.
+    ['2026-03-01T00:00:00Z', '2026-03-31T23:59:59.999Z', 'vs previous month'],
+    ['2026-03-03', '2026-03-20', 'vs previous period'],
+    ['2026-02-01', '2026-04-30', 'vs previous period'],
+  ])('names the window %s … %s "%s"', async (from, to, words) => {
     const src = makeSource(compared);
     render(
       <DatasetWidget
         widget={{
           type: 'metric', dataset: 'sales', values: ['revenue'],
-          filter: { close_date: { $gte: '{current_quarter_start}', $lte: '{current_quarter_end}' } },
+          filter: { close_date: { $gte: from, $lte: to } },
           compareTo: { kind: 'previousPeriod' },
         }}
         dataSource={src}
       />,
     );
-    const trend = await screen.findByTestId('dataset-compare-trend');
-    expect(trend).toHaveTextContent(/vs previous period/i);
-    expect(trend).not.toHaveTextContent(/quarter/i);
+    await waitFor(() => expect(screen.getByTestId('dataset-compare-trend')).toHaveTextContent(words));
+  });
+
+  it('with two dated fields, names the window of the dimension compareTo names', async () => {
+    const src = makeSource(compared);
+    render(
+      <DatasetWidget
+        widget={{
+          type: 'metric', dataset: 'sales', values: ['revenue'],
+          filter: {
+            created_at: { $gte: '2026-03-03', $lte: '2026-03-20' },
+            close_date: { $gte: '2026-03-01', $lte: '2026-03-31' },
+          },
+          compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
+        }}
+        dataSource={src}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('dataset-compare-trend')).toHaveTextContent('vs previous month'));
   });
 
   // Every kind the spec declares for a widget's `compareTo`, read from the spec
@@ -502,14 +521,14 @@ describe('DatasetWidget — the comparison label comes from compareTo.kind (obje
   const SPEC_KINDS: readonly string[] = SpecDashboardWidgetSchema.shape.compareTo.unwrap().shape.kind.options;
   const LABEL_OF_KIND: Record<string, RegExp> = {
     previousPeriod: /vs previous period/i,
-    previousYear: /vs last year/i,
+    previousYear: /vs previous year/i,
   };
 
   it('has an expected label for every kind the spec declares', () => {
     expect([...SPEC_KINDS].sort()).toEqual(Object.keys(LABEL_OF_KIND).sort());
   });
 
-  it.each(SPEC_KINDS)('labels %s over a {today} window from the kind alone', async (kind) => {
+  it.each(SPEC_KINDS)('labels %s over a {today} window', async (kind) => {
     const src = makeSource(compared);
     render(
       <DatasetWidget
@@ -606,8 +625,8 @@ describe('DatasetWidget — the cross-tab’s in-cell comparison (#3614)', () =>
     expect(rising).toHaveAttribute('data-direction', 'up');
     // The window is named once per table (caption), and on the stack itself for
     // hover — the cross-tab has no per-window column header to qualify.
-    expect(rising.getAttribute('title')).toMatch(/vs last year/i);
-    expect(within(m).getByTestId('matrix-compare-caption').textContent).toMatch(/vs last year/i);
+    expect(rising.getAttribute('title')).toMatch(/vs previous year/i);
+    expect(within(m).getByTestId('matrix-compare-caption').textContent).toMatch(/vs previous year/i);
 
     // A fall and a flat cell — same delta helper as the KPI path, so the sign
     // and rounding come from one place.
@@ -694,5 +713,49 @@ describe('DatasetWidget — the cross-tab’s in-cell comparison (#3614)', () =>
     const m = await screen.findByTestId('dataset-matrix');
     expect(within(m).queryAllByTestId('matrix-cell-compare')).toHaveLength(0);
     expect(within(m).queryByTestId('matrix-compare-caption')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#45811 — a day the earlier window does not have (29 to 31 March
+ * against February) is answered `null`: no figure, never a 0.
+ */
+describe('DatasetWidget — a compared value the earlier window does not have (objectstack#45811)', () => {
+  const byDay = async () => ({
+    rows: [
+      { day: '2026-03-28', revenue: 10, revenue__compare: 8 },
+      { day: '2026-03-29', revenue: 12, revenue__compare: null },
+    ],
+    fields: [
+      { name: 'day', type: 'time', label: 'Day' },
+      { name: 'revenue', type: 'number', label: 'Revenue', format: '0,0' },
+    ],
+  });
+  const march = { day: { $gte: '2026-03-01', $lte: '2026-03-31' } };
+
+  it('the chart is handed no value for that day', async () => {
+    const src = makeSource(byDay);
+    render(
+      <DatasetWidget
+        widget={{ type: 'line', dataset: 'sales', dimensions: ['day'], values: ['revenue'], filter: march, compareTo: { kind: 'previousPeriod' } }}
+        dataSource={src}
+      />,
+    );
+    await waitFor(() => expect(lastChartSchema?.data).toHaveLength(2));
+    expect(lastChartSchema.series[1].label).toBe('Revenue · vs previous month');
+    expect(lastChartSchema.data[1].revenue__compare).toBeNull();
+  });
+
+  it('the table cell shows the empty mark, not 0', async () => {
+    const src = makeSource(byDay);
+    render(
+      <DatasetWidget
+        widget={{ type: 'table', dataset: 'sales', dimensions: ['day'], values: ['revenue'], filter: march, compareTo: { kind: 'previousPeriod' } }}
+        dataSource={src}
+      />,
+    );
+    await screen.findByTestId('dataset-compare-column');
+    const cells = [...document.querySelectorAll('tbody tr:last-child td')].map((td) => td.textContent);
+    expect(cells.slice(1)).toEqual(['12', '—']);
   });
 });

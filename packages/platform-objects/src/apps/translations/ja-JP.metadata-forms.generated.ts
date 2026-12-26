@@ -921,6 +921,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           plain: "プレーン"
         }
       },
+      nullLabel: {
+        label: "空の値の表示文字",
+        helpText: "値が空のときにダッシュの代わりに表示する言葉（例：無制限）。表示のみ：フィルター、レポート、エクスポートでは値は空のままです。計算できない数式も空になり、この言葉が表示されます。"
+      },
       currencyConfig: {
         label: "通貨設定",
         helpText: "このフィールドの通貨（通貨フィールド、または戻り値型が「通貨」の数式フィールド）。未設定の場合は dynamic モードです。どのモードでも、値は単なる数値です。"
