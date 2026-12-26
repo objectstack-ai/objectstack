@@ -495,7 +495,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
   it('many person rows go from one record to a later one, and one written behind the removal goes too', async () => {
     await boot();
     await t.unit(1);
-    const records = await t.deals(3);
+    const records = (await t.deals(3)).sort();
     await t.rule();
     const row = (i: number, record: string) => ({
       id: `shr_p${i}`, grant_key: `p${i}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${i}`,
@@ -513,7 +513,11 @@ describe('[ADR-0170 D5] a write of the rule', () => {
       if (removed.push(count) === 1) await driver.create('sys_record_share', row(18_000, records[0]!), rest[1]);
       return count;
     };
+    const find = vi.spyOn(t.one.driver, 'find');
     expect(await t.evaluate()).toMatchObject({ grantsCreated: 3, grantsRevoked: 18_001 });
+    // Each look begins behind the last one, so none passes over what is gone already.
+    expect(find.mock.calls.filter(([object, query]) => object === 'sys_record_share' && query.offset !== undefined)
+      .map(([, query]) => (query.where as any).record_id)).toEqual([undefined, { $gt: records[1] }]);
     // The first 10,000 end on the second record, whose rows go with them.
     expect(removed).toEqual([12_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1]);
     expect((await t.rowsOf()).map(({ recipient_type, record_id }) => [recipient_type, record_id]).sort())
