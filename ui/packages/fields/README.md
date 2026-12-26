@@ -467,6 +467,13 @@ opens it under the cell, over the table, and the row keeps its height:
   into as before, and the calendar opens under the cell when the cell is
   entered, with Today, Tomorrow, Next week and Clear. A day writes the value (a
   date-time keeps its time of day) and the cell keeps the focus.
+- **Address** — the cell shows the address on one line, and the panel holds the
+  record form's own address inputs. A click, Enter, Space, F2 or Alt+ArrowDown
+  opens it. Tab moves from input to input and leaves for the next cell after the
+  last; Enter or a click outside writes the address as one object; Esc writes
+  nothing. A part the child field lists in `requiredParts` carries the mark, and
+  Enter with one left blank keeps the panel open and says which. A cell whose
+  address lacks one is marked, and its message names the missing parts.
 - **Text** — while the cell has the focus and its text is longer than the
   column, the input floats right over the neighbouring cells instead of
   scrolling its text out of sight.
