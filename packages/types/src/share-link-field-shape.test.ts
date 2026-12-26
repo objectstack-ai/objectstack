@@ -48,6 +48,20 @@ describe('the share-link field shape', () => {
     expect(shapeSharedRecord(ROW, shape)).toEqual({ id: 'd1', title: 'SYNTH', phone: '138****5678', note: 'SYNTH-NOTE' });
   });
 
+  it('an owner reads the object by a grant or serves no field: a read admitted for particular records is not one', async () => {
+    const reads = (granted: boolean): ShareLinkShapeSecurity => ({
+      ...service(),
+      canReadObject: async (_object, _context, question) => granted || question?.byGrant !== true,
+    });
+    // The shared record as one under review, and as a detail of one.
+    for (const schema of [SCHEMA, { ...SCHEMA, name: 'deal_line', sharingModel: 'controlled_by_parent' }]) {
+      const shapeFor = (granted: boolean) =>
+        readShareLinkFieldShape({ object: schema.name, schema, security: reads(granted), owner: async () => OWNER });
+      expect(shapeSharedRecord(ROW, await shapeFor(false)), schema.name).toEqual({});
+      expect(shapeSharedRecord(ROW, await shapeFor(true)), `${schema.name}, by a grant`).toMatchObject({ title: 'SYNTH' });
+    }
+  });
+
   it('with no security service the declarations\' shape is the answer', async () => {
     const shape = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: undefined, owner: async () => OWNER });
     expect(shapeSharedRecord(ROW, shape)).toEqual(shapeSharedRecord(ROW, declaredShareLinkFieldShape(SCHEMA)));

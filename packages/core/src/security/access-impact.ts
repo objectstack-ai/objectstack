@@ -413,16 +413,18 @@ function takenBy(before: Readonly<Definition>, after: Readonly<Definition>): Tou
 
 /** What `modifyAllRecords` grants on its own (`objectPermissionGrants`, and the read of every record). */
 const MODIFY_ALL_IMPLIES: ReadonlySet<string> = new Set([
-  'viewAllRecords', 'allowRead', 'allowEdit', 'allowDelete', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin',
+  'viewAllRecords', 'allowRead', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin',
 ]);
 
 /**
- * Whether the entry gives `cell`, stated or through `modifyAllRecords`. A
- * capability the person loses lowers that bit to the plain cells it still
+ * Whether the entry gives `cell`, stated, through `modifyAllRecords`, or (the
+ * own-record delete) through `allowDelete`, which implies it. A capability the
+ * person loses lowers `modifyAllRecords` to the plain cells it still
  * gives, so a cell stated on one side only is no change by itself.
  */
 const givesCell = (entry: AnyRecord, cell: string): boolean =>
-  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell));
+  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell))
+  || (cell === 'allowDeleteOwn' && entry.allowDelete === true);
 
 function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();

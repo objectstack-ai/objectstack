@@ -15,9 +15,10 @@
  *   4. Options   — priority / async / a CEL run condition
  *
  * Rare/advanced props (handler ref, …) fall through to a collapsed "More
- * fields" SchemaForm fed the live server schema, with the curated keys hidden
- * so nothing is double-edited or lost. `body` is one of those curated keys, as
- * a whole, so none of its members reaches that form.
+ * fields" SchemaForm fed the live server schema and the served form's rows,
+ * with the curated keys hidden so nothing is double-edited or lost. `body` is
+ * one of those curated keys, as a whole, so none of its members reaches that
+ * form.
  *
  * Capabilities (objectstack#26726). The sandbox throws on a `ctx` call the body
  * was not granted, and `body.capabilities` was reachable from no control here,
@@ -338,6 +339,21 @@ export function HookDefaultInspector({
     serverForm && servedRows.length > 0
       ? { ...serverForm, type: 'simple', sections: [{ fields: servedRows }], groups: undefined }
       : undefined;
+  // objectstack#45707 — "More fields" draws every other key of the schema, each
+  // from its served row where the form declares one: the bare schema has only
+  // its developer description, in English in every language.
+  const moreHidden = [...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])];
+  const moreKeys = Object.keys(servedProps).filter((key) => !moreHidden.includes(key));
+  const moreServedRows = servedFormRows(serverForm, moreKeys);
+  const moreFieldsForm: FormViewSpec | undefined =
+    serverForm && moreServedRows.length > 0
+      ? {
+          ...serverForm,
+          type: 'simple',
+          sections: [{ fields: moreKeys.map((key) => moreServedRows.find((row) => row.field === key) ?? { field: key }) }],
+          groups: undefined,
+        }
+      : undefined;
 
   return (
     <InspectorShell
@@ -587,8 +603,9 @@ export function HookDefaultInspector({
           <SectionHeader title={tr('engine.inspector.moreFields')} hint={tr('engine.inspector.hook.moreFieldsHint')} />
           <SchemaForm
             schema={fallbackSchema}
+            form={moreFieldsForm}
             value={draft}
-            hiddenFields={[...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
+            hiddenFields={moreHidden}
             readOnly={readOnly}
             issues={issues}
             revealIssues={revealIssues}

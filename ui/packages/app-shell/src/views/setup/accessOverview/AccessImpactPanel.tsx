@@ -136,6 +136,7 @@ const CELL_ORDER = [
   'allowCreate',
   'allowEdit',
   'allowDelete',
+  'allowDeleteOwn',
   'allowExport',
   'allowTransfer',
   'allowRestoreOwnDeleted',

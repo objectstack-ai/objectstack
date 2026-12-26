@@ -453,29 +453,36 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Systemfunktionen aktivieren/deaktivieren"
       },
       "enable.trackHistory": {
-        label: "Verlauf verfolgen"
+        label: "Verlauf verfolgen",
+        helpText: "Änderungen an den Feldern eines Datensatzes in seiner Zeitleiste anzeigen."
       },
       "enable.fieldHistory": {
         label: "Feldänderungswerte",
         helpText: "Alte → neue Werte geänderter Felder in der Aktivitätszeitleiste des Datensatzes. Standard ist an. Aus schaltet die Werte für das ganze Objekt ab, gleich was ein Feld sagt."
       },
       "enable.searchable": {
-        label: "Durchsuchbar"
+        label: "Durchsuchbar",
+        helpText: "Die Datensätze dieses Objekts in die globale Suche aufnehmen."
       },
       "enable.apiEnabled": {
-        label: "API aktiviert"
+        label: "API aktiviert",
+        helpText: "Die Datensätze dieses Objekts über die API bereitstellen. Ist dies aus, funktionieren auch Seiten nicht mehr, die sie über die API lesen."
       },
       "enable.files": {
-        label: "Dateien"
+        label: "Dateien",
+        helpText: "Einen Bereich für Anhänge an Datensätzen anzeigen. Ist dies aus, kann keine Datei angehängt werden."
       },
       "enable.feeds": {
-        label: "Feeds"
+        label: "Feeds",
+        helpText: "Benutzern erlauben, Datensätze zu kommentieren. Ist dies aus, werden neue Kommentare abgelehnt."
       },
       "enable.activities": {
-        label: "Aktivitäten"
+        label: "Aktivitäten",
+        helpText: "In einer Zeitleiste festhalten, wann ein Datensatz angelegt, geändert oder gelöscht wurde."
       },
       "enable.clone": {
-        label: "Klonen"
+        label: "Klonen",
+        helpText: "Benutzern erlauben, einen Datensatz zu kopieren."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Genehmigungen für Leser sichtbar",
@@ -668,13 +675,37 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Liste",
         helpText: "Die Symbolleiste der Listenseite, als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Listen-Symbolleiste; $import / $export nur in pinned. Höchstens 3 angeheftet. Nicht angeheftet zeigt die Seite weiterhin ihr eigenes Import-/Export-Menü. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht in der Listen-Symbolleiste platziert ist; ein solcher Name zeichnet nichts."
       },
+      "actionLayout.list.pinned": {
+        label: "Schaltflächen",
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+      },
+      "actionLayout.list.more": {
+        label: "Menü „Mehr“",
+        helpText: "Namen der Aktionen am Anfang des Menüs „Mehr“, in dieser Reihenfolge. Die übrigen folgen in ihrer gewohnten Reihenfolge."
+      },
       "actionLayout.record": {
         label: "Datensatz",
         helpText: "Die Datensatzkopfzeile (Datensatzseite, Seitenvorschau, Leiste unten auf dem Telefon), als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Datensatzkopfzeile oder ihrem Menü „Mehr“. Höchstens 3 angeheftet. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht auf der Datensatzseite platziert ist; ein solcher Name zeichnet nichts."
       },
+      "actionLayout.record.pinned": {
+        label: "Schaltflächen",
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+      },
+      "actionLayout.record.more": {
+        label: "Menü „Mehr“",
+        helpText: "Namen der Aktionen am Anfang des Menüs „Mehr“, in dieser Reihenfolge. Die übrigen folgen in ihrer gewohnten Reihenfolge."
+      },
       "actionLayout.selection": {
         label: "Auswahl",
         helpText: "Die Auswahlleiste, die ein Raster ab zwei ausgewählten Zeilen zeigt, in jeder Rasteransicht dieses Objekts, als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen, die an der Stelle selection platziert sind. Höchstens 3 unter pinned; [] heftet keine an, dann stehen alle Aktionen, auch Löschen, unter „Mehr“. Ist das gesetzt, führen die eigenen Massenaktionen einer Ansicht „Mehr“ an, sonst die Leiste. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht an selection platziert ist; ein solcher Name zeigt nichts an."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Schaltflächen",
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+      },
+      "actionLayout.selection.more": {
+        label: "Menü „Mehr“",
+        helpText: "Namen der Aktionen am Anfang des Menüs „Mehr“, in dieser Reihenfolge. Die übrigen folgen in ihrer gewohnten Reihenfolge."
       },
       editMode: {
         label: "Bearbeitungsmodus",
@@ -1193,10 +1224,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Kennung in snake_case (nach dem Anlegen unveränderlich)"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, unter dem dieser Hook angezeigt wird."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Was der Hook tut und warum, für alle, die ihn pflegen."
       },
       object: {
         label: "Objekt",
@@ -1284,6 +1317,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "Bei Fehler",
+        helpText: "Was geschieht, wenn der Hook fehlschlägt. „Abbrechen“ lehnt den Vorgang ab und zeigt den Fehler; „Protokollieren“ hält den Fehler fest und macht weiter.",
         options: {
           abort: "Abbrechen",
           log: "Protokollieren"
@@ -1892,6 +1926,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Darstellung",
         helpText: "Zulässige Visualisierungen (Raster / Kanban / Kalender / …) und Sichtbarkeit der Beschreibung"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Beschreibung anzeigen",
+        helpText: "Die Beschreibung über der Liste anzeigen."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Zulässige Visualisierungen",
+        helpText: "In welchen Formen diese Liste betrachtet werden kann. Ist nur eine gewählt, bleibt die Seite bei dieser."
+      },
       "interfaceConfig.userFilters": {
         label: "Benutzerfilter",
         helpText: "Filterleiste für Endbenutzer: Keine (keine Leiste) / Registerkarten (benannte Vorgaben) / Dropdown (pro Feld). „Keine“ entfernt die Konfiguration."
@@ -1900,19 +1942,82 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Benutzeraktionen",
         helpText: "Umschalter der Symbolleiste (Suchen, Sortieren, Filtern, Zeilenhöhe)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Sortierung",
+        helpText: "Benutzern das Sortieren von Datensätzen erlauben"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Suchen",
+        helpText: "Benutzern das Suchen von Datensätzen erlauben"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filter",
+        helpText: "Benutzern das Filtern von Datensätzen erlauben"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Zeilenhöhe",
+        helpText: "Benutzern erlauben, die Höhe der Zeilen zu ändern."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Gruppe",
+        helpText: "Benutzern erlauben, die Gruppierung der Liste zu ändern."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Inline bearbeiten",
+        helpText: "Wer einen Datensatz bearbeiten darf, kann ihn direkt in der Liste ändern."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Felder ausblenden",
+        helpText: "Benutzern erlauben, Spalten für sich selbst aus- und einzublenden."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Zeilenfarbe",
+        helpText: "Benutzern erlauben, die Zeilen über die Symbolleiste einzufärben."
+      },
       "interfaceConfig.addRecord": {
         label: "Datensatz hinzufügen",
         helpText: "Einstiegspunkt zum Hinzufügen von Datensätzen"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Aktiviert"
+        label: "Aktiviert",
+        helpText: "Die Schaltfläche anzeigen, mit der ein Datensatz hinzugefügt wird."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Platzierung"
+        label: "Platzierung",
+        helpText: "Wo die Schaltfläche zum Hinzufügen eines Datensatzes steht.",
+        options: {
+          top: "In der Symbolleiste",
+          bottom: "Unter der Liste",
+          both: "An beiden Stellen"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Leerer Zustand",
         helpText: "Was die Seite anzeigt, wenn ihre Liste keine Zeilen hat: eine Überschrift, eine Meldung, ein Symbol und ein Link. Hier festgelegt, ersetzt er den leeren Zustand der Quellansicht."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Überschrift",
+        helpText: "Die Überschrift, wenn die Liste keine Zeilen hat."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Meldung",
+        helpText: "Eine Textzeile unter der Überschrift, zum Beispiel was als Nächstes zu tun ist."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Symbol",
+        helpText: "Das Symbol über der Überschrift. Leer: Das Standardsymbol wird angezeigt."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Weiterführender Link",
+        helpText: "Ein Link unter der Meldung, zum Beispiel zu einer Anleitung."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Linktext",
+        helpText: "Die Wörter, auf die geklickt wird."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Adresse",
+        helpText: "Die Seite oder Webadresse, die der Link öffnet."
       },
       "interfaceConfig.buttons": {
         label: "Schaltflächen",
@@ -1946,6 +2051,18 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "ARIA",
         helpText: "Barrierefreiheitsattribute (ARIA-Bezeichnungen, Rollen)"
+      },
+      "aria.ariaLabel": {
+        label: "Name für Screenreader",
+        helpText: "Wie ein Screenreader diese Seite nennt."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Beschrieben durch",
+        helpText: "ID des Elements auf der Seite, dessen Text die Seite näher beschreibt."
+      },
+      "aria.role": {
+        label: "Rolle",
+        helpText: "Wofür ein Screenreader diese Seite hält, zum Beispiel main oder region. Im Zweifel leer lassen."
       }
     }
   },
@@ -1987,7 +2104,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Der Titel, den Benutzer für dieses Dashboard sehen."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Ein Satz dazu, was dieses Dashboard zeigt; er steht unter dem Titel."
       },
       columns: {
         label: "Spalten",
@@ -2567,6 +2685,22 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Branding",
         helpText: "Primär-/Sekundärfarben, Logo, Design"
       },
+      "branding.primaryColor": {
+        label: "Hauptfarbe",
+        helpText: "Die Hauptfarbe der Seite, solange diese App geöffnet ist, als Hex-Code wie #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Akzentfarbe",
+        helpText: "Die Farbe hinter hervorgehobenen Einträgen, solange diese App geöffnet ist, als Hex-Code."
+      },
+      "branding.logo": {
+        label: "App-Logo",
+        helpText: "Webadresse des Logos. Verwenden Sie ein quadratisches Bild mit mindestens 64 Pixeln, möglichst SVG."
+      },
+      "branding.favicon": {
+        label: "Symbol im Browser-Tab",
+        helpText: "Webadresse des Symbols im Browser-Tab, solange diese App geöffnet ist."
+      },
       requiredPermissions: {
         label: "Erforderliche Berechtigungen",
         helpText: "Für den Zugriff auf diese App erforderliche Berechtigungen"
@@ -2937,7 +3071,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Eindeutige Kennung in snake_case"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, unter dem dieser Bericht angezeigt wird."
       },
       description: {
         label: "Beschreibung",
@@ -3031,6 +3166,144 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       chart: {
         label: "Diagramm",
         helpText: "Diagrammkonfiguration (Typ, Legende, Farben)"
+      },
+      "chart.type": {
+        label: "Diagrammtyp",
+        helpText: "Wie das Diagramm gezeichnet wird. Ein Diagramm braucht diese Angabe, eine horizontale und eine vertikale Achse."
+      },
+      "chart.title": {
+        label: "Titel",
+        helpText: "Die Überschrift über dem Diagramm."
+      },
+      "chart.subtitle": {
+        label: "Untertitel",
+        helpText: "Eine kleinere Zeile unter der Überschrift."
+      },
+      "chart.description": {
+        label: "Beschreibung für Screenreader",
+        helpText: "Was das Diagramm zeigt, vorgelesen von einem Screenreader."
+      },
+      "chart.xAxis": {
+        label: "Horizontale Achse (Gruppe)",
+        helpText: "Name der Dimension der Datenquelle, nach der das Diagramm gruppiert wird."
+      },
+      "chart.yAxis": {
+        label: "Vertikale Achse (Kennzahl)",
+        helpText: "Name der Kennzahl der Datenquelle, die das Diagramm zeigt."
+      },
+      "chart.series": {
+        label: "Datenreihen",
+        helpText: "Ändert das Aussehen einzelner Datenreihen. Jede Zeile nennt die Kennzahl oder einen Wert der Aufteilung weiter unten."
+      },
+      "chart.series.name": {
+        label: "Bezeichner"
+      },
+      "chart.series.label": {
+        label: "Anzeigename"
+      },
+      "chart.series.type": {
+        label: "Diagrammtyp",
+        helpText: "Zeichnet diese Datenreihe als Balken, Linie oder Fläche. Jeder andere Typ ändert nichts."
+      },
+      "chart.series.color": {
+        label: "Farbe"
+      },
+      "chart.series.stack": {
+        label: "Stapelgruppe"
+      },
+      "chart.series.yAxis": {
+        label: "Seite der Achse",
+        options: {
+          left: "Links",
+          right: "Rechts"
+        }
+      },
+      "chart.series.variant": {
+        label: "Rolle",
+        options: {
+          primary: "Hauptreihe",
+          comparison: "Vergleich"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Strichmuster"
+      },
+      "chart.series.opacity": {
+        label: "Deckkraft"
+      },
+      "chart.colors": {
+        label: "Farben",
+        helpText: "Die Farben des Diagramms in der Reihenfolge, in der sie verwendet werden."
+      },
+      "chart.height": {
+        label: "Höhe (px)",
+        helpText: "Eine feste Höhe in Pixeln. Leer: 280."
+      },
+      "chart.showLegend": {
+        label: "Legende anzeigen",
+        helpText: "Anzeigen, welche Farbe wofür steht."
+      },
+      "chart.showDataLabels": {
+        label: "Werte anzeigen",
+        helpText: "Die Zahlen im Diagramm anzeigen."
+      },
+      "chart.annotations": {
+        label: "Referenzlinien und -bänder",
+        helpText: "Linien oder Bänder über dem Diagramm, zum Beispiel ein Zielwert."
+      },
+      "chart.annotations.type": {
+        label: "Art",
+        options: {
+          line: "Linie",
+          region: "Band (Bereich)"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Achse",
+        options: {
+          x: "Horizontale Achse",
+          y: "Vertikale Achse"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Wert"
+      },
+      "chart.annotations.endValue": {
+        label: "Endwert"
+      },
+      "chart.annotations.color": {
+        label: "Farbe"
+      },
+      "chart.annotations.label": {
+        label: "Anzeigename"
+      },
+      "chart.annotations.style": {
+        label: "Linienstil",
+        options: {
+          solid: "Durchgezogen",
+          dashed: "Gestrichelt",
+          dotted: "Gepunktet"
+        }
+      },
+      "chart.interaction": {
+        label: "Interaktion",
+        helpText: "Was Benutzer im Diagramm tun können."
+      },
+      "chart.interaction.tooltips": {
+        label: "Details beim Zeigen",
+        helpText: "Die Zahlen unter dem Mauszeiger anzeigen."
+      },
+      "chart.interaction.brush": {
+        label: "Bereichsauswahl",
+        helpText: "Unter dem Diagramm einen Regler anzeigen, der einen Ausschnitt vergrößert."
+      },
+      "chart.seriesBy": {
+        label: "Aufteilen nach",
+        helpText: "Name einer zweiten Dimension; das Diagramm zeichnet für jeden ihrer Werte eine Datenreihe. Sie darf nicht die der horizontalen Achse sein. Kreis-, Ring-, Trichter-, Treemap- und Sankey-Diagramme lassen sich nicht aufteilen."
+      },
+      "chart.showEmptyGroups": {
+        label: "Leere Gruppen anzeigen",
+        helpText: "Auch die Auswahlwerte der horizontalen Achse ohne Datensätze anzeigen. Wirkt bei Balken-, Säulen-, horizontalen Balken-, Linien-, Flächen-, Netz- und Kombidiagrammen."
       },
       dateRange: {
         label: "Datumsbereich",
@@ -3355,6 +3628,35 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       errorHandling: {
         label: "Fehlerbehandlung",
         helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue)"
+      },
+      "errorHandling.strategy": {
+        label: "Wenn ein Schritt fehlschlägt",
+        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler, „Fortfahren“ derzeit ebenso. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt.",
+        options: {
+          fail: "Anhalten",
+          retry: "Erneut versuchen",
+          continue: "Fortfahren"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Anzahl der Wiederholungen",
+        helpText: "Wie oft erneut versucht wird, 1 bis 10. Ausfüllen, wenn der Flow erneut versucht wird."
+      },
+      "errorHandling.backoffMs": {
+        label: "Erste Wartezeit (ms)",
+        helpText: "Wartezeit vor der ersten Wiederholung in Millisekunden."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Wartezeit-Faktor",
+        helpText: "Jede weitere Wartezeit ist die vorherige mal dieser Zahl. Bei 1 bleibt sie immer gleich."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Längste Wartezeit (ms)",
+        helpText: "Keine Wartezeit zwischen zwei Wiederholungen ist länger als dieser Wert in Millisekunden."
+      },
+      "errorHandling.jitter": {
+        label: "Wartezeit variieren",
+        helpText: "Jede Wartezeit wird um einen zufälligen Betrag verkürzt, damit gleichzeitig fehlgeschlagene Läufe nicht alle im selben Moment neu starten."
       },
       successMessage: {
         label: "Erfolgsmeldung",
@@ -4040,17 +4342,94 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Modell",
         helpText: "Konfiguration des KI-Modells (Modellname, Temperatur usw.)"
       },
+      "model.model": {
+        label: "Modell",
+        helpText: "Das KI-Modell dieses Agenten. Leer: das Standardmodell dieser Umgebung."
+      },
+      "model.temperature": {
+        label: "Temperatur",
+        helpText: "Wie stark die Antworten variieren, 0 bis 2. Niedriger ist gleichmäßiger, höher ist freier. Leer: 0,7."
+      },
+      "model.maxTokens": {
+        label: "Längste Antwort (Token)",
+        helpText: "Die längste Antwort, die das Modell schreiben darf, in Token."
+      },
+      "model.topP": {
+        label: "Top-P-Wert",
+        helpText: "Eine andere Art, die Streuung der Antworten festzulegen, über 0 bis 1. Setzen Sie nur diesen Wert oder die Temperatur; manche Modelle nehmen keinen von beiden an."
+      },
       planning: {
         label: "Planung",
         helpText: "Konfiguration des autonomen Denkens: eine Sicherung gegen endlose Schleifen, gezählt in Modellaufrufen (je ein Modellaufruf samt seinem Tool-Stapel), nach der der Agent stoppt (1–1000, Standard 10)."
+      },
+      "planning.maxIterations": {
+        label: "Schrittgrenze",
+        helpText: "Wie oft ein Lauf das Modell höchstens aufruft, bevor er stoppt, 1 bis 1000. Leer: 10."
       },
       memory: {
         label: "Gedächtnis",
         helpText: "Langzeitgedächtnis: verdichtete Notizen pro Benutzer, vor jedem Gespräch abgerufen und von einer Reflexion nach jeweils reflectionInterval abgeschlossenen Interaktionen geschrieben. Ist das Langzeitgedächtnis aktiviert, sind maxEntries und reflectionInterval erforderlich. Von der Cloud-KI-Laufzeit durchgesetzt."
       },
+      "memory.longTerm": {
+        label: "Langzeitgedächtnis",
+        helpText: "Notizen, die für jede Person aufbewahrt und zu Beginn eines Gesprächs abgerufen werden."
+      },
+      "memory.longTerm.enabled": {
+        label: "Aktiviert",
+        helpText: "Notizen von einem Gespräch zum nächsten behalten. Füllen Sie dann die beiden Zahlen darunter aus."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Aufbewahrte Notizen",
+        helpText: "Wie viele Notizen für jede Person aufbewahrt werden. Die ältesten entfallen zuerst."
+      },
+      "memory.reflectionInterval": {
+        label: "Antworten zwischen Notizen",
+        helpText: "Nach jeweils so vielen Antworten des Agenten wird eine neue Notiz geschrieben. Ohne Langzeitgedächtnis leer lassen."
+      },
       structuredOutput: {
         label: "Strukturierte Ausgabe",
         helpText: "Ausgabevertrag für die endgültige Antwort des Agenten: JSON-Format, das JSON-Schema, gegen das sie geprüft wird, Wiederholungen, Ausweichformat und Transformationsschritte. Von der Cloud-KI-Laufzeit durchgesetzt."
+      },
+      "structuredOutput.format": {
+        label: "Antwortformat",
+        helpText: "Was die endgültige Antwort sein muss. Ausfüllen, sobald hier etwas anderes gesetzt ist.",
+        options: {
+          json_object: "JSON-Objekt",
+          json_schema: "JSON nach einem Schema"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON-Schema",
+        helpText: "Die Form, die die Antwort haben muss, als JSON Schema geschrieben."
+      },
+      "structuredOutput.strict": {
+        label: "Streng",
+        helpText: "Die Antwort muss dem Schema genau entsprechen."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Bei nicht bestandener Prüfung wiederholen",
+        helpText: "Das Modell erneut fragen, wenn seine Antwort die Prüfung nicht besteht."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Anzahl der Wiederholungen",
+        helpText: "Wie oft das Modell erneut gefragt wird. Leer: 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Ersatzformat",
+        helpText: "Sind die Wiederholungen aufgebraucht, wird die letzte Antwort stattdessen gegen dieses Format geprüft.",
+        options: {
+          json_object: "JSON-Objekt",
+          json_schema: "JSON nach einem Schema"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Schritte an der Antwort",
+        helpText: "Was mit der Antwort geschieht, bevor sie verwendet wird.",
+        options: {
+          trim: "Leerzeichen am Rand entfernen",
+          parse_json: "Als JSON lesen",
+          validate: "Gegen das Schema prüfen"
+        }
       },
       skills: {
         label: "Fähigkeiten",
@@ -4105,8 +4484,17 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Schutzmaßnahmen",
         helpText: "Sicherheitsregeln und Inhaltsrichtlinien"
       },
-      "model.model": {
-        label: "Modell"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Token-Grenze",
+        helpText: "Wie viele Token eine Runde höchstens verbrauchen darf. Danach stoppt sie."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Zeitgrenze (Sekunden)",
+        helpText: "Wie lange eine Runde höchstens dauern darf, in Sekunden."
+      },
+      "guardrails.blockedTopics": {
+        label: "Gesperrte Werkzeuge und Aktionen",
+        helpText: "Was der Agent nicht verwenden darf. Geben Sie den genauen Namen eines Werkzeugs, eine Werkzeugkategorie oder action_ und die Art der Aktion ein."
       }
     }
   },

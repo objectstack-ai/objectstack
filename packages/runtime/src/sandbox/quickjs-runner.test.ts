@@ -1812,26 +1812,27 @@ describe('QuickJSScriptRunner — idle pump backoff (#3233)', () => {
   }, 10000);
 });
 
-describe('QuickJSScriptRunner — one fresh WASM module and memory per invocation (ADR-0102 D2 invariant)', () => {
+describe('QuickJSScriptRunner — one fresh WASM module per invocation, no memory shared by two running bodies (ADR-0102 D2 invariant)', () => {
   const body = { language: 'js' as const, source: 'return { ok: true };', capabilities: [] };
 
-  it('builds a new module with its own linear memory for every run, concurrent runs included', async () => {
+  it('builds a new module for every run, and gives concurrent runs memories of their own', async () => {
     built.length = 0;
     await runner.runScript(body, ctx(), hookOpts);
     await Promise.all([runner.runScript(body, ctx(), hookOpts), runner.runScript(body, ctx(), actionOpts)]);
 
     expect(built).toHaveLength(3);
-    expect(new Set(built.map((b) => b.memory())).size).toBe(3);
+    expect(built[1].memory()).not.toBe(built[2].memory());
   });
 
-  it('builds them from one precompiled variant, never the stock one that compiles per run (D3)', async () => {
+  it('never builds from the stock variant, which compiles per run (D3)', async () => {
     built.length = 0;
     await runner.runScript(body, ctx(), hookOpts);
     await runner.runScript(body, ctx(), hookOpts);
 
     expect(built).toHaveLength(2);
-    expect(built[0].variant).toBeDefined();
-    expect(built[0].variant).not.toBe(RELEASE_SYNC);
-    expect(built[1].variant).toBe(built[0].variant);
+    for (const { variant } of built) {
+      expect(variant).toBeDefined();
+      expect(variant).not.toBe(RELEASE_SYNC);
+    }
   });
 });

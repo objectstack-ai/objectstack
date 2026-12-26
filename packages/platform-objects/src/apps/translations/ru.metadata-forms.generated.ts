@@ -453,29 +453,36 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Включение и отключение системных функций"
       },
       "enable.trackHistory": {
-        label: "Отслеживать историю"
+        label: "Отслеживать историю",
+        helpText: "Показывать изменения полей записи на её временной шкале."
       },
       "enable.fieldHistory": {
         label: "Значения изменений поля",
         helpText: "Старые → новые значения изменённых полей в ленте активности записи. По умолчанию включено. Выключено — значения не показываются во всём объекте, что бы ни было задано у поля."
       },
       "enable.searchable": {
-        label: "Доступно для поиска"
+        label: "Доступно для поиска",
+        helpText: "Включать записи этого объекта в глобальный поиск."
       },
       "enable.apiEnabled": {
-        label: "API включён"
+        label: "API включён",
+        helpText: "Отдавать записи этого объекта через API. Если выключить, перестанут работать и страницы, которые читают их через API."
       },
       "enable.files": {
-        label: "Файлы"
+        label: "Файлы",
+        helpText: "Показывать на записях панель вложений. Если выключить, прикрепить к ним файл нельзя."
       },
       "enable.feeds": {
-        label: "Ленты"
+        label: "Ленты",
+        helpText: "Разрешить пользователям комментировать записи. Если выключить, новые комментарии отклоняются."
       },
       "enable.activities": {
-        label: "Активности"
+        label: "Активности",
+        helpText: "Хранить временную шкалу: когда запись создана, изменена или удалена."
       },
       "enable.clone": {
-        label: "Клонирование"
+        label: "Клонирование",
+        helpText: "Разрешить пользователям делать копию записи."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Согласования видны читателям",
@@ -668,13 +675,37 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Список",
         helpText: "Панель инструментов страницы списка, в виде {\"pinned\": [...], \"more\": [...]}: имена действий на панели списка; $import / $export только в pinned. Не более 3 закреплённых. Без закрепления страница по-прежнему показывает своё меню импорта / экспорта. os validate отклоняет имя, которое не является действием этого объекта или не размещено на панели списка; такое имя ничего не показывает."
       },
+      "actionLayout.list.pinned": {
+        label: "Кнопки",
+        helpText: "Имена действий, показанных кнопками, в этом порядке, не более 3. Пустой список переносит все действия в «Ещё»."
+      },
+      "actionLayout.list.more": {
+        label: "Меню «Ещё»",
+        helpText: "Имена действий в начале меню «Ещё», в этом порядке. Остальные идут следом в обычном порядке."
+      },
       "actionLayout.record": {
         label: "Запись",
         helpText: "Заголовок записи (страница записи, боковой просмотр, нижняя панель на телефоне), в виде {\"pinned\": [...], \"more\": [...]}: имена действий в заголовке записи или его меню «Ещё». Не более 3 закреплённых. os validate отклоняет имя, которое не является действием этого объекта или не размещено на странице записи; такое имя ничего не показывает."
       },
+      "actionLayout.record.pinned": {
+        label: "Кнопки",
+        helpText: "Имена действий, показанных кнопками, в этом порядке, не более 3. Пустой список переносит все действия в «Ещё»."
+      },
+      "actionLayout.record.more": {
+        label: "Меню «Ещё»",
+        helpText: "Имена действий в начале меню «Ещё», в этом порядке. Остальные идут следом в обычном порядке."
+      },
       "actionLayout.selection": {
         label: "Выбранное",
         helpText: "Панель выбора, которую таблица показывает, когда выбрано две строки или больше, в каждом табличном представлении этого объекта, в виде {\"pinned\": [...], \"more\": [...]}: имена действий, размещённых в selection. Закрепить можно не более 3; [] не закрепляет ничего, и все действия, включая удаление, уходят в «Ещё». Если это задано, собственные массовые действия представления идут первыми в «Ещё», если нет — первыми на панели. os validate отклоняет имя, которое не является действием этого объекта или не размещено в selection; такое имя ничего не показывает."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Кнопки",
+        helpText: "Имена действий, показанных кнопками, в этом порядке, не более 3. Пустой список переносит все действия в «Ещё»."
+      },
+      "actionLayout.selection.more": {
+        label: "Меню «Ещё»",
+        helpText: "Имена действий в начале меню «Ещё», в этом порядке. Остальные идут следом в обычном порядке."
       },
       editMode: {
         label: "Режим редактирования",
@@ -1193,10 +1224,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Идентификатор snake_case (не меняется после создания)"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя, под которым виден этот хук."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Что делает хук и зачем, для тех, кто его поддерживает."
       },
       object: {
         label: "Объект",
@@ -1284,6 +1317,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "При ошибке",
+        helpText: "Что происходит при ошибке хука. «Прервать» отклоняет операцию и показывает ошибку; «Записать в журнал» фиксирует ошибку и продолжает работу.",
         options: {
           abort: "Прервать",
           log: "Записать в журнал"
@@ -1892,6 +1926,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Внешний вид",
         helpText: "Разрешённые визуализации (таблица / канбан / календарь / …) и видимость описания"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Показывать описание",
+        helpText: "Показывать описание над списком."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Разрешённые визуализации",
+        helpText: "В каких видах можно смотреть этот список. Если выбран только один, страница остаётся в нём."
+      },
       "interfaceConfig.userFilters": {
         label: "Пользовательские фильтры",
         helpText: "Панель фильтров для пользователей: Нет (без панели) / Вкладки (именованные наборы) / Раскрывающийся список (по полям). «Нет» удаляет настройку."
@@ -1900,19 +1942,82 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Действия пользователя",
         helpText: "Переключатели панели инструментов (поиск, сортировка, фильтр, высота строки)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Сортировка",
+        helpText: "Разрешить пользователям сортировать записи"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Поиск",
+        helpText: "Разрешить пользователям искать записи"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Фильтр",
+        helpText: "Разрешить пользователям фильтровать записи"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Высота строки",
+        helpText: "Разрешить пользователям менять высоту строк."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Группа",
+        helpText: "Разрешить пользователям менять группировку списка."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Редактирование в строке",
+        helpText: "Разрешить тем, кто может изменять запись, править её прямо в списке."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Скрытие полей",
+        helpText: "Разрешить каждому скрывать и показывать столбцы для себя."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Цвет строк",
+        helpText: "Разрешить пользователям окрашивать строки с панели инструментов."
+      },
       "interfaceConfig.addRecord": {
         label: "Добавление записи",
         helpText: "Точка входа для добавления записи"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Включено"
+        label: "Включено",
+        helpText: "Показывать кнопку добавления записи."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Положение"
+        label: "Положение",
+        helpText: "Где находится кнопка добавления записи.",
+        options: {
+          top: "На панели инструментов",
+          bottom: "Под списком",
+          both: "В обоих местах"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Пустое состояние",
         helpText: "Что показывает страница, когда в её списке нет строк: заголовок, сообщение, значок и одна ссылка. Заданное здесь, оно заменяет пустое состояние исходного представления."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Заголовок",
+        helpText: "Заголовок, который виден, когда в списке нет строк."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Сообщение",
+        helpText: "Строка текста под заголовком, например что делать дальше."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Значок",
+        helpText: "Значок над заголовком. Если пусто, показывается стандартный."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Ссылка",
+        helpText: "Одна ссылка под сообщением, например на страницу с инструкцией."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Текст ссылки",
+        helpText: "Слова, на которые нажимают."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Адрес",
+        helpText: "Страница или веб-адрес, который открывает ссылка."
       },
       "interfaceConfig.buttons": {
         label: "Кнопки",
@@ -1946,6 +2051,18 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "ARIA",
         helpText: "Атрибуты доступности (метки ARIA, роли)"
+      },
+      "aria.ariaLabel": {
+        label: "Имя для программ чтения с экрана",
+        helpText: "Как программа чтения с экрана называет эту страницу."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Чем описана",
+        helpText: "ID элемента страницы, текст которого описывает её подробнее."
+      },
+      "aria.role": {
+        label: "Роль",
+        helpText: "Чем программа чтения с экрана считает эту страницу, например main или region. Если не уверены, оставьте пустым."
       }
     }
   },
@@ -1987,7 +2104,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Заголовок дашборда, который видят пользователи."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Одно предложение о том, что показывает эта панель; выводится под её заголовком."
       },
       columns: {
         label: "Столбцы",
@@ -2567,6 +2685,22 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Брендинг",
         helpText: "Основной/дополнительный цвета, логотип, тема"
       },
+      "branding.primaryColor": {
+        label: "Основной цвет",
+        helpText: "Главный цвет страницы, пока открыто это приложение, в шестнадцатеричном коде, например #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Акцентный цвет",
+        helpText: "Цвет фона выделенных элементов, пока открыто это приложение, в шестнадцатеричном коде."
+      },
+      "branding.logo": {
+        label: "Логотип",
+        helpText: "Веб-адрес логотипа. Используйте квадратное изображение не меньше 64 пикселей, по возможности SVG."
+      },
+      "branding.favicon": {
+        label: "Значок вкладки браузера",
+        helpText: "Веб-адрес значка на вкладке браузера, пока открыто это приложение."
+      },
       requiredPermissions: {
         label: "Требуемые разрешения",
         helpText: "Разрешения, необходимые для доступа к этому приложению"
@@ -2937,7 +3071,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Уникальный идентификатор в snake_case"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя, под которым виден этот отчёт."
       },
       description: {
         label: "Описание",
@@ -3031,6 +3166,144 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       chart: {
         label: "Диаграмма",
         helpText: "Настройка диаграммы (тип, легенда, цвета)"
+      },
+      "chart.type": {
+        label: "Тип диаграммы",
+        helpText: "Как рисуется диаграмма. Диаграмме нужны этот выбор, горизонтальная и вертикальная оси."
+      },
+      "chart.title": {
+        label: "Заголовок",
+        helpText: "Заголовок над диаграммой."
+      },
+      "chart.subtitle": {
+        label: "Подзаголовок",
+        helpText: "Строка поменьше под заголовком."
+      },
+      "chart.description": {
+        label: "Описание для программ чтения с экрана",
+        helpText: "Что показывает диаграмма; это читает вслух программа чтения с экрана."
+      },
+      "chart.xAxis": {
+        label: "Горизонтальная ось (группа)",
+        helpText: "Имя измерения источника данных, по которому сгруппирована диаграмма."
+      },
+      "chart.yAxis": {
+        label: "Вертикальная ось (показатель)",
+        helpText: "Имя меры источника данных, которую показывает диаграмма."
+      },
+      "chart.series": {
+        label: "Ряды",
+        helpText: "Меняет вид отдельных рядов. Каждая строка называет меру или одно значение разбивки ниже."
+      },
+      "chart.series.name": {
+        label: "Имя"
+      },
+      "chart.series.label": {
+        label: "Подпись"
+      },
+      "chart.series.type": {
+        label: "Тип диаграммы",
+        helpText: "Рисует этот ряд столбцами, линией или областью. Любой другой тип ничего не меняет."
+      },
+      "chart.series.color": {
+        label: "Цвет"
+      },
+      "chart.series.stack": {
+        label: "Группа накопления"
+      },
+      "chart.series.yAxis": {
+        label: "Сторона оси",
+        options: {
+          left: "Слева",
+          right: "Справа"
+        }
+      },
+      "chart.series.variant": {
+        label: "Роль",
+        options: {
+          primary: "Основной",
+          comparison: "Сравнение"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Рисунок штрихов"
+      },
+      "chart.series.opacity": {
+        label: "Непрозрачность"
+      },
+      "chart.colors": {
+        label: "Цвета",
+        helpText: "Цвета диаграммы в том порядке, в каком они используются."
+      },
+      "chart.height": {
+        label: "Высота (px)",
+        helpText: "Фиксированная высота в пикселях. Если пусто, высота 280."
+      },
+      "chart.showLegend": {
+        label: "Показывать легенду",
+        helpText: "Показывать, что означает каждый цвет."
+      },
+      "chart.showDataLabels": {
+        label: "Показывать значения",
+        helpText: "Писать числа на диаграмме."
+      },
+      "chart.annotations": {
+        label: "Опорные линии и полосы",
+        helpText: "Линии или полосы поверх диаграммы, например целевое значение."
+      },
+      "chart.annotations.type": {
+        label: "Вид",
+        options: {
+          line: "Линия",
+          region: "Полоса"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Ось",
+        options: {
+          x: "Горизонтальная",
+          y: "Вертикальная"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Значение"
+      },
+      "chart.annotations.endValue": {
+        label: "Конечное значение"
+      },
+      "chart.annotations.color": {
+        label: "Цвет"
+      },
+      "chart.annotations.label": {
+        label: "Подпись"
+      },
+      "chart.annotations.style": {
+        label: "Стиль линии",
+        options: {
+          solid: "Сплошная",
+          dashed: "Штриховая",
+          dotted: "Точечная"
+        }
+      },
+      "chart.interaction": {
+        label: "Взаимодействие",
+        helpText: "Что пользователи могут делать на диаграмме."
+      },
+      "chart.interaction.tooltips": {
+        label: "Подробности при наведении",
+        helpText: "Показывать числа под указателем."
+      },
+      "chart.interaction.brush": {
+        label: "Выбор диапазона",
+        helpText: "Показывать под диаграммой ползунок, который увеличивает её часть."
+      },
+      "chart.seriesBy": {
+        label: "Разбить по",
+        helpText: "Имя второго измерения; диаграмма рисует по одному ряду для каждого его значения. Оно должно отличаться от горизонтальной оси. Круговая, кольцевая, воронка, древовидная карта и диаграмма Санкей его не принимают."
+      },
+      "chart.showEmptyGroups": {
+        label: "Показывать пустые группы",
+        helpText: "Показывать и те варианты горизонтальной оси, у которых нет записей. Работает на столбчатых, горизонтальных столбчатых, линейных, лепестковых и комбинированных диаграммах и диаграммах с областями."
       },
       dateRange: {
         label: "Диапазон дат",
@@ -3355,6 +3628,35 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       errorHandling: {
         label: "Обработка ошибок",
         helpText: "Что делать при сбое узла (fail, retry, continue)"
+      },
+      "errorHandling.strategy": {
+        label: "Если шаг не удался",
+        helpText: "«Остановить» завершает запуск с ошибкой, «Продолжить» сейчас делает то же самое. «Повторить» запускает весь поток заново с первого шага; сбой после ожидания, согласования или экрана не повторяется.",
+        options: {
+          fail: "Остановить",
+          retry: "Повторить",
+          continue: "Продолжить"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Число повторов",
+        helpText: "Сколько раз повторять, от 1 до 10. Заполните, если поток повторяется."
+      },
+      "errorHandling.backoffMs": {
+        label: "Первая пауза (мс)",
+        helpText: "Пауза перед первым повтором в миллисекундах."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Множитель паузы",
+        helpText: "Каждая следующая пауза равна предыдущей, умноженной на это число. При 1 все паузы одинаковы."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Самая долгая пауза (мс)",
+        helpText: "Пауза между двумя повторами не превышает этого значения в миллисекундах."
+      },
+      "errorHandling.jitter": {
+        label: "Менять паузу",
+        helpText: "Сокращает каждое ожидание на случайную величину, чтобы запуски, упавшие вместе, не повторялись все в один момент."
       },
       successMessage: {
         label: "Сообщение об успехе",
@@ -4040,17 +4342,94 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Модель",
         helpText: "Настройка модели ИИ (имя модели, температура и т. д.)"
       },
+      "model.model": {
+        label: "Модель",
+        helpText: "Модель ИИ, которую использует этот агент. Если пусто, берётся модель этой среды по умолчанию."
+      },
+      "model.temperature": {
+        label: "Температура",
+        helpText: "Насколько разнообразны ответы, от 0 до 2. Чем ниже, тем стабильнее, чем выше, тем свободнее. Если пусто, 0,7."
+      },
+      "model.maxTokens": {
+        label: "Самый длинный ответ (токены)",
+        helpText: "Самый длинный ответ, который может написать модель, в токенах."
+      },
+      "model.topP": {
+        label: "Значение Top P",
+        helpText: "Другой способ задать разнообразие ответов: больше 0 и не больше 1. Задавайте либо его, либо температуру; некоторые модели не принимают ни то, ни другое."
+      },
       planning: {
         label: "Планирование",
         helpText: "Настройка автономного рассуждения: предохранитель от бесконечного цикла, считаемый в вызовах модели (один вызов модели плюс его пакет инструментов), после которого агент останавливается (1–1000, по умолчанию 10)."
+      },
+      "planning.maxIterations": {
+        label: "Предел шагов",
+        helpText: "Сколько раз один запуск может вызвать модель, прежде чем остановится, от 1 до 1000. Если пусто, 10."
       },
       memory: {
         label: "Память",
         helpText: "Долговременная память: сжатые заметки по каждому пользователю, извлекаемые перед каждым разговором и записываемые рефлексией каждые reflectionInterval выполненных взаимодействий. При включённой долговременной памяти maxEntries и reflectionInterval обязательны. Применяется облачной средой выполнения ИИ."
       },
+      "memory.longTerm": {
+        label: "Долговременная память",
+        helpText: "Заметки, которые хранятся для каждого человека и вспоминаются в начале разговора."
+      },
+      "memory.longTerm.enabled": {
+        label: "Включено",
+        helpText: "Хранить заметки от одного разговора до другого. Если включено, заполните два числа ниже."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Сколько хранить заметок",
+        helpText: "Сколько заметок хранится для каждого человека. Первыми удаляются самые старые."
+      },
+      "memory.reflectionInterval": {
+        label: "Ответов между заметками",
+        helpText: "Новая заметка пишется каждый раз, когда агент дал столько ответов. Если долговременная память выключена, оставьте пустым."
+      },
       structuredOutput: {
         label: "Структурированный вывод",
         helpText: "Контракт вывода для итогового ответа агента: формат JSON, JSON Schema, по которой он проверяется, повторы, резервный формат и шаги преобразования. Применяется облачной средой выполнения ИИ."
+      },
+      "structuredOutput.format": {
+        label: "Формат",
+        helpText: "Каким должен быть итоговый ответ. Заполните, если задаёте здесь что-то ещё.",
+        options: {
+          json_object: "Объект JSON",
+          json_schema: "JSON по схеме"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "Схема JSON",
+        helpText: "Структура, которую должен иметь ответ, в формате JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Строго",
+        helpText: "Ответ должен точно соответствовать схеме."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Повторять, если проверка не пройдена",
+        helpText: "Снова спрашивать модель, когда её ответ не проходит проверку."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Число повторов",
+        helpText: "Сколько раз снова спрашивать модель. Если пусто, 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Запасной формат",
+        helpText: "Когда повторы исчерпаны, последний ответ проверяется по этому формату.",
+        options: {
+          json_object: "Объект JSON",
+          json_schema: "JSON по схеме"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Обработка ответа",
+        helpText: "Что делается с ответом до его использования.",
+        options: {
+          trim: "Убрать пробелы по краям",
+          parse_json: "Прочитать как JSON",
+          validate: "Проверить по схеме"
+        }
       },
       skills: {
         label: "Навыки",
@@ -4105,8 +4484,17 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Меры защиты",
         helpText: "Правила безопасности и политики содержимого"
       },
-      "model.model": {
-        label: "Модель"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Предел токенов",
+        helpText: "Сколько токенов может потратить один ход. По достижении предела ход останавливается."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Предел времени (секунды)",
+        helpText: "Сколько может длиться один ход, в секундах."
+      },
+      "guardrails.blockedTopics": {
+        label: "Запрещённые инструменты и действия",
+        helpText: "Что агенту нельзя использовать. Введите точное имя инструмента, категорию инструментов или action_ и вид действия."
       }
     }
   },

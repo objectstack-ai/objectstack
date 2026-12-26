@@ -390,6 +390,8 @@ describe('[#38515, ruling 7252551540 letter D] with the shipped baseline every i
         const h = await boot(posture);
         expect(await unitsRead(h, NARROW)).toEqual(ALL_A);
         expect(await h.plugin.canReadObject('sys_business_unit', NARROW)).toBe(true);
+        // The baseline is a grant, so the answer by a grant is yes as well.
+        expect(await h.plugin.canReadObject('sys_business_unit', NARROW, { byGrant: true })).toBe(true);
       });
 
       it('a context naming no organization: zero rows behind a wall, every unit in the store under `single` (no wall, ADR-0105 D1)', async () => {
@@ -446,6 +448,8 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
         const door = await unitsRead(h, NARROW);
         expect(door).toEqual(['bu_east', 'bu_east_field']);
         expect(await h.plugin.canReadObject('sys_business_unit', NARROW)).toBe(true);
+        // [#44501] Its scope covers particular units, which is no grant on the object.
+        expect(await h.plugin.canReadObject('sys_business_unit', NARROW, { byGrant: true })).toBe(false);
         expect(await unitsUnder(h, await h.plugin.getReadFilter('sys_business_unit', NARROW))).toEqual(door);
       });
 

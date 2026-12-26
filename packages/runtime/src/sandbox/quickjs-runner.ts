@@ -20,8 +20,9 @@
  * - Per-invocation overhead is dominated by VM creation: every call instantiates
  *   a fresh **sync** WASM module via `newQuickJSWASMModule()` (no asyncify) and
  *   drops it on settle (see {@link QuickJSScriptRunner.execute}). Modules are
- *   deliberately NOT shared — separate modules are physically memory-isolated, so
- *   a QuickJS heap bug can't reach another invocation's data (ADR-0102 D2/D4).
+ *   deliberately NOT shared — no two running bodies share a memory, so a QuickJS
+ *   heap bug can't reach another invocation's data (ADR-0102 D2/D4). A memory
+ *   whose run ended in order is zeroed and serves a later run (`sandbox-memory.ts`).
  * - Budgeting is CPU-time, not wall-clock (ADR-0102 D1): the per-invocation
  *   `timeoutMs` bounds VM-active time (env defaults `OS_SANDBOX_HOOK_TIMEOUT_MS` /
  *   `OS_SANDBOX_ACTION_TIMEOUT_MS`; `OS_SANDBOX_WALL_CEILING_MS` the wall
@@ -37,9 +38,7 @@
 
 import {
   newQuickJSWASMModule,
-  newVariant,
   RELEASE_SYNC,
-  type QuickJSSyncVariant,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
@@ -69,6 +68,7 @@ import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
 import { isStoredWriteRefusal } from './stored-write-mark.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
+import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 
@@ -103,16 +103,14 @@ const RESULT_CARRY_BUDGET_MS = 2_000;
 // host detail and no stack, because there is nothing readable to name.
 const UNREADABLE_REJECTION_SENTENCE = 'the script threw a value that could not be read';
 
-// ADR-0102 D3: compile the engine's WebAssembly once per process and give every
-// invocation a variant built on that compiled `WebAssembly.Module`. A run then
-// pays only instantiation, which still creates a NEW instance with its OWN linear
-// memory (the D2 invariant); `wasmMemory` is never passed. Without this, every
-// run re-read and re-compiled the .wasm, and every module object added its own
+// ADR-0102 D3: compile the engine's WebAssembly once per process and build every
+// run's instance from that compiled `WebAssembly.Module`. Without this, every run
+// re-read and re-compiled the .wasm, and every module object added its own
 // external-memory accounting, which starts full V8 collections whose cost grows
 // with the size of the host heap. `quickjs-runner.heap.bench.ts` measures it.
 // The package compiles against lib ES2020 without DOM, which has no WebAssembly
 // global; this names the one entry point used here (Node provides it).
-export type CompiledWasm = NonNullable<Parameters<typeof newVariant>[1]['wasmModule']>;
+export type { CompiledWasm };
 declare const WebAssembly: { compile(bytes: Uint8Array): Promise<CompiledWasm> };
 let compiledWasm: Promise<CompiledWasm | undefined> | undefined;
 function compiledSandboxWasm(): Promise<CompiledWasm | undefined> {
@@ -126,7 +124,7 @@ function compiledSandboxWasm(): Promise<CompiledWasm | undefined> {
     } catch (err) {
       console.warn(
         `[sandbox] could not precompile the QuickJS WebAssembly (${err instanceof Error ? err.message : String(err)}); ` +
-          'every sandboxed run will compile it again, which is slower and grows with the host heap. Hooks still run isolated.',
+          'every sandboxed run will compile it again and take a new memory, which is slower and grows with the host heap. Hooks still run isolated.',
       );
       return undefined;
     }
@@ -135,17 +133,10 @@ function compiledSandboxWasm(): Promise<CompiledWasm | undefined> {
 
 /**
  * Take the engine code another thread compiled, so a job's worker does not
- * compile it again. Code only: each run still builds its own memory (D2).
+ * compile it again. Code only: the worker's runner has memories of its own (D2).
  */
 export function adoptSandboxWasm(wasm: CompiledWasm | undefined): void {
   compiledWasm = Promise.resolve(wasm);
-}
-
-let precompiledVariant: Promise<QuickJSSyncVariant> | undefined;
-function sandboxVariant(): Promise<QuickJSSyncVariant> {
-  return (precompiledVariant ??= compiledSandboxWasm().then((wasmModule) =>
-    wasmModule ? newVariant(RELEASE_SYNC, { wasmModule }) : RELEASE_SYNC,
-  ));
 }
 
 export interface QuickJSScriptRunnerOptions {
@@ -287,8 +278,15 @@ interface BodyRun {
   resultChange?: ScriptRunOptions['resultChange'];
 }
 
+/**
+ * Runs hook, action and job bodies in QuickJS. Make one per kernel: its runs take
+ * turns in its memories, so a runner shared by two environments would let a
+ * memory pass between them (ADR-0102 D2).
+ */
 export class QuickJSScriptRunner implements ScriptRunner {
   private opts: Required<QuickJSScriptRunnerOptions>;
+  /** The memories this runner's runs take turns in. */
+  private readonly memories = new SandboxMemoryPool();
   /**
    * The bodies already told that their `ctx.api.transaction` opened none: once
    * each, since a hook may run for every record of a large write. A job on its
@@ -399,25 +397,28 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (result) return result;
     }
 
-    // Each invocation gets its OWN WebAssembly module (fresh linear memory) via
-    // newQuickJSWASMModule() — the sync release variant, no asyncify (ADR-0102
-    // D2). Separate modules are physically memory-isolated, so a QuickJS heap bug
-    // can't reach another invocation's marshalled data (D4). Asyncify was dropped
-    // because nothing suspends the WASM stack anymore: host calls are deferred
-    // QuickJS promises drained by the pump loop, never `newAsyncifiedFunction`.
-    // The variant shares only the compiled, stateless code (D3); each call still
-    // builds a new instance and a new memory.
-    const mod = await newQuickJSWASMModule(await sandboxVariant());
+    // Each invocation gets its OWN WebAssembly instance via newQuickJSWASMModule()
+    // — the sync release variant, no asyncify (ADR-0102 D2) — in a memory no other
+    // running body reaches, so a QuickJS heap bug can't reach another invocation's
+    // marshalled data (D4). The memory may have served an earlier run of this
+    // runner; `sandbox-memory.ts` states what it is put through first. Asyncify was
+    // dropped because nothing suspends the WASM stack anymore: host calls are
+    // deferred QuickJS promises drained by the pump loop, never
+    // `newAsyncifiedFunction`.
+    const wasm = await compiledSandboxWasm();
+    const lease = wasm && this.memories.lease(wasm);
+    const mod = await newQuickJSWASMModule(lease?.variant ?? RELEASE_SYNC);
     const start = Date.now();
     const wallCeiling = Math.max(this.opts.wallCeilingMs, args.timeoutMs);
     // [#44798] What the body asks of the database gives up a lock in time for this
     // run to answer inside its limit, and is not carried out after the answer.
-    return runWithLockWaitLimit(start + wallCeiling, () => this.executeIn(mod, args, start, wallCeiling));
+    return runWithLockWaitLimit(start + wallCeiling, () => this.executeIn(mod, lease, args, start, wallCeiling));
   }
 
   /** One run in its own module, begun at `start` and cut off `wallCeiling` later. */
   private async executeIn(
     mod: Awaited<ReturnType<typeof newQuickJSWASMModule>>,
+    lease: EngineLease | undefined,
     args: BodyRun,
     start: number,
     wallCeiling: number,
@@ -983,9 +984,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // Dispose the context — this frees its runtime + all QuickJS allocations
       // (QuickJSWASMModule.newContext: "the runtime will be disposed when the
       // context is disposed"). The sync `QuickJSWASMModule` has no dispose();
-      // dropping `mod` at function scope lets GC reclaim its WebAssembly instance
-      // + linear memory, preserving per-invocation isolation (ADR-0102 D2).
+      // GC reclaims its instance. The memory goes back to the runner last: a
+      // teardown that throws never gets here, and its memory is not used again.
       vm.dispose();
+      lease?.release();
     }
   }
 
