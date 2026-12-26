@@ -234,6 +234,34 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'buttons',
     why: 'a list page does not hand it to its toolbar, so a row would do nothing; the buttons of a page are `interfaceConfig.buttons`, which has its own row',
   },
+  {
+    kind: 'omit',
+    type: 'view',
+    path: 'userActions',
+    key: 'buttons',
+    why: 'nothing reads it (`liveness/view.json`, the note on `userActions`), so a row here would name a button the toolbar never draws',
+  },
+  {
+    kind: 'omit',
+    type: 'view',
+    path: 'data',
+    key: 'schemaId',
+    why: 'belongs to the `schema` source, which names the metadata a FORM view edits; this form edits list views, which read an object or a fixed list',
+  },
+  {
+    kind: 'omit',
+    type: 'view',
+    path: 'data',
+    key: 'schema',
+    why: 'the inline half of the `schema` source, for form views only, like `schemaId`',
+  },
+  {
+    kind: 'omit',
+    type: 'view',
+    path: 'timeline',
+    key: 'scale',
+    why: 'a list view draws its timeline as a list of entries by date (`ObjectTimeline`, vertical), which has no scale; only a timeline with authored rows reads it, so a row here would be a choice that does nothing',
+  },
   // #30267 — `view.metadata-form.ts` now spells out `userFilters`' children. This walk
   // resolves the block through the view union to the page-shaped
   // `UserFiltersSchema`; the list arm the view form lays out takes
@@ -2068,15 +2096,6 @@ function rowsInSchemaWords(form: any, root: unknown): string[] {
 const STILL_IN_SCHEMA_WORDS: Readonly<Record<string, readonly string[]>> = {
   action: ['ai: sub-rows from the schema'],
   permission: ['adminScope: sub-rows from the schema'],
-  // The view form follows in its own change of #45707.
-  view: [
-    'label: no help',
-    'description: no help',
-    ...['kanban', 'calendar', 'gantt', 'gallery', 'timeline', 'chart'].flatMap((layout) => [
-      `${layout}: no help`,
-      `${layout}: sub-rows from the schema`,
-    ]),
-  ],
 };
 
 describe("a form row shows the form's words, never the schema's (#45707)", () => {
@@ -2111,5 +2130,24 @@ describe("a form row shows the form's words, never the schema's (#45707)", () =>
       }],
     };
     expect(rowsInSchemaWords(form, root)).toEqual(['title: no help', 'look: sub-rows from the schema']);
+  });
+});
+
+// #45707 — a row that spans more columns than its section has makes the grid
+// add columns the section never declared. The rows of one column then share what
+// is left: on an object's Details tab, User actions was a strip about 25 px wide.
+describe('metadata form layout — no row is wider than its section', () => {
+  it('every row spans at most the columns its section declares', () => {
+    const tooWide = Object.entries(METADATA_FORM_REGISTRY).flatMap(([type, form]) =>
+      (form.sections ?? []).flatMap((section) =>
+        (section.fields ?? []).flatMap((row) => {
+          if (typeof row === 'string') return [];
+          const has = Number(section.columns ?? 1);
+          const asks = Number(row.colSpan ?? 1);
+          return asks > has ? [`${type}: \`${row.field}\` asks for ${asks} columns in a section of ${has}`] : [];
+        }),
+      ),
+    );
+    expect(tooWide).toEqual([]);
   });
 });
