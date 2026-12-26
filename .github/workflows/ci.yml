@@ -3243,6 +3243,7 @@ jobs:
             one-row-per-grant \
             rule-pass-second-reading \
             shared-record-ids-switch \
+            unit-row-upgrade \
             unit-rule-boot \
             unit-rule-pass \
             unit-rule-record-write \
