@@ -98,7 +98,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#27010 — an object row with no entry of its own draws the set's “*” entry.
   'perm.object.inherited.legend': 'Grey boxes: the set has no explicit grant on that object, so its “*” wildcard grant applies. A click there writes an explicit grant for the object, starting from what the row shows; from then on “*” no longer applies to it.',
   'perm.object.deleteOwn.tip': 'Can delete the records they own, and restore the ones they deleted. Granted and withdrawn together.',
-  'perm.object.deleteOwn.implied': 'Included in Delete',
+  'perm.object.deleteOwn.implied': 'Greyed tick: already covered by Delete.',
   'perm.object.inherited.tip': 'No explicit grant on this object: the set’s “*” wildcard grant applies. A click writes an explicit grant for this object, starting from what this row shows; from then on that grant, not “*”, applies to the object.',
   'perm.field.col.name': 'Field',
   'perm.field.read': 'Read',

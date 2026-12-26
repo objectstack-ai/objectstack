@@ -86,7 +86,7 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.field.capped.edit': '该规则授予了“改”，但对象未授予：仅持有本权限集的用户无法编辑此字段。',
   'perm.object.inherited.legend': '灰色框：权限集没有该对象的显式授权，因此适用 “*” 通配授权。在此点击会为该对象写入一条显式授权，从该行当前显示的内容开始；此后 “*” 不再适用于该对象。',
   'perm.object.deleteOwn.tip': '可删除自己负责的记录，并能恢复自己删除的。两项一起授予、一起收回。',
-  'perm.object.deleteOwn.implied': '已包含在“删除”里',
+  'perm.object.deleteOwn.implied': '灰色勾：已勾「删除」，自己负责的也包含在内。',
   'perm.object.inherited.tip': '该对象没有显式授权：适用权限集的 “*” 通配授权。点击会为该对象写入一条显式授权，从此行当前显示的内容开始；此后该对象适用这条显式授权，不再适用 “*”。',
   'perm.field.col.name': '字段',
   'perm.field.read': '读',

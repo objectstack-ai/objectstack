@@ -108,7 +108,7 @@ export interface EditorTabProps {
 const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 text-xs disabled:opacity-70';
 
 /**
- * The Objects table in a box too narrow for its twelve columns at their full
+ * The Objects table in a box too narrow for its thirteen columns at their full
  * padding (objectstack#43387): the inner columns move closer and a heading may
  * wrap between words, so the last column, Fields, is not cut off. It reads the
  * box and not the window: menus and panels beside the table take room from it.
@@ -174,7 +174,8 @@ function ScopeSelect({
 }) {
   return (
     <select
-      className={SELECT_CLASS}
+      // In the narrow table its longest choice does not set the column's width: the object's name needs the room.
+      className={cn(SELECT_CLASS, '@max-7xl:w-36')}
       value={typeof value === 'string' ? value : ''}
       disabled={disabled}
       onChange={(e) => onChange(e.target.value ? (e.target.value as RecordScope) : undefined)}
@@ -475,7 +476,8 @@ export function ObjectPermissionsTab({
           <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-[8rem]">{c('obj.object')}</TableHead>
+                {/* A host's row shortcuts stand beside the name, on its line. */}
+                <TableHead className={tools ? 'min-w-[11rem]' : 'min-w-[8rem]'}>{c('obj.object')}</TableHead>
                 {columns.map((f) => (
                   <TableHead key={f} className="whitespace-nowrap text-center" title={f === 'allowDeleteOwn' ? c('obj.deleteOwnTip') : undefined}>
                     {c(FLAG_KEY[f])}
@@ -637,6 +639,12 @@ export function ObjectPermissionsTab({
         </div>
       )}
       <p className="text-xs text-muted-foreground">{c('obj.hint')}</p>
+      {/* Said in the open: a phone has no hover to read the box's own title by. */}
+      {shownRows.some(([object, grant]) => object !== '*' && ownDeleteCellOf(grant) === 'implied') && (
+        <p className="text-xs text-muted-foreground" data-testid="permission-set-delete-own-implied-note">
+          {c('obj.deleteOwnImplied', { delete: c(FLAG_KEY.allowDelete) })}
+        </p>
+      )}
     </div>
   );
 }

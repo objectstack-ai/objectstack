@@ -62,6 +62,12 @@ export interface AdjustView {
 /** The object cells the tabs name (the copy's `obj.<cell>`); any other is named by its key. */
 const NAMED_OBJECT_CELLS = new Set(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowRestoreOwnDeleted', 'allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords', 'readScope', 'writeScope']);
 
+/** The two cells a sentence names in full: their column headings are too short to stand alone. */
+const FULL_CELL_WORDS: Readonly<Record<string, PermissionSetsCopyKey>> = {
+  allowDeleteOwn: 'obj.deleteOwnRecords',
+  allowRestoreOwnDeleted: 'obj.restoreOwnDeletedRecords',
+};
+
 const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
 
 /** The value a cell reads as when nothing names it (a permission set's defaults). */
@@ -135,7 +141,7 @@ export function useCellWords(): {
             cell: c(cell === 'editable' ? 'obj.fieldEditable' : 'obj.fieldReadable'),
           });
         }
-        return c('adj.cell.object', { obj: objectLabel(target), cell: cell && NAMED_OBJECT_CELLS.has(cell) ? c(`obj.${cell}` as PermissionSetsCopyKey) : cell ?? '' });
+        return c('adj.cell.object', { obj: objectLabel(target), cell: cell && NAMED_OBJECT_CELLS.has(cell) ? c(FULL_CELL_WORDS[cell] ?? (`obj.${cell}` as PermissionSetsCopyKey)) : cell ?? '' });
       },
       value: (kind, cell, v) => cellValueWords(c, kind, cell, v),
       field: (key) => c('adj.cell.wholeField', fieldParts(key)),
@@ -398,9 +404,12 @@ function recordsRead(w: AdjustmentChange): boolean {
 }
 
 /** One line of the save dialog's lists: a cell, what it was and what it becomes. */
-function ChangeLine({ change, widened }: { change: AdjustmentChange; widened: boolean }): React.ReactElement {
+function ChangeLine({ change, after, widened }: { change: AdjustmentChange; after?: AdjustmentChange; widened: boolean }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const words = useCellWords();
+  // The restore the own-record delete brings: said on its line, right under the line it came with.
+  const withDeleteOwn = change.cell === 'allowRestoreOwnDeleted' && change.to === true
+    && after?.cell === 'allowDeleteOwn' && after.target === change.target && after.to === true;
   return (
     <li
       className={cn(widened && 'font-semibold')}
@@ -408,11 +417,11 @@ function ChangeLine({ change, widened }: { change: AdjustmentChange; widened: bo
       data-widened={widened ? 'true' : undefined}
     >
       {c('adj.save.change', {
-        what: words.what(change.kind, change.target, change.cell),
+        what: `${words.what(change.kind, change.target, change.cell)}${withDeleteOwn ? c('adj.save.withDeleteOwn') : ''}`,
         from: words.value(change.kind, change.cell, change.from),
         to: words.value(change.kind, change.cell, change.to),
       })}
-      {widened && <span className="ms-1.5 [unicode-bidi:isolate] text-destructive">{c('adj.save.widened')}</span>}
+      {widened && <span className="ms-1.5 whitespace-nowrap [unicode-bidi:isolate] text-destructive">{c('adj.save.widened')}</span>}
     </li>
   );
 }
@@ -509,7 +518,7 @@ export function SaveAdjustmentDialog({
         <section className="space-y-1 text-sm" data-testid="permission-set-adjust-widened">
           <h3 className="text-xs font-medium text-muted-foreground">{c('adj.save.widenIntro')}</h3>
           <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2">
-            {widened.map((change) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} widened />)}
+            {widened.map((change, i) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} after={widened[i - 1]} widened />)}
           </ul>
         </section>
       )}
@@ -519,7 +528,7 @@ export function SaveAdjustmentDialog({
             {c(widens ? 'adj.save.alsoChanges' : restricts ? 'adj.save.restrictIntro' : 'adj.save.changes')}
           </h3>
           <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2">
-            {others.map((change) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} widened={false} />)}
+            {others.map((change, i) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} after={others[i - 1]} widened={false} />)}
           </ul>
         </section>
       )}

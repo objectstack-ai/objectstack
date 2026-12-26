@@ -890,7 +890,8 @@ const pt = {
       obj: {
         object: "Objeto", allTitle: "Não limitado pelas regras de compartilhamento", fields: "Campos",
         deleteOwnTip: "Pode excluir os próprios registros e restaurar os que excluiu",
-        deleteOwnImplied: "Incluído em “{{delete}}”",
+        deleteOwnImplied: "Marca cinza: já incluído em “{{delete}}”.",
+        deleteOwnRecords: "Excluir os próprios registros", restoreOwnDeletedRecords: "Restaurar os registros que excluiu",
         all: "Tudo", fieldsAll: "Todos visíveis", fieldsRestricted: "{{count}} campos restritos",
         fieldsRestricted_one: "{{count}} campo restrito",
         fieldsRestricted_many: "{{count}} de campos restritos",
@@ -1037,7 +1038,7 @@ const pt = {
           confirmWiden: "Confirmar e salvar", confirmRestrict: "Restringir e salvar",
           recordsRead: "Ao salvar, também fica registrado que quem tem este conjunto de permissões pode ler “{{fields}}”. Quem o tem oculto por outro conjunto de permissões poderá lê-lo.",
           lifts: "Ao salvar, também se remove a restrição de “{{cells}}”. O que este conjunto de permissões dá ali não muda, mas quem tiver a permissão por outro conjunto poderá fazê-lo.",
-          widenIntro: "Esta alteração dá a quem o tem mais do que tem agora:", saved: "Ajuste salvo",
+          withDeleteOwn: " (concedido junto com o item anterior)", widenIntro: "Esta alteração dá a quem o tem mais do que tem agora:", saved: "Ajuste salvo",
           unchanged: "Nada difere do que está valendo; nada foi salvo.",
           refusedAt: "Recusado aqui: {{reason}}",
         },

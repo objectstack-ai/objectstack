@@ -890,7 +890,8 @@ const es = {
       obj: {
         object: "Objeto", allTitle: "No limitado por las reglas de uso compartido", fields: "Campos",
         deleteOwnTip: "Puede eliminar los registros propios y restaurar los que haya eliminado",
-        deleteOwnImplied: "Incluido en «{{delete}}»",
+        deleteOwnImplied: "Marca gris: ya incluido en «{{delete}}».",
+        deleteOwnRecords: "Eliminar los registros propios", restoreOwnDeletedRecords: "Restaurar los registros que ha eliminado",
         all: "Todo", fieldsAll: "Todos visibles", fieldsRestricted: "{{count}} campos restringidos",
         fieldsRestricted_one: "{{count}} campo restringido",
         fieldsRestricted_many: "{{count}} de campos restringidos",
@@ -1038,7 +1039,7 @@ const es = {
           confirmWiden: "Confirmar y guardar", confirmRestrict: "Restringir y guardar",
           recordsRead: "Al guardar también queda registrado que quienes tienen este conjunto de permisos pueden leer «{{fields}}». Quien lo tenga oculto por otro conjunto de permisos podrá leerlo.",
           lifts: "Al guardar también se quita la restricción de «{{cells}}». Lo que este conjunto de permisos da ahí no cambia, pero quien lo tenga permitido por otro conjunto de permisos podrá hacerlo.",
-          widenIntro: "Este cambio da a quienes lo tienen más de lo que tienen ahora:",
+          withDeleteOwn: " (se concede junto con el anterior)", widenIntro: "Este cambio da a quienes lo tienen más de lo que tienen ahora:",
           saved: "Ajuste guardado", unchanged: "No hay diferencias con lo que rige; no se guardó nada.",
           refusedAt: "Rechazado aquí: {{reason}}",
         },

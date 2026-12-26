@@ -866,7 +866,8 @@ const en = {
       obj: {
         object: "Object", allTitle: "Not limited by sharing rules", fields: "Fields", all: "All",
         deleteOwnTip: "Can delete the records they own, and restore the ones they deleted",
-        deleteOwnImplied: "Included in “{{delete}}”",
+        deleteOwnImplied: "Greyed tick: already covered by {{delete}}.",
+        deleteOwnRecords: "Delete records they own", restoreOwnDeletedRecords: "Restore records they deleted",
         fieldsAll: "All visible", fieldsRestricted: "{{count}} fields restricted",
         fieldsRestricted_one: "{{count}} field restricted",
         fieldsRestricted_other: "{{count}} fields restricted", field: "Field",
@@ -1001,7 +1002,7 @@ const en = {
           confirmWiden: "Confirm and save", confirmRestrict: "Restrict and save",
           recordsRead: "Saving also records that this permission set lets its holders read “{{fields}}”. Anyone whose other permission set hides it will be able to read it.",
           lifts: "Saving also takes out the restriction on “{{cells}}”. What this permission set gives there does not change, but anyone whose other permission set allows it will be able to do it.",
-          widenIntro: "This change gives the holders more than they have now:",
+          withDeleteOwn: " (comes with Delete own)", widenIntro: "This change gives the holders more than they have now:",
           saved: "Adjustment saved",
           unchanged: "Nothing differs from what is in force; nothing was saved.",
           refusedAt: "Refused here: {{reason}}",

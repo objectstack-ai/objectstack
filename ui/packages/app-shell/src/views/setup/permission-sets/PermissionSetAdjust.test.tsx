@@ -508,8 +508,8 @@ describe('[#41801] the save asks the door, then confirms', () => {
     const dialog = await screen.findByTestId('permission-set-adjust-save');
     const changes = within(dialog).getAllByTestId('permission-set-adjust-change').map((n) => n.textContent ?? '');
     expect(changes).toHaveLength(2);
-    expect(changes.join('\n')).toContain('「客户 × 删除自己负责的」不允许 → 允许');
-    expect(changes.join('\n')).toContain('「客户 × 恢复自己删除的记录」不允许 → 允许');
+    expect(changes.join('\n')).toContain('「客户 × 删除自己负责的记录」不允许 → 允许');
+    expect(changes.join('\n')).toContain('「客户 × 恢复自己删除的记录（随上一项一起给）」不允许 → 允许');
   });
 
   it('a widening (S18/S39): bold with 「放宽」, the external-member and delegated sentences, and the button confirms', async () => {

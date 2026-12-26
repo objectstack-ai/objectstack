@@ -371,7 +371,7 @@ export function WhatTable({
             <tr>
               <th className="px-3 py-2 text-start font-medium">{c('what.colObject')}</th>
               {VERB_COLUMNS.map((col) => (
-                <th key={col.key} className="px-2 py-2 text-center font-medium">
+                <th key={col.key} className={cn('px-2 py-2 text-center font-medium', col.key === 'allowDeleteOwn' && 'w-px break-keep')}>
                   {c(col.label)}
                 </th>
               ))}

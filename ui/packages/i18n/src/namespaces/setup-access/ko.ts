@@ -866,7 +866,8 @@ const ko = {
       obj: {
         object: "개체", allTitle: "공유 규칙의 제한을 받지 않음", fields: "필드", all: "모두", fieldsAll: "모두 표시",
         deleteOwnTip: "본인이 소유한 레코드를 삭제하고, 본인이 삭제한 레코드를 복원할 수 있습니다",
-        deleteOwnImplied: "“{{delete}}”에 포함되어 있습니다",
+        deleteOwnImplied: "회색 체크: 이미 “{{delete}}”에 포함되어 있습니다.",
+        deleteOwnRecords: "본인이 소유한 레코드 삭제", restoreOwnDeletedRecords: "본인이 삭제한 레코드 복원",
         fieldsRestricted: "제한된 필드 {{count}}개", fieldsRestricted_one: "제한된 필드 {{count}}개",
         fieldsRestricted_other: "제한된 필드 {{count}}개", field: "필드",
         fieldDefault: "(따로 설정하지 않은 필드는 개체 권한을 따름)", restrictField: "+ 필드 제한", restrictPick: "필드 선택",
@@ -987,7 +988,7 @@ const ko = {
           notePlaceholder: "예: 규정 준수 요구 사항", confirmWiden: "확인하고 저장", confirmRestrict: "제한하고 저장",
           recordsRead: "저장하면 이 권한 세트를 가진 사람이 ‘{{fields}}’ 필드를 읽을 수 있다는 것도 기록됩니다. 다른 권한 세트에서 숨겨져 있던 사람도 읽을 수 있게 됩니다.",
           lifts: "저장하면 ‘{{cells}}’에 대한 제한도 해제됩니다. 이 권한 세트가 부여하는 권한은 그대로지만, 다른 권한 세트에서 허용된 사람은 할 수 있게 됩니다.",
-          widenIntro: "이 변경으로 권한 세트를 가진 사람은 지금보다 더 많은 권한을 얻습니다:", saved: "조정이 저장됨",
+          withDeleteOwn: " (위 항목과 함께 부여)", widenIntro: "이 변경으로 권한 세트를 가진 사람은 지금보다 더 많은 권한을 얻습니다:", saved: "조정이 저장됨",
           unchanged: "현재 적용 중인 내용과 다르지 않아 아무것도 저장하지 않았습니다.", refusedAt: "여기서 거부됨: {{reason}}",
         },
         audienceFloor: {

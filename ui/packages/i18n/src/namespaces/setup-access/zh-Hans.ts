@@ -90,7 +90,7 @@ const zh = {
         colCreate: "创建",
         colEdit: "编辑",
         colDelete: "删除",
-        colDeleteOwn: "删除自己负责的",
+        colDeleteOwn: "删除 自己负责的",
         colExport: "导出",
         colTransfer: "转移",
         colReadScope: "记录范围（看）",
@@ -866,7 +866,8 @@ const zh = {
       obj: {
         object: "对象", allTitle: "不受共享规则限制", fields: "字段", all: "全部", fieldsAll: "全部可见",
         deleteOwnTip: "可删除自己负责的记录，并能恢复自己删除的",
-        deleteOwnImplied: "已包含在“{{delete}}”里",
+        deleteOwnImplied: "灰色勾：已勾「{{delete}}」，自己负责的也包含在内。",
+        deleteOwnRecords: "删除自己负责的记录", restoreOwnDeletedRecords: "恢复自己删除的记录",
         fieldsRestricted: "{{count}} 个字段受限", fieldsRestricted_one: "{{count}} 个字段受限",
         fieldsRestricted_other: "{{count}} 个字段受限", field: "字段", fieldDefault: "（未单独设置的字段按对象权限）",
         restrictField: "＋ 限制一个字段", restrictPick: "选择字段", fieldRemove: "取消限制", add: "＋ 添加对象",
@@ -977,7 +978,7 @@ const zh = {
           confirmWiden: "确认放宽并保存", confirmRestrict: "确认收紧并保存",
           recordsRead: "保存还会记下这份权限集允许读取「{{fields}}」。如果有人的另一份权限集隐藏了它，保存后这个人能读到。",
           lifts: "保存还会去掉对「{{cells}}」的限制。这份权限集在这里给的权限不变；如果有人的另一份权限集允许，保存后这个人就能做到。",
-          widenIntro: "这次改动让持有人比现在多出：", saved: "已保存调整", unchanged: "和现在生效的没有不同，没有保存。",
+          withDeleteOwn: "（随上一项一起给）", widenIntro: "这次改动让持有人比现在多出：", saved: "已保存调整", unchanged: "和现在生效的没有不同，没有保存。",
           refusedAt: "这里不能保存：{{reason}}",
         },
         audienceFloor: {

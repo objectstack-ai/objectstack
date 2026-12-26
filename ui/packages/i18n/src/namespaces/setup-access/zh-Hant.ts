@@ -87,7 +87,7 @@ const zhHant = {
         colCreate: "建立",
         colEdit: "編輯",
         colDelete: "刪除",
-        colDeleteOwn: "刪除自己負責的",
+        colDeleteOwn: "刪除 自己負責的",
         colExport: "匯出",
         colTransfer: "轉移",
         colReadScope: "記錄範圍（看）",
@@ -863,7 +863,8 @@ const zhHant = {
       obj: {
         object: "物件", allTitle: "不受共享規則限制", fields: "欄位", all: "全部", fieldsAll: "全部可見",
         deleteOwnTip: "可刪除自己負責的記錄，並能恢復自己刪除的",
-        deleteOwnImplied: "已包含在“{{delete}}”裡",
+        deleteOwnImplied: "灰色勾：已勾「{{delete}}」，自己負責的也包含在內。",
+        deleteOwnRecords: "刪除自己負責的記錄", restoreOwnDeletedRecords: "恢復自己刪除的記錄",
         fieldsRestricted: "{{count}} 個欄位受限", fieldsRestricted_one: "{{count}} 個欄位受限",
         fieldsRestricted_other: "{{count}} 個欄位受限", field: "欄位", fieldDefault: "（未單獨設定的欄位按物件權限）",
         restrictField: "＋ 限制一個欄位", restrictPick: "選擇欄位", fieldRemove: "取消限制", add: "＋ 新增物件",
@@ -974,7 +975,7 @@ const zhHant = {
           confirmWiden: "確認放寬並儲存", confirmRestrict: "確認收緊並儲存",
           recordsRead: "儲存還會記下這份權限集允許讀取「{{fields}}」。如果有人的另一份權限集隱藏了它，儲存後這個人能讀到。",
           lifts: "儲存還會去掉對「{{cells}}」的限制。這份權限集在這裡給的權限不變；如果有人的另一份權限集允許，儲存後這個人就能做到。",
-          widenIntro: "這次改動讓持有人比現在多出：", saved: "已儲存調整", unchanged: "和現在生效的沒有不同，沒有儲存。",
+          withDeleteOwn: "（隨上一項一起給）", widenIntro: "這次改動讓持有人比現在多出：", saved: "已儲存調整", unchanged: "和現在生效的沒有不同，沒有儲存。",
           refusedAt: "這裡不能儲存：{{reason}}",
         },
         audienceFloor: {
