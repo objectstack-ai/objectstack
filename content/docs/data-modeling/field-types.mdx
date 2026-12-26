@@ -654,7 +654,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   added, removed, duplicated or dragged, so the order is saved with the rows.
 - **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
   be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
-  formula amount is still worked out as the lines are edited.
+  formula amount is still worked out as the lines are edited. An amount that reads more than its line
+  (`record.product.list_price`, `today()`) is known only after the save: until then such a line has no
+  amount, and the footer says it is added when you save.
 
 Without the group's `inlineEdit` the form factor is the grid, whatever the child's fields: it is never picked
 from the child's shape, so adding a long-text or JSON field to the child does not turn its rows

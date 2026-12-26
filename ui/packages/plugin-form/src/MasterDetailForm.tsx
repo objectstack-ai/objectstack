@@ -34,7 +34,7 @@ import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, u
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
-import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -983,7 +983,7 @@ interface MasterDetailLinesProps {
   onRowExpand: (entryId: string, rowIdx: number) => void;
   onAddViaForm: (entryId: string) => void;
   /** Filled here, where the columns and the header's currency are known: the computed cells of a line the row editor changed. */
-  recomputeLineRef: React.MutableRefObject<((entryId: string, row: Record<string, any>) => Record<string, any>) | null>;
+  recomputeLineRef: React.MutableRefObject<((entryId: string, row: Record<string, any>, before: Record<string, any>) => Record<string, any>) | null>;
   /**
    * The PARENT object's name, for the `underivable` config hint — "which parent
    * this collection could not be linked to" is half the diagnosis, and the
@@ -1305,13 +1305,12 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
 
   // objectstack#45096 — a line applied from its full form is worked out as an
   // edited cell's line is: that form holds no computed field, so its amount
-  // would stay as stored. An expression only the server evaluates keeps its value.
+  // would stay as stored.
   useLayoutEffect(() => {
-    recomputeLineRef.current = (entryId, row) => {
+    recomputeLineRef.current = (entryId, row, before) => {
       const entry = entries.find((e) => e.id === entryId);
       if (!entry) return row;
-      const columns = workedOutColumnsOf(entry).filter((c) => !!c.expr && isRowArithmetic(c.expr));
-      return computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess);
+      return computeRow(workedOutColumnsOf(entry), row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess, before);
     };
   });
 
@@ -1586,6 +1585,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               <dt>{t('form.masterDetail.total')}</dt>
               <dd className="tabular-nums" data-testid="md-grand-total">{money(grandTotal)}</dd>
             </div>
+            {entries.some((e) => !!e.config.amountField && totalAwaitsSave(rowState[e.id]?.rows ?? [], e.config.amountField)) && (
+              <p className="text-xs text-muted-foreground" data-testid="md-totals-await-save">{t('fields.grid.totalAwaitsSave')}</p>
+            )}
           </dl>
         </div>
       )}
@@ -2452,7 +2454,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
-  const recomputeLineRef = useRef<((entryId: string, row: Record<string, any>) => Record<string, any>) | null>(null);
+  const recomputeLineRef = useRef<((entryId: string, row: Record<string, any>, before: Record<string, any>) => Record<string, any>) | null>(null);
   const applyRowEdit = useCallback(
     (entryId: string, rowIdx: number, values: Record<string, any>) => {
       nextEntryStarted(true);
@@ -2468,7 +2470,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const recompute = recomputeLineRef.current;
       const applied = (r: Record<string, any>) => {
         const line = rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied);
-        return recompute ? recompute(entryId, line) : line;
+        return recompute ? recompute(entryId, line, r) : line;
       };
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };

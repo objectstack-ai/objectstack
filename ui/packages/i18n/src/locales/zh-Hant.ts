@@ -697,6 +697,7 @@ const zhHant = {
       noItemsAddHint: '暫無條目，點選“{{label}}”開始新增。',
       optionalColumns: '可選列',
       computed: '自動計算',
+      totalAwaitsSave: '沒有金額的明細行會在儲存時計入合計',
       openRow: '開啟行',
       duplicateRow: '複製行',
       removeRow: '刪除行',

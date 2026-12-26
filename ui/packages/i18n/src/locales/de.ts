@@ -684,6 +684,7 @@ const de = {
       noItemsAddHint: "Noch keine Einträge – klicken Sie auf „{{label}}“, um zu beginnen.",
       optionalColumns: "Optionale Spalten",
       computed: "Berechnet",
+      totalAwaitsSave: "Positionen ohne Betrag werden beim Speichern zur Summe addiert",
       openRow: "Zeile öffnen",
       duplicateRow: "Zeile duplizieren",
       removeRow: "Zeile entfernen",
