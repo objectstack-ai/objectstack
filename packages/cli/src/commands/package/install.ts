@@ -677,6 +677,18 @@ export default class PackageInstall extends Command {
             console.log(`    ${String(entry.type)}.${String(entry.name)}: ${String(entry.lock)}${reason}`);
           }
         }
+        // [#43630] Every change the copy made to an item it did copy — today a
+        // form written without a public link another form holds — one line
+        // each, `TYPE.NAME: CODE — LINK`. A runtime that states none prints none.
+        const notes: Array<{ type?: unknown; name?: unknown; code?: unknown; publicLink?: unknown }> =
+          Array.isArray(data.notes) ? data.notes : [];
+        if (notes.length > 0) {
+          printKV('  Items changed', `${notes.length} — the copy changed these items to stand beside this environment's own`);
+          for (const entry of notes) {
+            const link = typeof entry.publicLink === 'string' ? ` — ${entry.publicLink}` : '';
+            console.log(`    ${String(entry.type)}.${String(entry.name)}: ${String(entry.code)}${link}`);
+          }
+        }
         const from = data.installedFrom;
         if (from && typeof from.packageId === 'string') {
           printKV('  Installed from', typeof from.version === 'string' ? `${from.packageId}@${from.version}` : from.packageId);

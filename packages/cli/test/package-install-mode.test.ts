@@ -146,6 +146,39 @@ describe('os package install --install-mode (ADR-0131 D6)', () => {
     expect(lines).toContain('app.crm_app: no-delete');
   });
 
+  it('prints each change the copy made to an item it copied (`notes`), with the link a form did not keep', async () => {
+    stubRuntime({
+      ok: true,
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          ...UNMANAGED_ANSWER,
+          notes: [
+            { type: 'form', name: 'crm_contact_us', label: 'Contact us', code: 'form_public_link_removed', publicLink: 'contact-us' },
+          ],
+        },
+      },
+    });
+    const { out, exit } = await runInstall(['--install-mode', 'unmanaged']);
+    expect(exit).toBeUndefined();
+    expect(out).toMatch(/Items changed:\s+1/);
+    const lines = out.split('\n').map((line) => line.trim());
+    expect(lines).toContain('form.crm_contact_us: form_public_link_removed — contact-us');
+  });
+
+  it('prints no change line when the copy changed nothing, nor for a runtime that states no notes', async () => {
+    for (const data of [{ ...UNMANAGED_ANSWER, notes: [] }, UNMANAGED_ANSWER]) {
+      stubRuntime({ ok: true, status: 200, body: { success: true, data } });
+      const { out, exit } = await runInstall(['--install-mode', 'unmanaged']);
+      expect(exit).toBeUndefined();
+      expect(out).toMatch(/Package copied into the environment \(unmanaged\)/);
+      expect(out).not.toContain('Items changed');
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('prints no lock line when the copy dropped none, nor for a runtime that states no list', async () => {
     for (const data of [{ ...UNMANAGED_ANSWER, strippedLocks: [] }, UNMANAGED_ANSWER]) {
       stubRuntime({ ok: true, status: 200, body: { success: true, data } });
