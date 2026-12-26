@@ -519,14 +519,7 @@ export class ObjectQL implements IObjectQLEngine {
 
   // Package manifests registry (for defaultDatasource lookup)
   private manifests = new Map<string, any>();
-
-  /**
-   * The packages whose published definitions are the project's own files, set by
-   * the host that owns those files and read by the metadata doors
-   * (`packageSourceFilesOf`, `@objectstack/metadata-protocol`). Only the server
-   * `os dev --studio-files` starts sets it; absent, every published definition
-   * is a stored row.
-   */
+  /** Packages kept as project files, set only by `os dev --studio-files`; read through metadata-protocol's `packageSourceFilesOf`. */
   packageSourceFiles?: unknown;
 
   // [#28534] Where each ADR-0130 residual owner came from — see
