@@ -31,6 +31,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup, render, screen, within } from '@testing-library/react';
 import React from 'react';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { ActionProvider, MetadataCtx } from '@object-ui/react';
 import { PageTitleHostContext } from '@object-ui/components';
 import { useActionModal } from '../useActionModal';
