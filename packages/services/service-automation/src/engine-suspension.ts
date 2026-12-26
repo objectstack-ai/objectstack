@@ -497,6 +497,11 @@ export class SuspensionModule {
         return this.parked.getSuspendedScreen(runId, options);
     }
 
+    /** `SuspendedRunsModule#isSuspendedRunReadyToContinue`; the method's docblock there is its contract. */
+    isSuspendedRunReadyToContinue(runId: string): Promise<boolean> {
+        return this.parked.isSuspendedRunReadyToContinue(runId);
+    }
+
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */
     suspendedMapParentOf(itemRunId: string): ReturnType<SuspendedRunsModule['suspendedMapParentOf']> {
         return this.parked.suspendedMapParentOf(itemRunId);

@@ -789,7 +789,9 @@ export interface ActionConfirmationHandOff {
          * (`ActionResumeRequest.screenNodeId`, `@objectstack/runtime`) binds
          * the approval to that screen: a run that has moved on to another
          * screen (a wizard the person advanced in the app, or a second
-         * approval of the same call) is refused, and nothing resumes.
+         * approval of the same call) is refused, and nothing resumes. For a
+         * run that shows no screen and only needs to be continued it is a
+         * fixed text that names none, and binds the approval the same way.
          */
         screenNodeId?: string;
     };

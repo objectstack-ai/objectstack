@@ -470,6 +470,43 @@ function FlowTestRunner({
     }
   };
 
+  // The trigger answer's screen is the one the run first stopped at, and the
+  // run can have moved since: it is read again here. A run that an operator
+  // restored may ask nothing more and only need to be continued
+  // (objectstack#45784); one that waits on no screen is shown as it stands.
+  const handleContinue = async () => {
+    if (!client?.automation?.getScreen || !client.automation.resume) {
+      setError({ unavailable: 'automation.getScreen' });
+      return;
+    }
+    const { runId, flowLabel } = result;
+    const generation = runGeneration.current;
+    setRunning(true);
+    setError(null);
+    try {
+      let next: any;
+      try {
+        next = await client.automation.getScreen(flow.name, runId);
+      } catch (e: any) {
+        if (e?.httpStatus !== 404) throw e;
+        if (!e.details?.readyToContinue) {
+          if (generation === runGeneration.current) await handleComplete();
+          return;
+        }
+        next = await client.automation.resume(flow.name, runId);
+        if (generation === runGeneration.current) setResult(next);
+        onExecuted?.();
+      }
+      if (generation === runGeneration.current && next?.screen) {
+        setScreenFlow({ flowName: flow.name, flowLabel: next.flowLabel ?? flowLabel, runId, screen: next.screen });
+      }
+    } catch (e: any) {
+      if (generation === runGeneration.current) setError({ message: e?.message ?? String(e) });
+    } finally {
+      setRunning(false);
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -560,14 +597,8 @@ function FlowTestRunner({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() =>
-                    setScreenFlow({
-                      flowName: flow.name,
-                      flowLabel: result.flowLabel,
-                      runId: result.runId,
-                      screen: result.screen,
-                    })
-                  }
+                  onClick={handleContinue}
+                  disabled={running}
                 >
                   {t('console.developer.flowRuns.continueRun', { defaultValue: 'Continue run' })}
                 </Button>

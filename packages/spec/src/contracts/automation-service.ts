@@ -988,6 +988,22 @@ export interface AutomationResult {
      * run's drops, like its totals, reach the parent nowhere.
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * What a {@link IAutomationService.resume} sent and the run did not take,
+     * by name and never by value: the keys of {@link ResumeSignal.variables}
+     * and {@link ResumeSignal.output}, and {@link ResumeSignal.branchLabel}.
+     *
+     * A run that waits for a called run or a `map` item that has ended takes
+     * nothing from the signal: a restored pause goes on with the result that
+     * was handed over, and one whose called run or item left none (it was
+     * cancelled, say) goes on without. The resume succeeds, so without this
+     * member the caller would read that a changed answer was stored.
+     *
+     * Set on a successful answer only, and only when the signal carried
+     * something: a member with nothing to name is absent. A caller that shows
+     * the answer to a person says that what they entered was not used.
+     */
+    unusedAnswer?: { variables?: string[]; output?: string[]; branchLabel?: string };
 }
 
 /**
@@ -3046,10 +3062,28 @@ export interface IAutomationService {
      * (it was cancelled, or is being resumed), the answer is the screen the
      * call first paused at, if it was one.
      *
+     * A run whose restored pause holds the result the called run handed over
+     * answers `null`: it reads no form again. {@link isSuspendedRunReadyToContinue}
+     * tells it from a run that waits on something other than a screen.
+     *
      * A run that does not exist, is no longer suspended, or is paused at any
      * other non-screen node resolves to `null`.
      */
     getSuspendedScreen?(runId: string): Promise<ScreenSpec | null>;
+
+    /**
+     * Whether a paused run waits for nothing more and only needs a
+     * {@link resume} that carries nothing: its pause was restored, and it holds
+     * the result which the run or the `map` item it waited for handed over. A
+     * run that waits for such a run, down any number of `subflow` calls, is
+     * ready as well. Anything sent with the resume is not taken, and is named
+     * on {@link AutomationResult.unusedAnswer}.
+     *
+     * `false` for every other paused run, and when no run is suspended under
+     * `runId`. Read-only and durable, like {@link getSuspendedScreen}; a store
+     * that cannot be read throws.
+     */
+    isSuspendedRunReadyToContinue?(runId: string): Promise<boolean>;
 
     /**
      * The organization a paused run belongs to: the one it is stored under.

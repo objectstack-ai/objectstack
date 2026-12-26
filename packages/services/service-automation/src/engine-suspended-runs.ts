@@ -45,6 +45,7 @@ import {
 } from './suspension-park-if-absent.js';
 import { slotKeyedRunStore } from './engine-dispatch.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
+import { holdsKeptResult } from './handed-over-result.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -293,6 +294,26 @@ export class SuspendedRunsModule {
      * the screen never takes an unread pause for one with no screen.
      */
     async getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        const run = await this.awaitedPauseOf(runId, options);
+        // It holds the result of the run whose form that was, and reads no form again.
+        return !run || holdsKeptResult(run) ? null : run.screen ?? null;
+    }
+
+    /**
+     * The body of `AutomationEngine#isSuspendedRunReadyToContinue`:
+     * `IAutomationService`'s member is its contract. Reads the store strictly,
+     * as `getSuspendedScreen` does with `strict`.
+     */
+    async isSuspendedRunReadyToContinue(runId: string): Promise<boolean> {
+        const run = await this.awaitedPauseOf(runId, { strict: true });
+        return run !== null && holdsKeptResult(run);
+    }
+
+    /**
+     * The pause a caller of `runId` meets: the run's own, or, where it waits
+     * for a run it called, the one THAT run is at, and so on down the calls.
+     */
+    private async awaitedPauseOf(runId: string, options?: { strict?: boolean }): Promise<SuspendedRun | null> {
         const load = async (id: string): Promise<SuspendedRun | null> => {
             if (!options?.strict) return this.loadSuspendedRun(id);
             try {
@@ -322,7 +343,7 @@ export class SuspendedRunsModule {
             if (!called) break;
             run = called;
         }
-        return run?.screen ?? null;
+        return run;
     }
 
     /** `AutomationEngine#setSuspendedRunStore`; the method's docblock there is its contract. */

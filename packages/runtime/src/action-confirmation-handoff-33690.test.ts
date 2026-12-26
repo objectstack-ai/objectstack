@@ -848,6 +848,54 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
         expect(await screenOf(h, runId)).toBe(SCREEN_2.nodeId);
     });
 
+    describe('given for a run that shows no screen and only needs to be continued', () => {
+        /** Hides the run's screen until it is said to have moved on to it. */
+        async function readyRun() {
+            const service = makeConfirmationService();
+            const h = makeHarness({ service, screens: WIZARD });
+            const runId = await pausedWizard(h);
+            const at = { screen: false };
+            const read = h.automation.getSuspendedScreen.getMockImplementation()!;
+            h.automation.getSuspendedScreen.mockImplementation(async (id: string) => (at.screen ? read(id) : null) as any);
+            Object.assign(h.automation, { isSuspendedRunReadyToContinue: async () => !at.screen });
+            h.automation.resume.mockImplementation(async () => ({ success: true, status: 'completed' }) as any);
+            return { service, h, runId, at };
+        }
+
+        it('continues it once approved, and names no screen to the engine', async () => {
+            const { service, h, runId } = await readyRun();
+            const run = await handOffOf(h, service, runId, 'x');
+            const answer = await approve(h, run);
+            expect(answer).toMatchObject({ status: 200 });
+            expect(h.automation.resume).toHaveBeenCalledTimes(1);
+            expect((h.automation.resume.mock.calls[0] as any[])[1]).not.toHaveProperty('screenNodeId');
+        });
+
+        it('is refused 409 once the run has reached a screen, handed off or asked in place', async () => {
+            const { service, h, runId, at } = await readyRun();
+            const run = await handOffOf(h, service, runId, 'x');
+            at.screen = true;
+            const late = await approve(h, run);
+            expect({ status: late.status, code: late.body?.error?.code }).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+            expect(late.body.error.message).toContain('given to continue it while it showed no screen');
+
+            at.screen = false;
+            const elicitConfirmation = vi.fn(async () => { at.screen = true; return 'accept' as const; });
+            expect(await refusalOf(h.bridgeAs(PERSON).resumeRun(runId, { values: {} }, { elicitConfirmation })))
+                .toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+            expect(h.automation.resume).not.toHaveBeenCalled();
+        });
+
+        it('an approval given for a screen does not continue it', async () => {
+            const { service, h, runId, at } = await readyRun();
+            at.screen = true;
+            const run = await handOffOf(h, service, runId, 'x');
+            at.screen = false;
+            expect((await approve(h, run)).status).toBe(409);
+            expect(h.automation.resume).not.toHaveBeenCalled();
+        });
+    });
+
     it('a screenNodeId that is not a non-empty string is refused 400 before anything is read', async () => {
         const h = makeHarness({ service: makeConfirmationService(), screens: WIZARD });
         for (const screenNodeId of ['', 7]) {

@@ -101,6 +101,7 @@ import {
     type FlowStartRecordKeys,
 } from '../action-execution.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
+import { isRunReadyToContinue, READY_TO_CONTINUE_MESSAGE } from '../run-ready-to-continue.js';
 import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
@@ -2221,6 +2222,29 @@ function pausedRunStoreDown(deps: DomainHandlerDeps): HttpDispatcherResult {
 /** The screen door's answer for a run nobody holds, or one that shows no screen. */
 function noPendingScreen(deps: DomainHandlerDeps): HttpDispatcherResult {
     return { handled: true, response: deps.error('No pending screen for run', 404) };
+}
+
+/**
+ * The screen read's 404 for a run that only needs to be continued, for a caller
+ * the run's screen would be served to; `undefined` for every other run and
+ * caller, who get {@link noPendingScreen} and learn nothing of the run.
+ */
+async function readyToContinueAnswer(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    automationService: Partial<IAutomationService>,
+    name: string,
+    runId: string,
+): Promise<HttpDispatcherResult | undefined> {
+    try {
+        if (!await isRunReadyToContinue(automationService, runId)) return undefined;
+    } catch {
+        // The engine logged the failure with its cause; the caller is told of the outage.
+        return pausedRunStoreDown(deps);
+    }
+    if (await runIsOutsideFlow(automationService, name, runId)) return undefined;
+    if (await pausedRunStanding(deps, context, automationService, runId) !== 'admitted') return undefined;
+    return { handled: true, response: deps.error(READY_TO_CONTINUE_MESSAGE, 404, { readyToContinue: true }) };
 }
 
 /**
@@ -5583,7 +5607,8 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // An outage answers `null` too, and is no "no pending screen".
                 if (!screen || await runIsOutsideFlow(automationService, name, parts[2])) {
                     if (await pausedRunStoreIsDown(automationService, parts[2], deps.logger)) return pausedRunStoreDown(deps);
-                    return noPendingScreen(deps);
+                    return (screen ? undefined : await readyToContinueAnswer(deps, context, automationService, name, parts[2]))
+                        ?? noPendingScreen(deps);
                 }
                 const refusal = await refuseUnrelatedScreenRead(deps, context, automationService, parts[2]);
                 if (refusal) return refusal;
