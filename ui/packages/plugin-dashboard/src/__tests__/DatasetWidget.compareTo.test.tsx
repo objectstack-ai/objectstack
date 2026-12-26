@@ -494,7 +494,7 @@ describe('DatasetWidget — the comparison label names the window compared (obje
         dataSource={src}
       />,
     );
-    expect(await screen.findByTestId('dataset-compare-trend')).toHaveTextContent(words);
+    await waitFor(() => expect(screen.getByTestId('dataset-compare-trend')).toHaveTextContent(words));
   });
 
   it('with two dated fields, names the window of the dimension compareTo names', async () => {
@@ -512,7 +512,7 @@ describe('DatasetWidget — the comparison label names the window compared (obje
         dataSource={src}
       />,
     );
-    expect(await screen.findByTestId('dataset-compare-trend')).toHaveTextContent('vs previous month');
+    await waitFor(() => expect(screen.getByTestId('dataset-compare-trend')).toHaveTextContent('vs previous month'));
   });
 
   // Every kind the spec declares for a widget's `compareTo`, read from the spec
