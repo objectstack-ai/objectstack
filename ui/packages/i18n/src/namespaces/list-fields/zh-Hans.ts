@@ -23,6 +23,7 @@ const zh = {
       saved: '已保存，所有人都可以使用字段「{{fields}}」了。',
       savedOffRecordPage: '已保存，所有人都可以使用字段「{{fields}}」了。记录页是单独设计的，需要另外添加。',
       takenSince: '这个对象现在已有名为「{{name}}」的字段，没有覆盖它。',
+      ownViewGone: '你自己的视图「{{view}}」已经不在了，这一列没有加进去。',
       name: '名称',
       description: '说明（可选）',
       descriptionPlaceholder: '这个字段填什么',

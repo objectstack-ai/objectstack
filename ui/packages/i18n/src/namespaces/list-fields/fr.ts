@@ -23,6 +23,7 @@ const fr = {
       saved: 'Enregistré. Tout le monde dispose maintenant du champ {{fields}}.',
       savedOffRecordPage: 'Enregistré. Tout le monde dispose maintenant du champ {{fields}}. La page de l’enregistrement a sa propre mise en page : ajoutez-y le champ séparément.',
       takenSince: 'L’objet a maintenant un champ nommé « {{name}} ». Il n’a pas été remplacé.',
+      ownViewGone: 'Votre vue « {{view}} » n’existe plus : la colonne n’y a pas été ajoutée.',
       name: 'Nom',
       description: 'Description (facultatif)',
       descriptionPlaceholder: 'Ce que contient ce champ',

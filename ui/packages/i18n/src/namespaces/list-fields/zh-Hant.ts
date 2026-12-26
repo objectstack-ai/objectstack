@@ -19,6 +19,7 @@ const zhHant = {
       saved: '已儲存，所有人都可以使用欄位「{{fields}}」了。',
       savedOffRecordPage: '已儲存，所有人都可以使用欄位「{{fields}}」了。記錄頁是單獨設計的，需要另外新增。',
       takenSince: '這個物件現在已有名為「{{name}}」的欄位，沒有覆蓋它。',
+      ownViewGone: '你自己的檢視「{{view}}」已經不在了，這一列沒有加進去。',
       name: '名稱',
       description: '說明（可選）',
       descriptionPlaceholder: '這個欄位填什麼',
