@@ -42,6 +42,7 @@ import { Button, cn, Input, isImeKey, Popover, PopoverContent, PopoverTrigger } 
 import { useObjectTranslation } from '@object-ui/react';
 import { sanitizeHtml } from '../sanitizedHtml.js';
 import { RICH_TEXT_DOCUMENT_CLASS } from '../richTextDisplay.js';
+import { longTextEndRoom } from '../longTextEndRoom.js';
 import { RICH_TEXT_EXTENSIONS } from './extensions.js';
 import { isKeptHref, markupSignature, unrepresentableMarkup } from './editorMarkup.js';
 
@@ -124,6 +125,11 @@ export interface RichTextEditorProps {
    * editor: whatever stands on the first line leaves it room.
    */
   cornerButton?: boolean;
+  /**
+   * The field draws its character counter in the bottom end corner, over the
+   * text: every line of the text leaves it room ({@link longTextEndRoom}).
+   */
+  cornerCounter?: boolean;
   /**
    * Attributes for the editable element itself: the host's `id`, the
    * `aria-describedby` / `aria-invalid` / `aria-label` wiring. The editable
@@ -400,6 +406,7 @@ export function FormattedEditor({
   maxLength,
   className,
   cornerButton,
+  cornerCounter,
   editableAttributes,
   testId,
   onFocus,
@@ -426,6 +433,7 @@ export function FormattedEditor({
     class: cn(
       RICH_TEXT_DOCUMENT_CLASS,
       'px-3 py-2 outline-none',
+      cornerCounter && longTextEndRoom(maxLength),
       fullHeight ? 'h-full min-h-full' : minHeightClassForRows(rows),
       format.contentClass,
     ),

@@ -1229,7 +1229,27 @@ which is the layer that owns that knowledge.
 >       further: a context the engine completed (item 16) carries its
 >       organization's zone, so under it an aggregate that names no zone is
 >       now bounded in that zone and still bucketed in UTC, where it had been
->       UTC on both counts.
+>       UTC on both counts. **Amended 2026-12-26 (#45463, PR #45797):** the
+>       second is ruled for one door. The ruling is the option picked on a
+>       decision card at 2026-12-25T11:17:04Z, verbatim 「都按企业时区算」,
+>       recorded on issue #45463 as comment 8064482388. The door is
+>       `POST /data/:object/query` (`findData`), which now hands
+>       `engine.aggregate` the zone of its caller's context
+>       (`ExecutionContext.timezone`), for every caller and not for a chart
+>       alone. So where that context carries a zone, an aggregate through the
+>       door is bounded and bucketed in it. An anonymous request carries none
+>       and stays on UTC on both counts. A request to that door cannot name a
+>       zone of its own, so the first does not arise there. Measured through the
+>       door on SQLite alone, in Asia/Shanghai: under a filter on the days of
+>       December and a bucket by month, a record of 1 December 06:00 there is
+>       counted in December (`analytics-timezone.dogfood.test.ts`). The ruling
+>       names neither `engine.aggregate` called by server code nor the MCP tool
+>       `aggregate_records`, which documents UTC as its default. Each still
+>       buckets by the zone its query names, UTC when it names none, so both
+>       statements stand for them. The door hands on the zone its context came
+>       with and completes none (item 16). So, read from the code and not
+>       measured, server code that calls `findData` with a context that names a
+>       user or the system and carries no zone is still in the second case.
 
 ### D-D2 — Consequences for D-A3
 

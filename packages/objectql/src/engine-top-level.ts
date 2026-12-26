@@ -4361,6 +4361,54 @@ export interface OperationContext {
    *  - `@objectstack/plugin-sharing`'s by-id gate does not ask record sharing.
    */
   referentialClear?: Readonly<{ kind: 'clear' | 'relink'; id: string; field: string; value: unknown }>;
+  /**
+   * [ADR-0148 D2] The security middleware admitted this by-id `delete` on the
+   * grant to delete one's OWN record (`allowDeleteOwn`), for the caller, for
+   * the person an agent acts for, or for both. Set on the operation it judges:
+   * no option bag, no execution context and no request carries it, and a delete
+   * made inside this one (a hook's, the cascade's) starts without it. The
+   * engine trusts the field: ⛔ no other middleware may write it.
+   *
+   * The engine reads it three ways (`own-delete-set-judge.ts`): the record's
+   * own lines go with it, judged whole before the first row is removed; and
+   * where the key is the delete's `onlyBasis`, the record is removed only while
+   * `ownerId` still owns it, and the delete is refused with `denied()` if the
+   * recycle bin does not keep the record or the driver cannot delete by a
+   * condition (`deleteMany`).
+   *
+   * A record given to somebody else DURING such a delete stays, and so do its
+   * lines wherever the delete is one unit of work. Where it is not (a store that
+   * neither holds the row nor rolls back; the record, or an object that refers
+   * to it, on another datasource than the default), the lines removed before
+   * the last statement are gone, as after any failure in the middle of a
+   * cascade.
+   */
+  ownDeleteAdmission?: OwnDeleteAdmission;
+  /**
+   * [ADR-0148 D2] Set on a `delete` the engine's own cascade issued, and on
+   * nothing else: `delete()` sets it after it has CLAIMED the token the walk
+   * opened for exactly this delete, so a hook's delete of the same row does not
+   * carry it. `line` is present when every row of this delete is a line of a
+   * record admitted by {@link ownDeleteAdmission}: it stands in for the object's
+   * delete grant, for the principal it names, and for no other check.
+   */
+  cascadeDelete?: Readonly<{ line?: OwnDeleteLine }>;
+}
+
+/** [ADR-0148 D2] The principals of a delete `allowDeleteOwn` admits: the caller, and the person an agent acts for. */
+export interface OwnDeleteLine {
+  readonly caller: boolean;
+  readonly delegator: boolean;
+}
+
+/** [ADR-0148 D2] What {@link OperationContext.ownDeleteAdmission} carries. */
+export interface OwnDeleteAdmission extends OwnDeleteLine {
+  /** The record's owner, as stored when the middleware judged it. */
+  readonly ownerId: string;
+  /** Without the key the delete is refused: `allowDelete` does not admit every principal. */
+  readonly onlyBasis: boolean;
+  /** The refusal the object gate gives a caller the key does not help. */
+  denied(): Error;
 }
 
 /**
@@ -4573,6 +4621,17 @@ export interface EngineMiddlewareOptions {
    * middleware stays the enforcement.
    */
   withholdSearchFields?: SearchFieldWithholder;
+  /**
+   * [ADR-0148 D2] The middleware is a gate of `delete`: it refuses a delete, or
+   * narrows its rows, before it calls `next()`, and until then it only reads.
+   * The engine may then run it on its own, with a `next()` that does nothing,
+   * to ask whether the rows of a cascade may go before the first of them does
+   * (`own-delete-set-judge.ts`). ⛔ Never on a middleware that writes, counts or
+   * publishes for a delete, before `next()` or after it: it would do so for a
+   * delete that never ran. One that refuses deletes and is registered without
+   * it still refuses the real delete, in the middle of the cascade.
+   */
+  judgesDelete?: true;
 }
 
 /** One registered middleware, as `ObjectQL#registerMiddleware` stores it. */
@@ -5098,6 +5157,14 @@ export interface CascadeDeleteSet {
    * empty.
    */
   clearedReferences?: RecycleBinClearedReference[];
+  /**
+   * [ADR-0148 D2] Present on the set of a delete that `allowDeleteOwn` admits:
+   * object name → the ids of the record's own lines (its `controlled_by_parent`
+   * details, theirs, and so on), and for whom the rule holds. Set by
+   * `own-delete-set-judge.ts` before the walk, which puts it on the delete it
+   * issues for each of them.
+   */
+  ownLines?: Readonly<{ rows: ReadonlyMap<string, ReadonlySet<string>>; for: OwnDeleteLine }>;
 }
 
 /** [#26718] One member of a {@link CascadeDeleteSet}, as a single key. */
@@ -5135,6 +5202,12 @@ interface CascadeIssuedDelete {
   readonly id?: string;
   /** The chunk's ids, as strings: a cascade batch, one predicate delete over `where.id.$in`. */
   readonly ids?: ReadonlySet<string>;
+  /**
+   * [ADR-0148 D2] Every row named here is a line of a record the caller deletes
+   * as its owner: the `delete()` that claims this token puts it on its
+   * operation (`OperationContext.cascadeDelete`).
+   */
+  readonly ownLine?: OwnDeleteLine;
   /**
    * Set by the `delete()` that recognised itself. One token, one dispatch: a
    * later delete of the same row inside that call (a hook's own) finds it

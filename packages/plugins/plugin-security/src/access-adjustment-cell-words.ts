@@ -56,6 +56,7 @@ const OPERATION: Readonly<Record<string, AccessVocabularyMessageId>> = {
   allowCreate: 'securityAccessOperationAllowCreate',
   allowEdit: 'securityAccessOperationAllowEdit',
   allowDelete: 'securityAccessOperationAllowDelete',
+  allowDeleteOwn: 'securityAccessOperationAllowDeleteOwn',
   readScope: 'securityAccessOperationReadScope',
   writeScope: 'securityAccessOperationWriteScope',
   allowExport: 'securityAccessOperationAllowExport',

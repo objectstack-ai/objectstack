@@ -30,6 +30,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AdapterCtx } from '@object-ui/react';
+import { toast } from 'sonner';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -195,6 +196,8 @@ beforeEach(() => {
   doorDown();
   door.submitAdjustment.mockReset();
   refresh.mockClear();
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.warning).mockClear();
   client.history.mockReset();
   client.diff.mockReset();
 });
@@ -493,6 +496,21 @@ describe('[#41801] the save asks the door, then confirms', () => {
     expect(edited.objects.crm_account).toMatchObject({ allowEdit: false, allowExport: false, allowRead: true, readScope: 'own' });
     expect(edited.objects.crm_lead).toEqual({ allowRead: true });
     await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it('[#45294] a save that breaks an approval step says so in its one toast, in the server\'s words', async () => {
+    const finding = {
+      rule: 'flow-decider-write-ungranted', path: 'flows.f.nodes[2]', where: 'flow "f"', message: 'm', hint: 'h',
+      severity: 'warning', userMessage: '「请求审批」的审批人没有编辑权限',
+    };
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, o: { dryRun?: boolean }) =>
+      savedAnswer(o.dryRun ? {} : { dryRun: false, advisories: [finding] }));
+    editAndSave();
+    fireEvent.click(within(await screen.findByTestId('permission-set-adjust-save')).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.warning).mock.calls[0][1]).toMatchObject({ description: finding.userMessage });
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('a widening (S18/S39): bold with 「放宽」, the external-member and delegated sentences, and the button confirms', async () => {

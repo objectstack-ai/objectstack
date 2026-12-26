@@ -3114,6 +3114,7 @@ const de = {
         outsideMode: "Geteilte Ansichten werden in {{mode}} geändert. Schalten Sie es im App-Menü ein, um diese Ansicht zu ändern.",
         viewPendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und ändern Sie sie dann hier.",
         viewNotWritable: "Diese Ansicht stammt aus einem schreibgeschützten Paket und kann hier nicht geändert werden. Speichern Sie die Liste stattdessen als eigene Ansicht.",
+        viewUnreadable: "Die Ansicht konnte nicht gelesen werden und kann jetzt nicht geändert werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
       },
       linkFilterRefused: 'Der Filter dieses Links wurde nicht angewendet. Er nennt ein Feld, nach dem Sie hier nicht filtern können, daher zeigt die Liste die Ansicht ohne ihn.',
       personalizedParts: {
@@ -3185,7 +3186,7 @@ const de = {
       deleteDefaultViewConfirm: "Möchten Sie die Ansicht „{{name}}“ wirklich löschen? Sie ist die Standardansicht dieser Liste. Ohne sie öffnet die Liste „{{next}}“ für alle, die keine andere Ansicht angeheftet haben. Dies kann nicht rückgängig gemacht werden.",
       restoreFactory: "Wiederherstellen",
       restoreFactoryTitle: "Werksversion wiederherstellen",
-      restoreFactoryConfirm: "Die Ansicht „{{name}}“ auf die Version zurücksetzen, die das Paket mitliefert? Alle, die diese Ansicht verwenden, sehen wieder die Werksversion; der hier geänderte Name, die Anheftung und der Standard werden entfernt.",
+      restoreFactoryConfirm: "Die Ansicht „{{name}}“ auf die Version zurücksetzen, die das Paket mitliefert? Alle, die diese Ansicht verwenden, sehen wieder die Werksversion; alles, was hier geändert wurde, etwa Name, Spalten und Filter, wird entfernt.",
       restoreFactoryDone: "Werksversion von „{{name}}“ wiederhergestellt",
       bulkDeleteConfirm: "{{count}} ausgewählte Datensätze löschen? Dies kann nicht rückgängig gemacht werden.",
       bulkDeleteConfirm_one: "{{count}} ausgewählten Datensatz löschen? Dies kann nicht rückgängig gemacht werden.",
