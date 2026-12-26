@@ -2924,7 +2924,6 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     // Drive the (button-less) parent form's submit so its validation + RHF
     // onSubmit fire; success chains into child persistence via onSuccess.
     if (savingRef.current) return; // guard against duplicate submits
-    if (openLineRefusesSave()) return;
     const form = formHostRef.current?.querySelector('form') as HTMLFormElement | null;
     if (!form) return;
     savingRef.current = true;
@@ -2955,7 +2954,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     // Save under a batch slower than it, and a second click wrote the same
     // records again (objectui#10631).
     saveGuardTimer.current = setTimeout(() => releaseSave(), 1500);
-  }, [releaseSave, outcomeToastId, uploadGate.uploading, uploadGate.reason, openLineRefusesSave]);
+  }, [releaseSave, outcomeToastId, uploadGate.uploading, uploadGate.reason]);
 
   useEffect(() => () => { if (saveGuardTimer.current) clearTimeout(saveGuardTimer.current); }, []);
 

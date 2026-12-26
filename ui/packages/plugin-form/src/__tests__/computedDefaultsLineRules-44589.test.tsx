@@ -431,6 +431,7 @@ describe('a document saved while the full form of a new line is open', () => {
       mount({ inlineMode: 'form', columns: [NAME, PRICE], formFields: ['name', 'link'] }, {},
         { ...LINE, fields: { ...LINE.fields, link: { type: 'url', label: 'Link' } } }, { stored: STORED });
       await screen.findByTestId('line-items-expand-0');
+      await waitFor(() => expect(document.querySelector('input[name="title"]')).toBeTruthy());
       titled('Typed');
       fireEvent.click(screen.getByTestId('line-items-expand-0'));
       await screen.findByTestId('md-open-line-pending');
