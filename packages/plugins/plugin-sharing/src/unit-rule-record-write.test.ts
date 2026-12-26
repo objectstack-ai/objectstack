@@ -220,7 +220,7 @@ for (const database of DATABASES) {
         await t.evaluate();
         const { driver, ql } = t.one;
         const transaction = await driver.beginTransaction();
-        await ql.insert(DEAL, deal('d1') as never, { context: { ...SYSTEM, transaction } } as never);
+        await ql.insert(DEAL, deal('d1') as never, { context: { ...(SYSTEM as object), transaction } } as never);
         await driver.commit(transaction);
         expect(await t.rowsOf()).toEqual([]);
         expect(t.one.log.filter((line) => line.level === 'error').map((line) => line.meta)).toEqual([
