@@ -24,6 +24,10 @@
  * recipient is part of its version, so neither's holders are judged. Both kinds
  * name people, so a row of theirs that names a business unit (ADR-0170) is no
  * grant of the rule: one grouped read asks for such rows, and they are removed.
+ * A rule for a business unit is asked about here only where its rows name people
+ * (`unit-row-storage.ts`): a row that names the unit is then a holder the rule
+ * does not reach, and goes. Where its rows name the unit, who is in it decides
+ * nothing, and the rule is not checked (`unit-rule-rows.ts`).
  *
  * ## Failures
  *

@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-rule-rows.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D5 (pair 2, table rows 4 and 5): a rule for a business unit that is deleted, switched off or changed loses its rows by one statement keyed by the rule, and a lowered level is one update, both in the transaction of the rule write, so both are stored or neither. A stored rule is ordered by its own row, a declared rule by its row in sys_sharing_rule_pass. The hooks ask for a transaction on the two tables a rule is written in and on no other."
+}

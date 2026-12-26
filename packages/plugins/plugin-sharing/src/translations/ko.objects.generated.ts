@@ -44,7 +44,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "수신자",
-        help: "접근 권한을 받는 사용자/그룹/직위의 ID"
+        help: "접근 권한을 받는 사용자/그룹/직위/사업부의 ID"
       },
       access_level: {
         label: "접근 수준",
