@@ -231,6 +231,14 @@ async function looks(n: number) {
 async function everyLook() {
   await act(() => vi.advanceTimersByTimeAsync(STOP_RECONCILE_DELAYS_MS.reduce((sum, ms) => sum + ms, 0) + 60_000));
 }
+/** The banner of a request that failed, and the notice of a typed message that was not sent. */
+const failure = () => screen.queryByRole('alert');
+const notSent = () => screen.queryByTestId('chat-send-error');
+/** A refused Retry or Regenerate sent no message: the banner says it failed, with its Retry. */
+function expectRefusedRerun() {
+  expect(notSent()).toBeNull();
+  expect(within(failure()!).getByRole('button', { name: /^Retry/ })).toBeEnabled();
+}
 /** The two texts, in one bubble or in two, each drawn once. */
 function expectText(...words: string[]) {
   for (const text of words) expect(screen.getAllByText(text)).toHaveLength(1);
@@ -531,7 +539,6 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
   });
 
   it('Regenerate refused, then Regenerate again: the thread is drawn again, and the refusal stays said', async () => {
-    const refusal = () => screen.queryByTestId('chat-send-error');
     rows = TWO;
     await open();
     await screen.findByText(STORED);
@@ -540,7 +547,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     await running(1);
     await settle();
     expectText(EARLIER, STORED);
-    expect(refusal()).toBeInTheDocument();
+    expectRefusedRerun();
     // Refused again, and the store cannot be read either: the question is left until a look can.
     down = true;
     press('Regenerate');
@@ -550,7 +557,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     down = false;
     await looks(1);
     expectText(EARLIER, STORED);
-    expect(refusal()).toBeInTheDocument();
+    expectRefusedRerun();
     refuses = false;
     const answer = answersFromStore();
     press('Regenerate');
@@ -560,7 +567,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     await answer();
     await idle();
     await settle();
-    expect(refusal()).toBeNull();
+    expect(failure()).toBeNull();
     await expectAsStored(EARLIER, STORED);
   });
 
@@ -664,7 +671,6 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     /** The store from the moment the next turn runs, and once its answer is stored. */
     const asked = (turnId: string): Row[] => [...TWO, { id: 'n1', role: 'user', content: NEXT, turnId }];
     const answered = (turnId: string): Row[] => [...asked(turnId), { id: 'n2', role: 'assistant', content: NEXT_ANSWER, turnId }];
-    const refusal = () => screen.queryByTestId('chat-send-error');
 
     /** Regenerate the turn stored as two answers; `next` is what the service does with the message after it. */
     async function regenerate(next: (turnId: string) => void) {
@@ -746,7 +752,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
       slowRead = undefined;
       readIsIn();
       await settle();
-      expect(refusal()).toBeInTheDocument();
+      expect(notSent()).toBeInTheDocument();
       expect(thread().join()).not.toContain(NEXT);
       await expectAsStored(EARLIER, STORED);
     });
@@ -757,7 +763,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
       await answerNext();
       await running(3);
       await settle();
-      expect(refusal()).toBeInTheDocument();
+      expect(notSent()).toBeInTheDocument();
       await expectAsStored(EARLIER, STORED, NEXT_ANSWER);
     });
 
@@ -882,7 +888,6 @@ describe('a first run answers as before (objectstack#44342)', () => {
 /** What the thread draws, message by message. */
 const drawn = () => [...document.querySelectorAll('.is-user, .is-assistant')].map((message) => message.textContent);
 const composer = () => (screen.getByRole('textbox') as HTMLTextAreaElement).value;
-const refusal = () => screen.queryByTestId('chat-send-error');
 const pressLast = (name: string) => fireEvent.click(screen.getAllByRole('button', { name }).pop()!);
 
 describe('a refused Retry or Regenerate leaves the thread as it was (objectstack#45716)', () => {
@@ -908,9 +913,10 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     const read = reads;
     fails();
     pressLast('Regenerate');
-    await waitFor(() => expect(refusal()).toBeInTheDocument());
+    await waitFor(() => expect(failure()).toBeInTheDocument());
     await act(() => vi.advanceTimersByTimeAsync(50));
     expect(sentTurns).toHaveLength(2);
+    expectRefusedRerun();
     expect(drawn()).toEqual(before);
     expectText(String(QUESTION.content), EARLIER);
     // The question was asked and answered: it is no message to send again.
@@ -920,11 +926,11 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     refuses = false;
     offline = false;
     stream.words = STORED;
-    pressLast('Regenerate');
+    fireEvent.click(retryButton()!);
     await screen.findByText(STORED);
     expect(sentTurns[2]).toEqual(sentTurns[0]);
     expectText(String(QUESTION.content), STORED);
-    expect(refusal()).toBeNull();
+    expect(failure()).toBeNull();
   });
 
   it('Regenerate of a turn opened from the store', async () => {
@@ -932,7 +938,8 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     const before = drawn();
     refuses = true;
     pressLast('Regenerate');
-    await waitFor(() => expect(refusal()).toBeInTheDocument());
+    await waitFor(() => expect(failure()).toBeInTheDocument());
+    expectRefusedRerun();
     expect(drawn()).toEqual(before);
     expect(continueButton()).toBeInTheDocument();
   });
@@ -949,7 +956,8 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     refuses = true;
     fireEvent.click(retryButton()!);
     await waitFor(() => expect(sentTurns).toHaveLength(2));
-    await waitFor(() => expect(retryButton()).toBeInTheDocument());
+    await waitFor(() => expect(failure()).toBeInTheDocument());
+    expectRefusedRerun();
     expect(drawn()).toEqual([QUESTION.content]);
     expect(composer()).toBe('');
 
@@ -961,7 +969,7 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     expectText(String(QUESTION.content));
   });
 
-  it('a refused Continue puts no question back in the composer', async () => {
+  it('a refused Continue puts no question back in the composer, and offers no Retry of the whole turn', async () => {
     await askAndRead();
     cleanup();
     purgeChatCaches();
@@ -976,19 +984,27 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     const next = await screen.findByRole('button', { name: /^Continue/ });
     refuses = true;
     fireEvent.click(next);
-    await waitFor(() => expect(refusal()).toBeInTheDocument());
+    await waitFor(() => expect(failure()).toBeInTheDocument());
+    expect(notSent()).toBeNull();
+    expect(retryButton()).toBeNull();
+    expect(continueButton()).toBeEnabled();
     expectText(String(QUESTION.content), EARLIER);
     expect(composer()).toBe('');
   });
 
-  it('CONTROL: a refused message is still taken off, and its words are back in the composer', async () => {
+  it.each([
+    ['answered', false],
+    ['refused', true],
+  ])('CONTROL: after a Regenerate that was %s, a refused message is still taken off, and its words are back in the composer', async (_how, refused) => {
     await askAndRead();
+    refuses = refused;
     pressLast('Regenerate');
     await waitFor(() => expect(sentTurns).toHaveLength(2));
     await screen.findByRole('button', { name: 'Regenerate' });
     refuses = true;
     ask('And next month?');
-    await waitFor(() => expect(refusal()).toBeInTheDocument());
+    await waitFor(() => expect(notSent()).toBeInTheDocument());
+    expect(retryButton()).toBeNull();
     expect(drawn().join()).not.toContain('And next month?');
     expect(composer()).toBe('And next month?');
   });
@@ -1116,7 +1132,7 @@ describe('the drafts a turn saved stay listed when the stored thread is drawn (o
     await screen.findByText('Published');
     refuses = true;
     pressLast('Regenerate');
-    await waitFor(() => expect(refusal()).toBeInTheDocument());
+    await waitFor(() => expect(failure()).toBeInTheDocument());
     expectCard();
     expect(screen.getByText('Published')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish the draft acme_invoice' })).toBeNull();
