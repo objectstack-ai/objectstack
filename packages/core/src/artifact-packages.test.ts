@@ -18,7 +18,7 @@
  * entry wrapped correctly whose content is refused.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { ArtifactPackageSchema } from '@objectstack/spec';
 import {
   AT_REST_TOLERATED_RULES,
@@ -372,5 +372,74 @@ describe('a dashboard repeating a widget id: loaded at rest with a finding, refu
     expect(refusalOf(artifact(dashboard('trend')))).toBeUndefined();
     const entries = resolveArtifactPackageEntries(artifact(dashboard('trend')), { posture: 'at-rest' });
     expect(entries.every((e) => !('findings' in e))).toBe(true);
+  });
+});
+
+/**
+ * One boot reads the same in-memory `packages[]` a dozen times. The parse is
+ * the gate and its cost is the whole body, so an at-rest read gives each entry
+ * its verdict once; a strict read judges on every call.
+ */
+describe('#45931 — an at-rest read parses each entry once, a strict read every time', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const entry = (id: string, extra: Record<string, unknown> = {}) => ({ manifest: { ...manifest, id, ...extra } });
+  const countParses = () => vi.spyOn(ArtifactPackageSchema, 'safeParse');
+  const atRest = (artifact: unknown) => resolveArtifactPackageEntries(artifact, { posture: 'at-rest' });
+  const strict = (artifact: unknown) => resolveArtifactPackageEntries(artifact, { posture: 'strict' });
+
+  it('two at-rest reads parse each entry once and answer the same', () => {
+    const artifact = {
+      packages: [
+        entry('com.example.late', { dependencies: { 'com.example.early': '*' } }),
+        { ...entry('com.example.early'), source: 'marketplace' },
+      ],
+    };
+    const parses = countParses();
+    const first = atRest(artifact);
+    expect(parses).toHaveBeenCalledTimes(2);
+
+    const second = atRest(artifact);
+    expect(parses).toHaveBeenCalledTimes(2);
+    expect(second).toEqual(first);
+    expect(second.map((e) => (e.manifest as { id: string }).id)).toEqual(['com.example.early', 'com.example.late']);
+    expect(second[0].manifest).toBe(artifact.packages[1].manifest);
+  });
+
+  it('the same entry read through another artifact object is not parsed again', () => {
+    const shared = entry('com.example.shared');
+    atRest({ packages: [shared] });
+    const parses = countParses();
+    expect(atRest({ packages: [shared] })).toHaveLength(1);
+    expect(parses).not.toHaveBeenCalled();
+  });
+
+  it('a strict read parses every time, and is never answered by an at-rest verdict', () => {
+    const artifact = { packages: [entry('com.example.strict')] };
+    atRest(artifact);
+    const parses = countParses();
+    strict(artifact);
+    strict(artifact);
+    expect(parses).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused entry is refused again, and loads once it is repaired in place', () => {
+    const body: Record<string, unknown> = { ...manifest, objects: ['src/**/*.object.ts'] };
+    const artifact = { packages: [{ manifest: body }] };
+    expect(() => atRest(artifact)).toThrow(/INVALID|not a package entry/);
+    expect(() => atRest(artifact)).toThrow(/INVALID|not a package entry/);
+    delete body.objects;
+    expect(atRest(artifact)).toHaveLength(1);
+  });
+
+  it('an entry given another body or another source since is judged again', () => {
+    const changing: { manifest: unknown; source?: unknown } = entry('com.example.changing');
+    const artifact = { packages: [changing] };
+    atRest(artifact);
+    changing.source = 'nowhere';
+    expect(() => atRest(artifact)).toThrow(/not a package entry/);
+    delete changing.source;
+    changing.manifest = 'not a body';
+    expect(() => atRest(artifact)).toThrow(/not a package entry/);
   });
 });
