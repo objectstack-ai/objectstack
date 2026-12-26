@@ -3180,6 +3180,7 @@ const pt = {
         outsideMode: "Exibições compartilhadas são alteradas em {{mode}}. Ative-o no menu do aplicativo para alterar esta exibição.",
         viewPendingDraft: "Esta exibição tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois altere-a aqui.",
         viewNotWritable: "Esta exibição vem de um pacote somente leitura, então não pode ser alterada aqui. Salve a lista como sua própria exibição.",
+        viewUnreadable: "Não foi possível ler a exibição, então ela não pode ser alterada agora. Recarregue a página e tente novamente.",
       },
       linkFilterRefused: 'O filtro deste link não foi aplicado. Ele cita um campo pelo qual você não pode filtrar aqui, então a lista mostra a visualização sem ele.',
       personalizedParts: {
@@ -3253,7 +3254,7 @@ const pt = {
       deleteDefaultViewConfirm: "Excluir a exibição \"{{name}}\"? Ela é a exibição padrão desta lista. Sem ela, a lista abre em \"{{next}}\" para todos que não fixaram outra exibição. Isso não pode ser desfeito.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versão de fábrica",
-      restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e o nome, a fixação e o padrão alterados aqui serão removidos.",
+      restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e tudo o que foi alterado aqui, como o nome, as colunas e o filtro, será removido.",
       restoreFactoryDone: "Versão de fábrica de \"{{name}}\" restaurada",
       bulkDeleteConfirm: "Excluir {{count}} registros selecionados? Isso não pode ser desfeito.",
       bulkDeleteConfirm_one: "Excluir {{count}} registro selecionado? Isso não pode ser desfeito.",
