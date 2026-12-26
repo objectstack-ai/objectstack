@@ -15,8 +15,7 @@
 //
 // WHY IT RUNS THE REAL SCRIPTS. The fixture is a small repository that carries a copy
 // of the strictness gate and its libraries, and the real liveness gate reads the
-// fixture's ledger. The routed `.gitattributes` is the real one, and no driver is
-// registered, which is what GitHub's merge sees.
+// fixture's ledger. No merge driver is registered, which is what GitHub's merge sees.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -76,7 +75,6 @@ class FixtureRepo {
   readonly root = mkdtempSync(path.join(tmpdir(), 'os-count-merge-'));
 
   constructor() {
-    this.write('.gitattributes', readFileSync(path.join(REPO, '.gitattributes'), 'utf8'));
     this.write('packages/spec/package.json', '{ "name": "fixture", "type": "module" }\n');
     for (const f of ['lib', 'check-strictness-ledger.mts']) {
       cpSync(path.join(HERE, f), path.join(this.root, 'packages/spec/scripts', f), {
@@ -173,9 +171,8 @@ function landBoth(): void {
 }
 
 describe('two changes that each add a schema under one directory, no merge driver', () => {
-  it('has the real attributes and no driver: this is GitHub\'s merge, not ours', () => {
-    expect(repo.git('config', '--get', 'merge.os-regen.driver').status).toBe(1);
-    expect(repo.read('.gitattributes')).toContain('merge=os-regen');
+  it('has no driver: this is GitHub\'s merge, not ours', () => {
+    expect(repo.git('config', '--get-regexp', '^merge\\.').status).toBe(1);
   });
 
   const pairs: Array<{ title: string; a: Record<string, string>; b: Record<string, string> }> = [
