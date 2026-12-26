@@ -825,7 +825,7 @@ new AuthPlugin({
 })
 ```
 
-> **Note:** The older `providers: [...]` array is gone. It never did anything, so
+> **Note:** The older `providers: [...]` array is gone. Nothing read it, so
 > deleting it changes nothing. A configuration that still has it fails type checking,
 > and the server still starts and names the key once in its log. To offer a provider,
 > write it in `socialProviders` as above.

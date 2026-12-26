@@ -643,7 +643,7 @@ export const TrustedAppSchemeSchema = lazySchema(() => z.string().regex(/^[a-z][
  */
 export const AUTH_PROVIDERS_RETIRED =
   '`AuthConfig.providers` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — '
-  + 'nothing ever read it, so a provider listed there never appeared on the sign-in page. Delete the key. '
+  + 'nothing read it, so a provider listed there did not appear on the sign-in page. Delete the key. '
   + 'To offer a provider at sign-in, write it in `socialProviders`, a record keyed by the provider id: '
   + '`socialProviders: { google: { clientId, clientSecret } }`.';
 
@@ -653,7 +653,7 @@ export const AUTH_PROVIDERS_RETIRED =
  * read the options of a plugin instance, so this one names the replacement.
  */
 type RetiredAuthProviders = {
-  '[REMOVED] `providers` was never read. Use `socialProviders`, a record keyed by the provider id.': never;
+  '[REMOVED] `providers` was not read by anything. Use `socialProviders`, a record keyed by the provider id.': never;
 };
 
 export const AuthConfigSchema = lazySchema(() => z.object({

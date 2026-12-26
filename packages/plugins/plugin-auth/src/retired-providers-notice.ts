@@ -9,7 +9,7 @@
  * takes its configuration unparsed, so it answers the key itself, and it does
  * NOT refuse it: a deployment that carries the array has been running without it
  * all along, so stopping its boot would take away a working sign-in page over a
- * key that never did anything. It is named once, at `warn`, when the manager is
+ * key that did nothing. It is named once, at `warn`, when the manager is
  * built, and every other setting applies as written.
  *
  * The line never carries the array's value: an entry holds a client secret.

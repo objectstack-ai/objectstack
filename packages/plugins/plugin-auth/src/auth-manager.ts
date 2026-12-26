@@ -2126,7 +2126,7 @@ export class AuthManager {
     // `applyConfigPatch` re-runs it on the merged result.
     assertIdentityLinkConfig(config as IdentityLinkConfig);
 
-    // The retired `providers` array is named, not refused: nothing ever read it,
+    // The retired `providers` array is named, not refused: nothing read it,
     // so the deployment runs exactly as it did (`retired-providers-notice.ts`).
     warnRetiredProvidersArray(config, config.logger);
 

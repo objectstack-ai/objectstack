@@ -18,7 +18,7 @@ export const entry: SemanticMigration = {
     + '`socialProviders: { google: { clientId, clientSecret, scope } }`. For the types, use '
     + '`SocialProviderConfig` / `SocialProviderConfigSchema` from `@objectstack/spec/system`.',
   reason:
-    'Nothing ever read the array: a configuration that wrote it type-checked, and the sign-in page offered '
+    'Nothing read the array: a configuration that wrote it type-checked, and the sign-in page offered '
     + 'none of the providers it listed. Deleting the key changes nothing. Moving an entry to `socialProviders` '
     + 'does change something: that provider\'s sign-in is switched on. Whether each listed provider is wanted, '
     + 'and whether its client id and secret are still good, is the host\'s to decide. The auth plugin does not '
