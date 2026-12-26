@@ -3081,11 +3081,16 @@ export interface IAutomationService {
      * ready as well. Anything sent with the resume is not taken, and is named
      * on {@link AutomationResult.unusedAnswer}.
      *
+     * With `screenNodeId`, also whether that is the screen the call first
+     * paused at (`ScreenSpec.nodeId`), which such a run showed before. A door
+     * that holds an answer to the screen it was given on asks this. A `map`
+     * item's screen is never the run's own, so there it is `false`.
+     *
      * `false` for every other paused run, and when no run is suspended under
      * `runId`. Read-only and durable, like {@link getSuspendedScreen}; a store
      * that cannot be read throws.
      */
-    isSuspendedRunReadyToContinue?(runId: string): Promise<boolean>;
+    isSuspendedRunReadyToContinue?(runId: string, screenNodeId?: string): Promise<boolean>;
 
     /**
      * The organization a paused run belongs to: the one it is stored under.

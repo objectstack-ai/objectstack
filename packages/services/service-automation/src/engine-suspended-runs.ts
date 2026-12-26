@@ -304,9 +304,11 @@ export class SuspendedRunsModule {
      * `IAutomationService`'s member is its contract. Reads the store strictly,
      * as `getSuspendedScreen` does with `strict`.
      */
-    async isSuspendedRunReadyToContinue(runId: string): Promise<boolean> {
+    async isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string): Promise<boolean> {
         const run = await this.awaitedPauseOf(runId, { strict: true });
-        return run !== null && holdsKeptResult(run);
+        if (run === null || !holdsKeptResult(run)) return false;
+        // The screen on its row is the one the call first paused at.
+        return screenNodeId === undefined || run.screen?.nodeId === screenNodeId;
     }
 
     /**

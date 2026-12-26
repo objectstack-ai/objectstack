@@ -3176,23 +3176,27 @@ async function refuseUnresumableAdmittedRun(
     // [#43185] `strict`: a store that cannot say which screen it is throws the
     // engine's `503 STORE_UNAVAILABLE`; an unread pause is not one with no screen.
     const screen = await automation.getSuspendedScreen(runId, { strict: true });
-    if (!screen) {
-        // Nothing is asked of a run that only needs to be continued, so no
-        // value is read. That holds for an approval given on the screen the run
-        // showed before it was restored: what it carries is answered as not
-        // used (`AutomationResult.unusedAnswer`), and step 6 names its screen
-        // to the engine, which refuses one at a restored batch.
-        if (await isRunReadyToContinue(automation, runId)) return { subject, screen: null };
-        throw resumeDoorError(
-            deps,
-            `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
-                + 'not continue a run that is waiting on anything else.',
-            409,
-        );
-    }
     // [#34515] An approval bound to a screen resumes that screen and no other.
     // So does an answer that names the screen it is for.
     const given = boundScreenNodeId ?? answeredScreenNodeId;
+    if (!screen) {
+        // Nothing is asked of a run that only needs to be continued, so no
+        // value is read, and what the call carries is answered as not used
+        // (`AutomationResult.unusedAnswer`). A screen that is named must be the
+        // one the run showed before it was restored.
+        const named = given === noScreenOf(runId) ? undefined : given;
+        if (await isRunReadyToContinue(automation, runId, named)) return { subject, screen: null };
+        throw resumeDoorError(
+            deps,
+            named !== undefined && await isRunReadyToContinue(automation, runId)
+                ? `Run '${runId}' shows no screen and only needs to be continued, and `
+                    + (boundScreenNodeId !== undefined ? 'this approval was given ' : 'these values are ')
+                    + `for screen '${named}'. Nothing was resumed and the run stays where it is; ask again without a screen.`
+                : `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
+                    + 'not continue a run that is waiting on anything else.',
+            409,
+        );
+    }
     if (given !== undefined && screenNodeIdOf(screen) !== given) {
         throw resumeDoorError(
             deps,

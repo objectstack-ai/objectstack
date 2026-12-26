@@ -141,6 +141,9 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         expect(await engine.getSuspendedScreen(runId)).toBeNull();
         expect(await engine.getSuspendedScreen(runId, { strict: true })).toBeNull();
         expect(await engine.isSuspendedRunReadyToContinue(runId)).toBe(true);
+        // Asked with a screen: the one the call first showed, and no other.
+        expect(await engine.isSuspendedRunReadyToContinue(runId, 'first')).toBe(true);
+        expect(await engine.isSuspendedRunReadyToContinue(runId, 'second')).toBe(false);
     });
 
     it('goes on with nothing sent, and has nothing to say of an answer', async () => {
@@ -180,6 +183,7 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         for (const runId of [outer, middle]) {
             expect(await engine.getSuspendedScreen(runId)).toBeNull();
             expect(await engine.isSuspendedRunReadyToContinue(runId)).toBe(true);
+            expect(await engine.isSuspendedRunReadyToContinue(runId, 'first')).toBe(true);
         }
         const done = await engine.resume(outer, { variables: { one: 'changed' } });
         expect(done).toMatchObject({ success: true, unusedAnswer: { variables: ['one'] } });
@@ -198,6 +202,7 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         await engine.restoreConsumedSuspension(runId);
         expect(await engine.getSuspendedScreen(runId)).toBeNull();
         expect(await engine.isSuspendedRunReadyToContinue(runId)).toBe(true);
+        expect(await engine.isSuspendedRunReadyToContinue(runId, 'first')).toBe(false);
         // It shows no form, so an answer that names one is for a form it has left.
         expect(await engine.resume(runId, { variables: { one: 'changed' }, screenNodeId: 'first' }))
             .toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });

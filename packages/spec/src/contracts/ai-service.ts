@@ -793,6 +793,8 @@ export interface ActionConfirmationHandOff {
          * run that shows no screen and only needs to be continued it is a
          * text that names none, made from the run's id, and binds the approval
          * the same way: a run that has reached a screen since is refused.
+         * Such a run takes an approval bound to a screen only where that is the
+         * one it showed before; the values are then not used.
          */
         screenNodeId?: string;
     };

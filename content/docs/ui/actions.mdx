@@ -1137,8 +1137,9 @@ screen, so pass `screenNodeId` back: when the run is no longer on that screen
 (an earlier approval of the same item moved it on, or the person advanced it
 in the app) the call is refused **409** `RESOURCE_CONFLICT`, nothing resumes,
 and the run stays where it is. A run restored after the flow it called had ended
-shows no screen any more: it goes on, and the answer names the values it did not
-use in `result.unusedAnswer`. Without `screenNodeId`, the run's current
+shows no screen any more. An approval given on the screen that call first showed
+still continues it, and the answer names the values it did not use in
+`result.unusedAnswer`; one given on any other screen is refused **409**. Without `screenNodeId`, the run's current
 screen is resumed with the values given. A `screenNodeId` that is `null`, empty
 or not a string is refused **400**, so omit the key for an item stored without
 one. A wizard that loops back to the same screen is not told apart by its
