@@ -2773,7 +2773,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const changeOwnerOffer = useRecordChangeOwnerOffer(objectDef, pureRecordId, pageRecord);
   const [changeOwnerOpen, setChangeOwnerOpen] = useState(false);
   // objectstack#43804 — Duplicate, offered where New is and the object lets its records be copied.
-  const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, dataSource, perms });
+  const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, record: loadedRecord, objects, dataSource, perms });
 
   // ─── The record page payload (objectstack#27627) ─────────────────────
   // Everything this page asks of the server when it opens, in ONE read
