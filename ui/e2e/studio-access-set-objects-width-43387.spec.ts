@@ -476,6 +476,26 @@ test.describe("on a phone an open field list's names stay in view while the tabl
     }
   }
 
+  test('a bar the page draws over the table, as its save bar is, covers the pinned names', async ({ page }) => {
+    await mount(page, { locale: 'en-US', dir: 'ltr', width: PHONE });
+    await page.getByTestId('permission-set-fields-toggle').last().click();
+    await style(page);
+    const over = await page.evaluate(() => {
+      const names = [...document.querySelectorAll('[data-testid="permission-set-object-row"] > td:first-child, [data-field] > td:first-child')];
+      const at = () =>
+        names.map((el) => {
+          const r = el.getBoundingClientRect();
+          return document.elementFromPoint(r.left + 20, (r.top + r.bottom) / 2);
+        });
+      const seen = at().every((hit, i) => !!hit && names[i].contains(hit));
+      const bar = document.createElement('div');
+      bar.style.cssText = 'position:sticky;bottom:0;height:800px;margin-top:-800px';
+      document.getElementById('root')!.append(bar);
+      return { names: names.length, seen, covered: at().every((hit) => hit === bar) };
+    });
+    expect(over).toEqual({ names: 4, seen: true, covered: true });
+  });
+
   test('CONTROL: in a table that fits, an open list keeps its place and has no scrolling box of its own', async ({ page }) => {
     for (const studio of [false, true]) {
       await mount(page, { locale: 'en-US', dir: 'ltr', width: FRAMES[1440], studio });

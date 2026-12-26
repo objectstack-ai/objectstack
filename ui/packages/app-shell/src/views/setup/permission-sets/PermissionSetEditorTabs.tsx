@@ -275,8 +275,8 @@ function FieldRows({
           <thead>
             <tr className="text-muted-foreground">
               <th className={cn(PINNED_FIELD_NAME, PINNED_FIELD_NAME_HOVER, 'py-1 text-start font-normal')}>{c('obj.field')}</th>
-              <th className="py-1 font-normal">{c('obj.fieldReadable')}</th>
-              <th className="py-1 font-normal">{c('obj.fieldEditable')}</th>
+              <th className="py-1 font-normal @max-4xl:px-1">{c('obj.fieldReadable')}</th>
+              <th className="py-1 font-normal @max-4xl:px-1">{c('obj.fieldEditable')}</th>
               {tools && <tools.ConditionHead />}
               {onChange && <th />}
             </tr>
@@ -517,7 +517,8 @@ export function ObjectPermissionsTab({
       ) : (
         <div
           // `scroll-ps`: a box reached by keyboard is not left under the pinned names.
-          className="group/objects @container overflow-x-auto scroll-ps-48 rounded-md border"
+          // `isolate`: the names lie over the table's own columns, not over the page's save bar.
+          className="group/objects @container isolate overflow-x-auto scroll-ps-48 rounded-md border"
           // Right to left, `scrollLeft` counts down from 0.
           onScroll={(e) => setScrolledX(e.currentTarget.scrollLeft !== 0)}
           data-scrolled-x={scrolledX || undefined}
