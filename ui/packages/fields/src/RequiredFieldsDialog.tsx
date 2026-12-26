@@ -83,7 +83,7 @@ import {
   notExecutedSaveMessage,
 } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { isMissingForRequired } from '@object-ui/core';
+import { isMissingForRequired, missingRequiredParts } from '@object-ui/core';
 import { FieldEditWidget } from './FieldEditWidget.js';
 import type { RequiredWhenPromptField } from './requiredWhenPrompt.js';
 
@@ -149,6 +149,11 @@ function refusalOf(err: unknown): { entries: Array<{ field: string; message: str
   return { entries, fallback: entries.length > 0 ? null : declaredUserMessage(err) ?? extractWriteErrorMessage(err) ?? null };
 }
 
+/** The parts an address field requires; `undefined` on any other field. */
+function requiredPartsOf(f: RequiredFieldsDialogField): readonly string[] | undefined {
+  return (f.def as { requiredParts?: readonly string[] }).requiredParts;
+}
+
 export function RequiredFieldsDialog({
   open,
   fields,
@@ -193,7 +198,10 @@ export function RequiredFieldsDialog({
     seen.add(f.name);
     shown.push(f);
   }
-  const missing = shown.filter((f) => isMissingForRequired(values[f.name]));
+  // An address is also incomplete while it lacks a part its field requires.
+  const isIncomplete = (f: RequiredFieldsDialogField) =>
+    isMissingForRequired(values[f.name]) || missingRequiredParts(requiredPartsOf(f), values[f.name]).length > 0;
+  const missing = shown.filter(isIncomplete);
   // The record every control here resolves its options against
   // (objectstack#37250): the record the prompt judged its fields on (the
   // stored record with the change merged in, carried on each field
@@ -305,9 +313,11 @@ export function RequiredFieldsDialog({
 
         <div className="flex flex-col gap-4 py-2">
           {shown.map((f) => {
-            const isMissing = isMissingForRequired(values[f.name]);
             const message = serverErrors[f.name]
-              ?? (showErrors && isMissing ? tt('common.required', 'Required') : undefined);
+              ?? (showErrors && isIncomplete(f) ? tt('common.required', 'Required') : undefined);
+            // The address control writes this dialog's own verdict under the
+            // inputs it is about; a server reason still shows below it.
+            const shownByControl = !serverErrors[f.name] && !!requiredPartsOf(f)?.length;
             return (
               // A wrapping `label` gives the control its accessible name
               // implicitly. `FieldEditWidget` does take an `id` (objectui#7009
@@ -321,7 +331,7 @@ export function RequiredFieldsDialog({
               <label key={f.name} className="flex flex-col gap-1.5" data-required-fields-field={f.name}>
                 <span className="text-sm font-medium">
                   {f.label}
-                  <span className="text-destructive ml-0.5" aria-hidden="true">*</span>
+                  <span className="text-destructive ms-0.5" aria-hidden="true">*</span>
                 </span>
                 <FieldEditWidget
                   field={f.def as never}
@@ -344,8 +354,11 @@ export function RequiredFieldsDialog({
                   // the same string as the visible hint below cannot
                   // double-display (objectui#7008).
                   error={message}
+                  // The dialog asks for every field it shows, so the listed
+                  // parts are needed before anything is typed.
+                  {...(requiredPartsOf(f)?.length ? { 'aria-required': true } : null)}
                 />
-                {message && (
+                {message && !shownByControl && (
                   <span className="text-xs text-destructive" data-required-fields-error={f.name}>
                     {message}
                   </span>

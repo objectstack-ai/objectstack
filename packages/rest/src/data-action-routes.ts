@@ -56,7 +56,7 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // TSDoc is its public statement (commit a92b1793c). rest is the only enforcer, so it reads
 // that export rather than re-declaring the literal beside a "mirrors spec" comment.
 import { IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
-import { runImport } from '@objectstack/core';
+import { runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
     referenceFieldNames,
@@ -69,11 +69,13 @@ import {
     type ExportCellMeta,
 } from './export-format.js';
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
-import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
+import { importControlOptOutRefusal, prepareImportRequest, type PreparedImport } from './import-prepare.js';
+import { admitDocumentImport, type PreparedImportDocuments } from './import-documents.js';
 import {
     ImportJobWatch, ImportJobWriter, keepingCancel, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
-    interruptedEnding, isUndoStarted, pendingUndoIds, settleImportJob, unrecordedRows, versionOf,
+    interruptedEnding, isUndoRunning, isUndoStarted, settleImportJob, versionOf,
 } from './import-job-lifetime.js';
+import { ImportUndoRun, IMPORT_UNDO_ANSWER_MS, type ImportUndoFailure } from './import-undo-run.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
 import { callerReads, judgeRelatedExport, planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
@@ -99,6 +101,7 @@ import {
     importJobToProgress,
     importJobToSummary,
     importJobUndoable,
+    importUndoStillRunning,
     newImportJobId,
     parseUndoLog,
     readDeclaredQueryNumber,
@@ -258,6 +261,8 @@ export interface DataActionRouteHost {
     readonly config: RestServer['config'];
     readonly routeManager: RestServer['routeManager'];
     readonly cancelledImportJobs: RestServer['cancelledImportJobs'];
+    readonly objectQLProvider: RestServer['objectQLProvider'];
+    resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     resolveProtocol: RestServer['resolveProtocol'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
@@ -304,18 +309,6 @@ function importUndoWriteContext(context: unknown, job: { treat_as_historical?: u
         ...(systemPrincipal ? { skipAutomations: true, skipStateMachine: true } : {}),
         ...(job.treat_as_historical ? { preserveAudit: true } : {}),
     };
-}
-
-/** One reversal an import undo did not make: the row stays unreverted. */
-interface ImportUndoFailure {
-    /** The record the reversal targeted. */
-    id: string;
-    /** `delete` for a record the job created, `restore` for one it updated. */
-    action: 'delete' | 'restore';
-    /** The ADR-0112 code the single-record write door answers the same failure with. */
-    code: string;
-    /** That door's sentence for it. */
-    error: string;
 }
 
 /**
@@ -376,6 +369,22 @@ async function assertImportObjectExists(p: any, objectName: string, environmentI
     if (item !== null && typeof item === 'object') return;
     throw objectNotFoundError(objectName);
 }
+
+/** Run one import: what the two routes hand in beside the parsed request. */
+type ImportRun = (options: Omit<RunImportOptions, keyof PreparedImport>) => Promise<ImportRunSummary | ImportDocumentSummary>;
+
+/** How this request is run, row by row or document by document (#44963); `undefined` once a refusal was sent. */
+async function importRunOf(
+    host: DataActionRouteHost, request: Parameters<typeof admitDocumentImport>[0], prepared: PreparedImport & { documents?: PreparedImportDocuments },
+): Promise<ImportRun | undefined> {
+    const { documents, ...rows } = prepared;
+    if (!documents) return (options) => runImport({ ...rows, ...options });
+    return admitDocumentImport.call(host, request, { ...rows, documents }) as Promise<ImportRun | undefined>;
+}
+
+/** The counts of documents and lines, present only where the mapping brings both. */
+const documentCounts = (summary: ImportRunSummary | ImportDocumentSummary): Partial<Pick<ImportDocumentSummary, 'documents' | 'lines'>> =>
+    ('documents' in summary ? { documents: summary.documents, lines: summary.lines } : {});
 
 /**
  * [#30955] The export door's half of the ledger's `export` row: the event this
@@ -707,8 +716,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Delegate the per-row coercion + upsert loop to the shared
                 // runner (also used by the async import-job worker).
-                const summary = await runImport({
-                    p, objectName, environmentId, context, ...prep.prepared,
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prep.prepared);
+                if (!run) return;
+                const summary = await run({
+                    p, objectName, environmentId, context,
                     // #3957 — lets the row report resolve a deployment's
                     // `validation.field.*` message overrides.
                     translate: await this.resolveMessageTranslator(environmentId, req),
@@ -729,6 +740,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     created: summary.created,
                     updated: summary.updated,
                     skipped: summary.skipped,
+                    ...documentCounts(summary),
                     results: summary.results,
                 });
             } catch (error: any) {
@@ -849,6 +861,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // (insert→create, update→update, upsert→create∧update).
                 if (await this.enforceApiAccess(req, res, p, environmentId, 'import', context, { writeMode: prepared.writeMode })) return;
 
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prepared);
+                if (!run) return;
+
                 const jobId = newImportJobId();
                 const createdAt = new Date().toISOString();
                 const createdBy = String((context as any)?.userId ?? (context as any)?.user?.id ?? '') || undefined;
@@ -894,13 +909,20 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Background worker. Fire-and-forget: it owns its own error
                 // handling and persists terminal state to the job row.
+                // It reads its own row as the system: the caller may lack the right to read the job.
+                const ownJob = () => loadImportJob(p, jobId, environmentId, { ...(context as any), isSystem: true });
+                let cancelledBeforeStart = false;
                 const writeJob = async (data: Record<string, any>, again: boolean): Promise<boolean> => {
                     try {
-                        // A status that is written again meets the row as it is now: a cancel
-                        // another server stored since the first try stands.
-                        if (again && data.status !== undefined) {
-                            const row = await loadImportJob(p, jobId, environmentId, context);
-                            if (!row) return false;
+                        // The first `running`, and a status that is written again, meet the row
+                        // as it is now: a cancel another server stored in the meantime stands.
+                        const row = data.status === 'running' || (again && data.status !== undefined) ? await ownJob() : undefined;
+                        if (again && data.status !== undefined && !row) return false;
+                        if (data.status === 'running' && row?.status === 'cancelled') {
+                            cancelledBeforeStart = true;
+                            return true;
+                        }
+                        if (row) {
                             // The first try was stored after all, and an undo has run since: the row is its own.
                             if (isUndoStarted(row)) return true;
                             await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);
@@ -929,7 +951,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const finish = async (data: Record<string, any>): Promise<void> => {
                     if (await patch(data)) return;
                     try {
-                        const row = await loadImportJob(p, jobId, environmentId, context);
+                        const row = await ownJob();
                         if (!row || isUndoStarted(row)) return;
                         await updateJobAt(p, jobId, { ...keepingCancel(row, data), ...job.storedUndoLog() }, versionOf(row), environmentId, context);
                     } catch (err) {
@@ -938,17 +960,17 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 };
                 void (async () => {
                     // Cancelled while still pending? Don't start (and don't let
-                    // the 'running' patch below overwrite the durable 'cancelled').
-                    if (this.cancelledImportJobs.has(jobId)) {
+                    // the 'running' patch overwrite the durable 'cancelled').
+                    if (!this.cancelledImportJobs.has(jobId)) await patch({ status: 'running', started_at: new Date().toISOString() });
+                    if (cancelledBeforeStart || this.cancelledImportJobs.has(jobId)) {
                         this.cancelledImportJobs.delete(jobId);
                         await patch({ status: 'cancelled', completed_at: new Date().toISOString() });
                         return;
                     }
-                    await patch({ status: 'running', started_at: new Date().toISOString() });
                     job.start();
                     try {
-                        const summary = await runImport({
-                            p, objectName, environmentId, context, ...prepared,
+                        const summary = await run({
+                            p, objectName, environmentId, context,
                             translate: messageTranslator,
                             captureUndo,
                             undoLog: job.undoLog,
@@ -974,7 +996,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                                 // [#44861] So does any other ending: a reader that
                                 // saw this row stand still too long ended the job.
                                 try {
-                                    const row = await loadImportJob(p, jobId, environmentId, context);
+                                    const row = await ownJob();
                                     return !!row && !['pending', 'running'].includes(String(row.status ?? ''));
                                 } catch { return false; }
                             },
@@ -993,7 +1015,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         let interrupted = job.lost;
                         if (!cancelledByCaller) {
                             try {
-                                const row = await loadImportJob(p, jobId, environmentId, context);
+                                const row = await ownJob();
                                 cancelledByCaller = String(row?.status ?? '') === 'cancelled';
                                 interrupted ||= row?.error_code === IMPORT_JOB_INTERRUPTED;
                             } catch { /* keep what the run itself knows */ }
@@ -1022,6 +1044,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             updated_count: summary.updated,
                             skipped_count: summary.skipped,
                             error_count: summary.errors,
+                            ...(prepared.documents ? { document_counts: documentCounts(summary) } : {}),
                             results: capImportResults(summary.results),
                             completed_at: new Date().toISOString(),
                         });
@@ -1087,7 +1110,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
     // POST /data/import/jobs/:jobId/undo — logical rollback of a finished
     // job: delete the records it created and restore the fields it updated
-    // to their pre-import values (from the captured undo log).
+    // to their pre-import values (from the captured undo log). Runs in the
+    // background, see `import-undo-run.ts`.
     this.routeManager.register({
         method: 'POST',
         path: `${dataPath}/import/jobs/:jobId/undo`,
@@ -1107,88 +1131,74 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     res.status(409).json({ code: 'ALREADY_REVERTED', error: 'This import has already been undone' });
                     return;
                 }
+                // [#45260] One undo at a time: a second request answers how far it got.
+                if (isUndoRunning(row)) {
+                    res.json(importUndoStillRunning(row));
+                    return;
+                }
                 if (!importJobUndoable(row)) {
                     res.status(422).json({ code: 'NOT_UNDOABLE', error: 'This import cannot be undone (too large, still running, or nothing was written)' });
                     return;
                 }
                 const objectName = String(row.object_name ?? '');
-                const log = parseUndoLog(row.undo_log)!;
                 // [#24380] The reversal writes run under the object's hooks,
                 // record-change triggers and state machine for every caller but
                 // the system principal, which keeps the skips; a historical job
                 // keeps `preserveAudit` (#3549). See `importUndoWriteContext`.
                 const writeCtx = importUndoWriteContext(context, row);
-                let deleted = 0, restored = 0;
-                // [#24380] Every reversal that did not happen, per row — a write
-                // a control refused (a hook, the state machine, a record lock) or
-                // one that failed otherwise. Never swallowed: each is reported in
-                // the answer and kept, with its row, in the job's undo log.
-                const failures: ImportUndoFailure[] = [];
-                const unreverted: { created: string[]; updated: typeof log.updated } = { created: [], updated: [] };
+                const undo = new ImportUndoRun(globalThis.crypto.randomUUID(), row.undo_log, parseUndoLog(row.undo_log)!);
 
-                // [#44861] Records an interrupted worker had named but not confirmed:
-                // each may or may not have been created.
-                const unconfirmed = new Set(pendingUndoIds(row.undo_log).filter((id) => !log.created.includes(id)));
-                const existsInStore = async (id: string): Promise<boolean> => {
-                    const existsRequest: ServerScopedDataRequest<FindDataRequest> = {
-                        object: objectName,
-                        query: { object: objectName, where: { id }, fields: ['id'], limit: 1 },
-                        context: { ...(context as any), isSystem: true }, // existence, not visibility
-                        ...(environmentId ? { environmentId } : {}),
-                    };
-                    const found = await p.findData(existsRequest);
-                    return (found?.records?.length ?? 0) > 0;
-                };
+                // [#45260] The undo owns the job row from here on. Whoever wrote the
+                // row since it was read did so first; when that was another undo,
+                // this request answers like a second one.
+                try {
+                    await updateJobAt(p, jobId, undo.stored(), versionOf(row), environmentId, context);
+                } catch (error: unknown) {
+                    const now = await loadImportJob(p, jobId, environmentId, context);
+                    if (!isUndoRunning(now)) throw error;
+                    res.json(importUndoStillRunning(now));
+                    return;
+                }
 
-                // Delete created records first (they didn't exist before).
-                for (const id of [...log.created, ...unconfirmed]) {
-                    try {
+                // [#24380] Every reversal that did not happen is reported per row: a
+                // write a control refused (a hook, the state machine, a record lock)
+                // or one that failed otherwise. The job's undo log keeps those rows,
+                // so undoing again retries only what remains.
+                const run = undo.run({
+                    deleteRecord: (id) => {
                         const undoDeleteRequest: ServerScopedDataRequest<DeleteDataRequest> = { object: objectName, id, context: writeCtx, ...(environmentId ? { environmentId } : {}) };
-                        await p.deleteData(undoDeleteRequest);
-                        deleted++;
-                    } catch (error: unknown) {
-                        // An unconfirmed record that was never written leaves nothing
-                        // to undo. One that exists and is out of the caller's sight is
-                        // a failure, like any other row that was not reverted.
-                        if (unconfirmed.has(id) && (error as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND'
-                            && !(await existsInStore(id))) continue;
-                        failures.push(importUndoFailure(id, 'delete', error, objectName));
-                        unreverted.created.push(id);
-                    }
-                }
-                // Restore the touched fields on updated records.
-                for (const u of log.updated) {
-                    try {
-                        const undoRestoreRequest: ServerScopedDataRequest<UpdateDataRequest> = { object: objectName, id: u.id, data: u.before, context: writeCtx, ...(environmentId ? { environmentId } : {}) };
-                        await p.updateData(undoRestoreRequest);
-                        restored++;
-                    } catch (error: unknown) {
-                        failures.push(importUndoFailure(u.id, 'restore', error, objectName));
-                        unreverted.updated.push(u);
-                    }
-                }
+                        return p.deleteData(undoDeleteRequest);
+                    },
+                    restoreRecord: (id, before) => {
+                        const undoRestoreRequest: ServerScopedDataRequest<UpdateDataRequest> = { object: objectName, id, data: before, context: writeCtx, ...(environmentId ? { environmentId } : {}) };
+                        return p.updateData(undoRestoreRequest);
+                    },
+                    exists: async (id) => {
+                        const existsRequest: ServerScopedDataRequest<FindDataRequest> = {
+                            object: objectName,
+                            query: { object: objectName, where: { id }, fields: ['id'], limit: 1 },
+                            context: { ...(context as any), isSystem: true }, // existence, not visibility
+                            ...(environmentId ? { environmentId } : {}),
+                        };
+                        const found = await p.findData(existsRequest);
+                        return (found?.records?.length ?? 0) > 0;
+                    },
+                    failure: (id, action, error) => importUndoFailure(id, action, error, objectName),
+                    loadJob: () => loadImportJob(p, jobId, environmentId, context),
+                    updateJob: (at, data) => updateJobAt(p, jobId, data, versionOf(at), environmentId, context),
+                    onWriteError: (error) => logError(`[REST] could not store the progress of the undo of import job ${jobId}:`, error),
+                }).catch((error: unknown) => logError(`[REST] the undo of import job ${jobId} stopped:`, error));
 
-                // [#24380] What the job's history records. `reverted_at` means
-                // EVERY row was reverted, so it is stamped only then. An undo that
-                // left rows unreverted stamps nothing: it rewrites the undo log to
-                // exactly those rows, each refusal beside them under `failures`,
-                // so the job stays undoable and undoing it again retries only
-                // what remains — never a row already reverted.
-                // [#44861] Nor does it stamp a job whose log may be silent about
-                // some rows: the log is emptied, so the job offers no second undo,
-                // and the answer names the rows for the caller to check.
-                const unrecorded = unrecordedRows(row.undo_log);
-                const reverted = failures.length === 0 && !unrecorded;
-                const undoStampRequest: ServerScopedDataRequest<UpdateDataRequest> = {
-                    object: IMPORT_JOB_OBJECT, id: jobId,
-                    data: reverted
-                        ? { reverted_at: new Date().toISOString() }
-                        : { undo_log: { ...unreverted, failures, ...(unrecorded ? { unrecorded } : {}) } },
-                    context: { ...(context as any), isSystem: true }, // [ADR-0103] engine-owned
-                    ...(environmentId ? { environmentId } : {}),
-                };
-                await p.updateData(undoStampRequest);
-                res.json({ success: reverted, jobId, object: objectName, deleted, restored, failed: failures.length, failures, ...(unrecorded ? { unrecorded } : {}) });
+                // A short undo answers its outcome. A longer one goes on without the
+                // request, and the job's progress says how it ends.
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                await Promise.race([run, new Promise<void>((resolve) => { timer = setTimeout(resolve, IMPORT_UNDO_ANSWER_MS); })]);
+                clearTimeout(timer);
+                const { deleted, restored, failures, finished, reverted, unrecorded } = undo;
+                res.json({
+                    success: reverted, jobId, object: objectName, deleted, restored, failed: failures.length, failures: [...failures],
+                    ...(finished ? (unrecorded ? { unrecorded } : {}) : { running: true }),
+                });
             } catch (error: any) {
                 handleRouteError(res, error, '');
             }
@@ -1470,7 +1480,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     return;
                 }
                 if (refuseRepeatedQueryParams(req, res,
-                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
+                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName'])) return;
                 const q = req.query ?? {};
                 // [#18386] `?template=true` answers the import template and
                 // returns before a single export header is set, so without it

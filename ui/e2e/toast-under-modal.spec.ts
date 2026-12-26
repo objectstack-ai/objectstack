@@ -101,7 +101,7 @@ const STUB_REACT = '\0toast-under-modal:react';
 const ENTRY = '\0toast-under-modal:entry';
 
 /** Classes the stand-in record content uses; compiled with the sources above. */
-const HARNESS_CLASSES = 'flex items-center justify-between gap-4 gap-2 px-6 py-4 p-6 py-2 h-9 px-4 rounded-md border border-b text-xl font-semibold';
+const HARNESS_CLASSES = 'max-h-[90vh] flex-col min-h-0 flex-1 overflow-y-auto flex items-center justify-between gap-4 gap-2 px-6 py-4 p-6 py-2 h-9 px-4 rounded-md border border-b text-xl font-semibold';
 
 /** The stub and the entry described in the header, as one Vite plugin. */
 function fixtures(): Plugin {
@@ -129,7 +129,7 @@ import { toast } from 'sonner';
 import { ConsoleToaster } from ${at(CONSOLE_TOASTER)};
 import { ThemeProvider } from ${at(THEME_PROVIDER)};
 import { NavigationOverlay } from ${at(NAVIGATION_OVERLAY)};
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from ${at(DIALOG)};
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from ${at(DIALOG)};
 
 const h = React.createElement;
 const log = [];
@@ -158,7 +158,15 @@ function Harness() {
   const onOpenChange = (next) => { if (!next) log.push('drawer:close'); setOpen(next); };
   // The centred case: the Shadcn \`Dialog\` primitive, since the record
   // overlay's own modal face is retired (objectstack#26677).
-  const overlay = window.__overlayMode === 'dialog'
+  // An action's dialog (\`ActionParamDialog\`): header, a scrolling body, a footer.
+  const overlay = window.__overlayMode === 'action dialog'
+    ? h(Dialog, { open, onOpenChange },
+        h(DialogContent, { className: 'flex max-h-[90vh] flex-col' },
+          h(DialogHeader, null, h(DialogTitle, null, 'Finish'), h(DialogDescription, null, 'Meter reading')),
+          h('div', { className: 'min-h-0 flex-1 overflow-y-auto' },
+            ...Array.from({ length: window.__dialogRows }, (_, i) => h('p', { key: i, className: 'py-2' }, 'Value ' + i))),
+          h(DialogFooter, null, button('Confirm', 'confirm'))))
+    : window.__overlayMode === 'dialog'
     ? h(Dialog, { open, onOpenChange },
         h(DialogContent, null,
           h(DialogTitle, null, 'Product'),
@@ -259,7 +267,7 @@ async function tailwind(): Promise<string> {
   const css = compiler.build(tokens);
   // A stylesheet missing the drawer's own layout would measure an unpositioned
   // tree, and the toaster could then pass for the wrong reason.
-  for (const needle of ['.fixed', '.inset-y-0', '.right-0', '.z-50', '--ov-w']) {
+  for (const needle of ['.fixed', '.inset-y-0', '.end-0', '.z-50', '--ov-w']) {
     if (!css.includes(needle)) throw new Error(`Tailwind emitted no rule for ${needle}; the drawer would be unstyled.`);
   }
   return css;
@@ -283,7 +291,9 @@ interface Configuration {
    * `Dialog` (the record overlay's own modal face was retired by
    * objectstack#26677).
    */
-  mode: 'drawer' | 'dialog';
+  mode: 'drawer' | 'dialog' | 'action dialog';
+  /** How many rows the `action dialog`'s body holds: its height. */
+  dialogRows?: number;
   /** What `ObjectView` passes: `recordPaneWidth(...)`, `min(92vw, N px)`: 460 for `auto`, else the bucket's cap. */
   drawerWidth: string;
   /**
@@ -311,7 +321,7 @@ interface Point {
   y: number;
 }
 
-async function openOverlay(page: Page, configuration: Configuration) {
+async function openOverlay(page: Page, configuration: Pick<Configuration, 'viewport' | 'mode' | 'drawerWidth' | 'dialogRows'>, raiseFirst?: string) {
   // A harness that never comes up must say why, not run into the test timeout.
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -338,12 +348,14 @@ async function openOverlay(page: Page, configuration: Configuration) {
       body:
         `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style>` +
         `<script>window.__drawerWidth = ${JSON.stringify(configuration.drawerWidth)};` +
-        `window.__overlayMode = ${JSON.stringify(configuration.mode)};</script></head>` +
+        `window.__overlayMode = ${JSON.stringify(configuration.mode)};` +
+        `window.__dialogRows = ${JSON.stringify(configuration.dialogRows ?? 0)};</script></head>` +
         `<body><div id="root"></div><script src="/harness.js"></script></body></html>`,
     });
   });
   await page.goto(`${HARNESS_ORIGIN}/`);
   await ready('mounted', page.waitForFunction(() => '__harness' in window, null, { timeout: 10_000 }));
+  if (raiseFirst) await raise(page, raiseFirst);
   await page.evaluate(() => (window as unknown as { __harness: { open(): void } }).__harness.open());
   await ready('overlay open', page.waitForSelector('[role="dialog"][data-state="open"]', { timeout: 10_000 }));
 }
@@ -390,6 +402,11 @@ interface ToastReading {
 /** Raise a toast and read it once it is at rest. */
 async function raise(page: Page, title: string): Promise<ToastReading> {
   await page.evaluate((t) => (window as unknown as { __harness: { raise(t: string): void } }).__harness.raise(t), title);
+  return read(page, title);
+}
+
+/** Read a toast that is up, once it is at rest. */
+async function read(page: Page, title: string): Promise<ToastReading> {
   return page.waitForFunction(
     (t) => {
       const li = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast][data-mounted="true"]')].find((el) =>
@@ -516,5 +533,60 @@ test.describe('toast actions under an open Radix modal (objectui#11723)', () => 
     // Sonner's 4s default (objectui#7482 pins it), plus its unmount delay.
     await expect.poll(() => toastShowing(page, 'Held'), { timeout: 6_000 }).toBe(false);
     expect(await log(page)).toEqual([]);
+  });
+});
+
+/**
+ * objectstack#45490: on a phone the toaster stands above the bottom bar
+ * (objectstack#42236), which is where a tall dialog has its footer. The message
+ * of the action before lay over Confirm of the dialog opened next, and while it
+ * left it still took presses, over twice its height.
+ */
+test.describe("a message and a dialog's buttons on a phone (objectstack#45490)", () => {
+  const CASES = [
+    { name: 'a tall dialog, 390x844', viewport: { width: 390, height: 844 }, dialogRows: 24 },
+    { name: 'a tall dialog, 375x667', viewport: { width: 375, height: 667 }, dialogRows: 24 },
+    { name: 'a short dialog, 390x844', viewport: { width: 390, height: 844 }, dialogRows: 2 },
+  ];
+  for (const { name, ...sizes } of CASES) {
+    test(`${name}: the message of the action before is off Confirm and off the close button`, async ({ page }) => {
+      await openOverlay(page, { ...sizes, mode: 'action dialog', drawerWidth: '' }, 'In progress');
+      const { box } = await read(page, 'In progress');
+
+      const confirm = page.getByRole('button', { name: 'Confirm' });
+      const close = page.getByRole('dialog').getByRole('button').last();
+      for (const control of [confirm, close]) {
+        const b = (await control.boundingBox())!;
+        expect(b.y >= box.bottom || b.y + b.height <= box.top, `${JSON.stringify(b)} beside ${JSON.stringify(box)}`).toBe(true);
+      }
+
+      const at = (await confirm.boundingBox())!;
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      expect(await log(page), 'the first press reaches Confirm').toEqual(['confirm']);
+      expect(await toastShowing(page, 'In progress'), 'with the message still up').toBe(true);
+    });
+  }
+
+  test('a leaving message takes no presses', async ({ page }) => {
+    await openOverlay(page, { viewport: { width: 1440, height: 900 }, mode: 'dialog', drawerWidth: '' });
+    await raise(page, 'Leaving');
+    const hits = await page.evaluate(
+      () =>
+        new Promise<{ standing: boolean; leaving: boolean }>((resolve) => {
+          const li = document.querySelector<HTMLElement>('[data-sonner-toast]')!;
+          const reached = () => {
+            const r = li.getBoundingClientRect();
+            return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-sonner-toast]');
+          };
+          const standing = reached();
+          new MutationObserver((_, observer) => {
+            if (li.dataset.removed !== 'true') return;
+            observer.disconnect();
+            resolve({ standing, leaving: reached() });
+          }).observe(li, { attributes: true, attributeFilter: ['data-removed'] });
+          li.querySelector<HTMLElement>('[data-close-button]')!.click();
+        }),
+    );
+    expect(hits).toEqual({ standing: true, leaving: false });
   });
 });

@@ -69,6 +69,7 @@ export * from './public-origin.js';
 // the dataset tools (`@objectstack/service-analytics`) and the MCP record
 // tools (`@objectstack/mcp`), which cannot import each other.
 export * from './sentence-locale.js';
+export * from './filter-not-an-option.js'; // [#45413] the same two readers, the same reason
 // The keyword leg's sliding-window terms: one copy for the two knowledge
 // adapters and `@objectstack/service-segmenter`, which cannot import each other.
 export * from './keyword-terms.js';
@@ -78,6 +79,10 @@ export * from './caller-identity.js';
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+// The async storage a kernel-lived instance gives back at teardown. Here
+// because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
+// `@objectstack/driver-turso`) cannot import each other.
+export { ReleasableAsyncLocalStorage } from './releasable-async-storage.js';
 export * from './lite-kernel.js';
 export * from './types.js';
 export * from './logger.js';
@@ -146,6 +151,7 @@ export * from './utils/import-coerce.js';
 export { importUnitName } from './utils/import-unit-names.js';
 export * from './utils/import-mapping.js';
 export * from './utils/import-runner.js';
+export * from './utils/import-documents.js';
 export * from './utils/match-key.js';
 
 // Export the shared write-response `internal: true` strip (#7823, #8497) — the
@@ -241,6 +247,7 @@ export * from './utils/readable-ids-driver-refusal.js';
 // [ADR-0155 D4] …and the fixed-read leaves' refusal, on the same floor for the
 // same reason: the engine's seam answers it now, each evaluator on its own card.
 export * from './utils/fixed-read-leaf-refusal.js';
+export * from './utils/fixed-read-leaf-mysql-plan.js';
 
 // [#12350 / ADR-0126 §4] THE activation-ledger row contract, parameterized by
 // `metadata_type`. Same reason as the two entries above: its consumers —
@@ -306,7 +313,7 @@ export * from './dispatch-loop.js';
 // Which `metadata:reloaded` consumers a reload concerns: the one closed list of
 // display types and the one rule over it. Here because its consumers (the
 // translation sync, @objectstack/service-automation, @objectstack/objectql)
-// cannot import each other.
+// cannot import each other. The list itself is `@internal`.
 export * from './metadata-reload-scope.js';
 
 // How many record-change flow runs the code being executed descends from: the
@@ -314,6 +321,11 @@ export * from './metadata-reload-scope.js';
 // (`@objectstack/service-automation`, which limits the chain, and
 // `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
 export * from './record-change-chain.js';
+
+// The moment after which nothing done here may still wait for a database lock.
+// Here because the runner that opens the scope and the driver that reads it
+// share no other package.
+export * from './lock-wait-limit.js';
 
 // The stored row and the pre-image of a write's `after*` dispatch, whatever an
 // app's hook did to the answer: read by the platform's own handlers. Here because

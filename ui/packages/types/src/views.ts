@@ -446,6 +446,12 @@ export interface DetailViewSection {
    * label, which is the reader toggle's copy — a prefix match on the name.
    */
   hideEmpty?: boolean;
+  /**
+   * How large this section draws the pictures of its image and signature
+   * fields (objectstack#45681). Omitted or `'small'`: a thumbnail, at most
+   * three and "+N". `'large'`: every picture, whole, two in a row.
+   */
+  imageSize?: 'small' | 'large';
 }
 
 /**

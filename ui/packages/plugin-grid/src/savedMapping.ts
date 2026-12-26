@@ -33,6 +33,8 @@ export function asSavedMapping(item: unknown): SavedMapping | null {
   const m = item as Record<string, unknown>;
   if (typeof m.name !== 'string' || typeof m.targetObject !== 'string') return null;
   if (!Array.isArray(m.fieldMapping)) return null;
+  // A mapping that brings lines with each document (objectstack#44963): the wizard shows neither the lines nor that stored ones are replaced.
+  if (m.children !== undefined) return null;
   return m as unknown as SavedMapping;
 }
 

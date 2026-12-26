@@ -4,9 +4,8 @@ import type { AdjustedBaselineBodies } from './adjusted-permission-set-reads.js'
 import { measureServerTiming } from '@objectstack/observability';
 import { permissionSetHoldersByName } from './adjusted-permission-set-reads.js';
 import { describePermissionSetAdjustment } from '@objectstack/core';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { declaredHttpStatus } from '@objectstack/types';
-import { Plugin, PluginContext, POSTURE_LADDER, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
+import { Plugin, PluginContext, POSTURE_LADDER, ReleasableAsyncLocalStorage, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
 import type { EffectiveObjectPermission, PermissionSet, RowLevelSecurityPolicy, TenantLayer0Verdict } from '@objectstack/spec/security';
 import { describeHighPrivilegeBits } from '@objectstack/spec/security';
 import type { AnchorBindingContext } from '@objectstack/spec/security';
@@ -1709,7 +1708,7 @@ export class SecurityPlugin implements Plugin {
    * transaction context is a spread), so a stamp would leak in both directions.
    * An async scope cannot outlive the chain it wraps.
    */
-  private readonly engineOperationScope = new AsyncLocalStorage<true>();
+  private readonly engineOperationScope = new ReleasableAsyncLocalStorage<true>();
   /**
    * [#27175] The authorization middleware `start()` registered on the engine,
    * kept so {@link getRecordFieldAccess} can run the very handler a write
@@ -2486,7 +2485,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2511,6 +2510,7 @@ export class SecurityPlugin implements Plugin {
         getCallerPreImage: (...a) => this.getCallerPreImage(...a),
         getObjectFieldNames: (...a) => this.getObjectFieldNames(...a),
         getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+        isRecordRowWritable: (...a) => this.isRecordRowWritable(...a),
         get logger() { return readLogger(); },
         maskOperationResult: (...a) => this.maskOperationResult(...a),
         ownershipQueues: (...a) => this.ownershipQueues(...a),
@@ -2686,6 +2686,9 @@ export class SecurityPlugin implements Plugin {
     unregisterGrantPermissionSetNameHooks(this.ql);
     unregisterPackagelessGrantSetNameHooks(this.ql);
     unregisterPermissionSetPackageStamp(this.ql);
+    // An operation still in the chain keeps reading `true`: the storage goes when
+    // the last one settles.
+    this.engineOperationScope.release();
   }
 
   /**

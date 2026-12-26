@@ -50,6 +50,80 @@
       "evidence": "packages/rest/src/import-prepare.ts#prepareImportRequest (keeps the names the import's one key set carries and hands them to the runner) and packages/core/src/utils/match-key.ts#findExisting (a blank one is asked with `$empty`)",
       "note": "#44912: a row that leaves a named key field blank is matched to a record where the field is empty, instead of having no key. Not read with ordered key sets in the request's `matchFields`. Refused at parse for a name outside `upsertKey` and beside a source block; refused by the import door for a file without the column, and on an upsert for a field the object fills itself on a create (a default, a marked option, an autonumber, a count or sum roll-up, a column the platform stamps)."
     },
+    "children": {
+      "status": "live",
+      "verifiedAt": "2026-12-25",
+      "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments (reads the one entry and the lines out of the rows) and packages/core/src/utils/import-documents.ts#runDocumentImport (writes each document with its lines in one transaction)",
+      "note": "#44963: a row of the file is one line, and the mapping's own `fieldMapping` names the document it belongs to. One entry in this version. Refused beside a source block, at parse and by the import door (packages/spec/src/data/import-mapping-children.ts#documentMappingShapeRefusals).",
+      "children": {
+        "targetObject": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments (the object the lines are written to, whose own fields coerce their cells)",
+          "note": "Refused by `defineStack` and by the import door when it does not exist or has no `master_detail` field to the mapping's `targetObject`."
+        },
+        "relationshipField": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/spec/src/data/import-mapping-children.ts#documentRelationshipField (read by packages/rest/src/import-documents.ts#prepareImportDocuments; the import writes the document's id to it)",
+          "note": "Optional where the lines have one `master_detail` field to the document."
+        },
+        "fieldMapping": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments (applies it to every row with packages/core/src/utils/import-mapping.ts#applyMappingToRows)",
+          "note": "The pipeline of the mapping's own `fieldMapping`. A column is read for the document or for its lines, never for both.",
+          "children": {
+            "source": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the column or columns a line's cell is read from)",
+              "note": "A row is a line when it fills one of them (packages/core/src/utils/import-mapping.ts#rowsFillingMapping)."
+            },
+            "target": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the field the cell is written to)",
+              "note": "Refused before any row when the lines' object has no such field, or when it is the field that names the document."
+            },
+            "transform": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (dispatches on it)",
+              "note": "`javascript` is refused by the import door, as in the mapping's own `fieldMapping`."
+            },
+            "params": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (`separator`, `value` and `valueMap`, per transform)",
+              "children": {
+                "value": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-25",
+                  "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the value a `constant` entry writes on every line)"
+                },
+                "valueMap": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-25",
+                  "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the table a `map` entry reads the cell through)"
+                },
+                "separator": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-25",
+                  "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (what `split` and `join` cut or join by)"
+                }
+              }
+            }
+          }
+        },
+        "absentLines": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments and packages/rest/src/import-documents.ts#admitDocumentImport (a replace asks the lines' delete exposure too)",
+          "note": "Required with `mode: 'upsert'` and `'update'`, refused with `'insert'`. Maintainer ruling of 2026-12-25 on #44963: the lines of the file take the place of the stored ones. The stored lines are deleted by packages/core/src/utils/import-documents.ts before the new ones are written; with one entry in the enum, the runner reads the mapping's `mode`."
+        }
+      }
+    },
     "connectorSource": {
       "status": "live",
       "verifiedAt": "2026-10-01",
@@ -84,7 +158,7 @@
           "status": "live",
           "verifiedAt": "2026-12-22",
           "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (starts from the position the latest committed run stored, packages/services/service-automation/src/connector-read-position.ts#startingPosition, and commits one after its last page: the highest value the run wrote, on a date target never past the instant the read began, packages/services/service-automation/src/connector-read-position.ts#positionToCommit)",
-          "note": "Read by the executor: the timestamp-incremental half (omitted ⇒ a full pull). The starting point is the position the latest committed run of the mapping stored on its `sys_sync_run` row (ADR-0153 D2, #32062; until 2026-12-22 it was the target's highest stored value). Verified 2026-12-22.",
+          "note": "Read by the executor: the timestamp-incremental half (omitted ⇒ a full pull). The starting point is the position the latest committed run of the mapping stored on its `sys_sync_run` row (ADR-0153 D2, #32062; until 2026-12-22 it was the target's highest stored value). Verified 2026-12-22. With `rereadSeconds` or `rereadAmount` the read starts that much below it.",
           "children": {
             "field": {
               "status": "live",
@@ -97,6 +171,18 @@
               "verifiedAt": "2026-10-01",
               "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (`input.query[param]` receives the starting point)",
               "note": "Read by the executor: the read action's query parameter that receives that starting point (`query[param]` on both `rest` and `openapi`)."
+            },
+            "rereadSeconds": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (through packages/services/service-automation/src/connector-read-position.ts#startingPosition: starts the read this many seconds below the committed position: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom, whole days rounded up on a date)",
+              "note": "Live on both source blocks: an incremental read starts this far below the position the last committed run stored, and the committed position never moves back. For a `datetime` or `date` position, which is the type of the target field `watermark.field` is copied onto. A run that reads from the start of the source, having no committed position, is not moved. Judged by packages/spec/src/data/sourced-mapping.ts#rereadStretchRefusal at the build, at the metadata door and by the pull (`reread_unhonourable`)."
+            },
+            "rereadAmount": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (through packages/services/service-automation/src/connector-read-position.ts#startingPosition: starts the read this much below the committed position, in the field's own units: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom)",
+              "note": "The twin of `rereadSeconds` for a position that is a number, which is the type of the target field `watermark.field` is copied onto; the two are never stated together, and a position kept as text takes neither. Same judge, same refusal."
             }
           }
         },
@@ -154,7 +240,7 @@
         "watermark": {
           "status": "live",
           "verifiedAt": "2026-11-10",
-          "note": "Live with its container `datasourceSource`: the field the read windows are cut on and the lowest value read.",
+          "note": "Live with its container `datasourceSource`: the field the read windows are cut on, the lowest value read, and how far below the committed position a run starts (`rereadSeconds` / `rereadAmount`).",
           "children": {
             "field": {
               "status": "live",
@@ -165,8 +251,20 @@
             "start": {
               "status": "live",
               "verifiedAt": "2026-11-10",
-              "note": "Live with its container (see `datasourceSource`): where a pull starts when no position is committed for the mapping in its organization (and on every `full: true` run), and the lowest value any run reads from. Since ADR-0153 D7 a run otherwise starts at the position the last committed run stored on `sys_sync_run`.",
+              "note": "Live with its container (see `datasourceSource`): where a pull starts when no position is committed for the mapping in its organization (and on every `full: true` run), and the lowest value any run reads from. Since ADR-0153 D7 a run otherwise starts at the position the last committed run stored on `sys_sync_run`. `rereadSeconds` / `rereadAmount` move that start down, never below this value.",
               "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (a first run, a `full: true` run or a run whose stored position came from another source, field or target starts there; a resumed run never starts below it; `watermark_start_invalid` for a value the field's kind does not read)"
+            },
+            "rereadSeconds": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (starts the read this many seconds below the committed position: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom, whole days rounded up on a date)",
+              "note": "Live on both source blocks: an incremental read starts this far below the position the last committed run stored, and the committed position never moves back. For a `datetime` or `date` position, which is the type of `watermark.field` on the source object. Never below `watermark.start`; refused beside `full: true`. Judged by packages/spec/src/data/sourced-mapping.ts#rereadStretchRefusal at the build, at the metadata door and by the pull (`reread_unhonourable`)."
+            },
+            "rereadAmount": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (starts the read this much below the committed position, in the field's own units: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom)",
+              "note": "The twin of `rereadSeconds` for a position that is a number, which is the type of `watermark.field` on the source object; the two are never stated together, and a position kept as text takes neither. Same judge, same refusal."
             }
           },
           "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (the windows are cut on `watermark.field`, from the committed position or `watermark.start`)"

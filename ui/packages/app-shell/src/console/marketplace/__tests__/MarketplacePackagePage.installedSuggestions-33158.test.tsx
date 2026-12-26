@@ -32,6 +32,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The page's source reach loads this lazily; pay that load during collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -200,6 +202,23 @@ describe('objectstack#33158 — an installed package page draws its suggested bi
     render(<MarketplacePackagePage />);
     expect(await screen.findByTestId('suggested-binding-confirm-crm_user', undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(api.list).toHaveBeenCalledWith({ packageId: PKG });
+  });
+
+  it('objectstack#45238 — an acceptance an upgrade took out of force says so and why on a later visit', async () => {
+    state.cloudInstall = { installationId: 'inst_1', version: '6.1.2', withSampleData: false };
+    api.list.mockResolvedValue([
+      { ...PENDING, status: 'confirmed', deployment_decision: true, in_force: false, not_in_force: { kind: 'not_default' } },
+    ]);
+    await boot();
+    render(<MarketplacePackagePage />);
+    const row = await screen.findByTestId('suggested-binding-crm_user', undefined, { timeout: 8000 });
+    expect(row).toHaveAttribute('data-state', 'notInForce');
+    expect(row).toHaveTextContent('«marketplace.suggestedBindings.notInForceState»');
+    // The cause is worded by Setup's own words, fetched by this page.
+    await waitFor(() =>
+      expect(within(row).getByTestId('suggested-binding-not-in-force-reason')).toHaveTextContent('sets.withheld.notDefault'),
+    );
+    expect(within(row).getByTestId('suggested-binding-revoke-crm_user')).toBeInTheDocument();
   });
 
   it('CONTROL: an installed package with no suggestion renders nothing new', async () => {

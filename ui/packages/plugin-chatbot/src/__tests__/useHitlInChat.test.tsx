@@ -394,6 +394,7 @@ describe('useHitlInChat', () => {
       message: 'Approved — action executed.',
       decision: 'approved',
       result: { status: 'written', objectName: 'crm_lead', recordId: 'new_1', label: '张伟' },
+      sentence: { say: 'executed' },
     });
 
     decisionReply({
@@ -407,6 +408,7 @@ describe('useHitlInChat', () => {
       state: 'success',
       message: 'Rejected: 已在卡片上取消',
       decision: 'rejected',
+      sentence: { say: 'rejected', reason: '已在卡片上取消' },
     });
   });
 

@@ -67,6 +67,7 @@ import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
+import { holdsLargeImages, LargeImages } from './LargeImages';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
 import { hasCellValue } from './emptiness';
 import { ProvisionalRecordContext, provisionalPending } from './provisionalRecord';
@@ -645,9 +646,17 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     : 0;
   const layoutFieldCount = heldFieldCount > 1 ? heldFieldCount : visibleFields.length;
 
+  // Pictures the section draws large take the whole row (objectstack#45681).
+  const drawsLargeImages = (field: DetailViewField): boolean =>
+    section.imageSize === 'large'
+    && !isEditing
+    && holdsLargeImages(field.type ?? objectSchema?.fields?.[field.name]?.type, data?.[field.name] ?? field.value);
+
   // Apply auto-layout: infer columns and auto-span wide fields
   const { fields: layoutFields, columns: rawColumns } = applyDetailAutoLayout(
-    visibleFields,
+    section.imageSize === 'large'
+      ? visibleFields.map((field) => (drawsLargeImages(field) ? { ...field, span: 4 } : field))
+      : visibleFields,
     section.columns ?? (heldFieldCount > 1 ? inferDetailColumns(heldFieldCount) : undefined),
     undefined,
     objectSchema?.fields,
@@ -912,6 +921,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           />
         );
       }
+      // `imageSize: 'large'` (objectstack#45681): every picture, whole.
+      if (drawsLargeImages(field)) {
+        return <LargeImages field={enrichedField as unknown as FieldMetadata} value={value} />;
+      }
       if (resolvedType) {
         const CellRenderer = getCellRenderer(resolvedType);
         // A boolean the viewer cannot edit reads as a WORD, not as the grid's
@@ -1064,7 +1077,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // hairline-separated rows inside the section card. The native-feeling
     // settings/detail form for the mobile target. The edit state takes the
     // stacked layout below for every row, so inputs have room.
-    if (isMobile && !frameless && !isEditing) {
+    if (isMobile && !frameless && !isEditing && !drawsLargeImages(field)) {
       return (
         <div
           key={field.name}
@@ -1081,7 +1094,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           data-detail-field={field.name}
         >
           <span className="text-[15px] text-muted-foreground shrink-0">{fieldLabelText}</span>
-          <span className="text-[15px] text-foreground text-right break-words min-w-0 leading-snug">{displayValue}</span>
+          <span className="text-[15px] text-foreground text-end break-words min-w-0 leading-snug">{displayValue}</span>
         </div>
       );
     }
@@ -1104,7 +1117,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // the read-only ones too: an input takes the column's whole width, with
     // the record form's gap between a label and its input.
     const labelOnTop =
-      frameless && (isEditing || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
+      frameless && (isEditing || drawsLargeImages(field) || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
     const drawsInput = isEditing && fieldEditable;
     const labelId = fieldRowPartId(rowIds, field.name, 'label');
     const refusalId = fieldRowPartId(rowIds, field.name, 'refusal');
@@ -1456,7 +1469,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // (objectstack#36269). Forms, the designer preview and every other face
   // keep reading `collapsible`. An untitled section is the grid alone.
   if (frameless) {
-    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-left text-sm font-medium text-foreground';
+    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-start text-sm font-medium text-foreground';
     return (
       <ReferenceChipContext.Provider value>
       <section
@@ -1564,7 +1577,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-between text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
+                className="flex w-full items-center justify-between text-start rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
               >
                 <span className="flex items-center gap-2">
                   {section.icon && <SectionIcon name={section.icon} />}

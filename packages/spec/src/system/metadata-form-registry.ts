@@ -46,10 +46,12 @@ import { positionForm } from '../identity';
 import { permissionForm } from '../security';
 import { agentForm, toolForm, skillForm, aiContextForm, knowledgeSourceForm } from '../ai';
 import { flowForm } from '../automation';
+import { connectorForm } from '../integration/connector.metadata-form';
 import { bookForm } from './book.metadata-form';
 import { docForm } from './doc.metadata-form';
 import { emailTemplateForm } from './email-template.metadata-form';
 import { jobForm } from './job.metadata-form';
+import { translationForm } from './translation.metadata-form';
 
 /**
  * Frozen map of metadata type → canonical {@link FormView} layout.
@@ -96,6 +98,8 @@ export const METADATA_FORM_REGISTRY: Readonly<Record<string, FormView>> = Object
     email_template: emailTemplateForm,
     doc: docForm,
     book: bookForm,
+    translation: translationForm,
+    connector: connectorForm,
 });
 
 /** Union of metadata type keys with a registered {@link FormView}. */

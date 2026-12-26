@@ -47,8 +47,8 @@
  */
 
 import { FLOW_STRUCTURAL_NODE_TYPES, type ActionDescriptor, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { RecordUpdateStart } from '@objectstack/spec/api';
+import type { AutomationContext, AutomationResult, ConnectorSourceTrialInput, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { ConnectorSourceTrialReport, RecordUpdateStart } from '@objectstack/spec/api';
 import type {
     Connector,
     ConnectorActionEffect,
@@ -70,6 +70,7 @@ import type {
     ConnectorHold,
     FlowTrigger,
     FlowTriggerBinding,
+    FlowTriggerRunFailure,
     RegisteredConnector,
 } from './engine-extension-contracts.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
@@ -111,6 +112,16 @@ import { recordChangeWriteRefusal, startRecordChangeRun } from './record-change-
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
+
+/**
+ * What the automation plugin knows of the declared instances it materialized
+ * and the engine does not: which provider made one, and the test read of one
+ * as a sync source (`./connector-source-trial.ts`).
+ */
+export interface DeclaredConnectorSources {
+    providerOf(connector: string, packageId: string | null): string | undefined;
+    trial(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport>;
+}
 
 /** The plugin extension registries of one `AutomationEngine`, and the state they read. */
 export class ExtensionsModule {
@@ -1082,6 +1093,12 @@ export class ExtensionsModule {
             // That stderr also survives the CLI's boot-quiet stdout window is
             // stream mechanics, not the verdict.
             //
+            // The failure this line reports is also RETURNED to the trigger
+            // (`FlowTriggerRunFailure`), never thrown at it: the time triggers
+            // record it on their job run and window claim, and a trigger that
+            // ignores the answer behaves as it always did. Logged here and
+            // nowhere else, so a trigger does not say it a second time.
+            //
             // [ADR-0126 §7.2] The line states only what happened. Two kinds of
             // `execute()` answer are not a failed run:
             //   - `FLOW_DISABLED`: the flow was switched off after the trigger
@@ -1101,9 +1118,9 @@ export class ExtensionsModule {
                 ? { ...resolved.binding, refuseWrite: this.writeRefusal(flowName, resolved.binding.object) }
                 : resolved.binding;
             trigger.start(binding, (ctx: AutomationContext) =>
-                run(ctx).then((result) => {
-                    if (result === undefined) return;
-                    if (result.success) return;
+                run(ctx).then((result): FlowTriggerRunFailure | undefined => {
+                    if (result === undefined) return undefined;
+                    if (result.success) return undefined;
                     if (result.code === 'FLOW_DISABLED') {
                         this.logger().info(
                             `Trigger '${resolved.triggerType}' fired flow '${flowName}', which is disabled — the ` +
@@ -1111,8 +1128,9 @@ export class ExtensionsModule {
                                 `it. The refusal is in this record's meta.`,
                             { error: result.error },
                         );
-                        return;
+                        return undefined;
                     }
+                    const error = result.error ?? 'unknown error';
                     this.logger().error(
                         `Trigger-fired run of flow '${flowName}' failed (trigger '${resolved.triggerType}') — ` +
                             `no caller holds this result and nothing retries the run; ` +
@@ -1122,8 +1140,9 @@ export class ExtensionsModule {
                                 : `it was refused before it dispatched, and the refusal envelope is in this ` +
                                   `record's meta.`),
                         undefined,
-                        { error: result.error ?? 'unknown error' },
+                        { error },
                     );
+                    return { outcome: 'failed', error };
                 }),
             );
             this.boundFlowTriggers.set(flowName, resolved.triggerType);
@@ -1452,6 +1471,34 @@ export class ExtensionsModule {
         return [...this.connectorProviders.keys()];
     }
 
+    /** See `AutomationEngine#setDeclaredConnectorSources`. */
+    private declaredConnectorSources?: DeclaredConnectorSources;
+
+    /** `AutomationEngine#setDeclaredConnectorSources`; the method's docblock there is its contract. */
+    setDeclaredConnectorSources(sources: DeclaredConnectorSources | undefined): void {
+        this.declaredConnectorSources = sources;
+    }
+
+    /** `AutomationEngine#trialConnectorSource`; the method's docblock there is its contract. */
+    async trialConnectorSource(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport> {
+        if (!this.declaredConnectorSources) {
+            throw Object.assign(
+                new Error(
+                    `[Automation] trialConnectorSource('${request.connector}'): this automation engine has no connector sync `
+                    + 'executor attached — it is attached by AutomationServicePlugin at init(). Nothing was read.',
+                ),
+                { code: 'SERVICE_UNAVAILABLE', status: 503 },
+            );
+        }
+        return this.declaredConnectorSources.trial(request);
+    }
+
+    /** The descriptor's `provider`, for an instance the plugin materialized. */
+    private declaredProvider(name: string, packageId: string | null, origin: ConnectorOrigin): { provider?: string } {
+        const provider = origin === 'declarative' ? this.declaredConnectorSources?.providerOf(name, packageId) : undefined;
+        return provider === undefined ? {} : { provider };
+    }
+
     /** `AutomationEngine#getConnectorDescriptors`; the method's docblock there is its contract. */
     getConnectorDescriptors(): ConnectorDescriptor[] {
         return this.connectors.entries().map(({ packageId, registered: { def, origin, state, degradedReason } }) => ({
@@ -1464,6 +1511,8 @@ export class ExtensionsModule {
             description: def.description,
             icon: def.icon,
             origin,
+            // Read here and not kept on the registration: the plugin tracks it.
+            ...(state === 'ready' ? this.declaredProvider(def.name, packageId, origin) : {}),
             state,
             degradedReason,
             actions: (def.actions ?? []).map((a) => ({

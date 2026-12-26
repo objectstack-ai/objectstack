@@ -56,6 +56,8 @@ import '@objectstack/driver-turso';
 import '@objectstack/spec/migrations';
 // The switch's marker writer loads during collection, not in a case's clocked window.
 import '@objectstack/platform-objects/system';
+// …and the reading of the installed apps, which the switch reaches through a dynamic import.
+import '@objectstack/cloud-connection';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
@@ -353,5 +355,120 @@ describe('os migrate protocol --to 19', () => {
     const db = caseDb(emptyDb);
     const { exitCode } = await runJson(['--to', '18', '--database-url', `file:${db}`, '--json']);
     expect(exitCode).not.toBe(0);
+  }, CASE_TIMEOUT_MS);
+});
+
+/**
+ * A run that switches while an installed app cannot be read, and the run once
+ * the app loads. The first run goes on where nothing it changes can be the
+ * app's, and leaves the rest; the deployment has then recorded the switch.
+ *
+ *  - Its `--json` answer names the app under `runAgainOnceLoaded`; the run
+ *    after the app loads answers an empty list.
+ *  - A form in the old shape it left for the app is not served until the second
+ *    run succeeds, and once the app loads neither is the app's own form of that
+ *    name.
+ *  - The second run can be refused for a cause the first could not see. Its
+ *    refusal speaks of a deployment that has switched, not of the time before
+ *    the upgrade (the first-run words are pinned in the held case above).
+ */
+describe('os migrate protocol --to 19: the run owed once an unread installed app loads', () => {
+  const INST = 'com.example.inst45609';
+  const INST_PAIR = `${INST}.custom`;
+  const INTAKE = `${OBJECT}.intake`;
+  const ledger = (): string => join(dir, 'home', 'installed-packages');
+  const instManifest = {
+    id: INST, name: 'inst45609', version: '1.4.0', type: 'app', namespace: 'inst45609', dependencies: { [PKG]: '^2.3.0' },
+    forms: [{ name: INTAKE, object: OBJECT, label: 'Shipped intake', type: 'simple', sections: [{ fields: ['name'] }] }],
+  };
+  /** Put the app in the install ledger; `loads: false` gives it a protocol range this release is outside of. */
+  const install = (loads: boolean): void => {
+    mkdirSync(ledger(), { recursive: true });
+    writeFileSync(join(ledger(), `${INST}.json`), JSON.stringify({
+      packageId: INST, versionId: '1.4.0', manifestId: INST, version: '1.4.0',
+      manifest: loads ? instManifest : { ...instManifest, engines: { protocol: '^3' } },
+      installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+    }));
+  };
+  afterEach(() => rmSync(ledger(), { recursive: true, force: true }));
+
+  const formRow = (packageId: string | undefined, label: string): SeedRow => ({
+    type: 'form', name: INTAKE, state: 'active', packageId,
+    body: { name: INTAKE, object: OBJECT, label, type: 'simple', sections: [{ fields: ['name'] }] },
+  });
+  const viewRow = (packageId: string | undefined, viewKind: 'form' | 'list', label: string): SeedRow => ({
+    type: 'view', name: INTAKE, state: 'active', packageId,
+    body: {
+      name: INTAKE, object: OBJECT, viewKind, label,
+      config: viewKind === 'form'
+        ? { type: 'simple', sections: [{ fields: ['name'] }], data: { provider: 'object', object: OBJECT } }
+        : { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } },
+    },
+  });
+  const apply = (db: string, ...more: string[]) => runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, ...more]);
+
+  /** What a boot of `dbFile` with the app loaded serves for the form's name: its label at each address, `null` where nothing is served. */
+  async function servedIntake(dbFile: string): Promise<Record<string, unknown>> {
+    const stack = await bootSchemaStack({
+      jsonOutput: false, databaseUrl: `file:${dbFile}`, projectRoot: dir, composeHostStack: true, composeInstalledPackages: true,
+      deferSchemaDdl: true, readOnlyProbe: true,
+    });
+    try {
+      const protocol = stack.kernel.getService('protocol') as { getMetaItem(request: Record<string, unknown>): Promise<{ item?: { label?: unknown } } | null> };
+      const at = async (packageId?: string) =>
+        (await protocol.getMetaItem({ type: 'form', name: INTAKE, ...(packageId ? { packageId } : {}) }))?.item?.label ?? null;
+      return { environment: await at(), app: await at(INST), pair: await at(INST_PAIR) };
+    } finally {
+      await stack.shutdown();
+    }
+  }
+
+  it('names the unread app in --json as a run owed, serves neither the left old-shape form nor the app\'s own until the second run, which owes none', async () => {
+    const db = caseDb(emptyDb);
+    // A package-less form in the old shape behind a list in the app's pair: the run with the app unread leaves it in place.
+    await insertRows(db, [viewRow(INST_PAIR, 'list', 'List'), viewRow(undefined, 'form', 'Left in the old shape')]);
+    install(false);
+    const first = await apply(db, '--json');
+    expect(first.payload.error, JSON.stringify(first.payload).slice(0, 600)).toBeUndefined();
+    expect(first.exitCode).toBe(0);
+    expect(first.payload).toMatchObject({ switched: true, counts: { left_in_place: 1, move: 0 } });
+    expect(first.payload.runAgainOnceLoaded).toEqual([{ package: INST, version: '1.4.0', file: `${INST}.json` }]);
+    expect((await switchMarker(db))?.verified_at).toBeTruthy();
+
+    install(true);
+    // Switched, with the old-shape row still stored: no form of the name is served, the app's own included.
+    expect(await servedIntake(db)).toEqual({ environment: null, app: null, pair: null });
+
+    const second = await apply(db, '--json');
+    expect(second.payload.error, JSON.stringify(second.payload).slice(0, 600)).toBeUndefined();
+    expect(second.exitCode).toBe(0);
+    expect(second.payload).toMatchObject({ switched: true, runAgainOnceLoaded: [] });
+    expect(second.payload.ceremony.written.map((w: { form: string }) => w.form)).toEqual([INTAKE]);
+    expect(await servedIntake(db)).toEqual({ environment: 'Left in the old shape', app: 'Left in the old shape', pair: 'Left in the old shape' });
+  }, CASE_TIMEOUT_MS);
+
+  it('a refused second run on a switched deployment says it has switched, names the step on the release it runs, and writes nothing', async () => {
+    const db = caseDb(emptyDb);
+    // A form of the app and another of that name in its pair: nothing the run changes while the app is unread.
+    await insertRows(db, [formRow(INST, 'In the app'), formRow(INST_PAIR, 'In the pair')]);
+    install(false);
+    const first = await apply(db, '--json');
+    expect(first.payload, JSON.stringify(first.payload).slice(0, 600)).toMatchObject({ switched: true, runAgainOnceLoaded: [{ package: INST }] });
+
+    install(true);
+    const before = await storeSnapshot(db);
+    const refused = await apply(db, '--json');
+    expect(refused.exitCode).toBe(1);
+    expect(refused.payload).toMatchObject({ switched: false, canSwitch: false });
+    expect(refused.payload.holds.map((h: { row: { packageId?: string } }) => h.row.packageId).sort()).toEqual([INST, INST_PAIR]);
+    expect(refused.payload.refusal).toContain('has already switched to protocol 19');
+    expect(refused.payload.refusal).toContain('on the release you are running now');
+    expect(refused.payload.refusal).not.toContain('before the upgrade');
+    expect(refused.payload.refusal).toContain('Nothing was written');
+    // The preview refuses it too, and writes nothing either.
+    const preview = await runJson(['--to', '19', '--database-url', `file:${db}`]);
+    expect(preview.exitCode).toBe(1);
+    expect(await storeSnapshot(db)).toBe(before);
+    expect((await switchMarker(db))?.verified_at).toBeTruthy();
   }, CASE_TIMEOUT_MS);
 });

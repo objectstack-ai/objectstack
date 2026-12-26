@@ -9,6 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
+import { CrossObjectBatchResponseSchema } from '@objectstack/spec/api';
 // Paid during collection, not inside a case's clocked window: the route
 // source reaches `@objectstack/objectql` through a dynamic import.
 import '@objectstack/objectql';
@@ -305,6 +306,159 @@ describe('POST {basePath}/batch — cross-object transactional batch', () => {
     const res = await post(route, { operations: [{ object: 'account', data: { name: 'Acme' } }] });
     expect(res.statusCode).toBe(200);
     expect(res.body).not.toHaveProperty('droppedFields');
+  });
+
+  // ── save notice (#45421) ──────────────────────────────────────────────────
+  //
+  // What a hook tells the person who saved (`ctx.notice`) reached the answer of
+  // `PATCH /data/:object/:id` and not this one, so a form with a table of
+  // related records, which saves through this route, never showed it.
+
+  it('answers the notice of each operation that set one, created or updated, tagged with the op index', async () => {
+    const ql = makeQl({
+      update: vi.fn(async (_object: string, data: any, opts: any) => {
+        opts?.onNotice?.('First thought');
+        opts?.onNotice?.('Planned together: MAIN, SHOP.');
+        return { ...data };
+      }),
+    });
+    const { route, protocol } = buildServer({ ql });
+    const create = protocol.createData;
+    protocol.createData = vi.fn(async (request: any) => ({
+      ...(await create(request)),
+      ...(request.object === 'unit' ? { notice: 'Unit added' } : {}),
+    }));
+    const res = await post(route, {
+      operations: [
+        { object: 'account', action: 'create', data: { name: 'Acme' } },
+        { object: 'item', action: 'update', id: 'item_1', data: { planned_by: 'need' } },
+        { object: 'unit', action: 'create', data: { item: 'item_1' } },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.results).toHaveLength(3);
+    // The last call of one write wins, as on the single-record door.
+    expect(res.body.notices).toEqual([
+      { index: 1, notice: 'Planned together: MAIN, SHOP.' },
+      { index: 2, notice: 'Unit added' },
+    ]);
+    // Beside the records, never on one: a record may have a field of that name.
+    for (const result of res.body.results) expect(result).not.toHaveProperty('notice');
+    expect(CrossObjectBatchResponseSchema.parse(res.body)).toEqual(res.body);
+  });
+
+  it('omits notices entirely when no hook set one, or set nothing readable', async () => {
+    const ql = makeQl({
+      update: vi.fn(async (_object: string, data: any, opts: any) => {
+        opts?.onNotice?.('  ');
+        opts?.onNotice?.(42);
+        return { ...data };
+      }),
+    });
+    const { route } = buildServer({ ql });
+    const res = await post(route, {
+      operations: [
+        { object: 'account', data: { name: 'Acme' } },
+        { object: 'item', action: 'update', id: 'item_1', data: { planned_by: 'need' } },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toHaveProperty('notices');
+  });
+
+  it('answers a refused batch without the notices its earlier operations set', async () => {
+    const ql = makeQl({
+      update: vi.fn(async (_object: string, data: any, opts: any) => {
+        if (data.id === 'item_2') throw Object.assign(new Error('locked'), { status: 409, code: 'RECORD_LOCKED' });
+        opts?.onNotice?.('Planned together: MAIN, SHOP.');
+        return { ...data };
+      }),
+    });
+    const { route } = buildServer({ ql });
+    const res = await post(route, {
+      operations: [
+        { object: 'item', action: 'update', id: 'item_1', data: { planned_by: 'need' } },
+        { object: 'item', action: 'update', id: 'item_2', data: { planned_by: 'need' } },
+      ],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.stringify(res.body)).not.toContain('Planned together');
+  });
+
+  // ── advisory validation warnings (#45523) ─────────────────────────────────
+  //
+  // A rule of severity `warning` or `info` lets the write through and says
+  // something about it. `PATCH /data/:object/:id` answers that as `warnings`;
+  // this route dropped it, so a form with a table of related records never
+  // showed the warning the rule was written for.
+
+  const advisory = (rule: string, message: string, severity: 'warning' | 'info' = 'warning') =>
+    ({ rule, severity, field: '_record', code: 'rule_violation', message });
+
+  it('answers the advisory rule hits of each operation, created or updated, tagged with the op index', async () => {
+    const high = advisory('high_discount', 'Discount above 30%');
+    const past = advisory('past_date', 'The date is in the past', 'info');
+    const stock = advisory('low_stock', 'Fewer than 5 left');
+    const ql = makeQl({
+      update: vi.fn(async (_object: string, data: any, opts: any) => {
+        opts?.onValidationAdvisory?.(high);
+        opts?.onValidationAdvisory?.(past);
+        return { ...data };
+      }),
+    });
+    const { route, protocol } = buildServer({ ql });
+    const create = protocol.createData;
+    protocol.createData = vi.fn(async (request: any) => ({
+      ...(await create(request)),
+      ...(request.object === 'unit' ? { warnings: [stock] } : {}),
+    }));
+    const res = await post(route, {
+      operations: [
+        { object: 'account', action: 'create', data: { name: 'Acme' } },
+        { object: 'item', action: 'update', id: 'item_1', data: { discount: 40 } },
+        { object: 'unit', action: 'create', data: { item: 'item_1' } },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.warnings).toEqual([
+      { ...high, index: 1 },
+      { ...past, index: 1 },
+      { ...stock, index: 2 },
+    ]);
+    // Beside the records, never on one: a record may have a field of that name.
+    for (const result of res.body.results) expect(result).not.toHaveProperty('warnings');
+    expect(CrossObjectBatchResponseSchema.parse(res.body)).toEqual(res.body);
+  });
+
+  it('omits warnings entirely when no advisory rule hit', async () => {
+    const { route } = buildServer({ ql: makeQl() });
+    const res = await post(route, {
+      operations: [
+        { object: 'account', data: { name: 'Acme' } },
+        { object: 'item', action: 'update', id: 'item_1', data: { discount: 10 } },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toHaveProperty('warnings');
+  });
+
+  it('answers a refused batch without the advisory hits of its earlier operations', async () => {
+    const ql = makeQl({
+      update: vi.fn(async (_object: string, data: any, opts: any) => {
+        if (data.id === 'item_2') throw Object.assign(new Error('locked'), { status: 409, code: 'RECORD_LOCKED' });
+        opts?.onValidationAdvisory?.(advisory('high_discount', 'Discount above 30%'));
+        return { ...data };
+      }),
+    });
+    const { route } = buildServer({ ql });
+    const res = await post(route, {
+      operations: [
+        { object: 'item', action: 'update', id: 'item_1', data: { discount: 40 } },
+        { object: 'item', action: 'update', id: 'item_2', data: { discount: 40 } },
+      ],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.stringify(res.body)).not.toContain('Discount above 30%');
   });
 
   // ── create ingress parity (#3835) ─────────────────────────────────────────

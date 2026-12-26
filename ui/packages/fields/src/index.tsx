@@ -4100,18 +4100,29 @@ export function isMaskedFieldType(fieldType: string | undefined): boolean {
  * called filled. A clause for a value the contract cannot produce would also be
  * the renderer-side tolerance AGENTS.md #0.1 refuses.
  *
- * The populated face is byte-for-byte what it was. Whether a stored vector or
+ * The populated face is the pack's word, and English when no language provider is
+ * mounted (objectstack#44828). Whether a stored vector or
  * grid deserves a face richer than a literal is a separate question.
  */
 function VectorCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Vector]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.vector', { defaultValue: '[Vector]' })}
+    </span>
+  );
 }
 
 /** See {@link VectorCellRenderer}: the same rule, with `grid`'s literal. */
 function GridCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Grid]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.grid', { defaultValue: '[Grid]' })}
+    </span>
+  );
 }
 
 /**
@@ -4885,6 +4896,8 @@ export {
   resolveActionParam,
   resolveActionParams,
   resolveParamWidgetType,
+  borrowedFieldSettings,
+  missingParamOwners,
   withKnownObjects,
   RESOLVED_ONLY_PARAM_KEYS,
 } from './resolveActionParams.js';
@@ -5480,7 +5493,7 @@ export * from './widgets/VectorField.js';
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
 export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
 export { decimalSum } from './widgets/decimalSum.js';
-export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
+export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
 // objectstack#32770 (ADR-0150 D8 R1) — the grant's set-name column and the

@@ -18,7 +18,13 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { formatDateTimeStamp } from '@object-ui/core';
-import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import {
+  activeFlowsBundle,
+  flowLabelTranslations,
+  flowsResolveOptions,
+  useDisplayLocale,
+  useObjectTranslation,
+} from '@object-ui/i18n';
 import { ConsolePageHeader, useAdapter, useMetadata, FlowRunner, type ScreenFlowState, DeveloperNamespaceGate } from '@object-ui/app-shell';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import {
@@ -146,10 +152,24 @@ function coerce(value: string, type: string): unknown {
 
 function JsonBlock({ data }: { data: unknown }) {
   return (
-    <pre className="rounded border bg-muted/30 p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all max-h-96">
+    <pre dir="ltr" className="rounded border bg-muted/30 p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all max-h-96">
       {JSON.stringify(data, null, 2)}
     </pre>
   );
+}
+
+/**
+ * The picker's options: each flow by its label, and by its label with the
+ * machine name behind it only where two flows share that label. A flow with no
+ * label has its machine name.
+ */
+function flowOptions(flows: readonly FlowItem[]): Array<{ value: string; label: string }> {
+  const count = new Map<string, number>();
+  for (const f of flows) if (f.label) count.set(f.label, (count.get(f.label) ?? 0) + 1);
+  return flows.map((f) => ({
+    value: f.name,
+    label: !f.label ? f.name : count.get(f.label)! > 1 ? `${f.label} (${f.name})` : f.label,
+  }));
 }
 
 /** The item a value none of the picker's options carries is shown by. */
@@ -220,7 +240,7 @@ export function FlowRunsPage() {
 }
 
 function FlowRunsPageBody() {
-  const { t } = useObjectTranslation();
+  const { t, i18n, language } = useObjectTranslation();
   const adapter = useAdapter();
   const client: any = adapter?.getClient?.();
 
@@ -250,7 +270,7 @@ function FlowRunsPageBody() {
           : [];
       // The served list is flattened: each item IS the flow definition, its
       // `name` and `label` on the item itself, so the picker names a labelled
-      // flow `label (name)` (objectui#12783). No server wraps an item in a
+      // flow by its label (objectui#12783). No server wraps an item in a
       // `spec` member, so none is read (objectui#12829).
       const normalized: FlowItem[] = items.map(it => ({
         name: it?.name,
@@ -273,6 +293,18 @@ function FlowRunsPageBody() {
   const selectedFlow = useMemo(
     () => flows.find(f => f.name === selectedFlowName) ?? null,
     [flows, selectedFlowName],
+  );
+
+  // The list serves each flow's authored label; its name in the reader's
+  // language is in the app's `flows` translations, resolved as the flow runner
+  // resolves it. Read on every render, because a fallback language's
+  // translations can load after the list is drawn.
+  const resolveOptions = flowsResolveOptions(i18n, language);
+  const options = flowOptions(
+    flows.map((f) => {
+      const translated = flowLabelTranslations(activeFlowsBundle(i18n, language, f.name), f.name, language, resolveOptions);
+      return { ...f, label: translated?.flowLabel ?? f.label };
+    }),
   );
 
   return (
@@ -314,10 +346,7 @@ function FlowRunsPageBody() {
           {!flowsLoading && !flowsError && flows.length > 0 && (
             <FlowPicker
               value={selectedFlowName}
-              options={flows.map(f => ({
-                value: f.name,
-                label: f.label ? `${f.label} (${f.name})` : f.name,
-              }))}
+              options={options}
               onPick={setSelectedFlowName}
             />
           )}
@@ -334,6 +363,7 @@ function FlowRunsPageBody() {
           <FlowRunsPanel
             client={client}
             flowName={selectedFlow.name}
+            flowTitle={options.find(o => o.value === selectedFlow.name)?.label ?? selectedFlow.name}
             refreshKey={refreshRuns}
           />
         </div>
@@ -566,10 +596,13 @@ function FlowTestRunner({
 function FlowRunsPanel({
   client,
   flowName,
+  flowTitle,
   refreshKey,
 }: {
   client: any;
   flowName: string;
+  /** The flow as the picker names it. */
+  flowTitle: string;
   refreshKey?: number;
 }) {
   const { t } = useObjectTranslation();
@@ -626,7 +659,7 @@ function FlowRunsPanel({
           <div className="flex items-center justify-between">
             <div>
               <CardTitle className="text-base">{t('console.developer.flowRuns.recentRuns', { defaultValue: 'Recent Runs' })}</CardTitle>
-              <CardDescription className="font-mono text-xs">{flowName}</CardDescription>
+              <CardDescription className="text-xs">{flowTitle}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={loadRuns} disabled={loading}>
               {loading ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 me-2" />}

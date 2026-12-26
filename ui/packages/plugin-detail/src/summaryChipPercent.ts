@@ -94,23 +94,7 @@ export function summaryChipPercentPoints(raw: number, percentScale: PercentScale
   // A whole-stored value is already points; the source passed it through.
   if (percentScale === 'whole') return points;
 
-  // A ratio the source scaled to points. `raw * 100` is binary floating-point
-  // multiplication: 246 of the 999 three-decimal ratios (0.001 through 0.999)
-  // carry residue — a stored `0.07` is `7.000000000000001`, a stored `0.29` is
-  // `28.999999999999996`. 12 significant digits is far wider than any percent a
-  // human authored and far narrower than the residue, and it rounds a MAGNITUDE
-  // the source already chose, so it is a rendering step and not a percent
-  // convention: the guard above keeps it off every whole-stored value, which
-  // the source passed through, where trimming to 12 digits would move numbers
-  // that render correctly today.
-  //
-  // ⚠️ Its ORIGINAL argument was that "it is the TEXT that reads the result" —
-  // a CSS bar width absorbs the residue invisibly, a label cannot. objectui#9167
-  // took the text away from here, so that argument no longer applies and only
-  // the invisible half is left. It is kept rather than deleted because deleting
-  // it is a change of its own: the drawn width would move from `7%` to
-  // `7.000000000000001%` on the residue values, which is the direction the list
-  // cell's own unrounded bar already takes — a tidy-up for whoever measures it,
-  // ⛔ not something objectui#9167 changed on its way past.
+  // The source scales a ratio exactly. One that never ends (1 of 3) is cut to
+  // 12 digits: the result is a bar's width, where the rest cannot be seen.
   return Number(points.toPrecision(12));
 }

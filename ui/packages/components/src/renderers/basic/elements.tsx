@@ -22,6 +22,7 @@
  * All props are read off `schema.properties` per the spec's
  * `UIComponent.properties` convention; `schema.props` is also accepted
  * as a fallback so authors transitioning between conventions keep working.
+ * The node's own `style` and `className` go on the element each block draws.
  * `element:number` reads its query from the node-level `dataSource` binding
  * ONLY: its `object` and its `filter` (objectui#10909, objectui#11880).
  */
@@ -212,6 +213,7 @@ function ElementTextRenderer({ schema }: { schema: any }) {
         props.align ? ALIGN_CLASS[props.align] : 'text-start',
         schema?.className,
       )}
+      style={schema?.style}
       {...resolveInlineAriaProps(props.aria, locale)}
     >
       {renderInlineMarkdown(pickLocalized(props.content, language), ELEMENT_TEXT_MARKDOWN)}
@@ -251,7 +253,7 @@ ComponentRegistry.register('text', ElementTextRenderer, {
         'One of the nine text styles ui:text uses: h1-h6 (rendered as that heading level), body, caption or overline. '
         + 'The earlier spellings heading and subheading are refused; write h2 or h3 instead.',
     },
-    { name: 'align', type: 'enum', enum: ['left', 'center', 'right'] },
+    { name: 'align', type: 'enum', enum: ['left', 'center', 'right'], description: 'Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from' },
   ],
 });
 
@@ -260,7 +262,7 @@ ComponentRegistry.register('text', ElementTextRenderer, {
 // ---------------------------------------------------------------------------
 
 function ElementDividerRenderer({ schema }: { schema: any }) {
-  return <Separator className={cn('my-4', schema?.className)} />;
+  return <Separator className={cn('my-4', schema?.className)} style={schema?.style} />;
 }
 
 ComponentRegistry.register('divider', ElementDividerRenderer, {
@@ -302,7 +304,7 @@ function ElementImageRenderer({ schema }: { schema: any }) {
           'flex items-center justify-center rounded-md border border-dashed bg-muted/30 text-xs text-muted-foreground',
           schema?.className,
         )}
-        style={{ height: props.height ?? 120 }}
+        style={{ height: props.height ?? 120, ...schema?.style }}
         data-testid="element-image-no-source"
       >
         {t('element.image.noSource', { defaultValue: 'No image source' })}
@@ -314,7 +316,7 @@ function ElementImageRenderer({ schema }: { schema: any }) {
       src={props.src}
       alt={props.alt ?? ''}
       className={cn('w-full rounded-md', FIT_CLASS[fit] ?? FIT_CLASS.cover, schema?.className)}
-      style={props.height ? { height: props.height } : undefined}
+      style={props.height ? { height: props.height, ...schema?.style } : schema?.style}
       {...resolveInlineAriaProps(props.aria, locale)}
     />
   );
@@ -527,6 +529,7 @@ function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: st
       size={size}
       disabled={props.disabled || held !== undefined || running}
       className={cn(schema?.className)}
+      style={schema?.style}
       {...pressHandlers}
       {...resolveInlineAriaProps(props.aria, locale)}
       aria-describedby={describedByWithReason(ariaProps['aria-describedby'], held)}
@@ -794,6 +797,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
     return (
       <div
         className={cn('text-xs text-muted-foreground', schema?.className)}
+        style={schema?.style}
         data-testid="element-number-no-object"
         {...resolveInlineAriaProps(props.aria, locale)}
       >
@@ -809,6 +813,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
     return (
       <div
         className={cn(schema?.className)}
+        style={schema?.style}
         data-testid="element-number-withheld"
         {...resolveInlineAriaProps(props.aria, locale)}
       >
@@ -818,7 +823,11 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
   }
 
   return (
-    <div className={cn('flex flex-col gap-1', schema?.className)} {...resolveInlineAriaProps(props.aria, locale)}>
+    <div
+      className={cn('flex flex-col gap-1', schema?.className)}
+      style={schema?.style}
+      {...resolveInlineAriaProps(props.aria, locale)}
+    >
       {/* objectstack#44330 — a withheld field named only in the filter was left
           out of the read; the notice says so, so the number is never silently
           computed over a wider set. */}

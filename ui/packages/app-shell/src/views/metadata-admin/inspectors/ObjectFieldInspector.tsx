@@ -53,6 +53,7 @@ import {
   SelectOptionSchema,
   summaryFunctionReadsField,
   VALUE_DOMAIN_FIELD_TYPES,
+  type Field as SpecField,
   type SelectOptionKind,
 } from '@objectstack/spec/data';
 import {
@@ -118,6 +119,15 @@ import {
 import { Plus, X, ArrowUp, ArrowDown, Copy, AlertTriangle, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react';
 import { InspectorComboField, type InspectorComboOption } from './InspectorComboField.js';
 import { ObjectPicker, useObjectCatalog } from './ObjectPicker.js';
+import {
+  OptionLiteralNotice,
+  OptionValueSelect,
+  OptionValuesSelect,
+  choiceOptionsOf,
+  optionLiteralMessage,
+  optionLiteralVerdict,
+  type ChoiceField,
+} from './OptionValueField.js';
 import { namesField, useLookupFilterRows, valueForOperator, type LookupFilter } from './lookupFilterRows.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import {
@@ -1316,7 +1326,9 @@ export function ObjectFieldInspector({
     const dropsReference =
       'reference' in def
       && (!readsReference(nextType) || (nextType === 'user' && def.reference !== 'sys_user'));
-    if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsDeleteBehavior && !dropsReference) {
+    // The spec refuses `requiredParts` off `address`, the one type with parts.
+    const dropsRequiredParts = 'requiredParts' in def && nextType !== 'address';
+    if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsRequiredParts && !dropsDeleteBehavior && !dropsReference) {
       patchDef(requireMaster ? { type: nextType, required: true } : { type: nextType });
       return;
     }
@@ -1325,6 +1337,7 @@ export function ObjectFieldInspector({
     if (!keepsPicklist) delete nextDef.picklist;
     if (dropsKinds) nextDef.options = withoutOptionKinds(def.options as unknown[]);
     if (dropsNameVisible) delete nextDef.referenceNameVisible;
+    if (dropsRequiredParts) delete nextDef.requiredParts;
     if (dropsDeleteBehavior) delete nextDef.deleteBehavior;
     if (dropsReference) delete nextDef.reference;
     const nextEntries = [...view.entries];
@@ -1710,6 +1723,16 @@ export function ObjectFieldInspector({
             />
           </div>
         </DisplayPatchLock>
+        {type === 'address' && (
+          <DisplayPatchLock>
+            <RequiredPartsField
+              value={def.requiredParts}
+              onCommit={(parts) => (parts.length > 0 ? patchDef({ requiredParts: parts }) : unsetDefKey('requiredParts'))}
+              disabled={locked}
+              locale={locale}
+            />
+          </DisplayPatchLock>
+        )}
         {cbpMasterDetail && (
           <p data-testid="field-required-cbp-master" className="text-[11px] text-muted-foreground">
             {tr(cbpOptionalMasterAllowed ? 'designer.field.requiredCbpOptionalMaster' : 'designer.field.requiredCbpMaster')}
@@ -2849,6 +2872,63 @@ function lookupOperatorOptions(locale?: string): Array<{ value: string; label: s
   });
 }
 
+/** A whole template variable (`{current_user_id}`), resolved when the filter is asked. */
+const TEMPLATE_VALUE_RE = /^\{[^{}]+\}$/;
+
+/**
+ * The value cell of one filter row. A choice field compares with an option's
+ * value, never the label an author sees, so where the operator takes whole
+ * values the cell picks from the field's options (objectstack#42846). Any other
+ * field, operator or stored shape keeps `children`, the row's text box.
+ */
+function FilterRowValue({
+  field,
+  operator,
+  value,
+  onCommit,
+  readOnly,
+  locale,
+  children,
+}: {
+  field: ChoiceField | undefined;
+  operator: string;
+  value: unknown;
+  onCommit: (value: string | string[]) => void;
+  readOnly?: boolean;
+  locale?: string;
+  children: React.ReactElement;
+}) {
+  const options = choiceOptionsOf(field);
+  const isList = operator === 'in' || operator === 'notIn';
+  const isReference = value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!options || isReference || !(isList || operator === 'eq' || operator === 'ne')) return children;
+
+  const members = (Array.isArray(value) ? value : value == null || value === '' ? [] : [value]).map(String);
+  const stray = members.find((m) => !TEMPLATE_VALUE_RE.test(m) && optionLiteralVerdict(m, options));
+  const verdict = stray === undefined ? undefined : optionLiteralVerdict(stray, options);
+  const label = t('designer.field.lookup.filterValue', locale);
+  const shared = { options, disabled: readOnly, ariaLabel: label };
+  return (
+    <div className="space-y-1">
+      <Label className="text-xs text-muted-foreground">{label}</Label>
+      {isList ? (
+        <OptionValuesSelect {...shared} values={members} onChange={onCommit} className="h-8 w-full text-sm" testId="filter-option-values" />
+      ) : (
+        <OptionValueSelect {...shared} value={members.join(', ')} onChange={onCommit} className="h-8 text-sm" testId="filter-option-value" />
+      )}
+      {verdict && stray !== undefined && (
+        <OptionLiteralNotice
+          verdict={verdict}
+          message={optionLiteralMessage(verdict, stray, locale)}
+          onUseValue={(v) => onCommit(isList ? members.map((m) => (m === stray ? v : m)) : v)}
+          disabled={readOnly}
+          testId="filter-option-warning"
+        />
+      )}
+    </div>
+  );
+}
+
 function readLookupFilters(def: Record<string, unknown>): LookupFilter[] {
   // objectui#7642 CENSUS — verdict KEEP. This is the one site of the six that
   // reads camel FIRST and writes camel back (`patchDef({ lookupFilters })`), so
@@ -3028,18 +3108,27 @@ function LookupConfigFields({
                 </p>
               )}
               <InspectorSelectField label={tr('designer.field.lookup.filterOperator')} value={f.operator ?? 'eq'} options={lookupOperatorOptions(locale)} onCommit={(v) => filters.patch(row.id, { operator: v, value: valueForOperator(v, f.value) })} disabled={readOnly} />
-              <InspectorTextField
-                label={tr('designer.field.lookup.filterValue')}
-                value={valueBoxText(row.id, f)}
-                onCommit={(v) => {
-                  setTyped({ rowId: row.id, text: v });
-                  filters.patch(row.id, { value: textToValue(f.operator, v) });
-                }}
-                onBlur={() => setTyped(null)}
-                placeholder={f.operator === 'in' || f.operator === 'notIn' ? 'comma,separated,values' : tr('engine.inspector.condition.valuePlaceholder')}
-                disabled={readOnly}
-                mono
-              />
+              <FilterRowValue
+                field={targetFields.find((c) => c.name === f.field)}
+                operator={f.operator ?? 'eq'}
+                value={f.value}
+                onCommit={(v) => filters.patch(row.id, { value: v })}
+                readOnly={readOnly}
+                locale={locale}
+              >
+                <InspectorTextField
+                  label={tr('designer.field.lookup.filterValue')}
+                  value={valueBoxText(row.id, f)}
+                  onCommit={(v) => {
+                    setTyped({ rowId: row.id, text: v });
+                    filters.patch(row.id, { value: textToValue(f.operator, v) });
+                  }}
+                  onBlur={() => setTyped(null)}
+                  placeholder={f.operator === 'in' || f.operator === 'notIn' ? 'comma,separated,values' : tr('engine.inspector.condition.valuePlaceholder')}
+                  disabled={readOnly}
+                  mono
+                />
+              </FilterRowValue>
             </div>
             );
           })
@@ -3086,6 +3175,56 @@ function LookupConfigFields({
         </div>
       </div>
     </div>
+  );
+}
+
+/* ─────────────── Required parts of an address (requiredParts) ─────────────── */
+
+/** The parts the spec takes in `requiredParts`, in the order the address form asks for them. */
+const ADDRESS_PARTS = ['street', 'city', 'state', 'postalCode', 'country'] as const satisfies ReadonlyArray<
+  NonNullable<SpecField['requiredParts']>[number]
+>;
+
+/**
+ * Which parts of an address must be filled in: one checkbox per part, beside
+ * the field's own Required. The list is written in the form's order, and
+ * clearing the last box removes the key, because the spec refuses an empty
+ * list. The parts carry the names the address form gives its inputs.
+ */
+function RequiredPartsField({
+  value,
+  onCommit,
+  disabled,
+  locale,
+}: {
+  value: unknown;
+  onCommit: (parts: string[]) => void;
+  disabled?: boolean;
+  locale?: string;
+}) {
+  const id = React.useId();
+  const chosen: unknown[] = Array.isArray(value) ? value : [];
+  return (
+    <fieldset className="space-y-1" aria-describedby={`${id}-help`} data-testid="field-required-parts">
+      <legend className="text-xs text-muted-foreground">{t('designer.field.address.requiredParts', locale)}</legend>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+        {ADDRESS_PARTS.map((part) => (
+          <label key={part} className="flex items-center gap-2 text-xs cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={chosen.includes(part)}
+              disabled={disabled}
+              onChange={(e) => onCommit(ADDRESS_PARTS.filter((p) => (p === part ? e.target.checked : chosen.includes(p))))}
+              className="h-3.5 w-3.5"
+            />
+            <span>{t(`designer.field.address.${part}`, locale)}</span>
+          </label>
+        ))}
+      </div>
+      <p id={`${id}-help`} className="text-3xs leading-snug text-muted-foreground">
+        {t('designer.field.address.requiredParts.help', locale)}
+      </p>
+    </fieldset>
   );
 }
 
@@ -3598,14 +3737,23 @@ function SummaryConfigFields({
                 mono
               />
               <InspectorSelectField label={tr('designer.field.lookup.filterOperator')} value={f.operator ?? 'eq'} options={lookupOperatorOptions(locale)} onCommit={(v) => patchFilterRow(i, { operator: v })} disabled={readOnly} />
-              <InspectorTextField
-                label={tr('designer.field.lookup.filterValue')}
-                value={summaryValueToText(f.value)}
+              <FilterRowValue
+                field={childFields.find((c) => c.name === f.field)}
+                operator={f.operator ?? 'eq'}
+                value={f.value}
                 onCommit={(v) => patchFilterRow(i, { value: v })}
-                placeholder={f.operator === 'in' || f.operator === 'notIn' ? 'comma,separated,values' : tr('engine.inspector.condition.valuePlaceholder')}
-                disabled={readOnly}
-                mono
-              />
+                readOnly={readOnly}
+                locale={locale}
+              >
+                <InspectorTextField
+                  label={tr('designer.field.lookup.filterValue')}
+                  value={summaryValueToText(f.value)}
+                  onCommit={(v) => patchFilterRow(i, { value: v })}
+                  placeholder={f.operator === 'in' || f.operator === 'notIn' ? 'comma,separated,values' : tr('engine.inspector.condition.valuePlaceholder')}
+                  disabled={readOnly}
+                  mono
+                />
+              </FilterRowValue>
             </div>
           ))
         )}

@@ -3872,6 +3872,18 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失敗回数"
       },
+      failures_in_a_row: {
+        label: "連続失敗回数",
+        help: "最後に成功したあとに失敗した実行の回数。再試行のある実行は 1 回と数えます。"
+      },
+      failing_since: {
+        label: "失敗の開始日時",
+        help: "最後に成功したあと、最初に失敗した実行の開始日時。ジョブが正常な間は空です。"
+      },
+      failure_notice_at: {
+        label: "最終失敗通知日時",
+        help: "このジョブが失敗し続けていることを最後に管理者へ知らせた日時"
+      },
       created_at: {
         label: "作成日時"
       },
@@ -3927,6 +3939,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "作成日時"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "ジョブの実行はありません",
+          message: "まだジョブは実行されていません。"
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "エラー数"
+      },
+      document_counts: {
+        label: "伝票と明細",
+        help: "伝票を明細とともに取り込むインポートが終わると設定されます。伝票の件数と明細の件数です。途中で中断したインポートでは空のままのことがあります。上の各件数はファイルの行数です"
       },
       write_mode: {
         label: "書き込みモード",
@@ -5328,6 +5353,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "ソース",
         help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+      },
+      source_label: {
+        label: "ソース名",
+        help: "作成者が付けたソース自身のラベル。別のラベルで登録されるたびに書き直されます。"
       },
       package_id: {
         label: "パッケージ",

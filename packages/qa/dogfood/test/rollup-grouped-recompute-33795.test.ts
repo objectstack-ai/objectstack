@@ -465,10 +465,13 @@ describe.each(CELLS)('roll-up batch deferral through the bulk update door (#3379
     const delta = (key: string, n: number) => measured[key][n] - measured[key][0];
     // In the scope: one aggregate per field, then one write per parent
     // (3 statements: the update and its two reads of the parent row) — what
-    // a createMany pays.
-    for (const key of ['updateMany', 'updateManyAtomic']) {
-      expect(delta(key, 1), `${key} ${JSON.stringify(measured)}`).toBe(1 + PARENTS * 3);
-      expect(delta(key, 2), `${key} ${JSON.stringify(measured)}`).toBe(2 + PARENTS * 3);
+    // a createMany pays. [#44795] The atomic batch is one open transaction, and
+    // in one a row holds its parent before its own update, so that a delete of
+    // the parent and the batch do not wait for each other: one statement more
+    // per parent, however many rows and summary fields it has.
+    for (const [key, holds] of [['updateMany', 0], ['updateManyAtomic', PARENTS]] as const) {
+      expect(delta(key, 1), `${key} ${JSON.stringify(measured)}`).toBe(1 + PARENTS * 3 + holds);
+      expect(delta(key, 2), `${key} ${JSON.stringify(measured)}`).toBe(2 + PARENTS * 3 + holds);
     }
     // Without the member: today's per-row recompute, one per row.
     expect(delta('updateManyNoScope', 1), JSON.stringify(measured)).toBe(BATCH * (1 + 3));

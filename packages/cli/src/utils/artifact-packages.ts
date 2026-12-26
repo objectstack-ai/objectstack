@@ -39,6 +39,7 @@
  * the pass now.
  */
 
+import { unclaimedTopLevel } from '@objectstack/metadata';
 import {
   runAuthoringRules,
   splitBySeverity,
@@ -199,6 +200,52 @@ export function packageBodyAsStack(
   return { ...body, manifest: body, packages: artifactPackageEntries };
 }
 
+/** The collections of the top level a package body may name an item of. */
+const TOP_LEVEL_CONTEXT_COLLECTIONS: readonly string[] = ['objects', 'views', 'forms'];
+
+/**
+ * What a run over one package may resolve a name against: the artifact's
+ * `packages[]`, then one more entry holding the objects, views and forms only
+ * the TOP LEVEL declares.
+ *
+ * A stack may write collections at its top level beside `packages[]`. The boot
+ * registers the ones no body holds beside the bodies' own, so a package's view
+ * on such an object is served; a run that saw `packages[]` alone refused it as
+ * a name the stack does not define.
+ *
+ * WHICH items those are is `unclaimedTopLevel`'s answer, the one the boot
+ * registers from. ⛔ Never re-derived here: a flattened copy of a body's item
+ * is not one of them, so a `composeStacks(…, { manifest: 'preserve' })`
+ * artifact gets its own `packages[]` back by identity.
+ *
+ * The entry carries no `manifest.id`, because these items belong to no package
+ * of the list. A rule that reads the objects, views and forms of the entries
+ * resolves them. A rule that asks who may use whom (the dataset, flow trigger
+ * and skill context rules, by the declared `dependencies`) reads entries by id
+ * and answers as it did. Nor is the entry ever judged: the pass below walks
+ * `run.parsed.packages`, and the union run judges the top level.
+ *
+ * The top level's own `objectExtensions` ride BESIDE `manifest`, always: the
+ * engine registers them, so a rule that asks what a top-level object's fields
+ * are folds them in (`topLevelObjectsAsServed`, `@objectstack/lint`), and one
+ * that asks it of a package's object adds the fields they bring
+ * (`withFieldsExtensionsAdd`; #45531). So they alone make the entry. ⛔ Never
+ * inside `manifest`, where the rules that judge every package's extension would
+ * judge a top-level one in each package's run.
+ */
+function artifactResolutionContext(parsed: Record<string, unknown>): unknown {
+  // An option-B artifact carries none of them at its top level: nothing to ask.
+  if (![...TOP_LEVEL_CONTEXT_COLLECTIONS, 'objectExtensions'].some((field) => Array.isArray(parsed[field]))) return parsed.packages;
+  const body: Record<string, unknown[]> = {};
+  const objectExtensions: unknown[] = [];
+  for (const { field, item } of unclaimedTopLevel(parsed)?.items ?? []) {
+    if (TOP_LEVEL_CONTEXT_COLLECTIONS.includes(field)) (body[field] ??= []).push(item);
+    else if (field === 'objectExtensions') objectExtensions.push(item);
+  }
+  if (Object.keys(body).length === 0 && objectExtensions.length === 0) return parsed.packages;
+  return [...(parsed.packages as unknown[]), { manifest: body, objectExtensions }];
+}
+
 /**
  * The author-time rule table, run ONCE PER PACKAGE and de-duplicated against a
  * union run — the pass `os build` has run since #16611, `os validate` did not
@@ -308,7 +355,7 @@ export function runPerPackageAuthoringRules(run: {
   errors: Array<{ package: string } & AuthoringFinding>;
   advisories: AuthoringFinding[];
 } {
-  const artifactPackageEntries = run.parsed.packages;
+  const artifactPackageEntries = artifactResolutionContext(run.parsed);
   const packageEntries = artifactPackages(run.parsed);
   const findings: AuthoringFinding[] = [];
   const errors: Array<{ package: string } & AuthoringFinding> = [];

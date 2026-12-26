@@ -43,10 +43,11 @@ describe('Sharing Service Contract — recipient vocabularies, each under its ow
       'group',
       'position',
       'unit_and_subordinates',
+      'business_unit',
     ];
     // @ts-expect-error `role` never was a persistable recipient_type value
     const notARowRecipient: RecordShareRecipientType = 'role';
-    expect(rowRecipients).toHaveLength(4);
+    expect(rowRecipients).toHaveLength(5);
     expect(notARowRecipient).toBe('role');
   });
 

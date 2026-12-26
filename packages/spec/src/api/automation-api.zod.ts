@@ -53,6 +53,7 @@ import { FieldErrorSchema } from './errors.zod';
  * GET    /api/v1/automation/:name/runs           — List execution runs
  * GET    /api/v1/automation/:name/runs/:runId    — Get single execution run
  * POST   /api/v1/automation/_record-starts       — Flows a proposed record update would start
+ * POST   /api/v1/automation/_source-trial        — Test one read of a connector source
  * ```
  */
 
@@ -1032,8 +1033,8 @@ export const PurgeSyncedRowsResponseSchema = lazySchema(() => BaseResponseSchema
       mappingPackage: z.string().optional().describe('The package that holds that mapping; absent for one the environment holds.'),
     })).optional().describe(
       'Enabled jobs that write the same records through another mapping. Records of theirs can be among the removed '
-      + 'rows, and their read position stays, so a pull of theirs that reads only what changed does not bring those '
-      + 'back. Absent when there is none, and when no row is removed.',
+      + 'rows. The purge drops their read position too, so their next pull reads from the start and brings back those '
+      + 'its source still sends. Absent when there is none, and when no row is removed.',
     ),
     message: z.string().describe('What was started, in words: that it cannot be undone, and, when rows stay, how to remove them.'),
   }),
@@ -1084,6 +1085,130 @@ export const RunPullJobResponseSchema = lazySchema(() => BaseResponseSchema.exte
 export type RunPullJobResponse = z.input<typeof RunPullJobResponseSchema>;
 /** Post-parse shape of {@link RunPullJobResponse} — defaults applied, transforms run (ADR-0122). */
 export type RunPullJobResponseParsed = z.infer<typeof RunPullJobResponseSchema>;
+
+/** One fixed value sent to a source: what a path or query parameter can carry. */
+const SourceTrialValue = z.union([z.string(), z.number(), z.boolean()]);
+
+/**
+ * Request body for one test read of a connector source (ADR-0153): what a
+ * builder asks before a mapping's `connectorSource` is written. It names the
+ * members of that block the read needs, so what was tested is what is saved.
+ *
+ * Only a read is sent: a `rest` connector is asked with `GET`, and an `openapi`
+ * action must be an operation declared a read (`GET` or `HEAD`). There is no member for a method, a header
+ * or a body, and one that is sent is refused like any other unknown key. Needs
+ * `manage_metadata` and `setup.write`, held by the person asking; a caller
+ * acting for someone else is refused.
+ *
+ * @example POST /api/v1/automation/_source-trial
+ * { package: 'com.example.erp', connector: 'erp_api', action: 'request', path: '/orders' }
+ */
+export const ConnectorSourceTrialRequestSchema = lazySchema(() => z.object({
+  package: z.string({
+    error: 'Name the package the sync is built in, or `_env` for the environment.',
+  }).min(1).describe(
+    'The package the mapping would belong to: a package id, or `_env` for the environment. The connector name is resolved from it, as the mapping\'s pull resolves it.',
+  ),
+  connector: z.string().min(1).describe('Name of a declared `rest` or `openapi` connector instance.'),
+  action: z.string().min(1).describe('The action that reads the records: `request` on a `rest` connector, the key of an operation declared a read (`GET` or `HEAD`) on an `openapi` one.'),
+  path: z.union([z.string(), z.record(z.string(), SourceTrialValue)]).optional().describe(
+    'On a `rest` connector, the path appended to its base URL. On an `openapi` one, the values of the operation\'s path parameters, by name.',
+  ),
+  query: z.record(z.string(), z.union([SourceTrialValue, z.array(SourceTrialValue)])).optional().describe('Fixed query parameters, by name.'),
+  recordsPath: z.string().min(1).optional().describe(
+    'Dot path to the list of records in the action\'s result, such as `body.results`. Omitted, the first of the lists the answer holds is read.',
+  ),
+  paging: z.object({
+    style: z.enum(['page', 'cursor', 'offset', 'none']).describe('As `connectorSource.paging.style`. `none` states that one answer is everything, and no second page is asked for.'),
+    param: z.string().min(1).optional().describe('The query parameter that receives the page, offset or cursor. Required for every style but `none`.'),
+    nextPath: z.string().min(1).optional().describe('Dot path to the next cursor, or to the marker that says there are more pages. Required for `cursor`.'),
+  }).strict().optional().describe('How the source pages. Omitted, the test looks for it in the first answer and tries what it finds.'),
+  watermark: z.object({
+    field: z.string().min(1).describe('The field that holds when a record was last changed.'),
+    param: z.string().min(1).describe('The query parameter that asks for the records changed since a time.'),
+    from: z.string().datetime().describe('The time to ask from: the `testFrom` an earlier test answered for this field.'),
+  }).strict().optional().describe('Test the "changed since" parameter instead of the paging: one call, and the answer says whether the source kept to it.'),
+}).strict());
+export type ConnectorSourceTrialRequest = z.input<typeof ConnectorSourceTrialRequestSchema>;
+export type ConnectorSourceTrialRequestParsed = z.infer<typeof ConnectorSourceTrialRequestSchema>;
+
+/**
+ * What one test read found. The source was asked, so this is a `200` whatever
+ * it answered: `outcome` says how it went. An error status means that it was
+ * not asked, and `error.details.reason` says why.
+ */
+export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
+  outcome: z.enum([
+    'records', 'no_records', 'no_list', 'not_json', 'unauthorized', 'not_found', 'rejected', 'rate_limited', 'source_error', 'unreachable', 'timed_out',
+  ]).describe(
+    'How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. '
+    + '`not_json`: the answer is not JSON. `unauthorized`: the source refused the connector\'s credential, or there is none to send. `not_found`: it knows no such address. '
+    + '`rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. '
+    + '`unreachable`: no answer came back. `timed_out`: no answer came back in time.',
+  ),
+  sourceStatus: z.number().int().optional().describe('The HTTP status the source answered the first page with, when it answered.'),
+  calls: z.number().int().describe('How often the connector was called: at most 3. The connector itself may send one call again after an error or a rate limit.'),
+  durationMs: z.number().int().describe('How long the test took, in milliseconds.'),
+  lists: z.array(z.object({
+    path: z.string().describe('Dot path to the list, as `connectorSource.recordsPath` takes it.'),
+    records: z.number().int().describe('How many records the list holds on this page.'),
+  })).describe('The lists of records the first answer holds, the likeliest first.'),
+  recordsPath: z.string().optional().describe('The list that was read.'),
+  records: z.number().int().describe('Records on the first page. `fields` counts over all of them.'),
+  fields: z.array(z.object({
+    name: z.string().describe('The key in the record. With `parent`, the key inside that object.'),
+    parent: z.string().optional().describe('The key of the object this one is inside.'),
+    type: z.enum(['text', 'integer', 'number', 'boolean', 'date', 'datetime', 'odata_date', 'object', 'list', 'mixed', 'unknown']).describe(
+      'What the values are. `odata_date` is the text form `/Date(…)/`. `unknown`: no record of the page holds a value.',
+    ),
+    filled: z.number().int().describe('Records of the page that hold a value here.'),
+    problem: z.enum(['nested', 'object', 'list', 'odata_date', 'inexact', 'undeclared']).optional().describe(
+      'Why a sync cannot copy the field. `nested`: it is inside an object, and a sync copies top-level fields. `object`, `list`: the value is not one value. '
+      + '`odata_date`: a date field refuses this form. `inexact`: whole numbers too large to arrive with every digit. '
+      + '`undeclared`: the connector\'s OpenAPI document does not declare it, so the sync is refused.',
+    ),
+  })).describe('The fields of the records, in the order they first appear.'),
+  fieldsLeftOut: z.number().int().describe('Fields found beyond the ones listed.'),
+  sample: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))).describe(
+    'At most 20 records, top-level fields only. A long text is cut, and an object or a list is its JSON text, cut.',
+  ),
+  keys: z.array(z.string()).describe('Fields that can tell one record from another, the likeliest first: filled in every record of the page and different in each.'),
+  changeTimes: z.array(z.object({
+    field: z.string().describe('A date and time that every record of the page holds.'),
+    testFrom: z.string().datetime().optional().describe('The time to send as `watermark.from` to test a "changed since" parameter. Absent when the page holds too few different times to tell.'),
+  })).describe('Fields that can say when a record was last changed, the likeliest first.'),
+  paging: z.object({
+    state: z.enum(['proven', 'complete', 'repeated', 'unknown', 'marker_missing', 'marker_is_link', 'zero_based', 'second_page_empty', 'second_page_failed', 'not_tried']).describe(
+      '`proven`: the second page held new records, by the first of `keys`, and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. '
+      + '`repeated`: the second page held nothing new, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send or cannot start by. '
+      + '`marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. '
+      + '`marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1, as its answer says or as page 1 shows, which does not hold the first records. '
+      + '`second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. '
+      + '`second_page_failed`: the source did not answer the second page, or the first one asked for by the parameter, with a list, or a sync could not go on from it. '
+      + '`not_tried`: the first page held no records, or the request asked for no second page.',
+    ),
+    style: z.enum(['page', 'cursor', 'offset', 'none']).optional().describe('The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block.'),
+    param: z.string().optional(),
+    nextPath: z.string().optional().describe('Where the next cursor, the "more pages" marker or the link was found or looked for.'),
+    sourceStatus: z.number().int().optional().describe('The HTTP status the source answered with, at `second_page_failed`.'),
+  }).describe('Whether every page can be read. Only `proven` and `complete` say so.'),
+  watermark: z.object({
+    state: z.enum(['kept', 'ignored', 'unproven']).describe(
+      '`kept`: every record is from that time on, and some are later. `ignored`: the source sent a record from before it, or one with no time. `unproven`: no later record came back, so the test cannot tell.',
+    ),
+  }).optional().describe('The answer to a `watermark` test; absent when none was asked or the source did not answer with a list.'),
+}));
+export type ConnectorSourceTrialReport = z.input<typeof ConnectorSourceTrialReportSchema>;
+/** Post-parse shape of {@link ConnectorSourceTrialReport} — defaults applied, transforms run (ADR-0122). */
+export type ConnectorSourceTrialReportParsed = z.infer<typeof ConnectorSourceTrialReportSchema>;
+
+/** Response of a test read: `200` with the {@link ConnectorSourceTrialReportSchema} report. */
+export const ConnectorSourceTrialResponseSchema = lazySchema(() => BaseResponseSchema.extend({
+  data: ConnectorSourceTrialReportSchema,
+}));
+export type ConnectorSourceTrialResponse = z.input<typeof ConnectorSourceTrialResponseSchema>;
+/** Post-parse shape of {@link ConnectorSourceTrialResponse} — defaults applied, transforms run (ADR-0122). */
+export type ConnectorSourceTrialResponseParsed = z.infer<typeof ConnectorSourceTrialResponseSchema>;
 
 // ==========================================
 // 11. Automation API Error Codes
@@ -1171,6 +1296,12 @@ export const AutomationApiContracts = {
     path: '/api/v1/automation/_sync-run',
     input: RunPullJobRequestSchema,
     output: RunPullJobResponseSchema,
+  },
+  trialConnectorSource: {
+    method: 'POST' as const,
+    path: '/api/v1/automation/_source-trial',
+    input: ConnectorSourceTrialRequestSchema,
+    output: ConnectorSourceTrialResponseSchema,
   },
   listRuns: {
     method: 'GET' as const,

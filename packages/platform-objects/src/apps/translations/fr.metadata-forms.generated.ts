@@ -81,20 +81,20 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Les onglets de la page d’enregistrement après la vue d’ensemble, dans l’ordre. Chaque entrée est un nom d’objet enfant (par ex. task), object.field lorsque cet enfant a plus d’une relation avec cet objet, un onglet intégré (sys_attachment, sys_approval_request, sys_activity) ou une entrée avec son propre titre et ses propres colonnes, définie dans les paramètres de l’objet d’App Studio. Dès qu’un élément est listé, une liste associée qu’aucune entrée ne nomme n’affiche aucun onglet, y compris une liste ajoutée par un autre paquet, jusqu’à ce que cet objet la nomme ; les pièces jointes ne s’affichent que si elles sont listées. Vide : toutes les listes s’affichent dans l’ordre par défaut. Un nom qui ne correspond à aucune relation pointant vers cet objet est refusé à l’enregistrement de l’objet."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Épingler la vue d’ensemble",
+        helpText: "Indique si la page d’enregistrement large, sur ordinateur, épingle la vue d’ensemble (les champs propres à l’enregistrement) dans une colonne de gauche à côté des autres onglets. Non défini : elle est épinglée comme avant dès que la page est assez large et a d’autres onglets ; un interrupteur jamais touché n’enregistre rien, il paraît donc désactivé alors que la page épingle toujours. Une fois désactivé : la pleine page sur ordinateur n’épingle à aucune largeur, et la vue d’ensemble est son premier onglet, ouvert par défaut, ses champs disposés selon la largeur sur trois colonnes au plus, même si elle contient une table associée. L’aperçu latéral et le téléphone s’affichent de la même façon dans les deux cas."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Onglets de champs",
+        helpText: "Groupes de champs affichés comme onglets de la page d’enregistrement standard, juste après la vue d’ensemble, dans cet ordre, avant les listes associées. Chaque onglet nomme les groupes qu’il affiche, dans l’ordre ; la vue d’ensemble garde les groupes qu’aucun onglet ne nomme et les champs sans groupe. L’onglet prend le titre et l’icône de son premier groupe. Le formulaire de saisie, les pages d’impression et les pages personnalisées ne changent pas. Un groupe qui place une liste associée affiche cette table dans l’onglet au lieu de la vue d’ensemble ; les formulaires l’affichent toujours au niveau du groupe. Un groupe nommé deux fois ou absent de Groupes de champs est refusé."
       },
       "fieldTabs.key": {
         label: "Clé",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Clé technique en snake_case, unique parmi les onglets de champs de cet objet ; c’est aussi l’adresse de l’onglet sur la page d’enregistrement (fields:clé)."
       },
       "fieldTabs.groups": {
         label: "Groupes",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "Les clés des groupes de champs que cet onglet affiche, dans l’ordre (au moins une). Un groupe rempli par une liste associée affiche cette table ici."
       },
       searchableFields: {
         label: "Champs de recherche",
@@ -673,8 +673,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "L’en-tête de l’enregistrement (page de l’enregistrement, aperçu latéral, barre du bas sur téléphone), sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans l’en-tête de l’enregistrement ou son menu Plus. Au plus 3 épinglées. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé sur la page de l’enregistrement ; un tel nom n’affiche rien."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Sélection",
+        helpText: "La barre de sélection qu’une grille affiche dès que deux lignes sont sélectionnées, sur chaque vue en grille de cet objet, sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées à selection. 3 épinglées au plus ; [] n’en épingle aucune, et toutes les actions, y compris Supprimer, vont dans « Plus ». Avec ce réglage, les actions groupées propres à une vue viennent en tête de « Plus » ; sans lui, en tête de la barre. os validate refuse un nom qui n’est pas une action de cet objet ou n’est pas placé à selection ; un tel nom n’affiche rien."
       },
       editMode: {
         label: "Mode de modification",
@@ -910,6 +910,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       maxSize: {
         label: "Taille maximale",
         helpText: "Taille de fichier maximale autorisée en OCTETS (entier positif). Appliquée côté serveur à l’écriture par rapport à la taille du fichier stocké — un fichier sans taille enregistrée ne peut pas la dépasser."
+      },
+      requiredParts: {
+        label: "Parties obligatoires",
+        helpText: "Parties de l'adresse à remplir : rue, ville, état ou province, code postal, pays. Une adresse entièrement vide reste acceptée sauf si le champ est obligatoire ; dès qu'une partie est remplie, ou si le champ est obligatoire, toutes les parties choisies ici doivent l'être. Non défini : une partie quelconque suffit."
       },
       accept: {
         label: "Types acceptés",
@@ -1741,8 +1745,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Utilisateur qui a verrouillé la configuration de la vue"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Autorisations requises",
+        helpText: "Qui voit cette vue : les capacités qu’une personne doit détenir, toutes celles de la liste. Les ensembles d’autorisations accordent les capacités, et un poste transmet celles de ses ensembles d’autorisations. Laissez vide et tous ceux qui voient la liste voient cette vue. Pour la montrer à plusieurs groupes, choisissez une capacité et accordez-la à l’ensemble d’autorisations de chaque groupe. Le serveur l’applique : les autres ne trouvent pas la vue dans la liste et sont refusés s’ils l’ouvrent directement. La règle vaut aussi pour vous : indiquez une capacité que vous n’avez pas, ou mal orthographiée, et vous ne verrez plus cette vue dans la liste non plus."
       },
       object: {
         label: "Objet"
@@ -1940,7 +1944,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Mode de remplacement de la page : full ou slotted (pour les pages d’enregistrement)"
       },
       aria: {
-        label: "Aria",
+        label: "ARIA",
         helpText: "Attributs d’accessibilité (libellés ARIA, rôles)"
       }
     }
@@ -1965,8 +1969,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Filtres par défaut et globaux appliqués à l’ensemble des widgets."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Accès",
+        description: "Qui peut voir ce tableau de bord."
       },
       advanced: {
         label: "Avancé",
@@ -2096,12 +2100,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "La période affichée à l’ouverture du tableau de bord, et si les utilisateurs peuvent choisir leurs propres dates."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Champ de date",
+        helpText: "Le champ de date sur lequel la période filtre. Laissez vide pour utiliser la date de création."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Période par défaut",
+        helpText: "La période affichée à l’ouverture du tableau de bord.",
         options: {
           today: "Aujourd'hui",
           yesterday: "Hier",
@@ -2123,8 +2127,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Autoriser une période personnalisée",
+        helpText: "Laisser les lecteurs choisir eux-mêmes les dates de début et de fin."
       },
       globalFilters: {
         label: "Filtres globaux",
@@ -2166,8 +2170,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Les widgets auxquels ce filtre s'applique, par ID de widget, lorsque la portée est widget."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Autorisations requises",
+        helpText: "Qui voit ce tableau de bord : les capacités qu’une personne doit détenir, toutes celles de la liste. Les ensembles d’autorisations accordent les capacités, et un poste transmet celles de ses ensembles d’autorisations. Laissez vide et tout le monde voit ce tableau de bord. Pour le montrer à plusieurs groupes, choisissez une capacité et accordez-la à l’ensemble d’autorisations de chaque groupe. Le serveur l’applique : les autres ne trouvent pas le tableau de bord dans la liste et sont refusés s’ils l’ouvrent directement. La règle vaut aussi pour vous : indiquez une capacité que vous n’avez pas, ou mal orthographiée, et vous ne pourrez plus ouvrir ce tableau de bord non plus."
       }
     }
   },
@@ -2198,7 +2202,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Nom",
-        helpText: "snake_case, unique"
+        helpText: "Nom unique en snake_case"
       },
       label: {
         label: "Libellé",
@@ -2937,7 +2941,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       description: {
         label: "Description",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Une phrase sur ce que montre ce rapport, affichée sous son nom."
       },
       type: {
         label: "Type",
@@ -3033,12 +3037,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Période par défaut et sélecteur de plage personnalisée. La dimension doit être une dimension de date du jeu de données ; laissez vide lorsque le jeu de données en a exactement une."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Champ de date",
+        helpText: "Le regroupement par date de la source de données auquel la période s’applique. Laissez vide si la source de données n’en a qu’un."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Période par défaut",
+        helpText: "La période affichée à l’ouverture du rapport.",
         options: {
           today: "Aujourd'hui",
           yesterday: "Hier",
@@ -3060,24 +3064,24 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Autoriser une période personnalisée",
+        helpText: "Laisser les utilisateurs choisir eux-mêmes les dates de début et de fin."
       },
       exportOptions: {
         label: "Options d’export",
         helpText: "Formats de téléchargement (csv, xlsx) et nom de fichier. Qui peut télécharger dépend de l’autorisation d’export sur l’objet du jeu de données."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Formats proposés",
+        helpText: "Les formats de téléchargement proposés. Non défini : csv et xlsx ; une liste vide désactive les téléchargements."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Inclure les en-têtes",
+        helpText: "Écrire les noms des colonnes sur la première ligne du fichier téléchargé."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Nom du fichier",
+        helpText: "Le début du nom du fichier téléchargé. Laissé vide, le fichier porte le libellé du rapport, ou son nom s’il n’a pas de libellé."
       }
     }
   },
@@ -3533,15 +3537,24 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Traduction",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de cette traduction et sa langue. Les textes à traduire s’ajoutent après l’enregistrement."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes, par exemple Application Ventes, japonais."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case, par exemple sales_ja_jp. Il ne peut plus être modifié après la création."
       },
       locale: {
-        label: "Langue"
+        label: "Langue",
+        helpText: "Code de la langue de traduction, par exemple zh-CN ou ja-JP."
       }
     }
   },
@@ -3566,7 +3579,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Variables déclarées. Affichées comme indications dans App Studio et validées par sendTemplate() lorsqu’elles sont obligatoires."
+        description: "Les valeurs dont ce modèle a besoin. L’envoi est refusé tant qu’une valeur obligatoire manque."
       },
       delivery_overrides: {
         label: "Remplacements d’envoi",
@@ -3582,31 +3595,69 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case à points (par ex. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes."
       },
       locale: {
         label: "Langue",
         helpText: "Étiquette BCP-47 — par ex. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert l’e-mail. Les destinataires ne le voient pas."
       },
       subject: {
-        label: "Objet"
+        label: "Objet",
+        helpText: "Une seule ligne. Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyHtml: {
-        label: "Corps HTML"
+        label: "Corps HTML",
+        helpText: "Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyText: {
-        label: "Corps texte"
+        label: "Corps texte",
+        helpText: "Pour les logiciels de messagerie qui n’affichent pas le HTML. Vide : créé à partir du corps HTML."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Une ligne par valeur écrite entre accolades, par exemple {{user.name}}."
+      },
+      "variables.name": {
+        label: "Nom",
+        helpText: "Écrit comme entre les accolades, par exemple user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Nature de la valeur. Vide : texte.",
+        options: {
+          string: "Texte",
+          number: "Nombre",
+          boolean: "Oui ou non",
+          date: "Date, avec ou sans heure",
+          url: "Adresse web",
+          user: "Utilisateur",
+          record: "Enregistrement"
+        }
+      },
+      "variables.required": {
+        label: "Obligatoire",
+        helpText: "Refuser l’envoi tant que cette valeur manque."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Remarque pour les personnes qui modifient ce modèle."
       },
       fromOverride: {
         label: "Remplacement de l’expéditeur",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envoie cet e-mail depuis une autre adresse. Vide : l’expéditeur habituel."
+      },
+      "fromOverride.name": {
+        label: "Nom de l’expéditeur",
+        helpText: "Nom affiché à côté de l’adresse."
+      },
+      "fromOverride.address": {
+        label: "Adresse e-mail",
+        helpText: "Adresse d’où part l’e-mail."
       },
       replyTo: {
         label: "Répondre à",
@@ -3614,7 +3665,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Actif",
-        helpText: "Lorsque la case est décochée, sendTemplate() renvoie TEMPLATE_INACTIVE."
+        helpText: "Désactivé, l’envoi avec ce modèle est refusé."
       }
     }
   },
@@ -3742,7 +3793,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages dans cet ordre",
-        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas."
+        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas. Si elle est vidée, ils servent à nouveau."
       },
       "groups.order": {
         label: "Ordre",
@@ -3805,7 +3856,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "Objets",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Création, lecture, modification et suppression par objet, par exemple { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Champs",
@@ -3832,13 +3883,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Nom",
-        helpText: "snake_case"
+        helpText: "Identifiant unique en snake_case, par exemple sales_manager."
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom que les utilisateurs voient, par exemple Responsable des ventes."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert ce poste."
       },
       permissionSets: {
         label: "Ensembles d’autorisations",
@@ -3846,7 +3899,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Délégable",
-        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Par défaut : false — la délégation est réservée aux administrateurs."
+        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Désactivé, seuls les administrateurs le peuvent."
       }
     }
   },
@@ -3968,7 +4021,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       description: {
         label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        helpText: "Ce que fait cet agent, pour les administrateurs qui le choisissent, le vérifient ou le désactivent"
       },
       avatar: {
         label: "Avatar",
@@ -4191,42 +4244,42 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Pack de contexte IA",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Informations de base",
+        description: "L’identité du pack et l’objet dont il lit les enregistrements."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Contenu",
+        description: "Ce qui, de l’enregistrement, est transmis au modèle. Chaque sélecteur propose les champs de l’objet racine, ou ceux de l’objet de la liste associée."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "Nom",
+        helpText: "Identifiant unique (snake_case). La clé context d’une compétence et l’outil get_record_context désignent le pack par ce nom."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Libellé",
+        helpText: "Nom affiché, et titre de la réponse de l’outil. Un pack n’a pas de description : indiquez ici à quoi il sert."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Objet racine",
+        helpText: "L’objet racine : le pack en lit un enregistrement."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Champs",
+        helpText: "Les champs de l’objet racine transmis au modèle, dans l’ordre (30 au plus). Pour un champ de recherche, la réponse donne le nom de l’enregistrement vers lequel il pointe."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Listes associées",
+        helpText: "Listes enfants qui pointent vers l’enregistrement, sur un seul niveau (3 au plus). Chaque liste indique son objet enfant, le champ de référence qui pointe vers la racine et les colonnes lues pour chaque ligne (10 au plus) ; sans colonne, seul le nom de la ligne est lu."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Corps",
+        helpText: "Le champ de texte long lu comme corps de l’enregistrement."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Champ du corps",
+        helpText: "Un champ de texte long de l’objet racine (textarea, markdown, html, richtext). Tout autre champ est signalé à l’enregistrement du pack, qui n’a alors pas de corps."
       }
     }
   },
@@ -4234,77 +4287,77 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Source de connaissances",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Informations de base",
+        description: "L’identité de la source, si les agents peuvent y chercher, et le stockage qui contient son index."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Enregistrements",
+        description: "Quels enregistrements de quel objet sont indexés, et lesquels de leurs champs. Chaque sélecteur propose les champs de l’objet choisi ici."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Actualisation",
+        description: "Comment l’index suit les enregistrements."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "Nom",
+        helpText: "Identifiant unique (snake_case). search_knowledge liste la source sous ce nom, et son argument sourceIds la désigne par ce nom."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Libellé",
+        helpText: "Nom affiché dans la liste des sources d’une réponse de search_knowledge."
       },
       description: {
         label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        helpText: "Ce que contient la source, affiché à côté de son nom dans la liste des sources d’une réponse de search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Consultable par les agents IA",
+        helpText: "Indique si search_knowledge peut chercher dans cette source pour les agents IA. Activé par défaut."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Stockage",
+        helpText: "Le stockage qui contient l’index, par son identifiant d’adaptateur (pgvector, turso, memory). Laissez vide pour celui du déploiement : pgvector sur PostgreSQL, sinon turso, sinon le seul stockage monté. Un stockage que ce déploiement ne monte pas est refusé à l’enregistrement. Le stockage memory ne garde rien après un redémarrage : chaque démarrage reconstruit l’index et renvoie toute la source au fournisseur d’embeddings."
       },
       source: {
         label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        helpText: "Ce que la source indexe : les enregistrements d’un objet."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Type",
+        helpText: "Ce que la source indexe. Une source indexe les enregistrements d’un seul objet.",
         options: {
           object: "Enregistrements d'un objet"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Objet",
+        helpText: "L’objet dont les enregistrements sont indexés. Chaque enregistrement correspondant devient un document."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Champs de contenu",
+        helpText: "Les champs dont le texte est indexé, dans l’ordre. Chaque champ est nommé : il n’y a pas de caractère générique. L’embedding envoie des données à l’extérieur, et une construction coûte de l’argent : la première lit chaque enregistrement retenu par le filtre et envoie le texte de chaque champ listé à votre fournisseur d’embeddings, qui le facture ; ce texte est conservé dans un index en dehors du stockage des enregistrements. Reconstruire après avoir changé le modèle d’embedding ou le découpage renvoie tout. Un champ ajouté plus tard à l’objet n’est indexé que lorsque vous l’ajoutez ici. Les champs d’identifiants secrets et les champs internes ne sont jamais indexés, même s’ils sont listés."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Champs de filtre",
+        helpText: "Champs conservés à côté de chaque passage pour qu’une recherche puisse filtrer dessus (par exemple un statut ou un propriétaire). Chacun doit être un champ que vous avez le droit d’interroger."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Unité de document",
+        helpText: "Facultatif. Le champ qui relie chaque enregistrement à l’enregistrement parent dont il fait partie (une clause à sa politique) : un champ de recherche ou maître-détail à valeur unique, présent aussi dans Champs de filtre. Une recherche au niveau des enregistrements donne alors un résultat par parent au lieu d’un par enregistrement ; un enregistrement sans parent est son propre résultat. Ce réglage ne reconstruit rien ; ajouter le champ à Champs de filtre, si."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Ordre selon le demandeur",
+        helpText: "Facultatif. Entrées qui font remonter dans la réponse les résultats liés à la personne qui demande. Par exemple, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] place d’abord sa propre unité, puis les unités parentes, puis le reste, et [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] laisse un résultat dont elle est propriétaire en dépasser jusqu’à 3 autres (1 à 20). Chaque champ doit figurer dans Champs de filtre et pointer vers des utilisateurs (caller user) ou des unités commerciales (caller business_unit) ; un seul nearest au plus. Rien n’est écarté ni noté autrement, et ce réglage ne reconstruit rien."
       },
       "source.retrieval": {
         label: "Recherche",
-        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du magasin. Le modifier ne reconstruit rien."
+        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du stockage. Le modifier ne reconstruit rien."
       },
       "source.retrieval.mode": {
         label: "Mode de recherche",
-        helpText: "Vide : le mode par défaut du magasin (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le magasin n'exécute pas est refusé à l'enregistrement.",
+        helpText: "Vide : le mode par défaut du stockage (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le stockage n'exécute pas est refusé à l'enregistrement.",
         options: {
           vector: "Vectoriel seul (par le sens)",
           keyword: "Mot-clé seul (par les mots)",
@@ -4312,28 +4365,28 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Fournir avec un résultat",
+        helpText: "Ce qu’un résultat apporte avec lui, pour qu’une réponse ne soit pas coupée au milieu d’un passage. Laissez vide pour ne rien ajouter. Ce réglage ne reconstruit rien."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Passages voisins",
+        helpText: "Facultatif. Combien de passages de chaque côté du passage trouvé, dans le même document, le résultat apporte avec lui (1 à 9). Ils ne comptent pas dans le nombre de résultats, et un passage déjà présent dans la réponse n’est pas fourni deux fois. Interdit avec le découpage Entier, où un document est un seul passage."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Enregistrements liés",
+        helpText: "Facultatif. Champs de recherche ou maître-détail, présents aussi dans Champs de filtre : un résultat apporte l’enregistrement vers lequel chacun pointe, avec son objet, son identifiant et son nom affiché, lu avec les droits de la personne qui demande. Un enregistrement qu’elle ne peut pas lire n’est pas fourni. Un champ de recherche à valeurs multiples apporte ses 10 premiers enregistrements. Un seul niveau."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Enregistrements à indexer",
+        helpText: "Un filtre ObjectQL sur l’objet, par exemple {\"status\": {\"$ne\": \"done\"}}. Seuls les enregistrements retenus sont indexés. Vide : tous les enregistrements."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Découpage en passages",
+        helpText: "Comment chaque document est découpé en passages. Laissez tout le groupe vide pour un découpage récursif avec la taille de bloc de la page de réglages (800 caractères sauf modification). Pour fixer une longueur, choisissez aussi une stratégie : une longueur sans stratégie est refusée à l’enregistrement."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Stratégie",
+        helpText: "Entier : un passage par document. Récursif : coupe aux lignes vides, puis aux sauts de ligne, puis aux fins de phrase. Markdown : un passage par titre, avec le chemin de ce titre.",
         options: {
           whole: "Document entier",
           recursive: "Récursif",
@@ -4341,20 +4394,251 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Passage le plus long",
+        helpText: "En caractères. Nécessite une stratégie. L’emporte sur la taille de bloc de la page de réglages ; la limite d’entrée du modèle d’embedding peut l’abaisser. Sans effet avec la stratégie Entier."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Passage le plus court",
+        helpText: "En caractères. Nécessite une stratégie. Les morceaux voisins plus courts sont fusionnés jusqu’à cette longueur (200 par défaut). Récursif et Markdown seulement ; en Markdown, une section qui tient est un seul passage, donc seuls les morceaux d’une section trop longue sont fusionnés."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Actualisation",
+        helpText: "Comment l’index reste en phase avec les enregistrements."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Synchroniser à chaque modification",
+        helpText: "Garder l’index à jour quand des enregistrements sont créés, modifiés et supprimés (activé par défaut). Désactivé : un indexeur externe tient l’index, et la plateforme ne le synchronise pas et ne le construit pas."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Comment s’appelle le connecteur et s’il est utilisé."
+      },
+      connection: {
+        label: "Connexion",
+        description: "Comment le connecteur joint l’autre système et s’y authentifie."
+      },
+      actions: {
+        label: "Actions possibles",
+        description: "Ce qu’un flux peut demander au connecteur."
+      },
+      limits: {
+        label: "Limite de temps et nouvelles tentatives",
+        description: "Combien de temps attendre l’autre système et quand réessayer."
+      },
+      notes: {
+        label: "Remarques"
+      }
+    },
+    fields: {
+      label: {
+        label: "Libellé",
+        helpText: "Le nom affiché, par exemple : API de facturation."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case. Les flux appellent le connecteur par ce nom, qui ne peut plus être modifié après la création."
+      },
+      type: {
+        label: "Type de système",
+        helpText: "Ce à quoi le connecteur se connecte.",
+        options: {
+          saas: "Application métier",
+          database: "Base de données",
+          file_storage: "Stockage de fichiers",
+          message_queue: "File de messages",
+          api: "Service web (API)",
+          custom: "Autre"
+        }
+      },
+      icon: {
+        label: "Icône",
+        helpText: "Affichée à côté du nom."
+      },
+      description: {
+        label: "Description",
+        helpText: "À quoi sert le connecteur."
+      },
+      enabled: {
+        label: "Activé",
+        helpText: "Désactivez pour conserver le connecteur sans l’utiliser."
+      },
+      provider: {
+        label: "Fournisseur",
+        helpText: "Ce qui effectue les appels : rest, openapi ou mcp, ou un fournisseur ajouté par un plugin. Vide : l’entrée décrit seulement un système et ne peut pas être appelée."
+      },
+      providerConfig: {
+        label: "Paramètres du fournisseur",
+        helpText: "Paramètres du fournisseur, en JSON. Pour rest, l’adresse de base : {\"baseUrl\": \"https://api.example.com\"}. Pour openapi, ajoutez \"spec\" avec l’adresse de la description de l’API. Pour mcp, \"transport\". N’indiquez jamais de mot de passe ni de clé ici."
+      },
+      auth: {
+        label: "Authentification",
+        helpText: "Comment le connecteur s’authentifie. Si le système ne demande pas d’authentification, choisissez none ou laissez tout vide."
+      },
+      "auth.type": {
+        label: "Méthode",
+        helpText: "none : aucune authentification. bearer : un jeton. api-key : une clé dans un en-tête ou dans l’adresse. basic : un nom d’utilisateur et un mot de passe. oauth2 : OAuth 2.0. app-credential : une application Feishu, DingTalk ou WeCom. signed : chaque requête est signée avec une clé."
+      },
+      "auth.grant": {
+        label: "Parcours OAuth",
+        helpText: "Un administrateur se connecte une fois, ou le connecteur s’authentifie lui-même.",
+        options: {
+          authorization_code: "Un administrateur se connecte",
+          client_credentials: "Le connecteur s’authentifie lui-même"
+        }
+      },
+      "auth.vendor": {
+        label: "Plateforme",
+        helpText: "La plateforme à laquelle appartient l’application.",
+        options: {
+          feishu: "Application Feishu",
+          dingtalk: "Application DingTalk",
+          wecom: "Application WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Méthode de signature",
+        helpText: "aliyun-acs3-hmac-sha256 : Alibaba Cloud. tencentcloud-tc3-hmac-sha256 : Tencent Cloud. alipay-v3 : Alipay."
+      },
+      "auth.username": {
+        label: "Nom d’utilisateur",
+        helpText: "Le nom d’utilisateur pour l’authentification."
+      },
+      "auth.appId": {
+        label: "ID de l’application",
+        helpText: "Feishu : l’App ID. DingTalk : l’AppKey. WeCom : l’ID d’entreprise."
+      },
+      "auth.keyId": {
+        label: "ID de la clé",
+        helpText: "Alibaba Cloud : l’AccessKey ID. Tencent Cloud : le SecretId. Alipay : l’ID de l’application."
+      },
+      "auth.clientSource": {
+        label: "Origine du client",
+        helpText: "À choisir quand l’administrateur de chaque déploiement enregistre son propre client OAuth et le saisit sur la connexion. L’ID du client et le nom du secret ne sont alors plus demandés ici.",
+        options: {
+          installer: "L’administrateur qui établit la connexion"
+        }
+      },
+      "auth.clientId": {
+        label: "ID du client",
+        helpText: "ID du client OAuth enregistré auprès de l’autre système."
+      },
+      "auth.credentialRef": {
+        label: "Nom du secret",
+        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du même nom."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Nom de la clé publique Alipay",
+        helpText: "Le nom sous lequel la clé publique d’Alipay est enregistrée. Elle sert à vérifier les réponses d’Alipay."
+      },
+      "auth.headerName": {
+        label: "En-tête",
+        helpText: "En-tête HTTP qui transporte la clé. Vide : X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Paramètre d’adresse",
+        helpText: "À remplir quand le système attend la clé dans un paramètre de requête plutôt que dans un en-tête."
+      },
+      "auth.authorizationUrl": {
+        label: "Adresse d’autorisation",
+        helpText: "Page où l’administrateur se connecte. Ne laissez vide que pour mcp en HTTP, qui la trouve."
+      },
+      "auth.tokenUrl": {
+        label: "Adresse des jetons",
+        helpText: "Adresse qui délivre les jetons. Ne laissez vide que pour mcp en HTTP, qui la trouve."
+      },
+      "auth.scopes": {
+        label: "Portées",
+        helpText: "Les autorisations à demander, telles que l’autre système les nomme."
+      },
+      "auth.resource": {
+        label: "Ressource",
+        helpText: "Adresse de l’API à laquelle le jeton est destiné. À remplir seulement si l’autre système demande resource ou audience."
+      },
+      actions: {
+        label: "Actions possibles",
+        helpText: "Une entrée par action. Avec un fournisseur, les actions viennent du fournisseur et ne figurent pas ici."
+      },
+      "actions.label": {
+        label: "Libellé",
+        helpText: "Le nom affiché."
+      },
+      "actions.key": {
+        label: "Clé",
+        helpText: "Identifiant de l’action, unique dans ce connecteur."
+      },
+      "actions.description": {
+        label: "Description",
+        helpText: "Ce que fait l’action."
+      },
+      "actions.effect": {
+        label: "Effet",
+        helpText: "Si l’action modifie quelque chose dans l’autre système. Vide : inconnu.",
+        options: {
+          read: "Lecture seule",
+          write: "Modifie des données"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Entrée",
+        helpText: "Ce que l’action reçoit, sous forme de JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Sortie",
+        helpText: "Ce que l’action renvoie, sous forme de JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Limite de temps (ms)",
+        helpText: "Durée d’attente d’une réponse, en millisecondes, de 1000 à 300000."
+      },
+      retryConfig: {
+        label: "Nouvelles tentatives",
+        helpText: "Quand renvoyer une requête qui a échoué."
+      },
+      "retryConfig.strategy": {
+        label: "Stratégie",
+        helpText: "Comment l’attente change d’une tentative à l’autre. Fixe : chaque attente est égale à la première.",
+        options: {
+          exponential_backoff: "De plus en plus longue, multipliée",
+          linear_backoff: "De plus en plus longue, du même pas",
+          fixed_delay: "Fixe",
+          no_retry: "Ne pas réessayer"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Tentatives",
+        helpText: "Combien de fois envoyer la requête au total, la première comprise, 10 au maximum."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Première attente (ms)",
+        helpText: "Durée d’attente avant la première nouvelle tentative, en millisecondes."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Attente maximale (ms)",
+        helpText: "Aucune attente entre deux tentatives ne dépasse cette durée, en millisecondes."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Multiplicateur d’attente",
+        helpText: "Chaque attente suivante est la précédente multipliée par ce nombre. Utilisé uniquement par la stratégie multipliée."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Codes de statut à réessayer",
+        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli sous « Nouvelles tentatives »."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Réessayer après une erreur réseau",
+        helpText: "Réessayer aussi quand l’autre système est injoignable."
+      },
+      "retryConfig.jitter": {
+        label: "Faire varier l’attente",
+        helpText: "Ajoute un peu de temps au hasard à chaque attente, pour que de nombreuses requêtes ne soient pas renvoyées au même moment."
+      },
+      metadata: {
+        label: "Informations supplémentaires",
+        helpText: "Vos propres remarques, en JSON. Elles ne changent pas le fonctionnement du connecteur."
       }
     }
   }

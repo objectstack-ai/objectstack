@@ -78,6 +78,7 @@
     "RetryConfigParsed (type)",
     "RetryConfigSchema (const)",
     "connectorFetchOptions (function)",
+    "connectorForm (const)",
     "defineConnector (function)",
     "isConnectorCredentialRejected (function)",
     "isConnectorUpstreamChanged (function)",

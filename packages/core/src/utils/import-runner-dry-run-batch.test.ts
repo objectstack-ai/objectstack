@@ -118,7 +118,7 @@ describe('[#26684] the dry run previews create rows in the commit\'s batches', (
     });
 
     const update = validateData.mock.calls.find((c) => c[0].mode === 'update')!;
-    expect(update[0].data).toEqual({ name: 'u1', id: 'e1' });
+    expect(update[0].data).toEqual({ id: 'e1' }); // [#45679] the record holds the key already
     const insert = validateData.mock.calls.filter((c) => c[0].mode !== 'update');
     expect(insert.map((c) => names(c as [ValidateArgs]))).toEqual([['a', 'bad-c']]);
     expect(s.results).toEqual([

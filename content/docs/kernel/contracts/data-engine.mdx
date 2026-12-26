@@ -32,8 +32,8 @@ import type {
 export interface IDataEngine {
   // Query (reads take the execution context in a TRAILING options argument —
   // the same position the write methods take theirs)
-  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<any[]>;
-  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<any>;
+  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<any[]>;
+  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<any>;
   count(objectName: string, query?: EngineCountOptions, options?: BaseEngineOptions): Promise<number>;
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;
 
@@ -284,6 +284,37 @@ the request that no `if (!task)` check can catch. No ordering is imposed when
 you supply none: `findOne` promises *a* matching record, never a position in a
 sequence.
 
+### ReadLockOptions — hold the records of a read
+
+`find` and `findOne` accept `lockRows` in the trailing options. Inside a transaction,
+`lockRows: true` holds every record the read answers until that transaction ends: another
+transaction that changes or deletes one of them waits. The read itself waits for a
+transaction that is changing one, then answers what it stored. Nothing is written, and
+plain reads do not wait.
+
+```typescript
+await engine.transaction(async (trx) => {
+  const order = await engine.findOne('sale_order', { where: { id } }, { context: trx, lockRows: true });
+  if (order?.state !== 'draft') throw new Error('Lines can only be added to a draft order.');
+  await engine.insert('sale_order_line', { order: id, product }, { context: trx });
+}, context);
+```
+
+The read is refused, with no record held, in these cases:
+
+| Case | Answer |
+|:--|:--|
+| No transaction is open | `428 PRECONDITION_REQUIRED` |
+| The driver has no row locks, or the object is outside the default datasource | `501 NOT_IMPLEMENTED` |
+| The query selects more than 500 records | `400 VALIDATION_ERROR` |
+| The caller can read one of the records and not edit it | `403 PERMISSION_DENIED` |
+
+`lockRows` is in-process only: no REST query can set it, and it is refused inside the query
+argument. A hook or action body writes it in the query it hands `ctx.api`, which moves it
+here. [Holding a record without changing it](/docs/automation/hooks#holding-a-record-without-changing-it)
+covers the order of the locks and what each database does. A query that does not name its
+records by `id` is read twice, so the object's find hooks run twice.
+
 ### count
 
 Returns the number of records matching a filter without fetching data.
@@ -525,7 +556,9 @@ load's one summary line per rule.
 
 The DataProtocol's `createData`, `updateData` and `cloneData` pass this listener
 and answer the hits as `warnings` (`ValidateDataIssue` entries carrying `rule`
-and `severity`), present only when there is at least one hit.
+and `severity`), present only when there is at least one hit. The cross-object
+`POST /api/v1/batch` answers those of its creates and updates in one `warnings` list,
+each entry with the `index` of its operation.
 
 #### `onMentionsWithheld` — who a comment's @mentions will not reach
 
@@ -571,8 +604,8 @@ export async function announceApproval(ctx: HookContext): Promise<void> {
 }
 ```
 
-The listener is often absent (a seed, a flow node, a batch or an import passes
-none), so call it optionally. One message per write: a later call replaces an
+The listener is often absent (a seed, a flow node, a per-object bulk write or an
+import passes none), so call it optionally. One message per write: a later call replaces an
 earlier one, and a message that is not a non-empty string sets nothing. A write
 that is refused answers its error, never a notice. A nested write that a hook or a
 flow makes inside this one carries its own options, so its notice never reaches
@@ -582,7 +615,9 @@ into a body) does not carry it: its `ctx.input.options` is the frozen
 
 The DataProtocol's `createData` and `updateData` pass this listener and answer
 the message as `notice`, on the requester's own answer to that request only and
-present only when a hook set one. Nothing is stored on the record.
+present only when a hook set one. The cross-object `POST /api/v1/batch` passes one
+per operation and answers the messages as `notices`, each with the `index` of its
+operation. Nothing is stored on the record.
 
 <Callout type="warn">
 **Layering — this is the engine seam, and the only

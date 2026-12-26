@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { build, type Options } from 'tsup';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lockWaitLimit } from '@objectstack/core';
 
 import { bodyErrorPositionOf } from './body-error-position.js';
 import { configureJobWorkerEntry, jobWorkersStarted, type JobWorkerEntry } from './quickjs-job-worker-host.js';
@@ -94,6 +95,23 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     configureJobWorkerEntry({ url: pathToFileURL(join(workdir, 'quickjs-job-worker.cjs')) });
     expect((await job('return 6 * 7;')).value).toBe(42);
     expect({ started: jobWorkersStarted(), warned: warn.mock.calls }).toEqual({ started: 1, warned: [] });
+  });
+
+  it('a commit on its way when the time limit ends is waited for', async () => {
+    const steps: string[] = [];
+    const object = () => ({ insert: async () => (steps.push('insert'), {}) });
+    const api = {
+      object,
+      beginTransaction: async () => ({ ctx: { object }, handle: 'tx', owned: true }),
+      commitTransaction: async () => { await new Promise((resolve) => setTimeout(resolve, 900)); steps.push('committed'); },
+      rollbackTransaction: async () => void steps.push('rollback'),
+    };
+    const { value } = await new QuickJSScriptRunner({ wallCeilingMs: 400 }).run(
+      { language: 'js', source: `await ctx.api.transaction(async () => { await ctx.api.object('item').insert({}); }); return 'done';`, capabilities: ['api.write', 'api.transaction'], timeoutMs: 300 },
+      { input: undefined, api },
+      { origin: { kind: 'job', name: 'nightly' } },
+    );
+    expect({ value, steps, started: jobWorkersStarted() }).toEqual({ value: 'done', steps: ['insert', 'committed'], started: 1 });
   });
 
   it('a hook and an action run where they did: no worker starts for them', async () => {
@@ -229,6 +247,19 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     ));
     expect((refusal as SandboxError).innerMessage).toBe('Stop here');
     expect(steps).toEqual([['inside 1', { n: 1 }], ['commit', 0], ['outside', { n: 2 }], ['inside 2', { n: 3 }], ['rollback', 1]]);
+  });
+
+  it('every host call is made under the one limit of the run, the first and the last alike', async () => {
+    const before = Date.now();
+    const seen: unknown[] = [];
+    await job(
+      `for (let n = 0; n < 2; n++) await ctx.api.object('item').find({}); return 1;`,
+      { input: undefined, api: { object: () => ({ find: async () => (seen.push(lockWaitLimit()), []) }) } },
+      { timeoutMs: 60_000 },
+    );
+    expect(seen).toEqual([seen[0], seen[0]]);
+    expect(seen[0]).toBeGreaterThanOrEqual(before + 60_000);
+    expect(seen[0]).toBeLessThanOrEqual(Date.now() + 60_000);
   });
 });
 

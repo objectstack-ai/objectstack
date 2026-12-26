@@ -1234,6 +1234,26 @@ function timeBucketFillWindow(dateRange: unknown, timezone: string): [string, st
   return first != null && last != null ? [first, last] : undefined;
 }
 
+/**
+ * [#45463] What `compareTo` counted, for the drill behind a `<measure>__compare`
+ * number: a caller hands the slot down and reads `outcome` after the call. It
+ * stays empty when no exact range says what a row's comparison counted: an
+ * anchor grouped by its raw instants, which the comparison is not lined up with.
+ */
+export interface ComparisonReadRequest {
+  outcome?: {
+    /** The time dimension whose window was shifted. */
+    readonly dimension: string;
+    /** The window the comparison ran in, as the query was given it. */
+    readonly dateRange: [string, string];
+    /**
+     * Whether the comparison counted this row's group at all, and the key of the
+     * time bucket it counted it in when `dimension` is one of the grid's.
+     */
+    readonly groupOf: (row: Record<string, unknown>) => { readonly bucket?: string } | undefined;
+  };
+}
+
 export class DatasetExecutor {
   /**
    * @param service - The analytics service the executor issues its queries to.
@@ -1264,12 +1284,14 @@ export class DatasetExecutor {
    *   windows in memory, as the grid's length before the window, when every
    *   read that built it was vouched whole. The slot is left empty otherwise,
    *   and no read is ever added to fill it.
+   * @param options.comparison - [#45463] Told which records the selection's
+   *   `compareTo` counted per row. The totals passes do not write to it.
    */
   async execute(
     compiledInput: CompiledDataset,
     selectionInput: DatasetSelection,
     context?: ExecutionContext,
-    options?: { groupCount?: GroupCountRequest },
+    options?: { groupCount?: GroupCountRequest; comparison?: ComparisonReadRequest },
   ): Promise<AnalyticsResult> {
     // framework#3582 — expand `{current_quarter_start}` / `{current_user_id}`
     // placeholders BEFORE any query is shaped, once for the whole call so every
@@ -1283,7 +1305,7 @@ export class DatasetExecutor {
     // count already written would pair `rowCount: 0` with the groups of a grid
     // that was never served.
     const counted: GroupCountRequest | undefined = options?.groupCount ? {} : undefined;
-    const result = await this.executeSelection(compiled, selection, context, counted);
+    const result = await this.executeSelection(compiled, selection, context, counted, options?.comparison);
 
     // Server-side totals (#1753) — re-run the selection grouped by each
     // requested dimension subset, so a subtotal/grand total is the measure's
@@ -1329,6 +1351,7 @@ export class DatasetExecutor {
     selection: DatasetSelection,
     context?: ExecutionContext,
     groupCount?: GroupCountRequest,
+    comparison?: ComparisonReadRequest,
   ): Promise<AnalyticsResult> {
     // Base measures = selected non-derived + the aggregated measures the
     // selected derived ones reach through `of`, at any depth (#28127).
@@ -1396,7 +1419,7 @@ export class DatasetExecutor {
 
     // compareTo — run the SAME pass over the shifted window and attach.
     if (selection.compareTo) {
-      const compareRows = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness);
+      const compareRows = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison);
       result.rows = mergeByDimensions(
         result.rows,
         compareRows,
@@ -1845,6 +1868,7 @@ export class DatasetExecutor {
     baseFilter: FilterCondition | undefined,
     context?: ExecutionContext,
     wholeness?: WholeGridProof,
+    comparison?: ComparisonReadRequest,
   ): Promise<Record<string, unknown>[]> {
     const cmp = selection.compareTo!;
     // `dimension` is optional since #5011; resolve it (or fail loudly) before
@@ -1939,16 +1963,26 @@ export class DatasetExecutor {
     // its own key would merge it onto a bucket it was not aligned to, or append
     // it outside the window (see {@link NO_CURRENT_COUNTERPART}).
     const out: Record<string, unknown>[] = [];
+    // [#45463] Each row's group as the grid keys it, and the bucket it was counted in.
+    const groups = new Map<string, { bucket?: string }>();
     for (const row of sub.rows) {
       const renamed: Record<string, unknown> = {};
       for (const dim of dimensions) renamed[dim] = row[dim];
       if (granularity) {
         const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, range, shifted);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
-        if (aligned != null) renamed[dimension] = aligned;
+        if (aligned != null) {
+          renamed[dimension] = aligned;
+          groups.set(dimensionKeyOf(renamed, dimensions), { bucket: row[dimension] as string });
+        }
+      } else {
+        groups.set(dimensionKeyOf(renamed, dimensions), {});
       }
       for (const m of measures) renamed[`${m}__compare`] = row[m];
       out.push(renamed);
+    }
+    if (comparison && (granularity || !dimensions.includes(dimension))) {
+      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, dimensions)) };
     }
     return out;
   }

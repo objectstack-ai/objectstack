@@ -911,6 +911,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大文件大小",
         helpText: "允许的最大文件大小，单位为字节（正整数）。写入时在服务端按已记录的文件大小校验——没有记录大小的文件不会被它拦下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必须填写的部分：街道、城市、省 / 州、邮政编码、国家 / 地区。除非字段本身必填，否则整个地址仍可留空；只要填写了任一部分，或字段本身必填，这里选中的每一部分都必须填写。未设置：填写任一部分即可。"
+      },
       accept: {
         label: "允许的文件类型",
         helpText: "允许上传的类型，可写 MIME 类型、type/* 通配符或 .ext 后缀（例如 image/*、.pdf）。提供给文件选择器，并在写入时于服务器端对照已存储的文件再次检查。未设置：任何类型。"
@@ -3533,15 +3537,24 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "翻译",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "这份翻译叫什么、是哪种语言。要翻译的文字在保存后再添加。"
+      }
+    },
     fields: {
-      name: {
-        label: "名称"
-      },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "在列表中显示的名称，例如「销售应用日文」。"
+      },
+      name: {
+        label: "名称",
+        helpText: "snake_case 唯一标识符，例如 sales_ja_jp。创建后不能修改。"
       },
       locale: {
-        label: "语言区域"
+        label: "语言区域",
+        helpText: "译成哪种语言，填语言代码，例如 zh-CN 或 ja-JP。"
       }
     }
   },
@@ -3566,7 +3579,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "变量",
-        description: "声明的变量。应用搭建会将其渲染为提示，并在必填时由 sendTemplate() 校验。"
+        description: "此模板需要的值。缺少必填的值时，邮件不会发出。"
       },
       delivery_overrides: {
         label: "发送覆盖项",
@@ -3582,31 +3595,69 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "点分隔的 snake_case（如 auth.password_reset、crm.welcome）"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "在列表中显示的名称。"
       },
       locale: {
         label: "语言区域",
         helpText: "BCP-47 标签，例如 en-US、zh-CN"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "这封邮件的用途。收件人看不到。"
       },
       subject: {
-        label: "主题"
+        label: "主题",
+        helpText: "只写一行。在要填入值的位置写 {{user.name}}；要设定格式，写 {{amount | currency:EUR}}。"
       },
       bodyHtml: {
-        label: "HTML 正文"
+        label: "HTML 正文",
+        helpText: "在要填入值的位置写 {{user.name}}；要设定格式，写 {{amount | currency:EUR}}。"
       },
       bodyText: {
-        label: "纯文本正文"
+        label: "纯文本正文",
+        helpText: "供不显示 HTML 的邮件程序使用。留空则由 HTML 正文生成。"
       },
       variables: {
         label: "变量",
-        helpText: "示例：[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "每个写在花括号里的值填一行，例如 {{user.name}}。"
+      },
+      "variables.name": {
+        label: "名称",
+        helpText: "写法与花括号里的一致，例如 user.name。"
+      },
+      "variables.type": {
+        label: "类型",
+        helpText: "值的种类。留空为文本。",
+        options: {
+          string: "文本",
+          number: "数字",
+          boolean: "是或否",
+          date: "日期",
+          url: "网址",
+          user: "用户",
+          record: "记录"
+        }
+      },
+      "variables.required": {
+        label: "必填",
+        helpText: "缺少这个值时，不发送邮件。"
+      },
+      "variables.description": {
+        label: "描述",
+        helpText: "给编辑此模板的人看的备注。"
       },
       fromOverride: {
         label: "发件人覆盖",
-        helpText: "示例：{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "用另一个地址发送这封邮件。留空则使用平常的发件人。"
+      },
+      "fromOverride.name": {
+        label: "发件人名称",
+        helpText: "显示在邮箱地址旁边的名称。"
+      },
+      "fromOverride.address": {
+        label: "邮箱地址",
+        helpText: "发出这封邮件的地址。"
       },
       replyTo: {
         label: "回复地址",
@@ -3614,7 +3665,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "未勾选时，sendTemplate() 返回 TEMPLATE_INACTIVE。"
+        helpText: "关闭后，用此模板发送会被拒绝。"
       }
     }
   },
@@ -3742,7 +3793,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "按此顺序的文档",
-        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。"
+        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。清空后，恢复按上面的名称收集。"
       },
       "groups.order": {
         label: "排序",
@@ -3832,13 +3883,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "名称",
-        helpText: "snake_case 唯一标识符"
+        helpText: "snake_case 唯一标识符，例如 sales_manager。"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "使用者看到的名称，例如「销售经理」。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "此岗位的用途。"
       },
       permissionSets: {
         label: "权限集",
@@ -3846,7 +3899,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       delegatable: {
         label: "可自助委派",
-        helpText: "持有者可自行委派该岗位，需限定时段并填写理由。默认 false——委派仅限管理员。"
+        helpText: "持有者可自行委派该岗位，需限定时段并填写理由。关闭后，只有管理员可以委派。"
       }
     }
   },
@@ -4355,6 +4408,237 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "refresh.onRecordChange": {
         label: "记录变更时同步",
         helpText: "在记录创建、修改和删除时保持索引同步（默认开启）。关闭：由外部索引器维护索引，平台既不同步也不构建它。"
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "连接器叫什么，是否在用。"
+      },
+      connection: {
+        label: "连接",
+        description: "连接器怎样访问对方系统，怎样登录。"
+      },
+      actions: {
+        label: "操作",
+        description: "流程可以让连接器做什么。"
+      },
+      limits: {
+        label: "时限与重试",
+        description: "等待对方系统多久，什么情况下再试。"
+      },
+      notes: {
+        label: "备注"
+      }
+    },
+    fields: {
+      label: {
+        label: "显示名称",
+        helpText: "给人看的名称，例如“账单 API”。"
+      },
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。流程用它调用连接器，连接器创建后不能修改。"
+      },
+      type: {
+        label: "系统类型",
+        helpText: "连接器连接的是哪一类系统。",
+        options: {
+          saas: "业务应用",
+          database: "数据库",
+          file_storage: "文件存储",
+          message_queue: "消息队列",
+          api: "Web 服务（API）",
+          custom: "其他"
+        }
+      },
+      icon: {
+        label: "图标",
+        helpText: "显示在名称旁边。"
+      },
+      description: {
+        label: "描述",
+        helpText: "连接器的用途。"
+      },
+      enabled: {
+        label: "已启用",
+        helpText: "关闭后保留连接器，但不再使用。"
+      },
+      provider: {
+        label: "提供方",
+        helpText: "由谁发出调用：rest、openapi、mcp，或插件添加的提供方。留空则只登记这个系统，不能调用。"
+      },
+      providerConfig: {
+        label: "提供方设置",
+        helpText: "提供方的设置，使用 JSON。rest 填写基础地址：{\"baseUrl\": \"https://api.example.com\"}。openapi 再加上 \"spec\"，填写 API 描述文件的地址。mcp 填写 \"transport\"。不要在这里填写密码或密钥。"
+      },
+      auth: {
+        label: "登录方式",
+        helpText: "连接器怎样登录。对方系统不需要登录时，选 none，或整个留空。"
+      },
+      "auth.type": {
+        label: "方式",
+        helpText: "none：不登录。bearer：令牌。api-key：放在请求头或地址中的密钥。basic：用户名和密码。oauth2：OAuth 2.0。app-credential：飞书、钉钉或企业微信应用。signed：用密钥给每个请求签名。"
+      },
+      "auth.grant": {
+        label: "OAuth 流程",
+        helpText: "由管理员登录一次，还是连接器以自己的身份登录。",
+        options: {
+          authorization_code: "由管理员登录",
+          client_credentials: "连接器以自己的身份登录"
+        }
+      },
+      "auth.vendor": {
+        label: "平台",
+        helpText: "应用所属的平台。",
+        options: {
+          feishu: "飞书应用",
+          dingtalk: "钉钉应用",
+          wecom: "企业微信应用"
+        }
+      },
+      "auth.scheme": {
+        label: "签名方案",
+        helpText: "aliyun-acs3-hmac-sha256：阿里云。tencentcloud-tc3-hmac-sha256：腾讯云。alipay-v3：支付宝。"
+      },
+      "auth.username": {
+        label: "用户名",
+        helpText: "登录时使用的用户名。"
+      },
+      "auth.appId": {
+        label: "应用 ID",
+        helpText: "飞书填写 App ID，钉钉填写 AppKey，企业微信填写企业 ID。"
+      },
+      "auth.keyId": {
+        label: "密钥 ID",
+        helpText: "阿里云填写 AccessKey ID，腾讯云填写 SecretId，支付宝填写应用 ID。"
+      },
+      "auth.clientSource": {
+        label: "客户端来源",
+        helpText: "如果每套部署由管理员自行注册 OAuth 客户端，并在连接上填写，请选择此项。选择后，这里不再要求填写客户端 ID 和密钥名称。",
+        options: {
+          installer: "由建立连接的管理员提供"
+        }
+      },
+      "auth.clientId": {
+        label: "客户端 ID",
+        helpText: "在对方系统注册的 OAuth 客户端的 ID。"
+      },
+      "auth.credentialRef": {
+        label: "密钥名称",
+        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "支付宝公钥名称",
+        helpText: "支付宝公钥保存时使用的名称，用来验证支付宝的应答。"
+      },
+      "auth.headerName": {
+        label: "请求头",
+        helpText: "携带密钥的 HTTP 请求头。留空则为 X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "地址参数",
+        helpText: "对方系统要求把密钥放在查询参数而不是请求头中时填写。"
+      },
+      "auth.authorizationUrl": {
+        label: "授权地址",
+        helpText: "管理员登录的页面。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
+      },
+      "auth.tokenUrl": {
+        label: "令牌地址",
+        helpText: "签发令牌的地址。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
+      },
+      "auth.scopes": {
+        label: "权限范围",
+        helpText: "要申请的权限，按对方系统的写法填写。"
+      },
+      "auth.resource": {
+        label: "资源",
+        helpText: "令牌所对应 API 的地址。只有对方系统要求 resource 或 audience 时才填写。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "每个操作一项。设置了提供方时，操作由提供方给出，不在这里列出。"
+      },
+      "actions.label": {
+        label: "显示名称",
+        helpText: "给人看的名称。"
+      },
+      "actions.key": {
+        label: "键",
+        helpText: "操作的标识，在本连接器内唯一。"
+      },
+      "actions.description": {
+        label: "描述",
+        helpText: "操作做什么。"
+      },
+      "actions.effect": {
+        label: "影响",
+        helpText: "操作是否会改动对方系统的数据。留空表示不清楚。",
+        options: {
+          read: "只读取",
+          write: "会改动"
+        }
+      },
+      "actions.inputSchema": {
+        label: "输入",
+        helpText: "操作接收什么，用 JSON Schema 描述。"
+      },
+      "actions.outputSchema": {
+        label: "输出",
+        helpText: "操作返回什么，用 JSON Schema 描述。"
+      },
+      requestTimeoutMs: {
+        label: "时限（毫秒）",
+        helpText: "等待应答多久，以毫秒计，1000 到 300000。"
+      },
+      retryConfig: {
+        label: "重试",
+        helpText: "请求失败后，什么情况下再试。"
+      },
+      "retryConfig.strategy": {
+        label: "策略",
+        helpText: "每次重试前的等待时间怎样变化。固定：每次都等待首次等待的时长。",
+        options: {
+          exponential_backoff: "逐次加长，按倍数",
+          linear_backoff: "逐次加长，每次加同样多",
+          fixed_delay: "固定",
+          no_retry: "不重试"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "尝试次数",
+        helpText: "请求一共最多发送几次，包括第一次，最多 10 次。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重试前等待多久，以毫秒计。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最长等待（毫秒）",
+        helpText: "两次尝试之间的等待不会超过这个时长，以毫秒计。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "等待倍数",
+        helpText: "之后每次等待都是上一次乘以这个数。只用于按倍数加长的策略。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "要重试的状态码",
+        helpText: "出现哪些 HTTP 状态码时值得再试。留空则为 408、429、500、502、503 和 504；整个重试部分都没填时，则为 429 和 500 以上的全部。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "网络错误时重试",
+        helpText: "无法连接对方系统时，也再试。"
+      },
+      "retryConfig.jitter": {
+        label: "随机调整等待",
+        helpText: "每次等待都随机加一点时间，避免大量请求在同一时刻一起重试。"
+      },
+      metadata: {
+        label: "附加信息",
+        helpText: "您自己的备注，使用 JSON，不影响连接器的运行。"
       }
     }
   }

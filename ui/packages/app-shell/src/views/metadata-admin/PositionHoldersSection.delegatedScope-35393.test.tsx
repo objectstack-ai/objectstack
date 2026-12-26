@@ -2,16 +2,18 @@
 
 /**
  * objectstack#35393 (ADR-0090 D6/D12) — a position outside a delegated
- * security administrator's scope offers no Add and no Remove: the server's
- * delegated-administration gate refuses both (`DELEGATION_SCOPE_VIOLATION`),
+ * security administrator's scope offers no Add: the server's
+ * delegated-administration gate refuses it (`DELEGATION_SCOPE_VIOLATION`),
  * and the section reads that from the server's own `my-delegable-scope`
- * report — the position is not among its `assignablePositions`. Every other
+ * report — the position is not among its `assignablePositions`. Remove follows
+ * the report's `removableAssignments`, which names switched-off units too, and
+ * goes with Add on a server that does not serve that list. Every other
  * report, and no report, keeps the controls as before. The rule
  * `AssignedUsersSection` gives a permission set (objectstack#34741).
  */
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
 
 vi.mock('@object-ui/fields', async (importOriginal) => ({
@@ -36,12 +38,21 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   };
 });
 
+/** The unit each holder's assignment names: one holder whose assignment names none unless a case sets more. */
+let unitsFixture: Array<string | null> = [null];
+const PEOPLE = ['Ada Auditor', 'Ben Broker', 'Cleo Clerk'];
 const adapter = {
   find: vi.fn(async (object: string, query: any) => {
     if (object === 'sys_user_position') {
-      return { data: [{ id: 'up_1', user_id: 'u_1', position: query?.$filter?.position }] };
+      return {
+        data: unitsFixture.map((unit, i) => ({
+          id: `up_${i + 1}`, user_id: `u_${i + 1}`, position: query?.$filter?.position, ...(unit ? { business_unit_id: unit } : {}),
+        })),
+      };
     }
-    if (object === 'sys_user') return { data: [{ id: 'u_1', name: 'Ada Auditor', email: 'ada@example.com' }] };
+    if (object === 'sys_user') {
+      return { data: PEOPLE.map((name, i) => ({ id: `u_${i + 1}`, name, email: `${name[0].toLowerCase()}@example.com` })) };
+    }
     return { data: [] };
   }),
   create: vi.fn(async () => ({})),
@@ -84,6 +95,7 @@ async function renderUnder(report: Promise<DelegableScope | null>, name = 'audit
 afterEach(() => {
   delegableRead = async () => null;
   organizationFixture = null;
+  unitsFixture = [null];
 });
 
 describe('PositionHoldersSection — a position outside a delegated scope offers no Add and no Remove (objectstack#35393)', () => {
@@ -139,6 +151,65 @@ describe('PositionHoldersSection — a position outside a delegated scope offers
     await renderUnder(Promise.reject(new Error('my-delegable-scope unreachable')));
     expect(screen.getByText('Add holder')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
+  });
+});
+
+describe('PositionHoldersSection — Remove follows what the report says may be taken away, row by row', () => {
+  const removableFor = () =>
+    PEOPLE.filter((who) => screen.queryByText(who)?.closest('li')?.querySelector('[aria-label="Remove"]'));
+  /** The scope's own unit is off: nothing may be given, and its assignments may still be taken away. */
+  const switchedOff: DelegableScope = {
+    isTenantAdmin: false,
+    scopes: [{ ...scope, businessUnitIds: [] }],
+    placeableBusinessUnitIds: [],
+    assignablePositions: [],
+    removableAssignments: [{ businessUnitIds: ['bu_hq', 'bu_closed'], positions: ['auditor'] }],
+  };
+
+  it('a scope that gives nowhere: Remove in its switched-off units only, and no Add', async () => {
+    unitsFixture = ['bu_closed', 'bu_other', null];
+    await renderUnder(Promise.resolve(switchedOff));
+    expect(removableFor()).toEqual(['Ada Auditor']);
+    expect(screen.queryByText('Add holder')).toBeNull();
+  });
+
+  it('Remove there deletes that assignment', async () => {
+    unitsFixture = ['bu_other', 'bu_closed'];
+    await renderUnder(Promise.resolve(switchedOff));
+    fireEvent.click(screen.getByLabelText('Remove'));
+    fireEvent.click(await screen.findByTestId('position-holder-remove-confirm'));
+    await waitFor(() => expect(adapter.delete).toHaveBeenCalledWith('sys_user_position', 'up_2'));
+  });
+
+  it('a position the caller may assign: Add, and Remove only where one entry names both unit and position', async () => {
+    unitsFixture = ['bu_hq', 'bu_west'];
+    await renderUnder(Promise.resolve({
+      ...outsideReport,
+      assignablePositions: ['auditor', 'clerk'],
+      placeableBusinessUnitIds: ['bu_hq', 'bu_west'],
+      removableAssignments: [
+        { businessUnitIds: ['bu_hq'], positions: ['auditor'] },
+        { businessUnitIds: ['bu_west'], positions: ['clerk'] },
+      ],
+    }));
+    expect(screen.getByText('Add holder')).toBeTruthy();
+    expect(removableFor()).toEqual(['Ada Auditor']);
+  });
+
+  it('an entry that names no unit reaches every assignment, one without a unit too', async () => {
+    unitsFixture = ['bu_hq', null];
+    await renderUnder(Promise.resolve({ ...switchedOff, removableAssignments: [{ businessUnitIds: null, positions: ['auditor'] }] }));
+    expect(removableFor()).toEqual(['Ada Auditor', 'Ben Broker']);
+  });
+
+  it('an empty list offers no Remove; a server that serves no list leaves Remove where Add is', async () => {
+    unitsFixture = ['bu_hq'];
+    const assigns = { ...outsideReport, assignablePositions: ['auditor'] };
+    await renderUnder(Promise.resolve({ ...assigns, removableAssignments: [] }));
+    expect(removableFor()).toEqual([]);
+    cleanup();
+    await renderUnder(Promise.resolve(assigns));
+    expect(removableFor()).toEqual(['Ada Auditor']);
   });
 });
 

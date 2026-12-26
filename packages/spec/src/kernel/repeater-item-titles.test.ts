@@ -48,8 +48,10 @@ import { objectForm } from '../data/object.metadata-form';
 import { fieldForm } from '../data/field.metadata-form';
 import { hookForm } from '../data/hook.metadata-form';
 import { positionForm } from '../identity/position.metadata-form';
+import { connectorForm } from '../integration/connector.metadata-form';
 import { bookForm } from '../system/book.metadata-form';
 import { docForm } from '../system/doc.metadata-form';
+import { emailTemplateForm } from '../system/email-template.metadata-form';
 import { jobForm } from '../system/job.metadata-form';
 import { actionForm } from '../ui/action.metadata-form';
 import { appForm } from '../ui/app.metadata-form';
@@ -70,9 +72,11 @@ const FORMS: ReadonlyArray<readonly [string, unknown]> = [
   ['agentForm', agentForm],
   ['appForm', appForm],
   ['bookForm', bookForm],
+  ['connectorForm', connectorForm],
   ['dashboardForm', dashboardForm],
   ['datasetForm', datasetForm],
   ['docForm', docForm],
+  ['emailTemplateForm', emailTemplateForm],
   ['fieldForm', fieldForm],
   ['flowForm', flowForm],
   ['hookForm', hookForm],
@@ -280,7 +284,7 @@ const OBJECT_ROW_CARRIERS = CARRIERS.filter((c) => !c.scalarItems);
 describe('the repeater survey itself (controls before verdicts)', () => {
   it('walks every form this package exports, and finds repeaters in exactly the forms that declare one', () => {
     // Lit control — the walk really ran.
-    expect(FORMS.length).toBe(18);
+    expect(FORMS.length).toBe(20);
     expect(CARRIERS.length).toBeGreaterThan(20);
 
     const carrying = new Set(CARRIERS.map((c) => c.type));

@@ -34,7 +34,7 @@ import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
 import { hasCellValue } from './emptiness';
 import { useDefaultRecordPage } from './defaultRecordPage';
-import { dropFieldPredicateHidden, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate } from './fieldPredicateVisibility';
 import { formulaReadsAsFieldType } from './formulaFieldType';
 
 export interface HeaderHighlightProps {
@@ -107,13 +107,11 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
 
   // A highlight whose field's own `visibleWhen` is false for this record is
   // not drawn, in either mode: the strip judges it as the form and the details
-  // body do (`../fieldPredicateVisibility`, fail-open), against the SAVED
-  // record, as the details body does, so a draft edit reveals a gated field
-  // after save, not while typing.
+  // body do (`../fieldPredicateVisibility`, fail-open): against the saved
+  // record, and while it is edited against the values being edited.
   const drawnFields = dropFieldPredicateHidden(fields, {
     objectFields: objectSchema?.fields,
-    record: lazyPredicateRecord(data, objectSchema?.fields),
-    scope: predicateScope,
+    gate: recordPredicateGate(data, objectSchema?.fields, predicateScope, draft),
     where: (n) => `field '${n}' of the highlights strip on object '${objectName ?? ''}'`,
   });
 
@@ -262,6 +260,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             // (objectui#12523). Both the renderer and the wide-basis rule below
             // read this one value, so a chip is sized for what it shows.
             const drawnType = resolveCellRendererType(enrichedField as any) || resolvedType || 'text';
+            // That renderer names what the value points at: a relational type, or
+            // a widget hint with a naming face (`recipient-picker`, `object-ref`).
+            const drawsAName = EXPANDABLE_FIELD_TYPES.has(drawnType) || drawnType === enrichedField.widget;
 
             // Use type-aware cell renderer — all renderers coerce values via
             // coerceToSafeValue() so even object/array data is safe (no error #310).
@@ -494,9 +495,11 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                           // stored value ('Technology', not 'technology').
                           // A placeholder email is never shown (ruling
                           // 7828495574): the cell draws it as empty, so the
-                          // hover carries nothing either.
+                          // hover carries nothing either. Nor is a stored id
+                          // beside the name the cell draws for it
+                          // (objectstack#45396).
                           title={
-                            (Array.isArray((enrichedField as any).options)
+                            drawsAName ? undefined : (Array.isArray((enrichedField as any).options)
                               ? (enrichedField as any).options.find(
                                   (o: any) => o?.value === value,
                                 )?.label

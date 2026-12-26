@@ -1008,7 +1008,7 @@ export function MetadataFieldsPage({
       {/* `pre` + `whitespace-pre-wrap` keeps the reader's newlines, so a
           refused save's issues show one field per line (objectui#11302). */}
       {state.error && (
-        <pre
+        <pre dir="auto"
           data-testid="metadata-fields-page-error"
           className="mb-2 whitespace-pre-wrap rounded bg-red-50 p-2 text-xs text-red-700"
         >

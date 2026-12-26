@@ -911,6 +911,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大ファイルサイズ",
         helpText: "許可する最大ファイルサイズ（バイト単位の正の整数）。書き込み時にサーバー側で保存済みのファイルサイズと照合します。サイズが記録されていないファイルは判定対象になりません。"
       },
+      requiredParts: {
+        label: "必須の住所項目",
+        helpText: "住所のうち入力が必要な項目: 番地、市区町村、都道府県、郵便番号、国。フィールド自体が必須でなければ、住所全体を空のままにできます。いずれかの項目を入力した場合、またはフィールドが必須の場合は、ここで選んだ項目をすべて入力する必要があります。未設定: いずれか 1 項目の入力で足ります。"
+      },
       accept: {
         label: "許可するファイル形式",
         helpText: "アップロードを許可する形式。MIME タイプ、type/* ワイルドカード、または .ext 拡張子で指定します（例：image/*、.pdf）。ファイルピッカーに渡され、書き込み時にサーバー側で保存済みのファイルと照合して再チェックされます。未設定の場合はすべての形式を許可します。"
@@ -3533,15 +3537,24 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "翻訳",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "この翻訳の名前と言語です。翻訳するテキストは保存した後に追加します。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "一覧に表示する名前です。例：営業アプリ（日本語）。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子です。例：sales_ja_jp。作成後は変更できません。"
       },
       locale: {
-        label: "ロケール"
+        label: "ロケール",
+        helpText: "翻訳先の言語のコードです。例：zh-CN、ja-JP。"
       }
     }
   },
@@ -3566,7 +3579,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "変数",
-        description: "宣言済み変数。App Studio ではヒントとして表示され、必須時は sendTemplate() で検証されます。"
+        description: "このテンプレートに必要な値です。必須の値が足りないと、メールは送信されません。"
       },
       delivery_overrides: {
         label: "配信オーバーライド",
@@ -3582,31 +3595,69 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "ドット区切りの snake_case（例: auth.password_reset, crm.welcome）"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "一覧に表示する名前です。"
       },
       locale: {
         label: "ロケール",
         helpText: "BCP-47 タグ（例: en-US, zh-CN）"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このメールの用途です。受信者には表示されません。"
       },
       subject: {
-        label: "件名"
+        label: "件名",
+        helpText: "1 行で入力します。値を入れる場所に {{user.name}} と書きます。書式を付けるときは {{amount | currency:EUR}} と書きます。"
       },
       bodyHtml: {
-        label: "HTML 本文"
+        label: "HTML 本文",
+        helpText: "値を入れる場所に {{user.name}} と書きます。書式を付けるときは {{amount | currency:EUR}} と書きます。"
       },
       bodyText: {
-        label: "テキスト本文"
+        label: "テキスト本文",
+        helpText: "HTML を表示しないメールソフト用です。空欄なら HTML 本文から作成します。"
       },
       variables: {
         label: "変数",
-        helpText: "例: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "{{user.name}} のように波かっこで書いた値ごとに 1 行追加します。"
+      },
+      "variables.name": {
+        label: "名前",
+        helpText: "波かっこの中と同じ書き方です。例：user.name。"
+      },
+      "variables.type": {
+        label: "種類",
+        helpText: "値の種類です。空欄ならテキストです。",
+        options: {
+          string: "テキスト",
+          number: "数値",
+          boolean: "はい／いいえ",
+          date: "日付",
+          url: "Web アドレス",
+          user: "ユーザー",
+          record: "レコード"
+        }
+      },
+      "variables.required": {
+        label: "必須",
+        helpText: "この値がないと、メールを送信しません。"
+      },
+      "variables.description": {
+        label: "説明",
+        helpText: "このテンプレートを編集する人へのメモです。"
       },
       fromOverride: {
         label: "送信者オーバーライド",
-        helpText: "例: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "このメールを別のアドレスから送信します。空欄なら通常の送信者を使います。"
+      },
+      "fromOverride.name": {
+        label: "差出人名",
+        helpText: "アドレスの横に表示する名前です。"
+      },
+      "fromOverride.address": {
+        label: "メールアドレス",
+        helpText: "このメールの送信元アドレスです。"
       },
       replyTo: {
         label: "返信先",
@@ -3614,7 +3665,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "有効",
-        helpText: "未チェックの場合、sendTemplate() は TEMPLATE_INACTIVE を返します。"
+        helpText: "オフにすると、このテンプレートでの送信は拒否されます。"
       }
     }
   },
@@ -3742,7 +3793,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "この順に並べるドキュメント",
-        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。"
+        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。空にすると、上の名前による指定に戻ります。"
       },
       "groups.order": {
         label: "順序",
@@ -3832,21 +3883,23 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "名前",
-        helpText: "snake_case 形式"
+        helpText: "snake_case の一意の識別子です。例：sales_manager。"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "利用者に表示する名前です。例：営業マネージャー。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このポジションの用途です。"
       },
       permissionSets: {
         label: "権限セット",
-        helpText: "この役職が配布する権限セット（名前で指定、snake_case）。"
+        helpText: "このポジションが配布する権限セット（名前で指定、snake_case）。"
       },
       delegatable: {
         label: "セルフ委任を許可",
-        helpText: "保有者が自分でこのポジションを委任できるようにします。期間を区切り、理由の記入が必要です。既定は false で、委任は管理者のみです。"
+        helpText: "保有者が自分でこのポジションを委任できるようにします。期間を区切り、理由の記入が必要です。オフのときは管理者だけが委任できます。"
       }
     }
   },
@@ -4355,6 +4408,237 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "refresh.onRecordChange": {
         label: "レコード変更時に同期",
         helpText: "レコードの作成・変更・削除に合わせてインデックスを同期します（既定ではオン）。オフ：外部のインデクサーがインデックスを管理し、プラットフォームは同期も構築もしません。"
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基本",
+        description: "コネクタの名前と、使用中かどうか。"
+      },
+      connection: {
+        label: "接続",
+        description: "コネクタが相手のシステムにつながり、サインインする方法。"
+      },
+      actions: {
+        label: "操作",
+        description: "フローがコネクタに頼める操作。"
+      },
+      limits: {
+        label: "制限時間と再試行",
+        description: "相手のシステムを待つ時間と、やり直す条件。"
+      },
+      notes: {
+        label: "メモ"
+      }
+    },
+    fields: {
+      label: {
+        label: "表示名",
+        helpText: "画面に表示する名前。例: 請求 API。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。フローはこの名前でコネクタを呼び出します。コネクタの作成後は変更できません。"
+      },
+      type: {
+        label: "システムの種類",
+        helpText: "コネクタの接続先。",
+        options: {
+          saas: "業務アプリ",
+          database: "データベース",
+          file_storage: "ファイルストレージ",
+          message_queue: "メッセージキュー",
+          api: "Web サービス（API）",
+          custom: "その他"
+        }
+      },
+      icon: {
+        label: "アイコン",
+        helpText: "名前の横に表示します。"
+      },
+      description: {
+        label: "説明",
+        helpText: "コネクタの用途。"
+      },
+      enabled: {
+        label: "有効",
+        helpText: "オフにすると、コネクタは残りますが使われません。"
+      },
+      provider: {
+        label: "プロバイダー",
+        helpText: "呼び出しを行うもの。rest、openapi、mcp、またはプラグインが追加したプロバイダー。空欄の場合、システムを記録するだけで、呼び出せません。"
+      },
+      providerConfig: {
+        label: "プロバイダーの設定",
+        helpText: "プロバイダーの設定を JSON で入力します。rest はベース URL: {\"baseUrl\": \"https://api.example.com\"}。openapi はさらに \"spec\" に API 定義の URL。mcp は \"transport\"。ここにパスワードやキーを入力しないでください。"
+      },
+      auth: {
+        label: "サインイン",
+        helpText: "コネクタがサインインする方法。相手のシステムがサインインを求めない場合は、none を選ぶか、すべて空欄にします。"
+      },
+      "auth.type": {
+        label: "方法",
+        helpText: "none: サインインなし。bearer: トークン。api-key: ヘッダーまたは URL に付けるキー。basic: ユーザー名とパスワード。oauth2: OAuth 2.0。app-credential: Feishu、DingTalk、WeCom のアプリ。signed: リクエストごとにキーで署名。"
+      },
+      "auth.grant": {
+        label: "OAuth の流れ",
+        helpText: "管理者が 1 回サインインするか、コネクタ自身がサインインするか。",
+        options: {
+          authorization_code: "管理者がサインイン",
+          client_credentials: "コネクタ自身がサインイン"
+        }
+      },
+      "auth.vendor": {
+        label: "プラットフォーム",
+        helpText: "アプリが属するプラットフォーム。",
+        options: {
+          feishu: "Feishu アプリ",
+          dingtalk: "DingTalk アプリ",
+          wecom: "WeCom アプリ"
+        }
+      },
+      "auth.scheme": {
+        label: "署名方式",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud。tencentcloud-tc3-hmac-sha256: Tencent Cloud。alipay-v3: Alipay。"
+      },
+      "auth.username": {
+        label: "ユーザー名",
+        helpText: "サインインに使うユーザー名。"
+      },
+      "auth.appId": {
+        label: "アプリ ID",
+        helpText: "Feishu は App ID、DingTalk は AppKey、WeCom は企業 ID。"
+      },
+      "auth.keyId": {
+        label: "キー ID",
+        helpText: "Alibaba Cloud は AccessKey ID、Tencent Cloud は SecretId、Alipay はアプリ ID。"
+      },
+      "auth.clientSource": {
+        label: "クライアントの提供元",
+        helpText: "環境ごとに管理者が OAuth クライアントを登録し、接続に入力する場合に選びます。選ぶと、ここではクライアント ID とシークレット名の入力が不要になります。",
+        options: {
+          installer: "接続する管理者"
+        }
+      },
+      "auth.clientId": {
+        label: "クライアント ID",
+        helpText: "相手のシステムに登録した OAuth クライアントの ID。"
+      },
+      "auth.credentialRef": {
+        label: "シークレット名",
+        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Alipay 公開鍵の名前",
+        helpText: "Alipay の公開鍵を保存したときの名前。Alipay の応答の検証に使います。"
+      },
+      "auth.headerName": {
+        label: "ヘッダー",
+        helpText: "キーを送る HTTP ヘッダー。空欄の場合は X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "URL パラメーター",
+        helpText: "相手のシステムがキーをヘッダーではなくクエリパラメーターで受け取る場合に入力します。"
+      },
+      "auth.authorizationUrl": {
+        label: "認可 URL",
+        helpText: "管理者がサインインするページ。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
+      },
+      "auth.tokenUrl": {
+        label: "トークン URL",
+        helpText: "トークンを発行する URL。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
+      },
+      "auth.scopes": {
+        label: "スコープ",
+        helpText: "求める権限を、相手のシステムの表記で入力します。"
+      },
+      "auth.resource": {
+        label: "リソース",
+        helpText: "トークンの対象となる API の URL。相手のシステムが resource または audience を求める場合だけ入力します。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "操作ごとに 1 件。プロバイダーがある場合、操作はプロバイダーが用意するため、ここには表示されません。"
+      },
+      "actions.label": {
+        label: "表示名",
+        helpText: "画面に表示する名前。"
+      },
+      "actions.key": {
+        label: "キー",
+        helpText: "操作の識別子。このコネクタの中で一意です。"
+      },
+      "actions.description": {
+        label: "説明",
+        helpText: "操作の内容。"
+      },
+      "actions.effect": {
+        label: "影響",
+        helpText: "操作が相手のシステムを変更するかどうか。空欄の場合は不明。",
+        options: {
+          read: "読み取りのみ",
+          write: "変更する"
+        }
+      },
+      "actions.inputSchema": {
+        label: "入力",
+        helpText: "操作が受け取るもの（JSON Schema）。"
+      },
+      "actions.outputSchema": {
+        label: "出力",
+        helpText: "操作が返すもの（JSON Schema）。"
+      },
+      requestTimeoutMs: {
+        label: "制限時間（ms）",
+        helpText: "応答を待つ時間（ミリ秒）。1000～300000。"
+      },
+      retryConfig: {
+        label: "再試行",
+        helpText: "失敗したリクエストをやり直す条件。"
+      },
+      "retryConfig.strategy": {
+        label: "方式",
+        helpText: "待ち時間が試行ごとにどう変わるか。一定: 毎回、最初の待ち時間と同じだけ待ちます。",
+        options: {
+          exponential_backoff: "倍率で長くする",
+          linear_backoff: "同じ幅ずつ長くする",
+          fixed_delay: "一定",
+          no_retry: "再試行しない"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "試行回数",
+        helpText: "最初の 1 回を含め、リクエストを送る合計回数。最大 10。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。倍率で長くする方式だけで使います。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "再試行するステータスコード",
+        helpText: "やり直す HTTP ステータスコード。空欄の場合は 408、429、500、502、503、504。再試行の欄がすべて空のときは、429 と 500 以上のすべて。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "ネットワークエラーで再試行",
+        helpText: "相手のシステムに接続できないときもやり直します。"
+      },
+      "retryConfig.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "待ち時間にランダムな時間を少し加え、多数のリクエストが一斉に再試行するのを防ぎます。"
+      },
+      metadata: {
+        label: "追加情報",
+        helpText: "自由に書けるメモ（JSON）。コネクタの動作は変わりません。"
       }
     }
   }

@@ -92,6 +92,8 @@ export interface TemplateFieldDef {
   readonly?: unknown;
   system?: unknown;
   required?: unknown;
+  /** The parts a filled-in address must carry. */
+  requiredParts?: unknown;
   defaultValue?: unknown;
   /** Read for the option marked `default: true` — see {@link templateInsertDefault}. */
   options?: unknown;
@@ -385,9 +387,14 @@ export type TemplateModeRead =
  */
 export function readTemplateMode(query: Record<string, unknown>): TemplateModeRead {
   const raw = query.template;
-  if (raw === undefined) return { kind: 'export' };
+  const exported: TemplateModeRead = query.mappingName === undefined ? { kind: 'export' } : {
+    kind: 'refused',
+    message: 'The "mappingName" query parameter names the mapping an import template is for, so it takes template=true beside it. '
+      + 'A data export has no mapping: remove it, or send template=true.',
+  };
+  if (raw === undefined) return exported;
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : undefined;
-  if (value === 'false') return { kind: 'export' };
+  if (value === 'false') return exported;
   if (value !== 'true') {
     return {
       kind: 'refused',
@@ -413,6 +420,9 @@ export function readTemplateMode(query: Record<string, unknown>): TemplateModeRe
       message: `template=true answers an xlsx workbook, and format ${JSON.stringify(format)} cannot carry `
         + 'its dropdowns or its instructions sheet. Omit format, or send format=xlsx.',
     };
+  }
+  if (query.mappingName !== undefined && query.fields !== undefined) {
+    return { kind: 'refused', message: 'The mapping named by "mappingName" decides the columns of its template. Remove the "fields" query parameter.' };
   }
   return { kind: 'template' };
 }
@@ -510,9 +520,20 @@ export interface TemplateText {
   /** Follows `unit` / `currencyCode` when a value column needs the code beside it. */
   codeNeededBy: (labels: readonly string[]) => string;
   address: (field: string) => string;
+  /** Follows `address` when the field requires parts: on every row, or on a row that fills any part. */
+  addressPartsNeeded: (targets: readonly string[], everyRow: boolean) => string;
   file: string;
   multiFile: string;
   unknownField: string;
+  /** What a named mapping's transform makes of a cell (`import-template-mapping.ts`), and how a file of documents is filled. */
+  mapping: {
+    mapped: (values: string) => string;
+    split: (targets: readonly string[], separator: string) => string;
+    join: (target: string, sources: readonly string[], separator: string) => string;
+    addressPart: string;
+    /** In place of `notes`, for a template of documents with their lines. */
+    documentNotes: (document: string, line: string) => readonly string[];
+  };
 }
 
 const C = TEMPLATE_READER_CLAIMS;
@@ -583,9 +604,22 @@ const EN: TemplateText = {
   address: (field) => 'One cell cannot hold an address, so leave this column blank. An address is imported in parts, one '
     + 'column for each part. Add the columns you need with these headings, and the import matches them: '
     + `${addressTargets(field, ' (for example ', ')', ', ')}.`,
+  addressPartsNeeded: (targets, everyRow) => ` Fill ${targets.join(', ')} on every row${everyRow ? '' : ' that fills any part of the address'}: `
+    + 'without it the row is refused.',
   file: 'A file id or URL.',
   multiFile: `One or more file ids or URLs, separated by ${SEPARATORS_EN}.`,
   unknownField: 'Not a field of this object.',
+  mapping: {
+    mapped: (values) => `One of: ${values}. Any other value is taken as it is written.`,
+    split: (targets, separator) => `Fills ${targets.join(', ')}: write them in this order, separated by ${separator === ' ' ? 'a space' : `"${separator}"`}.`,
+    join: (target, sources, separator) => `One part of ${target}: ${sources.join(', ')} are joined in this order with ${separator === ' ' ? 'a space' : `"${separator}"`}.`,
+    addressPart: 'One part of the address.',
+    documentNotes: (document, line) => [
+      `Each row is one line (${line}) of one document (${document}), starting at row 2. Fill the columns of the ${document}, the first group, on its first row; `
+        + 'on the rows below, leave them blank or repeat them. Rows 2 and 3 show one document with two lines: replace or delete them before you import, or they are imported.',
+      `Columns marked * are required: those of the ${document} on its first row, those of the ${line} on every row. A document with one wrong row is not imported at all; the others are.`,
+    ],
+  },
 };
 
 const ZH: TemplateText = {
@@ -639,9 +673,22 @@ const ZH: TemplateText = {
   codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,
   address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列。请添加需要的列,'
     + `列名写成下面的样子,导入时会自动对应:${addressTargets(field, '(例如 ', ')', '、')}。`,
+  addressPartsNeeded: (targets, everyRow) =>
+    `${everyRow ? '每一行' : '填写了地址任一部分的行'}都必须填写 ${targets.join('、')},否则该行会被拒绝。`,
   file: '文件 ID 或 URL。',
   multiFile: `一个或多个文件 ID 或 URL,用 ${SEPARATORS_ZH} 分隔。`,
   unknownField: '不是该对象的字段。',
+  mapping: {
+    mapped: (values) => `填其中一项:${values}。填写其他值时按原样读取。`,
+    split: (targets, separator) => `对应 ${targets.join('、')}:按此顺序填写,用${separator === ' ' ? '空格' : `「${separator}」`}分隔。`,
+    join: (target, sources, separator) => `${target} 的一部分:${sources.join('、')} 按此顺序用${separator === ' ' ? '空格' : `「${separator}」`}连接。`,
+    addressPart: '地址的一个组成部分。',
+    documentNotes: (document, line) => [
+      `从第 2 行开始,每一行是一张「${document}」的一条「${line}」。「${document}」的各列(第一组)在它的第一行填写,下面的行留空或重复填写都可以。`
+        + '第 2、3 行示例是同一张单据的两条明细:导入前请替换或删除,否则会被导入。',
+      `带 * 的列为必填:「${document}」的列在它的第一行填写,「${line}」的列每行都要填写。一张单据只要有一行出错,这张单据就整张不导入,其他单据照常导入。`,
+    ],
+  },
 };
 
 /** The template's language: Chinese for a `zh*` request locale, English otherwise. */
@@ -765,7 +812,8 @@ export function describeTemplateColumns(
       column.example = C.currency.accepted[0];
       column.howToFill = text.currencyCode + neededBy(def, code);
     } else if (type === 'address') {
-      column.howToFill = text.address(field);
+      const needed = Array.isArray(def.requiredParts) ? def.requiredParts.map((part) => `${field}.${part}`) : [];
+      column.howToFill = text.address(field) + (needed.length > 0 ? text.addressPartsNeeded(needed, required) : '');
     } else if (NUMERIC_VALUE_TYPES.has(type)) {
       const hasRange = typeof def.min === 'number' || typeof def.max === 'number';
       column.howToFill = text.number + (hasRange
@@ -870,7 +918,16 @@ export interface BuildTemplateOptions {
   locale?: string;
   /** `readable` adds the note that states the soft-fail. */
   projection?: TemplateProjectionSource;
+  /**
+   * [#44963] The columns are those of a document followed, from `firstLineColumn`
+   * (0-based) on, by those of its lines: the two are coloured apart, and the
+   * example is one document with two lines.
+   */
+  document?: { label: string; lineLabel: string; firstLineColumn: number };
 }
+
+/** The header colours of a document's columns and of its lines'. */
+const DOCUMENT_HEADER_COLORS = ['FFDDEBF7', 'FFE2EFDA'] as const;
 
 /**
  * Build the template workbook. The first sheet is the template — the import
@@ -892,8 +949,15 @@ export async function buildImportTemplateWorkbook(
   // Template: header + example row.
   const header = sheet.addRow(columns.map((c) => c.header));
   header.font = { bold: true };
-  const example = sheet.addRow(columns.map((c) => (c.example === undefined ? null : c.example)));
-  example.font = { italic: true, color: { argb: 'FF808080' } };
+  const { document } = opts;
+  const examples = [sheet.addRow(columns.map((c) => c.example ?? null))];
+  if (document) {
+    examples.push(sheet.addRow(columns.map((c, i) => (i < document.firstLineColumn ? null : c.example ?? null))));
+    columns.forEach((_, i) => {
+      header.getCell(i + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: DOCUMENT_HEADER_COLORS[i < document.firstLineColumn ? 0 : 1] } };
+    });
+  }
+  for (const row of examples) row.font = { italic: true, color: { argb: 'FF808080' } };
   columns.forEach((c, i) => {
     const col = sheet.getColumn(i + 1);
     col.width = Math.min(Math.max(c.header.length + 4, 12), 40);
@@ -901,7 +965,8 @@ export async function buildImportTemplateWorkbook(
   });
 
   // Instructions: notes, then one row per column.
-  const notes = opts.projection === 'readable' ? [...text.notes, text.readProjectionNote] : text.notes;
+  const howTo = document ? text.mapping.documentNotes(document.label, document.lineLabel) : text.notes;
+  const notes = opts.projection === 'readable' ? [...howTo, text.readProjectionNote] : howTo;
   notes.forEach((note, i) => { guide.getCell(i + 1, 1).value = note; });
   const headingRow = guide.getRow(INSTRUCTIONS_TABLE_HEADER_ROW);
   text.headings.forEach((h, i) => { headingRow.getCell(i + 1).value = h; });

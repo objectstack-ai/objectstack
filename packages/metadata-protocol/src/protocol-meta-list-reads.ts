@@ -31,6 +31,7 @@ import {
     resolveOverlayLockLayer,
 } from './item-lock.js';
 import { decorateMetadataItem } from './metadata-diagnostics.js';
+import { redactMetadataItem } from './metadata-redaction.js';
 import {
     isPairAdjustmentType,
     isUnreadablePairRowItem,
@@ -66,7 +67,7 @@ import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion
 import { viewIdentityPatch } from './protocol-view-normalization.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { listedPackageBoundItems } from './listed-package-bindings.js';
+import { listedPackageBoundItems, withoutUnshippedStandInBases } from './listed-package-bindings.js';
 import { listedChangedAt, storedEntryChangedAt, storedRowChangedAt, takeListedRowChangedAt, withListedRowChangedAt } from './listed-row-changed-at.js';
 import { packagelessRowWithheld, withServedObjectDecorations } from './protocol-meta-item-face.js';
 import {
@@ -95,8 +96,19 @@ async function effectiveFormList(
     return { ...(await scoped.readFlattenedMetaItems(request, audience)), items: resolved.items };
 }
 
+/**
+ * [#45509] How an in-process reader asks for the served list. `diagnostics:
+ * false`: the same items, merged, hidden, governed and redacted the same way,
+ * without the `_diagnostics` verdict on each, for a reader that judges only
+ * what the items declare. ⛔ Never set by a door that answers a caller with
+ * the list. A `form` or `view` list ignores it.
+ */
+export interface ServedListOptions {
+    readonly diagnostics?: boolean;
+}
+
 /** The body of `ObjectStackProtocolImplementation#getMetaItems`; the method's docblock there is its contract. */
-export async function getMetaItems(host: FormReadHost, request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
+export async function getMetaItems(host: FormReadHost, request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }, options?: ServedListOptions) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}. This one
     // is load-bearing twice over: the SchemaRegistry indexes code-authored
     // items under the SINGULAR type, and the overlay-hydration branch below
@@ -112,7 +124,11 @@ export async function getMetaItems(host: FormReadHost, request: { type: string; 
     // generic read where the list names no package (`readEffectiveFormList`).
     if (canonical.type === 'form') return effectiveFormList(host, canonical, 'served');
     // Inside a form request's reading (`readInFormRequest`), through its scope.
-    const answer = await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
+    // [#45509] …except a list read without its verdicts, which the scope (it
+    // keeps each list once per request) must not hand to a reader of them.
+    const answer = options?.diagnostics === false && canonical.type !== 'view'
+        ? await host.readFlattenedMetaItems(canonical, 'served', 'effective', undefined, options)
+        : await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
     // [ADR-0159 D7] A `view` read serves lists only.
     return canonical.type === 'view' ? servedViewList(answer) : answer;
 }
@@ -201,17 +217,25 @@ export async function getMetaItemsPerPackage(host: FormReadHost & Pick<ProtocolH
     return { ...answer, items: canonical.packageId === undefined ? [...items, ...(await declinedFormWithdrawals(scoped))] : items };
 }
 
+/** {@link decorateMetadataItem} without the verdict: the type's redaction, on a copy. */
+function redactedCopy<T>(type: string, item: T): T {
+    return item && typeof item === 'object' ? { ...redactMetadataItem(type, item) } : item;
+}
+
 /**
  * [#31399] One listed item, decorated for the served face. An item the merge
  * served its row's `name` (a body that states none, a `seed`) is judged as the
  * row stores it, without that `name` its schema does not declare, which is the
  * verdict the by-name read gives the same row; it is served with the name.
  * Every other item is decorated as before ({@link decorateMetadataItem}).
+ * [#45509] With `diagnosed` false the verdict is not computed; the redaction
+ * always runs.
  */
-function decorateListedItem(type: string, item: unknown): unknown {
+function decorateListedItem(type: string, item: unknown, diagnosed: boolean): unknown {
+    const decorate = diagnosed ? decorateMetadataItem : redactedCopy;
     const stored = withoutServedRowName(item);
-    if (stored === undefined) return decorateMetadataItem(type, item);
-    const { _diagnostics, ...served } = decorateMetadataItem(type, stored);
+    if (stored === undefined) return decorate(type, item);
+    const { _diagnostics, ...served } = decorate(type, stored);
     return { ...served, name: (item as { name: string }).name, ...(_diagnostics !== undefined ? { _diagnostics } : {}) };
 }
 
@@ -282,7 +306,8 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         audience: 'served' | 'execution',
         layer: 'effective' | 'per-package' = 'effective',
         /** [ADR-0159 D5] One request's stored-row reader (`formRequestScope`); omitted, the host's. */
-        rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,) {
+        rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
+        options?: ServedListOptions,) {
     const { packageId } = request;
     const readRows = rows ?? ((r: { type: string; packageId?: string }) => host.readActiveOverlayRows(r));
     const servedOverride = layer === 'effective';
@@ -893,6 +918,11 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             if (packageId && runtimeItems && runtimeItems.length > 0) {
                 runtimeItems = runtimeItems.filter((item: any) => item?._packageId === packageId);
             }
+            // [#44485] …and no item a package-less stored item would stand in
+            // for under a package that no longer ships the name.
+            if (Array.isArray(runtimeItems) && runtimeItems.length > 0) {
+                runtimeItems = withoutUnshippedStandInBases(request.type, runtimeItems, items as unknown[], () => host.shippingPackagesOf(request.type));
+            }
             if (runtimeItems && runtimeItems.length > 0) {
                 // Merge, avoiding duplicates. ADR-0048 (#1828) — resolution
                 // is per `(slot, package)` and never by bare `name`, so a
@@ -1347,7 +1377,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // (a package's export) or the execution face.
         items: audience === 'served'
             ? governed.map((it) => {
-                const listed = decorateListedItem(request.type, it);
+                const listed = decorateListedItem(request.type, it, options?.diagnostics !== false);
                 return request.type === 'object' && layer === 'effective'
                     ? withServedObjectDecorations(host.engine?.registry, listed)
                     : listed;

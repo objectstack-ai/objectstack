@@ -1090,6 +1090,10 @@ export const DYNAMIC_KEY_FAMILIES = [
     vocabulary: { module: 'packages/components/src/custom/filter-builder.tsx', name: 'defaultOperators', kind: 'arrayField', field: 'value' },
   },
   {
+    head: 'form.saveOutcome.',
+    vocabulary: { module: 'packages/react/src/utils/saveOutcome.ts', name: 'EN', kind: 'objectKeys' },
+  },
+  {
     head: 'gantt.link.rejected.',
     vocabulary: { module: 'packages/plugin-gantt/src/GanttView.tsx', name: 'GanttLinkRejection', kind: 'union' },
   },
@@ -1459,6 +1463,17 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#44832: `setupAccess.*`, read by Setup's access pages through
   // the reader and the frame in `positions/setupAccessWords.tsx`.
   'packages/i18n/src/namespaces/setup-access/': Object.freeze(['packages/app-shell/src/views/setup/']),
+  // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
+  // all it was given, read under `ChartNote` (`chartNotes.tsx`).
+  'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
+  // objectstack#44828: `chatWords.*`, `appPages.*` and `embeddableForm.*`, each
+  // read by one package behind its own frame (`chatWords.tsx`,
+  // `appPageWords.tsx`, `embeddableFormWords.ts`).
+  'packages/i18n/src/namespaces/block-words/': Object.freeze([
+    'packages/plugin-chatbot/src/',
+    'packages/plugin-designer/src/',
+    'packages/plugin-form/src/',
+  ]),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

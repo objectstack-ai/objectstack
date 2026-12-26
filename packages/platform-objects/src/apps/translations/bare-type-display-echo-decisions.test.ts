@@ -49,10 +49,10 @@
 //         "registry entries with a description" would sweep it in — the BARE
 //         predicate is what leaves it out, and it is authored, so a walk that
 //         wrongly included it would not even go red. Asserted by name.
-//     (2) INWARD: some bare types — `datasource`, `external_catalog`,
-//         `translation` — are IN the population and come back NON-ECHOING. A
-//         hand-list of six cannot produce a negative result; this derivation
-//         does, on its own members, in the same
+//     (2) INWARD: some bare types — `datasource`, `external_catalog` —
+//         are IN the population and come back NON-ECHOING. A hand-list of six
+//         cannot produce a negative result; this derivation does, on its own
+//         members, in the same
 //         run. That is the control the refusal said this family could not have.
 //
 //   ⭐ AND THE SUBSTITUTE IS STRICTLY STRONGER THAN A PANEL WALK IN ONE
@@ -196,6 +196,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
+import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
 
 import { enMetadataForms } from './en.metadata-forms.generated.js';
 import { zhCNMetadataForms } from './zh-CN.metadata-forms.generated.js';
@@ -459,7 +460,7 @@ const BARE_LEAVES: readonly BareLeaf[] = BARE_TYPES.flatMap((type) => {
 });
 
 /** Bare types whose display pair was already authored — the INWARD dark control. */
-const AUTHORED_BARE_TYPES = ['datasource', 'external_catalog', 'translation'] as const;
+const AUTHORED_BARE_TYPES = ['datasource', 'external_catalog'] as const;
 
 const S = (type: string): any => getMetadataTypeSchema(type);
 
@@ -802,8 +803,12 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     // No count pin: a type count moves with ordinary development, so it is
     // deleted rather than synced (AGENTS.md, "Volatile counts are deleted, not
     // synced"). The set equality below is the anchor.
+    // The catalog also holds a type that declares a form and no registry entry
+    // (`connector`): its form's words, and no display pair.
     expect(REGISTRY_TYPES.length).toBeGreaterThan(0);
-    expect([...REGISTRY_TYPES].sort()).toEqual(Object.keys(enMetadataForms as Record<string, any>).sort());
+    const formOnly = Object.keys(METADATA_FORM_REGISTRY).filter((type) => registryEntry(type) === undefined);
+    expect([...REGISTRY_TYPES, ...formOnly].sort()).toEqual(Object.keys(enMetadataForms as Record<string, any>).sort());
+    for (const type of formOnly) expect(Object.keys((enMetadataForms as Record<string, any>)[type])).toEqual(['sections', 'fields']);
   });
 
   it('the BARE predicate splits that population, and is read off the SHAPE not a name list', () => {

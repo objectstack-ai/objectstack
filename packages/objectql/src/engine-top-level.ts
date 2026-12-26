@@ -34,6 +34,7 @@ import { judgePermissionSetOwnerBinding } from '@objectstack/spec/security';
 import type { TenantLayer0Verdict } from '@objectstack/spec/security';
 import { applyProtection, pluralToSingular } from '@objectstack/spec/shared';
 import type { SchemaRegistry } from './registry.js';
+import type { RecordHold } from './held-read.js';
 import { SEARCHABLE_ENUM_TYPES, SEARCHABLE_TEXTUAL_TYPES } from './search-filter.js';
 import { ExpressionEngine, analyzeRelationshipTraversals, formulaReadOrder, isUnparseableDate } from '@objectstack/formula';
 import type { EvalError, EvalOptionLabels, EvalPermissions } from '@objectstack/formula';
@@ -2941,11 +2942,12 @@ function roundFormulaValue(value: unknown, scale: number | undefined): unknown {
 
 /**
  * [#22019] Where {@link applyFormulaPlan} reports a formula it could not
- * evaluate: the field it was computing and the evaluator's own error. The
- * engine binds one per call to the object being read, so the report names the
- * (object, field) pair — see {@link ObjectQL.formulaFaultSink}.
+ * evaluate: the field it was computing, the evaluator's own error, and the
+ * record it was computed over. The engine binds one per call to the object
+ * being read, so the report names the (object, field) pair — see
+ * {@link ObjectQL.formulaFaultSink}.
  */
-type FormulaFaultSink = (field: string, error: EvalError) => void;
+type FormulaFaultSink = (field: string, error: EvalError, record: Readonly<Record<string, unknown>>) => void;
 
 /**
  * [#24197] What a formula read hands {@link applyFormulaPlan} for the hops its
@@ -3122,14 +3124,14 @@ function applyFormulaPlan(
       // it reads null and says why, in the lint's own words.
       if (fp.hopConflict) {
         rec[fp.name] = null;
-        onFault?.(fp.name, { kind: 'runtime', message: fp.hopConflict });
+        onFault?.(fp.name, { kind: 'runtime', message: fp.hopConflict }, rec);
         continue;
       }
       // [#33100] A formula on a cycle of formulas has no order to be computed
       // in: it reads null and names the cycle, and nothing is evaluated.
       if (fp.cycle) {
         rec[fp.name] = null;
-        onFault?.(fp.name, { kind: 'runtime', message: fp.cycle });
+        onFault?.(fp.name, { kind: 'runtime', message: fp.cycle }, rec);
         continue;
       }
       let scope: Record<string, unknown> = rec;
@@ -3138,7 +3140,7 @@ function applyFormulaPlan(
         const hop = formulaHopScope(rec, fp.hops, related);
         if (!hop.ok) {
           rec[fp.name] = null;
-          onFault?.(fp.name, { kind: 'runtime', message: hop.reason });
+          onFault?.(fp.name, { kind: 'runtime', message: hop.reason }, rec);
           continue;
         }
         scope = hop.record;
@@ -3170,7 +3172,7 @@ function applyFormulaPlan(
         message: `${empty.map((f) => `\`${f}\``).join(', ')} holds no single reference on this record (it is `
           + 'empty, or holds several), so the formula has no related record to read through it; to give the '
           + `formula a value while it is empty, write the optional read \`record.${empty[0]}.?<related field>.orValue('…')\`.\n${r.error.message}`,
-      });
+      }, rec);
     }
   }
 }
@@ -4269,6 +4271,13 @@ export interface OperationContext {
    */
   driverTenantScopeCheck?: DriverTenantScopeCheck;
   /**
+   * The records a `find` / `findOne` is about to hold against other writers
+   * (`held-read.ts`): set by the engine, on that read only. An enforcement
+   * layer refuses the read, before it runs, for a caller who may read one of
+   * them and not edit it.
+   */
+  recordHold?: RecordHold;
+  /**
    * [commit a016f08b8] The INSERT post-image seam — where an enforcement layer gets to
    * judge the row that will actually be stored.
    *
@@ -4447,6 +4456,8 @@ export interface PostHookWriteImageCheck {
  */
 export interface EngineReadOptions {
   context?: ExecutionContext;
+  /** `find` / `findOne` only: hold the records answered until the transaction ends (`ReadLockOptions`, `held-read.ts`). */
+  lockRows?: boolean;
 }
 
 /**

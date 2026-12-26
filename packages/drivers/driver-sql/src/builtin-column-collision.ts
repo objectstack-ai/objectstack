@@ -127,6 +127,7 @@ export const FIELD_KEY_STORAGE_CLASS: Readonly<Record<string, FieldKeyClass>> = 
   readonlyWhen: 'presentation',
   uiReadonlyWhen: 'presentation', // the hand lock's CEL predicate (#36806) — read by the console, never by `createColumn`
   requiredWhen: 'presentation',
+  requiredParts: 'presentation', // the parts an address value must carry — judged on the write, never by `createColumn`
   // `conditionalRequired` (the pre-17 spelling of `requiredWhen`) was a row
   // here while the spec carried its tombstone; the tombstone aged out of
   // `FieldSchema` at spec 18.2 (objectstack#25767, ADR-0087 one major on), and

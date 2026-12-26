@@ -74,7 +74,9 @@ export interface WriteObservabilityOptions {
    * was "violated" (`ValidationAdvisoryEventSchema`). Advisory rules never
    * block, so the write proceeds; this listener is how a caller that answers a
    * person learns what the rule said. `metadata-protocol`'s `createData`,
-   * `updateData` and `cloneData` pass one and answer the hits as `warnings`.
+   * `updateData` and `cloneData` pass one and answer the hits as `warnings`;
+   * the cross-object `POST {basePath}/batch` answers those of each of its
+   * operations under the same name.
    *
    * The engine calls it for every evaluation of the object's rules on the write
    * the options were passed to: per row on `insert`, and on `update` both by id
@@ -132,7 +134,8 @@ export interface WriteObservabilityOptions {
    * validation finding and never rides `onValidationAdvisory`.
    * `metadata-protocol`'s `createData` and `updateData` pass one and answer the
    * message as `notice`, on the requester's own answer to that request and
-   * nowhere else.
+   * nowhere else. The cross-object `POST {basePath}/batch` answers each of its
+   * operations' as `notices`.
    *
    * The ENGINE never calls it. A hook reaches it the way every member of this
    * bag reaches a hook — on `ctx.input.options`, the caller's own bag, which a
@@ -144,9 +147,9 @@ export interface WriteObservabilityOptions {
    *   const opts = ctx.input.options as WriteObservabilityOptions | undefined;
    *   opts?.onNotice?.('Sent to your manager for approval');
    *
-   * Absent is normal: a write no person is waiting on (a seed, a flow node, a
-   * batch, an import) passes no listener, so a hook always calls it
-   * optionally. The sandboxed `body` face (including a `handler` the build
+   * Absent is normal: a write no person is waiting on (a seed, a flow node, an
+   * import), and a per-object bulk write, passes no listener, so a hook always
+   * calls it optionally. The sandboxed `body` face (including a `handler` the build
    * lowers into a body) does not see it on `ctx.input.options`, which is the
    * frozen `{ multi, where }` projection, never the caller's bag: every face
    * reaches it as `ctx.notice(message)` instead (`HookContext.notice`, #28251),
@@ -473,6 +476,49 @@ export interface UpdateIncrementOptions {
 }
 
 /**
+ * A read that holds its records, on `find`'s and `findOne`'s trailing options.
+ *
+ * `lockRows: true` holds every record the read answers until the open
+ * transaction ends: another transaction that writes one of them waits, and the
+ * read itself waits for a transaction that already has, then answers what it
+ * committed. Nothing is written: no update hook runs, no history entry is
+ * kept and no audit column moves. Readers are not stopped.
+ *
+ * - **A transaction is needed.** Without one the read is refused,
+ *   `428 PRECONDITION_REQUIRED`: there is nothing to hold the records to.
+ * - **An object that cannot be held** is refused, `501 NOT_IMPLEMENTED`, never
+ *   answered unlocked: its driver has no row locks (`supports.lockRows`), or it
+ *   is on a datasource no engine transaction covers (any but the default one).
+ *   SQLite declares the bit: it has one writer at a time, so the same code runs
+ *   there.
+ * - **Order.** Several records are held in id order, whatever order the query
+ *   asks for, so two transactions that hold the same records queue instead of
+ *   deadlocking. The answer keeps the query's order.
+ * - **Which records.** Those the query selects when the call starts. One that
+ *   stopped matching while the read waited is left out of the answer; one that
+ *   came to match is not added. Above 500 records the read is refused,
+ *   `400 VALIDATION_ERROR`, with none held. A query that does not name its
+ *   records by `id` is read twice, first for the ids, so the object's
+ *   `beforeFind` and `afterFind` hooks run twice.
+ * - **Who.** A caller may hold a record they may edit. A record they can read
+ *   and not edit is refused, `403 PERMISSION_DENIED`, with none held; one they cannot
+ *   read is not answered, as on any read. A platform system context is not
+ *   asked; app automation that runs as system may hold what it may write. The
+ *   question is asked once per record, before any is held, and of every `id` the
+ *   condition names, also one its other terms leave out.
+ *
+ * Records reached through `expand` or a formula are read, not held.
+ *
+ * In-process only, like {@link UpdateIncrementOptions.increment}: not settable
+ * from a wire query. A hook or action body asks for it in the query it hands
+ * `ctx.api.object(name).find()`.
+ */
+export interface ReadLockOptions {
+  /** Hold the records this read answers until the transaction ends. */
+  lockRows?: boolean;
+}
+
+/**
  * One entry of {@link IDataEngine.updateEach}: the row, the condition it is
  * changed on, and its new values.
  */
@@ -656,7 +702,7 @@ export interface IDataEngine {
    * compiles and sorts ascending — the schema's declared default, and the same
    * value every driver already coalesced a missing `order` to.
    */
-  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<any[]>;
+  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<any[]>;
   /**
    * Read the ONE record the query selects, or `null`.
    *
@@ -673,7 +719,7 @@ export interface IDataEngine {
    *
    * [commit 74155c735] `query` is the author state (`z.input`), same as `find` above.
    */
-  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
+  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<Record<string, any> | null>;
   /**
    * Insert many records of one object in one call, with one outcome per record
    * in input order: a record the engine refuses costs the others nothing.

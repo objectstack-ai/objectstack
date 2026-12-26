@@ -1322,7 +1322,7 @@ export async function bootSchemaStack(
      * install ledger once it is up. Read-only: no ledger file is written or
      * moved. The boot names what it could not register in
      * `composition.installedPackages.reading`, and the caller has to say so
-     * (`printInstalledPackages`, `./installed-packages-reading.ts`). Set by a
+     * (most through `printInstalledPackages`, `./installed-packages-reading.ts`). Set by a
      * command whose answer is read from what those packages declare: `os audit
      * verify` (their sealed objects), `os migrate record-depth` (their
      * permission sets) and, since #44990, by `plan`, `apply`,
@@ -1527,6 +1527,7 @@ export async function bootSchemaStack(
               installedPackages: true,
               // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`): it covers a
               // deployment of installs alone, which a boot that plans tables does not.
+              // So `os audit verify` does not connect a datasource that only an installed app declares.
               connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
             }
           : {}),
@@ -2145,4 +2146,24 @@ export async function summarizePendingSchemaWork(pending: PendingSchemaWork[]): 
   const { refused } = await splitRefusedSchemaWork(pending);
   if (refused.length > 0) parts.push(`${refused.length} table(s) REFUSED`);
   return parts.join(', ');
+}
+
+/**
+ * [#44990] What a run that boots to write composes, read on a boot that writes
+ * nothing. Which installed packages load is known only once a boot has read
+ * them, and the writing boot has created missing tables and columns by then
+ * (`sys_packages` and the seed of a host among them, which no deferral holds).
+ * So a refusal over the answer is given here, before the writing boot starts.
+ *
+ * It reads no table, so where the transport cannot hold DDL back it skips the
+ * schema sync instead of refusing.
+ */
+export async function compositionBeforeWriting(
+  opts: NonNullable<Parameters<typeof bootSchemaStack>[0]>,
+): Promise<SchemaStack['composition']> {
+  const stack = await bootSchemaStack({
+    ...opts, deferSchemaDdl: true, readOnlyProbe: true, deferredDdlUnsupported: 'skip-schema-sync',
+  });
+  await stack.shutdown();
+  return stack.composition;
 }

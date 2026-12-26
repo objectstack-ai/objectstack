@@ -911,6 +911,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Max Size",
         helpText: "Maximum permitted file size in BYTES (positive integer). Enforced server-side on write against the stored file size — a file with no recorded size cannot fail it."
       },
+      requiredParts: {
+        label: "Required Parts",
+        helpText: "Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough."
+      },
       accept: {
         label: "Accept",
         helpText: "Permitted upload types, as MIME types, type/* wildcards or .ext suffixes (e.g. image/*, .pdf). Offered to the file picker and re-checked server-side on write against the stored file. Unset: any type."
@@ -3533,15 +3537,24 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Translation",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What this translation is called, and its language. The texts to translate are added after it is saved."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name shown in lists, such as Sales app, Japanese."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, such as sales_ja_jp. It cannot be changed after the translation is created."
       },
       locale: {
-        label: "Locale"
+        label: "Locale",
+        helpText: "Code of the language it translates into, such as zh-CN or ja-JP."
       }
     }
   },
@@ -3566,7 +3579,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Declared variables. Rendered as hints in App Studio and validated by sendTemplate() when required."
+        description: "The values this template needs. Sending is refused while a required one is missing."
       },
       delivery_overrides: {
         label: "Delivery overrides",
@@ -3582,31 +3595,69 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Dotted snake_case (e.g. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name shown in lists."
       },
       locale: {
         label: "Locale",
         helpText: "BCP-47 tag — e.g. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the mail is for. Recipients do not see it."
       },
       subject: {
-        label: "Subject"
+        label: "Subject",
+        helpText: "One line. Write {{user.name}} where a value goes, or {{amount | currency:EUR}} to format it."
       },
       bodyHtml: {
-        label: "Body Html"
+        label: "Body Html",
+        helpText: "Write {{user.name}} where a value goes, or {{amount | currency:EUR}} to format it."
       },
       bodyText: {
-        label: "Body Text"
+        label: "Body Text",
+        helpText: "For mail programs that do not show HTML. Blank: made from the HTML body."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "One row for each value written between braces, such as {{user.name}}."
+      },
+      "variables.name": {
+        label: "Name",
+        helpText: "As written between the braces, such as user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Kind of value. Blank: text.",
+        options: {
+          string: "Text",
+          number: "Number",
+          boolean: "Yes or no",
+          date: "Date",
+          url: "Web address",
+          user: "User",
+          record: "Record"
+        }
+      },
+      "variables.required": {
+        label: "Required",
+        helpText: "Refuse to send while this value is missing."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Note for whoever edits this template."
       },
       fromOverride: {
         label: "From Override",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Sends this mail from another address. Blank: the usual sender."
+      },
+      "fromOverride.name": {
+        label: "Sender name",
+        helpText: "Name shown beside the address."
+      },
+      "fromOverride.address": {
+        label: "Email address",
+        helpText: "Address the mail is sent from."
       },
       replyTo: {
         label: "Reply To",
@@ -3614,7 +3665,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Active",
-        helpText: "When unchecked, sendTemplate() returns TEMPLATE_INACTIVE."
+        helpText: "When off, sending this template is refused."
       }
     }
   },
@@ -3742,7 +3793,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages in this order",
-        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used."
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used. Emptied, it gives way to them again."
       },
       "groups.order": {
         label: "Order",
@@ -3832,13 +3883,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Name",
-        helpText: "snake_case"
+        helpText: "Unique identifier in snake_case, such as sales_manager."
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name people see, such as Sales manager."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the position is for."
       },
       permissionSets: {
         label: "Permission Sets",
@@ -3846,7 +3899,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Delegatable",
-        helpText: "Holders may delegate this position themselves, time-boxed and with a reason. Default false — delegation is admin-only."
+        helpText: "Holders may delegate this position themselves, for a limited time and with a reason. When off, only administrators can."
       }
     }
   },
@@ -4355,6 +4408,237 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the connector is called, and whether it is in use."
+      },
+      connection: {
+        label: "Connection",
+        description: "How the connector reaches the other system and signs in to it."
+      },
+      actions: {
+        label: "Actions",
+        description: "What a flow can ask the connector to do."
+      },
+      limits: {
+        label: "Time limit and retries",
+        description: "How long to wait for the other system, and when to try again."
+      },
+      notes: {
+        label: "Notes"
+      }
+    },
+    fields: {
+      label: {
+        label: "Label",
+        helpText: "The name people see, for example Billing API."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. Flows call the connector by it, and it cannot be changed after the connector is created."
+      },
+      type: {
+        label: "Kind of system",
+        helpText: "What the connector connects to.",
+        options: {
+          saas: "Business application",
+          database: "Database",
+          file_storage: "File storage",
+          message_queue: "Message queue",
+          api: "Web service (API)",
+          custom: "Other"
+        }
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the name."
+      },
+      description: {
+        label: "Description",
+        helpText: "What the connector is for."
+      },
+      enabled: {
+        label: "Enabled",
+        helpText: "Turn off to keep the connector without using it."
+      },
+      provider: {
+        label: "Provider",
+        helpText: "What makes the calls: rest, openapi or mcp, or a provider a plugin adds. Blank: the entry only describes a system and cannot be called."
+      },
+      providerConfig: {
+        label: "Provider settings",
+        helpText: "Settings for the provider, as JSON. For rest, the base address: {\"baseUrl\": \"https://api.example.com\"}. For openapi, add \"spec\" with the address of the API description. For mcp, \"transport\". Never put a password or key here."
+      },
+      auth: {
+        label: "Sign-in",
+        helpText: "How the connector signs in. When the system asks for no sign-in, choose none or leave all of it blank."
+      },
+      "auth.type": {
+        label: "Method",
+        helpText: "none: no sign-in. bearer: a token. api-key: a key in a header or in the address. basic: a user name and password. oauth2: OAuth 2.0. app-credential: a Feishu, DingTalk or WeCom app. signed: each request is signed with a key."
+      },
+      "auth.grant": {
+        label: "OAuth flow",
+        helpText: "Whether an administrator signs in once, or the connector signs in as itself.",
+        options: {
+          authorization_code: "An administrator signs in",
+          client_credentials: "The connector signs in as itself"
+        }
+      },
+      "auth.vendor": {
+        label: "Vendor",
+        helpText: "The platform the app belongs to.",
+        options: {
+          feishu: "Feishu app",
+          dingtalk: "DingTalk app",
+          wecom: "WeCom app"
+        }
+      },
+      "auth.scheme": {
+        label: "Signing scheme",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay."
+      },
+      "auth.username": {
+        label: "User name",
+        helpText: "The user name to sign in with."
+      },
+      "auth.appId": {
+        label: "App ID",
+        helpText: "Feishu: the App ID. DingTalk: the AppKey. WeCom: the corp ID."
+      },
+      "auth.keyId": {
+        label: "Key ID",
+        helpText: "Alibaba Cloud: the AccessKey ID. Tencent Cloud: the SecretId. Alipay: the app ID."
+      },
+      "auth.clientSource": {
+        label: "Client comes from",
+        helpText: "Set this when the administrator of each deployment registers their own OAuth client and enters it on the connection. Client ID and Secret name are then not asked for here.",
+        options: {
+          installer: "The administrator who connects it"
+        }
+      },
+      "auth.clientId": {
+        label: "Client ID",
+        helpText: "ID of the OAuth client registered with the other system."
+      },
+      "auth.credentialRef": {
+        label: "Secret name",
+        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Alipay public key name",
+        helpText: "The name the Alipay public key is stored under. It is used to check Alipay's answers."
+      },
+      "auth.headerName": {
+        label: "Header",
+        helpText: "HTTP header that carries the key. Blank: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Address parameter",
+        helpText: "Fill this in when the system takes the key as a query parameter instead of a header."
+      },
+      "auth.authorizationUrl": {
+        label: "Authorization address",
+        helpText: "Page where the administrator signs in. Leave it blank only for mcp over HTTP, which finds it."
+      },
+      "auth.tokenUrl": {
+        label: "Token address",
+        helpText: "Address that issues tokens. Leave it blank only for mcp over HTTP, which finds it."
+      },
+      "auth.scopes": {
+        label: "Scopes",
+        helpText: "The permissions to ask for, as the other system names them."
+      },
+      "auth.resource": {
+        label: "Resource",
+        helpText: "Address of the API the token is for. Fill it in only when the other system asks for a resource or audience."
+      },
+      actions: {
+        label: "Actions",
+        helpText: "One entry per action. With a provider, the actions come from the provider and are not listed here."
+      },
+      "actions.label": {
+        label: "Label",
+        helpText: "The name people see."
+      },
+      "actions.key": {
+        label: "Key",
+        helpText: "Identifier of the action, unique in this connector."
+      },
+      "actions.description": {
+        label: "Description",
+        helpText: "What the action does."
+      },
+      "actions.effect": {
+        label: "Effect",
+        helpText: "Whether the action changes anything in the other system. Blank: not known.",
+        options: {
+          read: "Only reads",
+          write: "Makes changes"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Input",
+        helpText: "What the action takes, as a JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Output",
+        helpText: "What the action returns, as a JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Time limit (ms)",
+        helpText: "How long to wait for an answer, in milliseconds, from 1000 to 300000."
+      },
+      retryConfig: {
+        label: "Retries",
+        helpText: "When to try a failed request again."
+      },
+      "retryConfig.strategy": {
+        label: "Strategy",
+        helpText: "How the wait changes from one attempt to the next. Fixed: every wait is the first wait.",
+        options: {
+          exponential_backoff: "Longer each time, multiplied",
+          linear_backoff: "Longer each time, by the same step",
+          fixed_delay: "Fixed",
+          no_retry: "Do not retry"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Attempts",
+        helpText: "How many times to send the request in all, counting the first, up to 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two attempts is longer than this, in milliseconds."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. Used by the multiplied strategy only."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Status codes to retry",
+        helpText: "HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504, or 429 and everything from 500 up when nothing under Retries is set."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Retry network errors",
+        helpText: "Also try again when the other system cannot be reached."
+      },
+      "retryConfig.jitter": {
+        label: "Vary the wait",
+        helpText: "Add a little random time to each wait, so that many requests do not retry at the same moment."
+      },
+      metadata: {
+        label: "Extra information",
+        helpText: "Notes of your own, as JSON. They do not change how the connector works."
       }
     }
   }

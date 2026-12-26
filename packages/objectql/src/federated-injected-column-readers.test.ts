@@ -271,6 +271,11 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'a federated master declines the line probe, so no subquery is compiled against it; it reads no row',
   },
+  // [#45182] The references of a multi-row insert, read in batches.
+  'reference-check-batch.ts#readBatches :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated target is not read in a batch, so each reference to it is asked by the single check; it reads no row',
+  },
   // [latest per group] A federated object refuses the one-row-per-group read
   // before anything is read, so no window is compiled against its remote table.
   'latest-per.ts#latestPerRegistryRefusal :: isFederatedObject()': {
@@ -347,6 +352,10 @@ const READERS: Record<string, Row> = {
   'engine-summaries-and-expansion.ts#expandRelatedRecords :: referenceTargetOf()': {
     disposition: 'target-by-id',
     why: 'the ids read off the rows in hand load the TARGET rows; a federated row carries none',
+  },
+  'engine-summaries-and-expansion.ts#referencesLeadBack :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the references of the parent objects of a recompute lead back to one of them, by declared fields; it reads no row',
   },
   'credential-evaluation-guard.ts#judge :: referenceTargetOf()': {
     disposition: 'caller-predicate',
@@ -578,6 +587,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
   },
+  'held-read.ts#holdRecords :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'refuses to hold records of a remote table, which no transaction covers; it reads and names no injected column',
+  },
   'predicate-write-rows.ts#reachOf :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'leaves the condition of a write alone on a remote table; it reads and names no injected column',
@@ -585,6 +598,22 @@ const READERS: Record<string, Row> = {
   'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#readBeforeDelete :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table before a delete looks for dependants; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#namedReferences :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'holds nothing for a write to a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#holdOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table that a link names; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#missingReferences :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'names the target in the refusal of a link whose record is gone; it reads no row',
   },
   'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
     disposition: 'not-a-read',

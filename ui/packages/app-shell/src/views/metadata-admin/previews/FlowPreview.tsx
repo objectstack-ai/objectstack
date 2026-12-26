@@ -217,18 +217,17 @@ export function FlowSelectionTitle({ heading, locale }: { heading: { title: stri
  * so the header and the inspector name one trigger one way.
  *
  * The object reads as its label (objectui#13056), from the catalog the Start
- * node's object picker reads, with its name on the pill's `title`; while the
- * catalog loads, when it fails, or for an object it does not label, the name
- * is the text, as before.
+ * node's object picker reads; while the catalog loads, when it fails, or for
+ * an object it does not label, the name is the text.
  */
 function flowTriggerLabel(
   d: Record<string, unknown>,
   nodes: FlowNode[],
   objects: readonly ObjectCatalogEntry[],
   locale?: string,
-): { value: string; title?: string } {
+): string {
   const kind = resolveFlowTriggerKind(d);
-  if (!kind) return { value: translateFlowMeta('type', String(d.type ?? 'autolaunched'), locale) };
+  if (!kind) return translateFlowMeta('type', String(d.type ?? 'autolaunched'), locale);
   const config = nodes.find((n) => n?.type === 'start')?.config ?? {};
   // A record kind means the Start node's `triggerType` IS a `record-*` token —
   // the resolver read it to answer.
@@ -242,9 +241,8 @@ function flowTriggerLabel(
       : kind === 'time_relative'
         ? (typeof sweep?.object === 'string' ? sweep.object : config.objectName)
         : undefined;
-  if (typeof object !== 'string' || !object) return { value: label };
-  const objectLabel = objects.find((o) => o.name === object)?.label;
-  return objectLabel ? { value: `${label} · ${objectLabel}`, title: object } : { value: `${label} · ${object}` };
+  if (typeof object !== 'string' || !object) return label;
+  return `${label} · ${objects.find((o) => o.name === object)?.label || object}`;
 }
 
 /** The catalog before it answered, or when it failed: one stable empty list. */
@@ -261,10 +259,10 @@ const NO_OBJECTS: ObjectCatalogEntry[] = [];
  * objectstack#36745 — the header row gives way item by item, never all at
  * once. Every item keeps its whole text; when the row cannot hold them all,
  * they drop from the end (On error, then version, then Run as), and the row's
- * hover text names each dropped item's whole `Label: value`. Trigger and
- * Status are the floor: when the row cannot hold those two whole, every item
- * hides and the slot shows nothing. The row never wraps, so the header keeps
- * its height. (It replaces objectui#13135's shrinking grid, whose columns all
+ * hover text names each dropped item's whole `Label: value`. Status leads and
+ * never drops (objectstack#42846): the header keeps room for it, since a flow
+ * that is switched on and still cannot run says so there. The row never wraps,
+ * so the header keeps its height. (It replaces objectui#13135's shrinking grid, whose columns all
  * gave way together: with the property panel open every item read as one
  * character.) See {@link FlowMetaHeaderRow}.
  */
@@ -298,13 +296,12 @@ export function FlowMetaPills({
   const runAsValue = translateFlowMeta('runAs', runAs, locale);
   add(
     'trigger',
-    `${triggerLabel}: ${trigger.value}`,
+    `${triggerLabel}: ${trigger}`,
     <Pill
       key="trigger"
       icon={header ? undefined : Zap}
       label={triggerLabel}
-      value={trigger.value}
-      title={trigger.title}
+      value={trigger}
       compact={header}
     />,
   );
@@ -349,18 +346,22 @@ export function FlowMetaPills({
     );
   }
   if (!header) return <>{items.map((item) => item.node)}</>;
-  return <FlowMetaHeaderRow items={items} />;
+  // objectstack#42846 — Status leads in the header: it is the item that stays.
+  return (
+    <FlowMetaHeaderRow
+      items={[...items.filter((item) => item.key === 'status'), ...items.filter((item) => item.key !== 'status')]}
+    />
+  );
 }
 
 /**
  * objectstack#36745 — how many of the header's meta items the row shows, from
  * the front: as many whole items as fit `available`, each item's `widths`
- * entry being its whole width with its leading separator. Fewer than `floor`
- * (Trigger and Status) ⇒ 0: the row shows nothing rather than half of the
- * two items it always leads with. A half-pixel of slack absorbs the
- * fractional widths a browser reports.
+ * entry being its whole width with its leading separator. The first (Status,
+ * objectstack#42846) always counts: the header keeps its width. A half-pixel
+ * of slack absorbs the fractional widths a browser reports.
  */
-export function fitFlowMetaItems(widths: readonly number[], available: number, floor = 2): number {
+export function fitFlowMetaItems(widths: readonly number[], available: number): number {
   let used = 0;
   let shown = 0;
   for (const width of widths) {
@@ -368,7 +369,7 @@ export function fitFlowMetaItems(widths: readonly number[], available: number, f
     used += width;
     shown += 1;
   }
-  return shown < Math.min(floor, widths.length) ? 0 : shown;
+  return Math.max(shown, Math.min(1, widths.length));
 }
 
 /**
@@ -379,6 +380,11 @@ export function fitFlowMetaItems(widths: readonly number[], available: number, f
  * makes the rest invisible (still laid out, so still measured: an item that
  * fits again comes back when the row widens). The row's hover text names each
  * hidden item's whole text, one per line; with nothing hidden it has none.
+ *
+ * objectstack#42846 — the first item (Status) never hides. It carries
+ * `data-studio-meta-keep`, and the item header keeps its width in the title
+ * row (`STUDIO_ITEM_META_FOLD`): the slot's least width is this row's
+ * min-content, so the other items sit in a box that adds nothing to it.
  */
 function FlowMetaHeaderRow({ items }: { items: ReadonlyArray<{ key: string; whole: string; node: React.ReactNode }> }) {
   const rowRef = React.useRef<HTMLSpanElement | null>(null);
@@ -386,7 +392,7 @@ function FlowMetaHeaderRow({ items }: { items: ReadonlyArray<{ key: string; whol
   const fit = React.useCallback(() => {
     const row = rowRef.current;
     if (!row) return;
-    const widths = Array.from(row.children, (el) => el.getBoundingClientRect().width);
+    const widths = Array.from(row.querySelectorAll('[data-meta-item]'), (el) => el.getBoundingClientRect().width);
     setShown(fitFlowMetaItems(widths, row.getBoundingClientRect().width));
   }, []);
   // Every render: an item's text can change without the row resizing.
@@ -399,6 +405,22 @@ function FlowMetaHeaderRow({ items }: { items: ReadonlyArray<{ key: string; whol
     return () => observer.disconnect();
   }, [fit]);
   const dropped = items.slice(shown).map((item) => item.whole);
+  const draw = (item: (typeof items)[number], i: number) => (
+    <span
+      key={item.key}
+      data-meta-item={item.key}
+      data-studio-meta-keep={i === 0 ? '' : undefined}
+      aria-hidden={i < shown ? undefined : true}
+      className={`inline-flex shrink-0 items-center gap-x-1.5${i > 0 ? ' ps-1.5' : ''}${i < shown ? '' : ' invisible'}`}
+    >
+      {i > 0 && (
+        <span aria-hidden className="text-muted-foreground/50">
+          ·
+        </span>
+      )}
+      {item.node}
+    </span>
+  );
   return (
     <span
       ref={rowRef}
@@ -407,21 +429,8 @@ function FlowMetaHeaderRow({ items }: { items: ReadonlyArray<{ key: string; whol
       title={dropped.length ? dropped.join('\n') : undefined}
       className="flex min-w-0 flex-1 items-center overflow-hidden whitespace-nowrap"
     >
-      {items.map((item, i) => (
-        <span
-          key={item.key}
-          data-meta-item={item.key}
-          aria-hidden={i < shown ? undefined : true}
-          className={`inline-flex shrink-0 items-center gap-x-1.5${i > 0 ? ' pl-1.5' : ''}${i < shown ? '' : ' invisible'}`}
-        >
-          {i > 0 && (
-            <span aria-hidden className="text-muted-foreground/50">
-              ·
-            </span>
-          )}
-          {item.node}
-        </span>
-      ))}
+      {items.slice(0, 1).map(draw)}
+      <span className="flex w-0 grow items-center overflow-hidden">{items.slice(1).map((item, i) => draw(item, i + 1))}</span>
     </span>
   );
 }

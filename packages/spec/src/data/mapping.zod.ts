@@ -1,10 +1,12 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+import { DurationSeconds } from '../shared/duration.zod';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { strictObject } from '../shared/strict-object';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
+import { documentMappingShapeRefusals } from './import-mapping-children';
 // `QuerySchema` left with `extractQuery` in 17.0.0 (#4509) — a mapping no
 // longer carries a query of its own.
 
@@ -234,6 +236,32 @@ const sourceDeleteFields = () => ({
 });
 
 /**
+ * [ADR-0153 D2, amendment 2026-12-24] The re-read stretch of a `watermark`, in
+ * both source blocks: how far below the committed position an incremental read
+ * starts. The committed position itself never moves back. Which of the two a
+ * mapping may state follows from the type of its position, which only its
+ * objects say, so it is judged by `sourcedMappingFindings`
+ * (`./sourced-mapping.ts`) and by the pull, not by this parse. Neither key has a
+ * schema default: absent, a read starts at the committed position.
+ * Module-private: both blocks spread the one pair, so the two cannot drift apart.
+ */
+const rereadStretchFields = () => ({
+  rereadSeconds: DurationSeconds.positive().optional().describe(
+    'Read the last stretch again: each incremental pull starts this many seconds below the committed position '
+    + '(on a `date`, rounded up to a whole day), so a record stamped before that position and visible only later is '
+    + 'still found. For a `datetime` or `date` position; `rereadAmount` is the key for a number one, and a mapping '
+    + 'states at most one of them. The committed position never moves back, and a record read again updates its one copy. '
+    + 'Each pull then reads and writes every record of the stretch again and runs the target\'s automation for it, '
+    + 'so set it no longer than the delay it covers',
+  ),
+  rereadAmount: z.number().int().positive().optional().describe(
+    'The same as `rereadSeconds`, for a position that is a number: each incremental pull starts this much below the '
+    + 'committed position, in the watermark field\'s own units (a count of values on a sequence). Not for a text '
+    + 'position, which has nothing to subtract from',
+  ),
+});
+
+/**
  * Transformation Logic
  * Built-in helpers for converting data during import.
  */
@@ -458,6 +486,51 @@ export function sourcedMappingShapeRefusals(
 }
 
 /**
+ * [#44963] The lines of a document: a child object whose records one import
+ * writes together with the record of the mapping's `targetObject` they belong
+ * to. The words are the mapping's own, one level down.
+ *
+ * A row of the file is one line. Which rows are one document, and that a
+ * document is written whole or not at all, is the import's rule
+ * (`runDocumentImport`, `packages/core/src/utils/import-documents.ts`).
+ */
+export const ImportChildMappingSchema = lazySchema(() => strictObject({
+  surface: 'this child of the mapping',
+  history: 'Declared closed from its first day: an unrecognized key is refused, never dropped.',
+  aliases: {
+    object: 'targetObject', target: 'targetObject', childObject: 'targetObject',
+    mappings: 'fieldMapping', fields: 'fieldMapping', columns: 'fieldMapping', fieldMappings: 'fieldMapping',
+    parentField: 'relationshipField', foreignKey: 'relationshipField', masterField: 'relationshipField',
+    missingLines: 'absentLines', deletePolicy: 'absentLines',
+  },
+  guidance: {
+    mode: 'a child has no `mode`: its lines are written with their document, by the `mode` of the mapping. What happens to '
+      + 'the lines a stored document has already is `absentLines`',
+    upsertKey: 'lines have no key of their own in this version: a stored document takes the lines of the file in place of its '
+      + 'own (`absentLines: \'delete\'`)',
+  },
+}, {
+  targetObject: z.string().min(1).describe(
+    'Object of the lines. It has a `master_detail` field to the `targetObject` of the mapping',
+  ),
+  relationshipField: z.string().min(1).optional().describe(
+    'The `master_detail` field of the line that names its document. Found by itself when the object has one such field; '
+    + 'required when it has two. The import fills it, so no `fieldMapping` entry may',
+  ),
+  fieldMapping: z.array(ImportFieldMappingSchema).min(1).describe(
+    'Columns of the line. A column belongs to the document or to its lines, never to both',
+  ),
+  absentLines: z.enum(['delete']).optional().describe(
+    'What happens to the stored lines of a document the import finds: `delete` removes them and writes the lines of the '
+    + 'file in their place, in one transaction. Required unless `mode` is `insert`, which finds no document. A document '
+    + 'with no line in the file keeps its lines',
+  ),
+}));
+export type ImportChildMapping = z.input<typeof ImportChildMappingSchema>;
+/** Post-parse shape of {@link ImportChildMapping} — defaults applied, transforms run (ADR-0122). */
+export type ImportChildMappingParsed = z.infer<typeof ImportChildMappingSchema>;
+
+/**
  * Data Mapping Schema
  * Defines a reusable data mapping configuration for ETL operations.
  * 
@@ -481,6 +554,7 @@ export const MappingSchema = lazySchema(() => strictObject({
     format: 'sourceFormat', source: 'sourceFormat', sourceType: 'sourceFormat',
     mappings: 'fieldMapping', fields: 'fieldMapping', columns: 'fieldMapping', fieldMappings: 'fieldMapping',
     key: 'upsertKey', matchOn: 'upsertKey', externalId: 'upsertKey', externalIdField: 'upsertKey',
+    lines: 'children', details: 'children', child: 'children', childMappings: 'children',
     blankFields: 'blankKeyFields', optionalKeyFields: 'blankKeyFields', nullableKeyFields: 'blankKeyFields',
     // NOTE: `query` / `onError` / `errorHandling` / `errorMode` / `batch` /
     // `chunkSize` were aliases onto `extractQuery` / `errorPolicy` /
@@ -512,6 +586,12 @@ export const MappingSchema = lazySchema(() => strictObject({
   /** Upsert Logic */
   mode: z.enum(['insert', 'update', 'upsert']).default('insert'),
   upsertKey: z.array(z.string()).optional().describe('Fields to match for upsert (e.g. email)'),
+  /** The lines of a document, written with it (#44963). */
+  children: z.array(ImportChildMappingSchema).min(1).optional().describe(
+    'Lines the same file brings: each row is one line, and the columns of `fieldMapping` name the document it belongs to. '
+    + 'Rows below each other are one document when they repeat its `upsertKey` or leave its columns blank. A document and its '
+    + 'lines are written in one transaction, whole or not at all. One child in this version',
+  ),
   blankKeyFields: z.array(z.string()).optional().describe(
     'Fields of `upsertKey` a row may leave blank: such a row matches only a record where the field is empty too '
     + '(a price without a customer beside the prices of single customers). Absent, a row blank in one key field has no '
@@ -600,18 +680,21 @@ export const MappingSchema = lazySchema(() => strictObject({
       field: z.string().min(1).describe(
         'Field of the pulled record holding its last-modified timestamp. A pull that reads to its end commits '
         + 'a read position: the highest value it wrote to the target field a `fieldMapping` entry copies this '
-        + 'field onto (transform `none`), and the next pull starts there. On a `datetime` or `date` target it is '
+        + 'field onto (transform `none`), and the next pull starts there (lower with `rereadSeconds` or '
+        + '`rereadAmount`). On a `datetime` or `date` target it is '
         + 'never past the moment the read began, so a record changed while the pages are read is read by the next '
         + 'pull; a source whose clock runs behind the server\'s can still lose a change made inside that '
-        + 'difference. A number or text target has no clock to compare with: whatever the paging style, `cursor` '
+        + 'difference, unless `rereadSeconds` covers it. A number or text target has no clock to compare with: whatever the paging style, `cursor` '
         + 'included, a record changed after its page was read is lost to every later incremental pull when the '
-        + 'run also read a higher value. Prefer a last-modified timestamp, or pull the full set. A field no entry '
+        + 'run also read a higher value, unless `rereadAmount` covers it (a text one takes neither). Prefer a '
+        + 'last-modified timestamp, or pull the full set. A field no entry '
         + 'maps that way is refused at pull time, and so is a pulled record with no value in this field',
       ),
       param: z.string().min(1).describe(
         'Query parameter of the read action that receives that starting point; not sent while no position is '
         + 'committed. A pull refuses one that `paging.param` names too',
       ),
+      ...rereadStretchFields(),
     }).optional().describe(
       'Timestamp-incremental pull; omitted ⇒ every pull reads the full set. The position is committed once, '
       + 'after the last page: a pull that is refused or stops part-way commits nothing, and the next one reads '
@@ -761,10 +844,12 @@ export const MappingSchema = lazySchema(() => strictObject({
         'The lowest watermark value a pull reads, where the first pull (and every `full` pull) starts: an '
         + 'ISO date or date-time for a `date` / `datetime` field, an integer for an integer field',
       ),
+      ...rereadStretchFields(),
     }).describe('The field the read windows are cut on, and where the first read starts'),
     full: z.boolean().optional().describe(
       'Re-read from `watermark.start` on every run (a full pull, the one that can mark deletes by '
-      + 'absence); omitted ⇒ each run reads on from the position the last run committed',
+      + 'absence); omitted ⇒ each run reads on from the position the last run committed. Refused beside '
+      + '`rereadSeconds` or `rereadAmount`, which would move nothing',
     ),
     ...sourceDeleteFields(),
   }).optional().describe(
@@ -797,7 +882,9 @@ export const MappingSchema = lazySchema(() => strictObject({
 // stays wider than this parse; the site is recorded in
 // `dropped-refinements.baseline.json`.
 }).superRefine((mapping, ctx) => {
-  for (const { path, message } of sourcedMappingShapeRefusals(mapping)) ctx.addIssue({ code: 'custom', path, message });
+  for (const { path, message } of [...sourcedMappingShapeRefusals(mapping), ...documentMappingShapeRefusals(mapping)]) {
+    ctx.addIssue({ code: 'custom', path, message });
+  }
   // [#44912] A name outside the key would be read by nothing.
   mapping.blankKeyFields?.forEach((field, i) => {
     if (mapping.upsertKey?.includes(field)) return;
@@ -831,3 +918,6 @@ export type ImportFieldMappingParsed = z.infer<typeof ImportFieldMappingSchema>;
 // (`@objectstack/lint`), which both depend on this package and not on each
 // other. See the module for what a target may name and where it has no opinion.
 export * from './import-mapping-target';
+// [#44963] What a mapping's `children` may declare, asked by the parse, by
+// `defineStack` and by the import door.
+export * from './import-mapping-children';

@@ -552,13 +552,37 @@ and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
 
 `setupAccess.*` holds the words of Setup's access pages, one sub-group per
 surface. `setupAccess.positions.*` (the positions list, a position's page and
-its dialogs) and `setupAccess.members.*` (its Members tab) live in
+its dialogs), `setupAccess.members.*` (its Members tab),
+`setupAccess.upgradeNotices.*`, `setupAccess.directory.*` (the directory's own
+line), `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
+save really affects), `setupAccess.permissionSets.*` (the permission sets list
+and its dialogs, and one set's page with its editor) and
+`setupAccess.datasources.*` (the Datasources page and its dialogs) live in
 [`src/namespaces/setup-access/`](./src/namespaces/setup-access/index.ts),
 reached through the `@object-ui/i18n/namespaces/setup-access` subpath and gated
 like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's
 `SetupAccessFrame` as the frame. Two of its catalogues have a subpath of their
 own, `…/setup-access/en` and `…/setup-access/zh-Hans`: app-shell reads them
 where one of these dialogs opens on a two-language surface (Studio).
+
+## The `chart-notes` namespace — what a chart says when it cannot draw everything
+
+`chartNotes.*` holds the sentences a chart draws in place of its plot, or under
+it, when its metadata or its rows give it something it cannot draw. They live in
+[`src/namespaces/chart-notes/`](./src/namespaces/chart-notes/index.ts), reached
+through the `@object-ui/i18n/namespaces/chart-notes` subpath:
+`useChartNotesNamespace()`, with `@object-ui/plugin-charts`' `ChartNote` as the
+frame. A chart that draws everything never asks for them.
+
+## The `block-words` namespace — the assistant, the app pages, the embeddable form
+
+`chatWords.*`, `appPages.*` and `embeddableForm.*` hold what three blocks that
+are never on the console's first screen say. They live in
+[`src/namespaces/block-words/`](./src/namespaces/block-words/index.ts), reached
+through the `@object-ui/i18n/namespaces/block-words` subpath:
+`useBlockWordsNamespace()`, with one frame per package in
+`@object-ui/plugin-chatbot`, `@object-ui/plugin-designer` and
+`@object-ui/plugin-form`.
 
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new

@@ -433,17 +433,39 @@ const COMPONENT_NODE_KEYS_GUIDANCE: KeySetGuidance =
      * What is left is node-only in both directions: nothing in this file
      * declares any of them, and the page runtime reads each off the node.
      */
-    keys: ['id', 'events', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
+    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
     prescription:
       'This key belongs on the component NODE, not inside `properties` — write it as a sibling '
       + 'of `type`. `SchemaRenderer` skips `id` when it hoists `properties`, and `dataSource` / '
-      + '`responsive` / `events` / `style` / `className` / `responsiveStyles` are read off the '
+      + '`responsive` / `style` / `className` / `responsiveStyles` are read off the '
       + 'node by the page runtime, so the inner spelling is parsed by nothing.',
   };
 
+/**
+ * `events` is not in the set above: the node refuses it too (#44412, a
+ * `retiredKey()` tombstone on `PageComponentSchema`), so "move it to the node"
+ * would send the author from one refusal to the next.
+ */
+const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_EVENTS_KEYS',
+    keys: ['events'],
+    prescription:
+      'No block the platform ships runs `events`, here or on the component node, where it was retired. Delete it and '
+      + 'write what the click should do on a block that has one: `drillDown` on a chart, an object\'s '
+      + 'action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, '
+      + 'or the inline `action` of an `element:button`.',
+  };
+
+/** The node keys and the retired `events`: what every props row refuses the same way. */
+const COMPONENT_NODE_GUIDANCE: readonly KeySetGuidance[] = [
+  COMPONENT_NODE_KEYS_GUIDANCE,
+  COMPONENT_EVENTS_GUIDANCE,
+];
+
 const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [
   COMPONENT_NODE_VISIBILITY_GUIDANCE,
-  COMPONENT_NODE_KEYS_GUIDANCE,
+  ...COMPONENT_NODE_GUIDANCE,
 ];
 
 /**
@@ -1365,8 +1387,8 @@ const recordDetailsSectionGroupReference = sectionGroupReferenceRefinement({
   // (`objects.<object>._sections.<key>.label`) — a second name would give the
   // same section two lookup identities.
   //
-  // NOT in the list, deliberately: `columns`, `hideEmpty`, `showBorder`,
-  // `headerColor`. Those are how THIS page lays the section out and the group
+  // NOT in the list, deliberately: `columns`, `hideEmpty`, `imageSize`,
+  // `showBorder`, `headerColor`. Those are how THIS page lays the section out and the group
   // declares nothing about them, so there is no second source to create.
   derivedKeys: ['name', 'label', 'icon', 'description', 'collapsible', 'defaultCollapsed'],
 });
@@ -1498,6 +1520,13 @@ export const RecordDetailsProps = strictObject({
      * The accept set is unchanged; only the read-mode meaning moved.
      */
     hideEmpty: z.boolean().optional().describe('Whether this section disappears when ALL its fields are empty (renderer default: on — it then renders nothing at all: no heading, no skeleton). It is hidden while the reader hides empty fields: its empty fields are counted by the empty-fields toggle that ends the record page\'s field list, and showing empty fields there, or a remembered per-object choice to show them elsewhere, draws the section in its place (outside the field list with no remembered choice it stays hidden), the same for an authored `true` and the default; a print page keeps it hidden. Set `false` to keep it on an all-empty record (e.g. a brand-new one): in read-only mode the details body names it in the one line that closes the body, beside every other all-empty section kept this way, and expanding that line renders each in its place as its heading plus one fold row that counts the empty fields and reveals them on request — the same fold a partly-filled section uses; in edit mode it renders every field as an editable row.'),
+    /**
+     * [#45681] How large this section draws the pictures of its image and
+     * signature fields. The words are the gallery's `cardSize` ones; only the
+     * two this block draws are declared. No schema default, for the
+     * `maxVisible` reason given above: the fallback is the renderer's.
+     */
+    imageSize: z.enum(['small', 'large']).optional().describe('How large this section draws the pictures of its `image` and `signature` fields (renderer default: `small`). `small` draws a thumbnail, cropped to a square, and for a field with several pictures the first three and "+N". `large` draws every picture, whole and not cropped, two beside each other across the full width of the section, on the screen and on a printed page alike. An `avatar` field is not affected.'),
     /** Collapsible card. Initial state is expanded; the toggle is the heading. */
     collapsible: z.boolean().optional().describe('Render this section as a collapsible card — the heading becomes a chevron toggle, initially expanded (renderer default: off).'),
     /** Card chrome; the renderer derives it from the presence of a title. */
@@ -1628,7 +1657,7 @@ export const RecordDetailsProps = strictObject({
     }
     recordDetailsSectionGroupReference(section, ctx);
     sectionHeadingCountRefinement(section, ctx);
-  })).superRefine(refuseRepeatedSectionGroupsRemainder).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5) — or `{ group: \'*\' }`, written once and alone, which draws every declared group no other section names, then the ungrouped fields, a field another package adds included. `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
+  })).superRefine(refuseRepeatedSectionGroupsRemainder).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, imageSize?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, imageSize?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5) — or `{ group: \'*\' }`, written once and alone, which draws every declared group no other section names, then the ungrouped fields, a field another package adds included. `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
   fields: z.array(z.string()).optional().describe('Explicit field list to display (optional, overrides highlightFields)'),
   /**
    * Field names to omit from the body, applied to both `fields` and every
@@ -2466,7 +2495,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
  *
  * Two deliberate departures from this file's own defaults:
  *
- * - `guidanceSets` carries only `COMPONENT_NODE_KEYS_GUIDANCE`, because this
+ * - `guidanceSets` carries only `COMPONENT_NODE_GUIDANCE`, because this
  *   is the one record component whose PROPS carry a real visibility predicate:
  *   the renderer evaluates `properties.visible` (via `toPredicateInput` +
  *   `useCondition` — the same pipeline as every action button), so `visible`
@@ -2488,7 +2517,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
 export const RecordAlertProps = strictObject({
   surface: 'this `record:alert`',
   history: PROPS_HISTORY,
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: {
     // ADR-0089 made `visibleWhen` canonical for the component-NODE predicate,
     // and `visibility` is the pre-ADR-0089 page spelling — an author bringing
@@ -2637,6 +2666,15 @@ const AMOUNT_FIELD_EMPTY =
   '`amountField` is empty, so it names no child column and nothing is summed: the renderer reads it only '
   + 'when it names a column. Set it to the numeric child column to sum, or delete it (and `totalField`, '
   + 'which needs it) to draw no total.';
+
+/**
+ * [#45681] `hideEmpty` on a `record:line_items` that takes input: the hidden
+ * block would take the Add button of the first line with it.
+ */
+const HIDE_EMPTY_WITHOUT_READONLY =
+  '`hideEmpty: true` needs `readonly: true` beside it. In a table that takes input the block holds the Add '
+  + 'button for the first line, so leaving the empty block out would leave no way to add one. Add '
+  + '`readonly: true`, or delete `hideEmpty`.';
 
 /**
  * [#41466] A child-collection entry that saves a sum to the parent names the
@@ -2791,6 +2829,13 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     .describe('Panel title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized); renderer default: the localized "Line Items"'),
   readonly: z.boolean().optional()
     .describe('Render the grid read-only: cells locked, no Save button, and no adding or removing lines (renderer default: editable)'),
+  /**
+   * [#45681] The word a `record:details` section and `record:reference_rail`
+   * use. Refused without `readonly: true`: in a grid that takes input, its Add
+   * button is the way to the first line.
+   */
+  hideEmpty: z.boolean().optional()
+    .describe('Leave the whole block out, its title included, when it has no line to show (renderer default: off, the title, the column headings and "No items" are drawn). It is left out only after the lines were read and there is none: while they load, and when they could not be read, the block is drawn. Requires `readonly: true`'),
   minRows: z.number().optional().describe('Minimum number of rows'),
   maxRows: z.number().optional().describe('Maximum number of rows'),
   filter: z.array(ViewFilterElementSchema).optional()
@@ -2802,7 +2847,10 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
 }).refine(dependentRequired({ totalField: ['amountField'] }), totalFieldWithoutAmountFieldRefusal(
   'this `record:line_items`',
   '`amountField: \'amount\'` keeps the column a `totalField` alone used to sum',
-)));
+)).refine((props) => props.hideEmpty !== true || props.readonly === true, {
+  path: ['hideEmpty'],
+  error: () => HIDE_EMPTY_WITHOUT_READONLY,
+}));
 /** Author state (ADR-0122: the bare name is the author state). */
 export type RecordLineItemsProps = z.input<typeof RecordLineItemsProps>;
 /**
@@ -4270,7 +4318,7 @@ const ACTION_NODE_GUIDANCE = {
 export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:button`',
   history: actionBlockHistory('action:button'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: ACTION_NODE_GUIDANCE,
 }, {
@@ -4379,7 +4427,7 @@ export type ActionButtonPropsParsed = z.infer<typeof ActionButtonPropsSchema>;
 export const ActionIconPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:icon`',
   history: actionBlockHistory('action:icon'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: {
     ...ACTION_NODE_GUIDANCE,
@@ -4778,7 +4826,7 @@ const actionMenuMember = () => (actionMenuMemberOnce ??= buildActionMenuMember()
 export const ActionGroupPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:group`',
   history: actionBlockHistory('action:group'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
   guidance: {
     name: '`action:group` reads no group-level `name` — nothing renders, forwards or keys on it. '
@@ -4841,7 +4889,7 @@ export type ActionGroupPropsParsed = z.infer<typeof ActionGroupPropsSchema>;
 export const ActionMenuPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:menu`',
   history: actionBlockHistory('action:menu'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
 }, {
   actions: z.array(actionMenuMember()).optional()

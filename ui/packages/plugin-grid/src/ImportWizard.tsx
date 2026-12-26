@@ -155,6 +155,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.rowsCorrected_one': '{{count}} row corrected',
   'grid.import.rowsCorrected_other': '{{count}} rows corrected',
   'grid.import.clickToFix': '— click a highlighted cell to fix it inline.',
+  'grid.import.cellForRow': '{{field}} for row {{row}}',
   'grid.import.showingRows': 'Showing {{shown}} of {{total}} rows',
   'grid.import.importing': 'Importing… {{progress}}%',
   // Async (large-file) import — job queued + processed server-side.
@@ -170,6 +171,10 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.importComplete': 'Import Complete',
   'grid.import.importPartial': 'Import finished with errors',
   'grid.import.importFailed': 'Import failed',
+  // A background job whose worker went away in mid-run (`IMPORT_JOB_INTERRUPTED`),
+  // and the way to its Undo, shown only while the History list offers one.
+  'grid.import.importInterrupted': 'The import was interrupted before it finished. At least {{processed}} of {{total}} rows were processed. The rows written so far stay; the rows after them may not have been imported.',
+  'grid.import.importInterruptedUndo': 'You can undo this import: open this dialog again, choose History, then Undo import.',
   'grid.import.imported': '{{count}} imported',
   'grid.import.createdCount': '{{count}} created',
   'grid.import.createdCount_one': '{{count}} created',
@@ -247,6 +252,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // Undo / logical rollback
   'grid.import.undoImport': 'Undo import',
   'grid.import.undoing': 'Undoing…',
+  // An undo that goes on in the background, and one that was cut off.
+  'grid.import.undoingProgress': 'Undoing {{processed}} of {{total}}…',
+  'grid.import.undoInterrupted': 'Undo stopped at {{processed}} of {{total}} rows. Undo again to go on.',
   'grid.import.undoConfirm': 'Undo this import? Records it created will be deleted and records it updated will be restored to their previous values.',
   'grid.import.reverted': 'Undone',
   // A partial undo (the answer reads `success: false`): how many rows stayed,
@@ -617,6 +625,10 @@ const ASYNC_IMPORT_THRESHOLD = 5000;
 
 /** How often (ms) to poll an in-flight import job for progress. */
 const IMPORT_JOB_POLL_INTERVAL = 800;
+
+/** How often (ms) to re-read a job whose undo runs in the background: the
+ *  server stores how far it is about as often. */
+const IMPORT_UNDO_POLL_INTERVAL = 2000;
 
 /** Text colour for the auto-match confidence hint, keyed by confidence bucket. */
 const CONFIDENCE_CLASS: Record<MappingConfidence, string> = {
@@ -1319,6 +1331,9 @@ function isImportJobUndoable(job: Pick<ImportJobSummaryInfo, 'status' | 'undoabl
   return canUndo && !!job.undoable && !job.revertedAt && !isImportJobActive(job.status);
 }
 
+/** The `code` of a failed job whose worker went away in mid-run, for example at a server restart. */
+const IMPORT_JOB_INTERRUPTED = 'IMPORT_JOB_INTERRUPTED';
+
 /** The statuses an import job never leaves. */
 const IMPORT_JOB_TERMINAL_STATUSES: ReadonlySet<string> = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -1398,27 +1413,42 @@ type ImportUndoOutcome =
   | { kind: 'error'; message: string }
   | { kind: 'partial'; answer: ImportJobUndoResult };
 
+/** No job shown yet: one value, so an effect over the jobs does not run at every render. */
+const NO_IMPORT_JOBS: ImportJobProgressInfo[] = [];
+
+/** Whether an undo of the job is running in the background, started here or elsewhere. */
+function isImportUndoRunning(job: Pick<ImportJobSummaryInfo, 'undo'>): boolean {
+  return job.undo?.state === 'running';
+}
+
 /** The Undo action, shared by the History list and the cancelled-result
  *  screen: confirm (destructive + irreversible), roll the job back, tell the
  *  object's mounted readers their data changed (the undo deleted and restored
  *  records, so an open list refetches in place), hand anything the user must
- *  read to `onOutcome` (cleared to `null` when an undo starts), then call
- *  `onSettled` so the caller re-reads the job and the Undo button gives way to
- *  "Undone".
+ *  read to `onOutcome` (cleared to `null` when an undo starts), then `reread`
+ *  the jobs shown, so the Undo button gives way to "Undone".
  *
  *  An answer of `success: false` is not a throw: the server reverted what it
  *  could, listed every row it did not revert in `failures`, and kept the job
  *  undoable for those rows only. So the readers still refetch, the outcome
- *  carries the answer, and the re-read job still offers Undo (objectui#13015). */
+ *  carries the answer, and the re-read job still offers Undo (objectui#13015).
+ *
+ *  A long undo is answered with `running: true` and goes on in the background.
+ *  `jobs` are the jobs the caller shows: while the undo of one runs, whoever
+ *  started it, they are re-read, and once it ended its outcome is read off the
+ *  job's progress and handled like an answer. */
 function useImportJobUndo(
   dataSource: unknown,
   objectName: string,
   t: (key: string, vars?: Record<string, unknown>) => string,
   onOutcome: (outcome: ImportUndoOutcome | null) => void,
-  onSettled: () => void,
+  jobs: ReadonlyArray<ImportJobSummaryInfo | ImportJobProgressInfo>,
+  reread: (quiet?: boolean) => Promise<void>,
 ): { undoingId: string | null; undo: (jobId: string) => Promise<void> } {
   // Job id currently being undone (disables its Undo button + confirm).
   const [undoingId, setUndoingId] = useState<string | null>(null);
+  // Jobs whose undo was last known to run: their outcome is still to be read.
+  const watched = React.useRef<ReadonlySet<string>>(new Set());
   const undo = useCallback(async (jobId: string) => {
     const ds = dataSource as Partial<DataSource> | undefined;
     if (typeof ds?.undoImportJob !== 'function') return;
@@ -1427,16 +1457,67 @@ function useImportJobUndo(
     try {
       const answer = await ds.undoImportJob(jobId);
       notifyDataChanged({ objectName });
-      if (!answer.success) onOutcome({ kind: 'partial', answer });
+      // The undo may end before the re-read below, which then never shows it running.
+      if (answer.running) watched.current = new Set([...watched.current, jobId]);
+      else if (!answer.success) onOutcome({ kind: 'partial', answer });
     } catch (err) {
       onOutcome({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     } finally {
+      // The button waits for the re-read, which says what it becomes.
+      await reread();
       setUndoingId(null);
-      onSettled();
     }
-  }, [dataSource, objectName, t, onOutcome, onSettled]);
+  }, [dataSource, objectName, t, onOutcome, reread]);
+
+  const anyRunning = jobs.some(isImportUndoRunning);
+  useEffect(() => {
+    if (!anyRunning) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      timer = setTimeout(() => { void reread(true).then(() => { if (live) next(); }); }, IMPORT_UNDO_POLL_INTERVAL);
+    };
+    next();
+    return () => { live = false; clearTimeout(timer); };
+  }, [anyRunning, reread]);
+
+  useEffect(() => {
+    const ended = jobs.filter((job) => watched.current.has(job.jobId) && !isImportUndoRunning(job));
+    watched.current = new Set(jobs.filter(isImportUndoRunning).map((job) => job.jobId));
+    const ds = dataSource as Partial<DataSource> | undefined;
+    for (const { jobId, revertedAt, undo: last } of ended) {
+      void (async () => {
+        try {
+          // An interrupted undo is said on the job itself, and every row of a reverted one is gone.
+          if (!revertedAt && last?.state === 'finished') {
+            const { undo: end } = await ds!.getImportJobProgress!(jobId);
+            if (end) {
+              const { deleted, restored, failed, failures = [], unrecorded } = end;
+              onOutcome({ kind: 'partial', answer: { success: false, jobId, object: objectName, deleted, restored, failed, failures, unrecorded } });
+            }
+          }
+        } catch { /* the job still offers Undo for the rows that remain */ }
+        notifyDataChanged({ objectName });
+      })();
+    }
+  }, [jobs, dataSource, objectName, onOutcome]);
   return { undoingId, undo };
 }
+
+/** What a job shows of an undo that runs in the background or was cut off, beside its Undo button. */
+const ImportUndoState: React.FC<{
+  job: ImportJobSummaryInfo | ImportJobProgressInfo;
+  t: (key: string, vars?: Record<string, unknown>) => string;
+  testId: string;
+}> = ({ job, t, testId }) => {
+  if (!job.undo || job.revertedAt || job.undo.state === 'finished') return null;
+  const { state, processed, total } = job.undo;
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums" data-testid={testId}>
+      {t(state === 'running' ? 'grid.import.undoingProgress' : 'grid.import.undoInterrupted', { processed, total })}
+    </span>
+  );
+};
 
 /** How many distinct refusal sentences a partial-undo notice lists before it
  *  counts the rest, as the result screen does for row errors. */
@@ -1464,7 +1545,7 @@ const ImportUndoOutcomeNotice: React.FC<{
     <div className="text-xs text-destructive" role="alert" data-testid={partialTestId}>
       {outcome.answer.failed > 0 && <p>{t('grid.import.undoPartial', { count: outcome.answer.failed })}</p>}
       {refusals.length > 0 && (
-        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        <ul className="mt-1 list-disc space-y-0.5 ps-4">
           {refusals.slice(0, UNDO_REFUSAL_LIMIT).map((refusal) => <li key={refusal}>{refusal}</li>)}
         </ul>
       )}
@@ -1643,7 +1724,7 @@ const StepUpload: React.FC<{
             onClick={() => { void handleDownloadTemplate(); }}
             data-testid="import-download-template"
           >
-            <Download className="mr-1 h-4 w-4" /> {t('grid.import.downloadTemplate')}
+            <Download className="me-1 h-4 w-4" /> {t('grid.import.downloadTemplate')}
           </Button>
           <p className="text-xs text-muted-foreground/70">{t('grid.import.downloadTemplateHint')}</p>
         </div>
@@ -2174,7 +2255,7 @@ const StepPreview: React.FC<{
                         )}
                         data-testid={`import-preview-cell-${rIdx}-${col.csvIdx}`}
                         aria-invalid={cellErr ? 'true' : 'false'}
-                        aria-label={`${col.field.label} for row ${rIdx + 1}`}
+                        aria-label={t('grid.import.cellForRow', { field: col.field.label, row: rIdx + 1 })}
                       />
                     </TableCell>
                   );
@@ -2325,7 +2406,7 @@ const ImportOptions: React.FC<{
               <Checkbox checked={backgroundImport} onCheckedChange={(v) => onBackgroundImport(v === true)} />
               <span>
                 {t('grid.import.optBackground')}
-                <span className="ml-1 text-xs text-muted-foreground">{t('grid.import.optBackgroundHint')}</span>
+                <span className="ms-1 text-xs text-muted-foreground [unicode-bidi:isolate]">{t('grid.import.optBackgroundHint')}</span>
               </span>
             </label>
           )}
@@ -2423,7 +2504,7 @@ const SharedMappingSave: React.FC<{
             aria-describedby={refusal !== null ? reasonId : undefined}
             data-testid="import-shared-mapping-open"
           >
-            <Save className="mr-1 h-4 w-4" /> {t('grid.import.sharedSave')}
+            <Save className="me-1 h-4 w-4" /> {t('grid.import.sharedSave')}
           </Button>
           {refusal !== null && (
             <span id={reasonId} className="text-xs text-muted-foreground" data-testid="import-shared-mapping-refusal">
@@ -2551,17 +2632,20 @@ const ImportHistoryPanel: React.FC<{
   const supported = typeof ds?.listImportJobs === 'function';
   const canUndo = typeof ds?.undoImportJob === 'function';
 
-  const load = useCallback(async () => {
+  // `quiet`: a read nobody asked for, while an undo runs. It keeps the list as
+  // it is when it fails, and the next one tries again.
+  const load = useCallback(async (quiet = false) => {
     if (typeof ds?.listImportJobs !== 'function') return;
-    setLoading(true); setError(null);
+    if (!quiet) { setLoading(true); setError(null); }
     try {
       const list = await ds.listImportJobs({ object: objectName, limit: 50 });
       setJobs(list);
     } catch (err) {
+      if (quiet) return;
       setError(err instanceof Error ? err.message : String(err));
       setJobs([]);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [ds, objectName]);
 
@@ -2579,8 +2663,7 @@ const ImportHistoryPanel: React.FC<{
   // offering Undo for the rows that remain. What the undo left lives in its own
   // slot: the reload clears `error` as it starts, and would wipe it there.
   const [undoOutcome, setUndoOutcome] = useState<ImportUndoOutcome | null>(null);
-  const reload = useCallback(() => { void load(); }, [load]);
-  const { undoingId, undo: handleUndo } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, reload);
+  const { undoingId, undo: handleUndo } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, jobs ?? NO_IMPORT_JOBS, load);
 
   if (!supported) {
     return (
@@ -2639,7 +2722,7 @@ const ImportHistoryPanel: React.FC<{
                   {job.errors > 0 && <span className="text-destructive"> · {t('grid.import.errorCount', { count: job.errors })}</span>}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">{formatImportJobTime(job.completedAt ?? job.createdAt, displayLocale)}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   {isImportJobActive(job.status) && typeof ds?.cancelImportJob === 'function' && (
                     <Button
                       variant="ghost"
@@ -2647,7 +2730,7 @@ const ImportHistoryPanel: React.FC<{
                       onClick={() => void handleCancel(job.jobId)}
                       data-testid={`import-history-cancel-${job.jobId}`}
                     >
-                      <X className="mr-1 h-3.5 w-3.5" /> {t('grid.import.cancelImport')}
+                      <X className="me-1 h-3.5 w-3.5" /> {t('grid.import.cancelImport')}
                     </Button>
                   )}
                   {job.revertedAt && (
@@ -2655,6 +2738,10 @@ const ImportHistoryPanel: React.FC<{
                       {t('grid.import.reverted')}
                     </span>
                   )}
+                  {/* A narrow column of its own: the sentence wraps, not the job's time and counts. */}
+                  <div className="ml-auto max-w-44">
+                    <ImportUndoState job={job} t={t} testId={`import-history-undo-state-${job.jobId}`} />
+                  </div>
                   {isImportJobUndoable(job, canUndo) && (
                     <Button
                       variant="ghost"
@@ -2663,7 +2750,7 @@ const ImportHistoryPanel: React.FC<{
                       disabled={undoingId === job.jobId}
                       data-testid={`import-history-undo-${job.jobId}`}
                     >
-                      <Undo2 className="mr-1 h-3.5 w-3.5" />
+                      <Undo2 className="me-1 h-3.5 w-3.5" />
                       {undoingId === job.jobId ? t('grid.import.undoing') : t('grid.import.undoImport')}
                     </Button>
                   )}
@@ -3356,7 +3443,10 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       if (typeof ds?.getImportJobResults !== 'function') return false;
       const report = await ds.getImportJobResults(id);
       importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
-      if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
+      if (prog.status === 'failed' && prog.code === IMPORT_JOB_INTERRUPTED) {
+        // First, and beside any failed row: the rows do not say that the import stopped.
+        importResult.errors.unshift({ row: 0, field: '', message: prog.error ?? 'Import failed', code: prog.code });
+      } else if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
         importResult.errors.push({ row: 0, field: '', message: prog.error ?? 'Import failed' });
       }
     }
@@ -3650,17 +3740,21 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // Re-read the finished job after an Undo so its button gives way to "Undone"
   // (or, after a partial undo, keeps offering Undo for the rows that remain).
   // A read that lands after the wizard moved to another job is dropped.
-  const rereadFinishedJob = useCallback(() => {
+  const rereadFinishedJob = useCallback(async () => {
     const ds = dataSource as Partial<DataSource> | undefined;
     const id = finishedJob?.jobId;
     if (!id || typeof ds?.getImportJobProgress !== 'function') return;
-    ds.getImportJobProgress(id).then(
+    await ds.getImportJobProgress(id).then(
       (job) => setFinishedJob((current) => (current?.jobId === job.jobId ? job : current)),
       () => { /* keep the last read */ },
     );
   }, [dataSource, finishedJob?.jobId]);
-  const { undoingId, undo: undoFinishedJob } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, rereadFinishedJob);
+  const finishedJobs = useMemo(() => (finishedJob ? [finishedJob] : NO_IMPORT_JOBS), [finishedJob]);
+  const { undoingId, undo: undoFinishedJob } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, finishedJobs, rereadFinishedJob);
   const canUndoJob = typeof (dataSource as Partial<DataSource> | undefined)?.undoImportJob === 'function';
+  // Whether the History list will offer Undo for the finished job.
+  const historyOffersUndo = !!finishedJob && isImportJobUndoable(finishedJob, canUndoJob)
+    && typeof (dataSource as Partial<DataSource> | undefined)?.listImportJobs === 'function';
 
   const reset = useCallback(() => {
     cancelPollRef.current = false;
@@ -3929,7 +4023,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 </p>
                 {jobId && typeof (dataSource as Partial<DataSource> | undefined)?.cancelImportJob === 'function' && (
                   <Button variant="outline" size="sm" onClick={handleCancelImport} data-testid="import-cancel-async">
-                    <X className="mr-1 h-4 w-4" /> {t('grid.import.cancelImport')}
+                    <X className="me-1 h-4 w-4" /> {t('grid.import.cancelImport')}
                   </Button>
                 )}
               </div>
@@ -3974,6 +4068,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 {t('grid.import.reverted')}
               </span>
             )}
+            {result.cancelled && finishedJob && <ImportUndoState job={finishedJob} t={t} testId="import-cancelled-undo-state" />}
             {result.cancelled && finishedJob && isImportJobUndoable(finishedJob, canUndoJob) && (
               <Button
                 variant="outline"
@@ -3982,7 +4077,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 disabled={undoingId === finishedJob.jobId}
                 data-testid="import-cancelled-undo"
               >
-                <Undo2 className="mr-1 h-4 w-4" />
+                <Undo2 className="me-1 h-4 w-4" />
                 {undoingId === finishedJob.jobId ? t('grid.import.undoing') : t('grid.import.undoImport')}
               </Button>
             )}
@@ -4010,6 +4105,18 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
               <>
                 <div className="max-h-32 w-full overflow-auto rounded border p-2 text-xs">
                   {result.errors.slice(0, 10).map((err, i) => {
+                    if (err.row < 1 && err.code === IMPORT_JOB_INTERRUPTED && finishedJob) {
+                      return (
+                        <React.Fragment key={i}>
+                          <p className="text-destructive" data-testid="import-interrupted">
+                            {t('grid.import.importInterrupted', { processed: finishedJob.processed, total: finishedJob.total })}
+                          </p>
+                          {historyOffersUndo && (
+                            <p className="text-muted-foreground" data-testid="import-interrupted-undo">{t('grid.import.importInterruptedUndo')}</p>
+                          )}
+                        </React.Fragment>
+                      );
+                    }
                     // Localize the same way the dry-run panel does (drive off
                     // `code`, resolve the api-name to its label, drop the raw
                     // server text for known codes) so the completion screen and
@@ -4031,14 +4138,14 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 </div>
                 {result.errors.some((e) => e.row >= 1) && (
                   <Button variant="outline" size="sm" onClick={handleDownloadFailed} data-testid="import-download-failed">
-                    <Download className="mr-1 h-4 w-4" /> {t('grid.import.downloadFailed')}
+                    <Download className="me-1 h-4 w-4" /> {t('grid.import.downloadFailed')}
                   </Button>
                 )}
               </>
             )}
             {result.resultsTruncated && (
               <p className="text-center text-xs text-muted-foreground">
-                {t('grid.import.resultsTruncated', { count: result.errors.length, total: result.skippedRows })}
+                {t('grid.import.resultsTruncated', { count: result.errors.filter((e) => e.row >= 1).length, total: result.skippedRows })}
               </p>
             )}
           </div>
@@ -4048,16 +4155,16 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         <DialogFooter className="gap-2 sm:gap-0">
           {showHistory ? (
             <Button variant="outline" onClick={() => setShowHistory(false)}>
-              <ArrowLeft className="mr-1 h-4 w-4" /> {t('grid.import.historyBack')}
+              <ArrowLeft className="me-1 h-4 w-4" /> {t('grid.import.historyBack')}
             </Button>
           ) : result ? (
             <Button onClick={handleClose} data-testid="import-close-btn">{t('grid.import.close')}</Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={handleClose} disabled={importing}><X className="mr-1 h-4 w-4" /> {t('grid.import.cancel')}</Button>
+              <Button variant="ghost" onClick={handleClose} disabled={importing}><X className="me-1 h-4 w-4" /> {t('grid.import.cancel')}</Button>
               {(step === 'mapping' || step === 'preview') && (
                 <Button variant="outline" onClick={() => setStep(step === 'mapping' ? 'upload' : 'mapping')} disabled={importing}>
-                  <ArrowLeft className="mr-1 h-4 w-4" /> {t('grid.import.back')}
+                  <ArrowLeft className="me-1 h-4 w-4" /> {t('grid.import.back')}
                 </Button>
               )}
               {step === 'mapping' && (() => {
@@ -4068,7 +4175,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     aria-describedby={nextHeldByRequired ? missingRequiredHintId : undefined}
                     data-testid="import-next-btn"
                   >
-                    {t('grid.import.next')} <ArrowRight className="ml-1 h-4 w-4" />
+                    {t('grid.import.next')} <ArrowRight className="ms-1 h-4 w-4" />
                   </Button>
                 );
                 if (!nextHeldByRequired) return next;

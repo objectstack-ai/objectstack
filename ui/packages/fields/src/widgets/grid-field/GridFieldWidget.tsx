@@ -37,6 +37,7 @@ import {
 } from '../lookupAutofill.js';
 import { fillsAfterPick, sameValue } from '../pickOverwriteRule.js';
 import { FileCell } from '../FileField.js';
+import { withUploadedFiles } from '../uploadedFiles.js';
 import { toDateInputValue, toDateTimeInputValue, fromDateTimeInputValue, isImpossibleStoredDay } from '../nativeDateValue.js';
 import { useFieldTranslation } from '../useFieldTranslation.js';
 import { toDomProps } from '../toDomProps.js';
@@ -77,6 +78,7 @@ import {
   type ColumnCurrencies,
   type ColumnHelp,
   type GridColumn,
+  type LineFieldAccess,
 } from '../GridField.js';
 
 /**
@@ -486,6 +488,7 @@ function cellRulesOf(
   row: Row,
   booleanColumns: readonly string[],
   contextRecord: Record<string, unknown> | undefined,
+  fieldAccess: LineFieldAccess | undefined,
 ): { readonly: boolean; required: boolean } {
   // The child FIELD's hand-lock predicate, carried onto the column in memory
   // by `@object-ui/plugin-form`'s column derivation (never an authored
@@ -495,32 +498,31 @@ function cellRulesOf(
   // row, no predicate to judge.
   const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
   if (uiReadonly) return { readonly: true, required: !!c.required };
-  // A column this person may not write, marked in memory by `@object-ui/plugin-form`'s
-  // permission pass: locked on every row, a new one too, for the server
-  // refuses the whole save over it. `requiredWhen` is still judged.
-  const writeDenied = (c as { writeDenied?: boolean }).writeDenied === true;
+  const stored = rowHasId(row);
+  // A field this person may not write on this line is locked: the save leaves
+  // it out. `requiredWhen` is still judged.
+  const refused = fieldAccess?.mayWrite(c.name, stored ? 'stored' : 'new') === false;
   // The two predicates below judge a STORED line only. The server exempts an insert from
   // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
   // fixed", and the record form does not judge it on a create either
   // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
   // a new line seeds only the grid's columns, so an operand that is not a
   // column is an absent key the fail-closed verdict would lock on.
-  const stored = rowHasId(row);
   const readonlyWhen = stored ? c.readonlyWhen : undefined;
   const uiReadonlyWhen = stored
     ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
     : undefined;
   if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
-    return { readonly: writeDenied, required: !!c.required };
+    return { readonly: refused, required: !!c.required };
   }
   const s = resolveFieldRuleState(
     { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
     ruleRecordOf(booleanColumns, row),
-    { required: !!c.required, readonly: writeDenied },
+    { required: !!c.required },
     undefined,
     contextRecord ? { parent: contextRecord } : undefined,
   );
-  return { readonly: s.readonly, required: s.required };
+  return { readonly: refused || s.readonly, required: s.required };
 }
 
 function coerce(type: string | undefined, raw: string): any {
@@ -669,6 +671,12 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  child object's served definition hands it over through
    *  {@link columnHelpByField}. A column it does not name draws no button. */
   columnHelp?: ColumnHelp;
+  /** Which child fields the save writes for the person who edits
+   *  ({@link LineFieldAccess}, objectstack#45309). A field they may not write
+   *  is locked, no pick or copy fills it, and a computed column over it keeps
+   *  the stored value. Pass the same object on every render: a new one draws
+   *  every line again. Absent: every field is written. */
+  fieldAccess?: LineFieldAccess;
   /** Columns of the child object the grid works out on every edit but does not
    *  draw (objectstack#45096): the field `totalField` names when `columns`
    *  leaves it out, and the computed fields it reads. The host that holds the
@@ -880,6 +888,7 @@ function GridFieldBody({
   newRowRequiredShown,
   columnHelp,
   offGridColumns,
+  fieldAccess,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -1050,15 +1059,15 @@ function GridFieldBody({
       const isGhost = rowIdx >= rows.length;
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        const line = computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies);
+        const line = computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies, fieldAccess);
         lineKeys.current.set(line, entryLineKey.current);
         entryLineKey.current = {};
         emit([...rows, line]);
         return;
       }
-      emit(rows.map((r, i) => (i === rowIdx ? computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies) : r)), false);
+      emit(rows.map((r, i) => (i === rowIdx ? computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies, fieldAccess) : r)), false);
     },
-    [rows, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies],
+    [rows, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies, fieldAccess],
   );
 
   const applyCell = useCallback(
@@ -1113,7 +1122,8 @@ function GridFieldBody({
       const startedOn = !newRowValues || rowHasId(row) ? null
         : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
-      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn }, currency);
+      const mayWrite = (name: string) => fieldAccess?.mayWrite(name, rowHasId(row) ? 'stored' : 'new') ?? true;
+      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
       const { [col.name]: _reference, ...written } = fills;
       if (Object.keys(hostFilled).length > 0) {
@@ -1130,7 +1140,7 @@ function GridFieldBody({
       });
       applyPatch(rowIdx, patch);
     },
-    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields],
+    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess],
   );
 
   /** Set a cell to an already-typed value (lookup ids, etc.) without coercion. */
@@ -1291,8 +1301,13 @@ function GridFieldBody({
    * upload has ended (objectstack#45351). `line` is the row the cell was drawn
    * with when the file was picked. The value goes to that line among today's
    * lines, wherever it stands now; when the line is gone, so is its value.
+   *
+   * `added` holds new files for a cell that takes several. They join the files
+   * the line holds now, and `value` is not read: the cell made it from what it
+   * was drawn with last, which is another line once a line above was removed
+   * (objectstack#45500).
    */
-  const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any) => {
+  const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any, added?: string[]) => {
     const id = lineIdOf(line);
     const key = lineKeys.current.get(line);
     let rowIdx = id !== undefined
@@ -1301,6 +1316,7 @@ function GridFieldBody({
     // The entry line is no row until a value makes it one.
     if (rowIdx < 0 && isGhost && key === entryLineKey.current) rowIdx = rows.length;
     if (rowIdx < 0) return;
+    if (added) value = withUploadedFiles(rows[rowIdx]?.[columnName], added);
     // Esc takes back what the person did in the cell they are in, and this
     // value is not that: the snapshot takes it too.
     const visit = cellVisit.current;
@@ -1330,14 +1346,14 @@ function GridFieldBody({
       if (!src) return;
       const { id: _i, _id: _i2, recordId: _i3, ...copy } = src as any;
       const next = [...rows];
-      const left = cellsNotCopied(allColumns, newRowValues);
+      const left = cellsNotCopied(copy, fieldAccess, newRowValues);
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
-      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow([...allColumns, ...workedOutColumns], line, tenantCurrency, columnCurrencies) : line);
+      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow([...allColumns, ...(offGridColumns ?? [])], line, tenantCurrency, columnCurrencies, fieldAccess) : line);
       cellVisit.current = null;
       emit(next);
     },
-    [rows, maxRows, emit, allColumns, workedOutColumns, newRowValues, tenantCurrency, columnCurrencies],
+    [rows, maxRows, emit, allColumns, offGridColumns, newRowValues, tenantCurrency, columnCurrencies, fieldAccess],
   );
 
   /** Move a row from one position to another (drag-to-reorder). */
@@ -1622,7 +1638,7 @@ function GridFieldBody({
    */
 
   const face: LineFace = {
-    columns, booleanColumns, contextRecord, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
+    columns, booleanColumns, contextRecord, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
     cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
     canDuplicate: maxRows == null || rows.length < maxRows,
     canRemove: rows.length > minRows,
@@ -1749,7 +1765,7 @@ function GridFieldBody({
 interface LineActions {
   setCell: (rowIdx: number, col: GridColumn, raw: string) => void;
   setCellValue: (rowIdx: number, columnName: string, value: any) => void;
-  setLateCellValue: (line: Row, isGhost: boolean, columnName: string, value: any) => void;
+  setLateCellValue: (line: Row, isGhost: boolean, columnName: string, value: any, added?: string[]) => void;
   applyLookupSelection: (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => void;
   onCellKeyDown: (e: React.KeyboardEvent, rowIdx: number, colIdx: number) => void;
   duplicateRow: (rowIdx: number) => void;
@@ -1763,6 +1779,7 @@ interface LineFace {
   columns: GridColumn[];
   booleanColumns: readonly string[];
   contextRecord: Record<string, unknown> | undefined;
+  fieldAccess: LineFieldAccess | undefined;
   columnCurrencies: ColumnCurrencies | undefined;
   columnFields: Readonly<Record<string, unknown>> | undefined;
   tenantCurrency: string | undefined;
@@ -1828,7 +1845,7 @@ const sameLine = (a: GridLineProps, b: GridLineProps): boolean =>
  */
 const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPick, face }: GridLineProps) {
   const {
-    columns, booleanColumns, contextRecord, columnCurrencies, columnFields, tenantCurrency, displayLocale, t,
+    columns, booleanColumns, contextRecord, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, t,
     cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
     canDuplicate, canRemove, hostFailedEmpty, newRowRequiredShown, dragRef, act,
   } = face;
@@ -1837,7 +1854,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
   const displayText = (c: GridColumn, value: any, locale: string, cellCurrency?: string) =>
     cellDisplayText(c, value, locale, fileText, cellCurrency);
   const currencyOf = (c: GridColumn) => currencyOfColumn(c, tenantCurrency, columnCurrencies);
-  const cellRules = (c: GridColumn, line: Row) => cellRulesOf(c, line, booleanColumns, contextRecord);
+  const cellRules = (c: GridColumn, line: Row) => cellRulesOf(c, line, booleanColumns, contextRecord, fieldAccess);
   const hasRowActions = showExpand || allowDelete || allowDuplicate;
   // One key per row action, read by both its `aria-label` and its `title`
   // (objectui#11145). The two used to disagree for two of them (`Open row` /
@@ -1954,7 +1971,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         <FileCell
           value={val}
           // By line, not by position: the upload ends after any number of draws.
-          onChange={(v: any) => act.setLateCellValue(row, isGhost, c.name, v)}
+          onChange={(v, added) => act.setLateCellValue(row, isGhost, c.name, v, added)}
           multiple={c.multiple}
           accept={Array.isArray(c.accept) && c.accept.length > 0 ? c.accept.join(',') : undefined}
           disabled={locked}
@@ -2296,7 +2313,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
             data-grid-cell={`${rowIdx}:${c.name}`}
             className={cn(
-              'border-r border-border/40 px-1 py-0.5 align-middle last:border-r-0',
+              'border-e border-border/40 px-1 py-0.5 align-middle last:border-e-0',
               isList && 'px-2 py-1.5',
               invalid && 'bg-destructive/5 ring-1 ring-inset ring-destructive/50',
               untouched && 'opacity-60',
