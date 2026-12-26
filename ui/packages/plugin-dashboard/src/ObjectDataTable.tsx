@@ -1099,14 +1099,12 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
         // author's, so it takes the same fallback as a raw-key header.
         const shorthand = typeof schema.columns?.[i] === 'string';
         const authoredHeader = !shorthand && col.header && col.header !== col.accessorKey ? col.header : undefined;
-        // Below an authored header, the same precedence as `buildHeader`: the
-        // field's declared label, then the humanized key, so a whitelisted
-        // column and the same auto-derived column never disagree.
-        const fallback = authoredHeader ?? declaredLabel(col.accessorKey) ?? humanizeFieldKey(col.accessorKey);
-        // The i18n wrapper is unchanged: a bundle entry still wins, and this is
-        // only its fallback — the same shape `buildHeader` above already has,
-        // including its `objectName` guard.
-        const header = objectName ? fieldLabel(objectName, col.accessorKey, fallback) : fallback;
+        // A header the author wrote IS the heading, as in a list
+        // (`objectGridGenerateColumns`): as `fieldLabel`'s fallback it lost to
+        // any bundle that names the field, which a deployed app's bundle does.
+        // With none, the auto-derived header, so a whitelisted column and the
+        // same auto-derived column never disagree.
+        const header = authoredHeader ?? buildHeader(col.accessorKey);
         // Unchanged entries stay BY REFERENCE, the property objectui#4618 made
         // load bearing for data-table's column-state re-seed.
         return header === col.header ? col : { ...col, header };

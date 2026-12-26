@@ -53,7 +53,7 @@ afterEach(() => {
 const TWO_ROWS = 2;
 
 /** Mounts the block the way a page does, and answers once its rows are drawn. */
-async function drawn(properties: Record<string, unknown>, language = 'en') {
+async function drawn(properties: Record<string, unknown>, language = 'en', resources?: Record<string, any>) {
   cleanup();
   const dataSource = {
     find: vi.fn(async () => ({ data: ROWS, total: ROWS.length })),
@@ -61,7 +61,7 @@ async function drawn(properties: Record<string, unknown>, language = 'en') {
     getObjectSchema: vi.fn(async () => ({ name: 'part', label: 'Part', fields: FIELDS })),
   };
   render(
-    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false, ...(resources ? { resources } : {}) }}>
       <SchemaRendererProvider dataSource={dataSource as any}>
         <SchemaRenderer schema={{ id: 'parts', type: 'object-data-table', properties: { objectName: 'part', ...properties } } as any} />
       </SchemaRendererProvider>
@@ -101,6 +101,16 @@ describe('object-data-table in a page block draws the columns its bag names (obj
     expect(columns[0].text).toEqual(['In Service', 'Retired']);
     expect(columns[1].text).toEqual(['Bolt', 'Axle']);
     expect(columns[2].text[0]).toContain('1,200');
+  });
+
+  it('a plain name takes the translated label, and a heading the author wrote stays', async () => {
+    const bundle = { en: { app: { fields: { part: { name: 'Bundle Name', stage: 'Bundle Stage', unit_cost: 'Bundle Cost', margin: 'Bundle Margin' } } } } };
+    const columns = await drawn(
+      { columns: ['name', { field: 'stage', label: 'State' }, { accessorKey: 'unit_cost', header: 'Price' }, { field: 'margin' }] },
+      'en',
+      bundle,
+    );
+    expect(columns.map((c) => c.heading)).toEqual(['Bundle Name', 'State', 'Price', 'Bundle Margin']);
   });
 
   it.each([
