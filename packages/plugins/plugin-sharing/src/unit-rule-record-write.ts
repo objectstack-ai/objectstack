@@ -83,6 +83,9 @@ const namesAUnit = (row: Row): boolean => UNIT_WORDS.includes(String(row.recipie
 /** Another transaction holds the record. */
 const HELD = Symbol('held');
 
+/** The engine refused a rule's criteria in a transaction of this file's own, where PostgreSQL then answers nothing more. */
+class CriteriaRefused extends Error {}
+
 export class UnitRuleRecordWrite {
   constructor(private readonly host: UnitRecordWriteHost) {}
 
@@ -167,7 +170,9 @@ export class UnitRuleRecordWrite {
   }
 
   /** Judge one record in a transaction of its own that holds it, by the rules read there. */
-  private async underRecordLock(object: string, recordId: string, before: ReadonlySet<string>): Promise<Judged | typeof HELD> {
+  private async underRecordLock(
+    object: string, recordId: string, before: ReadonlySet<string>, refused = new Set<string>(),
+  ): Promise<Judged | typeof HELD> {
     const { engine } = this.host;
     try {
       return await engine.transaction(async (context) => {
@@ -177,10 +182,12 @@ export class UnitRuleRecordWrite {
         const locked = await driver.find(object, query, { ...options, lockRows: true, skipLockedRows: true });
         // Left out but there: held. Not there: it is gone, and so is what shares it.
         if (locked.length === 0 && (await driver.find(object, query, options)).length > 0) return HELD;
-        return this.judge(object, recordId, await this.host.rulesOn(object), before);
+        return this.judge(object, recordId, await this.host.rulesOn(object), before, refused);
       }, SYSTEM_CTX, { require: true });
     } catch (error) {
       if (isLockConflict(error)) return HELD;
+      // Once for each such rule, which matches nothing from then on.
+      if (error instanceof CriteriaRefused) return this.underRecordLock(object, recordId, before, refused);
       throw error;
     }
   }
@@ -188,9 +195,10 @@ export class UnitRuleRecordWrite {
   /**
    * Make the record's rows what `rules` owe it now, in the open transaction, which holds
    * the record. A rule in `before` that is none of `rules` any more owes it nothing.
+   * `refused`, in a transaction of this file's own: the rules whose criteria the engine refused in one before it.
    */
   private async judge(
-    object: string, recordId: string, rules: readonly SharingRuleRow[], before: ReadonlySet<string> = new Set(),
+    object: string, recordId: string, rules: readonly SharingRuleRow[], before: ReadonlySet<string> = new Set(), refused?: Set<string>,
   ): Promise<Judged> {
     const { engine } = this.host;
     const byRule = new Map<string, SharingRuleRow[]>();
@@ -220,9 +228,9 @@ export class UnitRuleRecordWrite {
       const rule = active[0] ?? served[0]!;
       let owed: string | null | undefined;
       try {
-        owed = await this.owedTo(recordId, object, active);
+        owed = await this.owedTo(recordId, object, active, refused);
       } catch (error) {
-        if (isLockConflict(error)) throw error;
+        if (isLockConflict(error) || error instanceof CriteriaRefused) throw error;
         // This rule's rows stand as they are; the record's other rules are still settled.
         failed ??= error;
         continue;
@@ -254,7 +262,11 @@ export class UnitRuleRecordWrite {
   }
 
   /** The organization of the row `rules`, one rule where it is on, owe the record; `undefined` when they owe it none. */
-  private async owedTo(recordId: string, object: string, rules: readonly SharingRuleRow[]): Promise<string | null | undefined> {
+  private async owedTo(
+    recordId: string, object: string, rules: readonly SharingRuleRow[], refused?: Set<string>,
+  ): Promise<string | null | undefined> {
+    const by = this.signatureOf(rules);
+    if (refused?.has(by)) return undefined;
     for (const read of await this.host.readsFor(rules)) {
       let record: Row | undefined;
       try {
@@ -263,7 +275,9 @@ export class UnitRuleRecordWrite {
         });
       } catch (error) {
         if (isLockConflict(error) || !this.host.criteriaRefused(rules[0]!, error, read.fields)) throw error;
-        return undefined; // The rule matches nothing.
+        if (!refused) return undefined; // The rule matches nothing.
+        refused.add(by);
+        throw new CriteriaRefused();
       }
       const organization = record && read.organizationOf(record);
       if (organization !== undefined) return organization;

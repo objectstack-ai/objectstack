@@ -113,6 +113,30 @@ for (const database of DATABASES) {
         expect(await t.rowsOf()).toEqual([]);
       }, 60_000);
 
+      it('criteria the engine refuses match nothing, and the row goes', async () => {
+        await boot();
+        await t.rule();
+        await insert(deal('d1'));
+        await t.one.driver.update('sys_sharing_rule', RULE, { criteria_json: JSON.stringify({ no_such_field: 1 }) });
+        await save({ id: 'd1', owner_id: 'u_next' });
+        expect(await t.rowsOf()).toEqual([]);
+        expect(complaints().map((line) => line.message)).toEqual([expect.stringContaining('has criteria the engine refuses')]);
+      }, 60_000);
+
+      it.each([[false], [true]])('a record of no known organization gets no row, and the write goes on · in a transaction: %s', async (open) => {
+        // A declared rule served to the whole deployment: its row is of the record's organization, and only the engine can say another.
+        await boot({ declared: [declaredRule()], organizations: [null as never] });
+        await insert(deal('d1', 'closed'));
+        await t.one.driver.update(DEAL, 'd1', { organization_id: '' });
+        const write = async () => { await save({ id: 'd1', stage: 'open' }); await insert(deal('d2')); };
+        if (open) await inTransaction(write);
+        else await write();
+        expect((await t.read(DEAL)).map((row) => row.stage)).toEqual(['open', 'open']);
+        expect(await recordsOf(DECLARED)).toEqual(['d2']);
+        expect(t.one.log.filter((line) => line.message.includes('no organization is known')).length).toBeGreaterThan(0);
+        expect(complaints()).toEqual([]);
+      }, 60_000);
+
       it('a declared rule stores the row in the record’s own organization, and only where it is served', async () => {
         await boot({ declared: [declaredRule()], organizations: [ORG, ORG_B] });
         await insert([deal('d1'), deal('d2', 'open', ORG_B), deal('d3', 'open', 'org_other')]);
