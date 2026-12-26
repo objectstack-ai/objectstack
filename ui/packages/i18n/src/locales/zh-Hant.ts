@@ -114,6 +114,7 @@ const zhHant = {
     reset: '重置',
     confirm: '確認',
     close: '關閉',
+    dismissNamed: '關閉{{title}}',
     back: '返回',
     next: '下一步',
     previous: '上一步',
@@ -344,6 +345,23 @@ const zhHant = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: '補填必填欄位',
     requiredPromptDescription: '這次改動讓下面的欄位變成必填，填好後和改動一起儲存。',
+    capabilitiesLoading: '正在載入權限項…',
+    storedValue: { vector: '[向量]', grid: '[表格]' },
+    geolocation: {
+      locating: '正在獲取位置…',
+      useCurrent: '使用當前位置',
+      viewOnMap: '在地圖上檢視',
+      latitude: '緯度',
+      longitude: '經度',
+      accuracy: '精度：±{{meters}} 米',
+    },
+    signature: {
+      clear: '清除',
+      none: '尚未簽名',
+      hint: '請在上方簽名',
+      alt: '簽名',
+      captured: '已簽名',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '開啟{{name}}',
@@ -360,6 +378,10 @@ const zhHant = {
       alt: '二維碼',
       tooLong: '內容太長，無法生成二維碼。',
       failed: '二維碼未能生成。請隱藏後重新顯示以重試。',
+      placeholder: '輸入要生成二維碼的文本',
+      length: '二維碼包含 {{count}} 個字元',
+      length_one: '二維碼包含 {{count}} 個字元',
+      length_other: '二維碼包含 {{count}} 個字元',
     },
     relativeDate: {
       overdue: '逾期 {{count}} 天',
@@ -731,6 +753,8 @@ const zhHant = {
     clearCell: '清空',
     pasteNotValue: '複製的內容不能放進這個格子。',
     pasteUnavailable: '瀏覽器不允許列表讀取剪貼簿。請選中這個格子，按 Ctrl+V（⌘V）貼上。',
+    cellHasNoEmpty: '這個格子只有開和關，不能清空。',
+    rangeSelected: '已選中 {{rows}} 行、{{columns}} 列',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: '儲存中…',
     cellSaved: '已儲存',
@@ -797,6 +821,14 @@ const zhHant = {
     yes: '是',
     no: '否',
     systemFields: '系統欄位',
+    rowHeight: {
+      current: '行高：{{mode}}',
+      compact: '緊湊',
+      short: '較矮',
+      medium: '中等',
+      tall: '較高',
+      extraTall: '最高',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '無權檢視',
@@ -930,6 +962,7 @@ const zhHant = {
   },
   list: {
     loading: '正在載入記錄…',
+    notPermitted: '沒有權限檢視此列表。',
     recordCount: '{{count}} 條記錄',
     recordCount_one: '{{count}} 條記錄',
     recordCount_other: '{{count}} 條記錄',
@@ -950,6 +983,13 @@ const zhHant = {
     sittingInQueueHint: '只顯示在佇列中等待認領的記錄',
     userFilters: {
       allRecords: '全部記錄',
+      noFields: '沒有可篩選的欄位',
+      removeTab: '移除標籤頁',
+      removeNamedTab: '移除標籤頁{{label}}',
+      addFilterTab: '新增篩選標籤頁',
+      addTabHint: '為這個標籤頁命名。它會保留當前應用的篩選條件，只在本次會話中有效。',
+      tabName: '標籤頁名稱',
+      addTab: '新增標籤頁',
     },
     search: '搜尋',
     filter: '篩選',
@@ -1342,6 +1382,7 @@ const zhHant = {
   },
   view: {
     editViewConfig: '編輯檢視配置',
+    selectView: '選擇檢視',
     showViewConfig: '查閱檢視配置',
     rename: '重新命名',
     duplicateView: '複製檢視',
@@ -1414,6 +1455,8 @@ const zhHant = {
     exportColumnsNotServed: '匯出的檔案不含這些列：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。隱藏或移除這些列後，不會再出現此提示。',
     exportColumnsNothingToWrite: '這些列沒有可以匯出的內容：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。請隱藏或移除這些列，保留至少一個其他列，再重新匯出。',
     exportNoFile: '沒有匯出檔案。{{reasons}}',
+    exportFewerRecords: '匯出的檔案只有 {{total}} 條記錄中的 {{held}} 條。要匯出其餘的記錄，請篩選列表後再匯出。',
+    exportTooLarge: '請篩選列表，或者減少顯示的欄位，然後再匯出。這次沒有生成檔案，因為它會太大。',
     noObject: '未指定物件：請設定 {{property}} 或 dataSource.object。',
   },
   designer: {
@@ -1662,6 +1705,15 @@ const zhHant = {
     panelToggles: '面板',
     history: '歷史',
     historyEmpty: '暫無歷史記錄',
+    historyPopulated: '已填寫 {{count}} 個欄位',
+    historyPopulated_one: '已填寫 {{count}} 個欄位',
+    historyPopulated_other: '已填寫 {{count}} 個欄位',
+    notPermitted: {
+      details: '沒有權限檢視詳細資訊。',
+      highlights: '沒有權限檢視關鍵欄位。',
+      quickActions: '沒有權限檢視快捷操作。',
+      relatedList: '沒有權限檢視相關列表。',
+    },
     editRow: '編輯',
     deleteRow: '刪除',
     deleteRowConfirmation: '確定要刪除“{{name}}”嗎？',
@@ -1804,6 +1856,7 @@ const zhHant = {
     preview: '預覽',
     submitComment: '提交 (Ctrl+Enter)',
     sendComment: '傳送',
+    sendReply: '傳送回覆',
     writeComment: '寫評論…',
     // Subscription
     subscribedTooltip: '已訂閱 — 點選取消訂閱',
@@ -3203,6 +3256,7 @@ const zhHant = {
         outsideMode: '共享檢視在「{{mode}}」中修改。請從應用選單開啟它，再修改此檢視。',
         viewPendingDraft: '這個檢視在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改。',
         viewNotWritable: '這個檢視來自只讀的包，不能在這裡修改。可以把列表另存為你自己的檢視。',
+        viewUnreadable: '讀不到這個檢視的定義，現在不能修改。請重新整理頁面後再試。',
       },
       linkFilterRefused: '此連結的篩選條件未應用：其中包含你在此處無法篩選的欄位，因此列表按檢視本身顯示。',
       personalizedParts: {
@@ -3265,7 +3319,7 @@ const zhHant = {
       deleteDefaultViewConfirm: '確定要刪除檢視 "{{name}}" 嗎？它是這個列表的預設檢視。刪除後，沒有固定其他檢視的人開啟列表時，看到的是 "{{next}}"。此操作無法撤銷。',
       restoreFactory: '恢復',
       restoreFactoryTitle: '恢復出廠版本',
-      restoreFactoryConfirm: '將檢視 "{{name}}" 恢復為其包自帶的版本？此檢視的所有使用者都將重新看到出廠版本，在此處修改的名稱、固定和預設設定將被移除。',
+      restoreFactoryConfirm: '將檢視 "{{name}}" 恢復為其包自帶的版本？此檢視的所有使用者都將重新看到出廠版本，在此處做過的修改（如名稱、列、篩選）都將被移除。',
       restoreFactoryDone: '已恢復 "{{name}}" 的出廠版本',
       bulkDeleteConfirm: '確定要刪除選中的 {{count}} 條記錄嗎？此操作無法撤銷。',
       bulkDeleteConfirm_one: '確定要刪除選中的 {{count}} 條記錄嗎？此操作無法撤銷。',
@@ -3497,6 +3551,7 @@ const zhHant = {
       socialButton: '使用 {provider} 繼續',
       orText: '或使用郵箱繼續',
       ssoButton: '使用 SSO 登入',
+      ssoNoProviderText: '此郵箱域名沒有配置單點登入。',
       ssoEmailRequiredText: "請輸入你的工作郵箱，再使用 SSO 登入。",
       ssoOnlyDescription: '使用你所在組織的單點登入進行登入',
       noSignInMethodText: '當前沒有可用的登入方式，請聯絡管理員。',
@@ -3918,6 +3973,8 @@ const zhHant = {
     unauthorized: '您沒有權限執行此操作。',
     forbidden: '訪問被拒絕。',
     unknown: '發生未知錯誤。',
+    blockFailed: '此元件未能顯示',
+    namedBlockFailed: '元件“{{type}}”未能顯示',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4820,7 +4877,7 @@ const zhHant = {
     lookupPlaceholder: '{{label}}的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
-    carryOverHint: '原樣帶入（只讀）',
+    carryOverHint: '只讀',
     preflight: {
       heading: '確認前請檢視',
       waiting: '填寫{{fields}}後即可檢視此操作將執行的內容。',
@@ -4943,6 +5000,7 @@ const zhHant = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: '賬戶選單',
+    unnamed: '使用者',
     profile: '個人資料',
     connectAiAssistant: '連線 AI 助手',
     setup: '系統設定',
@@ -5085,6 +5143,7 @@ const zhHant = {
   shareDialog: {
     title: '分享{{label}}',
     thisRecord: '此記錄',
+    thisConversation: '此對話',
     description: '生成一個任何人（或指定人員）都能用來開啟此記錄的連結。連結可隨時撤銷。',
     whoCanAccess: '誰可以訪問',
     audienceLinkOnly: '任何擁有連結的人',
@@ -5136,6 +5195,7 @@ const zhHant = {
     noMessages: '此對話暫無訊息。',
     sharedObject: '分享的{{object}}',
     redactedFields: '部分欄位已被所有者隱藏：{{fields}}',
+    readOnlyShared: '只讀 · 通過 ObjectStack 分享',
     linkedRecord: '已關聯記錄',
     linkedUser: '已關聯使用者',
   },
@@ -5919,6 +5979,7 @@ const zhHant = {
   filterBuilder: {
     currency: '幣種',
     currencyNeedsAnd: '只有在「全部條件都滿足（AND）」時，幣種金額才按所選幣種比較。',
+    compareWithValue: '改為與具體的值比較',
     and: '且',
     or: '或',
     clearAll: '清除全部',
@@ -6138,12 +6199,14 @@ const zhHant = {
   flowRunner: {
     title: '輸入',
     submitting: '提交中…',
+    noDataSource: '此步驟要顯示物件表單，但沒有可用的資料來源。',
     saveAndContinue: '儲存並繼續',
     nextStep: '已儲存 — 下一步',
     completed: '流程「{{flow}}」已完成',
     waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
+    answerNotUsed: '流程已繼續，但您在這裡填寫的內容沒有被使用。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',
     invalidScreenInput: '這一步有些值未被接受。請檢查後重試。',
     fieldNotAccepted: '{{field}}：此值不被接受',

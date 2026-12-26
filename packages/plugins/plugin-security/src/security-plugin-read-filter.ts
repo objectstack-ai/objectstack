@@ -89,14 +89,14 @@ export interface ReadFilterHost {
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
-  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
   resolveSharingReadFilter: SecurityPlugin['resolveSharingReadFilter'];
 }
 
 /** The body of `SecurityPlugin#getReadFilter`; the method's docblock there is its contract. */
 export async function getReadFilter(
-  this: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
   object: string,
   context?: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -178,7 +178,8 @@ export async function getReadFilter(
     //
     // [#39485 · ruling 7402324742] The same for the second admission of that
     // shape: where no set grants the read, the pending approver's is confined
-    // to `id IN <the ids the approvals service vouches for>`. ⛔ Without this
+    // to `id IN <the ids the approvals service vouches for>`, and [#44501] to
+    // the details directly under those records. ⛔ Without this
     // AND, `canReadObject` admitting that read would hand every bypassing
     // door (the attachment and comment list gates, analytics) the object's
     // ordinary sharing answer, which on a `public_read` object is every row.
@@ -188,7 +189,7 @@ export async function getReadFilter(
       if (this.delegatedAdminGate) {
         unitScope = await delegatedUnitReadAdmission(this.delegatedAdminGate, object, 'find', context, permissionSets, null);
       }
-      unitScope ??= (await this.pendingApproverReadAdmission(object, 'find', context, null))?.scope ?? null;
+      unitScope ??= (await this.pendingApproverUngrantedRead(object, 'find', context, null))?.scope ?? null;
     }
     // [#4467] RLS AND controlled-by-parent AND sharing — the same
     // AND-composition the middlewares achieve by all writing into `ast.where`.

@@ -882,12 +882,8 @@ export interface AuthOrganizationMember {
 /**
  * Configuration for the React `<AuthProvider>` component.
  *
- * Deliberately NOT `AuthProviderConfig` (objectstack#4115): the spec owns that
- * name for the OAuth/OIDC provider registration `{ id, clientId, clientSecret,
- * scope? }` — same domain, same word "auth provider", completely different
- * object. That is the collision most likely to be read as canonical by the next
- * session, so this one carries a local name and a tripwire
- * (`__tests__/auth-spec-parity.test.ts`).
+ * Not named `AuthProviderConfig`: `@objectstack/spec` 19.0 and earlier used that
+ * name for an OAuth provider registration, a different object (objectstack#4115).
  */
 export interface AuthProviderOptions {
   /** Authentication server URL */

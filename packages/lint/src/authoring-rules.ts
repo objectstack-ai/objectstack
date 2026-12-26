@@ -167,6 +167,7 @@ import { validateActionBodyCapabilities } from './validate-action-body-capabilit
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
 import { validateAsyncHookResultWrites } from './validate-async-hook-result-writes.js';
+import { validateHookInsertResults } from './validate-hook-insert-results.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
@@ -178,6 +179,7 @@ import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
 import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
+import { validateClearedReferenceRuleReads } from './validate-cleared-reference-rule-reads.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateFlowVariableNames } from './validate-flow-variable-names.js';
@@ -3876,6 +3878,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       'once per hook when a run of an async hook changed the result.',
     run: (stack, ctx) => validateAsyncHookResultWrites(stack, ctx),
   },
+  // An `afterInsert` hook whose L2 body sets `ctx.result` to a value that is no
+  // record (`hook-insert-result-not-record`): the caller gets the stored record
+  // instead. Advisory: the insert succeeds. The CLI's alone for the reason above;
+  // the engine warns at run time.
+  {
+    name: 'validateHookInsertResults',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-hook-insert-results.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the engine itself warns ' +
+      'on every insert whose hooks left no record.',
+    run: (stack, ctx) => validateHookInsertResults(stack, ctx),
+  },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is
   // logged once and DROPPED, so the rule compiles, ships, runs on every write
@@ -4123,10 +4141,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
   // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
   // runs it without holding the call for a person. ADVISORY: a delete that
-  // needs no person is legitimate. Reads nothing but the actions,
-  // so it runs on the runtime `action` door and on the `object` door, whose
-  // write carries inline `actions[]`; that is what puts it in a draft's publish
-  // verdict, the one an agent building over MCP reads.
+  // needs no person is legitimate. Runs on the runtime `action` door and on
+  // the `object` door, whose write carries inline `actions[]`; that is what puts
+  // it in a draft's publish verdict, the one an agent building over MCP reads.
+  // A tool record that binds such an action opens it too; no write at those
+  // doors carries `tools`, so that half is judged by the CLI commands.
   {
     name: 'validateActionDeleteConfirmation',
     tier: 'advisory',
@@ -4136,6 +4155,20 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object'],
     run: (stack) => validateActionDeleteConfirmation(stack),
+  },
+  // A reference a delete clears, on an object with a validation rule that reads
+  // through a reference: the engine gives the rule no related record on that
+  // clear and refuses the delete. ADVISORY: every other write works, and an app
+  // may never delete the referenced records.
+  {
+    name: 'validateClearedReferenceRuleReads',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-cleared-reference-rule-reads.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_OBJECT_ADVISORY_VOLUME,
+    run: (stack) => validateClearedReferenceRuleReads(stack),
   },
 ];
 

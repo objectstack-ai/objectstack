@@ -32,6 +32,7 @@ import { collectFlowGraphs } from '@objectstack/spec/automation';
 // `./builtin/` is safe in this direction: `template.ts` imports only
 // `../guard-refusal.js` and package-external contracts, so nothing it pulls in
 // reaches back here.
+import { closingTextOwes } from './continue-on-error.js';
 import { renderTextSlot, FlowTextTemplateError } from './builtin/template.js';
 import {
     flowRefusalMessageKey,
@@ -92,20 +93,38 @@ export function setNodeError(variables: Map<string, unknown>, nodeId: string, me
     variables.set(nodeId, { ...base, error: message });
 }
 
+/**
+ * May `authored`, a text that says how a run ended, be shown? Not when it names
+ * a value a failed step owed (./continue-on-error.ts): it is left off the
+ * result, with a warning.
+ */
+function mayShowClosingText(
+    logger: NodeTextRenderingHost['logger'], what: string, authored: string, variables: Map<string, unknown>,
+): boolean {
+    const owes = closingTextOwes(authored, variables);
+    if (owes === undefined) return true;
+    logger.warn(
+        `[automation] ${what} is left off the run's result, because ${owes}. The run's own outcome is unaffected.`,
+    );
+    return false;
+}
+
 /** The body of {@link FlowCatalogModule.renderRefusalMessage}, moved unedited; that method's docblock is its contract. */
 export function renderRefusalMessage(
-    this: Pick<NodeTextRenderingHost, 'renderFlowTextSlot'>,
+    this: Pick<NodeTextRenderingHost, 'renderFlowTextSlot' | 'logger'>,
     flowName: string,
     nodeId: string,
     authored: string | undefined,
     variables: Map<string, unknown>,
     context: AutomationContext,
 ): string | undefined {
+    const subject = `flow '${flowName}' refused at node '${nodeId}'`;
+    if (authored !== undefined && !mayShowClosingText(this.logger, `${subject}: its message`, authored, variables)) return undefined;
     return this.renderFlowTextSlot(
         {
             key: flowRefusalMessageKey(flowName, nodeId),
             authored,
-            subject: `flow '${flowName}' refused at node '${nodeId}'`,
+            subject,
             shownAs: 'the refusal',
         },
         variables,
@@ -123,6 +142,7 @@ export function renderFlowTerminalMessage(
     context: AutomationContext,
 ): string | undefined {
     if (authored === undefined) return undefined;
+    if (!mayShowClosingText(this.logger, `flow '${flowName}': its ${key}`, authored, variables)) return undefined;
     try {
         return this.renderFlowTextSlot(
             {

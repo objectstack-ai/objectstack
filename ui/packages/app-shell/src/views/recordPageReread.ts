@@ -22,6 +22,9 @@
  *   the reader sorted, filtered or scrolled on, a line grid) sends its own
  *   query again to compare. So does every part over a source that has no such
  *   request; the record is then read alone.
+ * - The record's comments, activity and attachments that the page shows ride the
+ *   same request (objectstack#45464), whether or not the record differs. Over a
+ *   source that has no such request the comments and activity stay as they are.
  * - Nothing is read while an edit is under way on the page, from the editor's
  *   opening until its save has settled: the save then goes out on the version
  *   the reader saw, and the server's 409 asks. The read follows the edit.
@@ -44,7 +47,14 @@ import {
   type RelatedReaders,
 } from '@object-ui/react';
 import type { RecordPagePayload, RecordPageRequest } from '@object-ui/types';
-import { recordPageRequestOf, seedRecordPageRelatedLists, type RecordPageRelatedList } from './recordPagePayload.js';
+import {
+  recordAttachmentsCountField,
+  recordPageRequestOf,
+  seedRecordPageAttachments,
+  seedRecordPageRelatedLists,
+  type RecordPageRelatedList,
+  type RecordPageStreamsAsk,
+} from './recordPagePayload.js';
 
 export interface RecordPageRereadOptions {
   /** The page shows a record it reads by itself. */
@@ -59,6 +69,16 @@ export interface RecordPageRereadOptions {
   expand: string;
   /** The related lists the page asks with its record; null when it asks no page request. */
   relatedLists: () => RecordPageRelatedList[] | null;
+  /** The comments and activity the page shows, as the request asks them; null when it shows none. */
+  streams: () => RecordPageStreamsAsk | null;
+  /**
+   * The answer to those `streams`, for the page's feed to take where it differs
+   * from what the feed took last. With `pageRefreshes` the page is about to read
+   * again, and its feed takes this answer instead of asking.
+   */
+  takeStreams: (page: RecordPagePayload, streams: RecordPageStreamsAsk, pageRefreshes: boolean) => void;
+  /** Whether the page draws the record's attachments, or their number. */
+  attachments: () => boolean;
   /** The record the page holds now; null when it holds none. */
   held: unknown;
   /** Read the page again, its record and everything that depends on it. */
@@ -105,12 +125,18 @@ export function useRecordPageReread(options: RecordPageRereadOptions): RecordPag
       const shown = relatedReaders.windowOf(list.object, list.field);
       return shown > list.top && shown <= RELATED_TAB_WINDOW ? { ...list, top: shown } : list;
     }) ?? null;
+    const streams = optionsRef.current.streams();
+    // All the rows an open panel shows, or one for the number alone.
+    const attachments = lists && optionsRef.current.attachments()
+      ? Math.max(1, relatedReaders.windowOf('sys_attachment', recordAttachmentsCountField(object)))
+      : undefined;
     let page: RecordPagePayload | null = null;
     let read: unknown;
     try {
       if (lists) {
         page = await dataSource.getRecordPage!(object, id, recordPageRequestOf({
           expand: relations, related: lists, explain: [], fieldAccess: false, approvals: false,
+          ...streams, ...(attachments ? { attachments } : {}),
         }));
         read = page?.record ?? null;
       } else {
@@ -127,7 +153,10 @@ export function useRecordPageReread(options: RecordPageRereadOptions): RecordPag
       dueRef.current = true;
       return;
     }
-    if (JSON.stringify(read ?? null) === JSON.stringify(optionsRef.current.held ?? null)) {
+    const same = JSON.stringify(read ?? null) === JSON.stringify(optionsRef.current.held ?? null);
+    if (page && streams) optionsRef.current.takeStreams(page, streams, !same);
+    if (page && attachments) seedRecordPageAttachments(Promise.resolve(page), object, id, attachments);
+    if (same) {
       if (page && lists) seedRecordPageRelatedLists(page, id, lists);
       const changed = await relatedReaders.readAgain();
       if (run !== runRef.current || changed.length === 0) return;
@@ -138,6 +167,8 @@ export function useRecordPageReread(options: RecordPageRereadOptions): RecordPag
       for (const objectName of changed) notifyDataChanged({ objectName });
       return;
     }
+    // What the refresh below does not read: no list of the page is the attachments'.
+    if (attachments) void relatedReaders.readAgain('sys_attachment');
     readRef.current = read && typeof read === 'object'
       ? { key: readKeyOf(object, id, expand), record: read as Record<string, unknown> }
       : null;

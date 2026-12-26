@@ -93,6 +93,7 @@ import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
+import { JobServicePlugin } from '@objectstack/service-job';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 import { DatasourceAdminServicePlugin } from '@objectstack/service-datasource';
 import { CONNECT_AGENT_UI_BUNDLE } from '@objectstack/mcp';
@@ -142,6 +143,9 @@ const CONTRIBUTORS: readonly Contributor[] = [
     load: () => ({ plugin: new WebhookOutboxPlugin({ autoEnqueue: false }) }),
   },
   { source: '@objectstack/service-messaging', apps: ['setup'], load: () => ({ plugin: new MessagingServicePlugin({}) }) },
+  // Registers `sys_job_run`, which the shell's `nav_job_runs` opens, and lands
+  // the Failing Jobs page's own entry (#45484).
+  { source: '@objectstack/service-job', apps: ['setup'], load: () => ({ plugin: new JobServicePlugin() }) },
   {
     source: '@objectstack/service-datasource',
     apps: ['setup'],

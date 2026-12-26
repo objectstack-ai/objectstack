@@ -32,7 +32,7 @@ const engineOn = (driver: Record<string, unknown>, other?: Record<string, unknow
 /** A driver that declares all a driver can declare today, on `dialectName`. */
 const declaring = (dialectName: string, over: Record<string, unknown> = {}) => ({
   name: 'd', dialectName, beginTransaction: async () => ({}),
-  supports: { lockRows: true, fixedReadLeaves: ['SharedRecordIds', 'UnitSharedRecordIds'], ...over },
+  supports: { lockRows: true, skipLockedRows: true, fixedReadLeaves: ['SharedRecordIds', 'UnitSharedRecordIds'], ...over },
 });
 
 async function engineWith(driver: unknown): Promise<ObjectQL> {
@@ -46,7 +46,6 @@ async function engineWith(driver: unknown): Promise<ObjectQL> {
 const sqlite = (filename = ':memory:') => new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true } as never);
 /** What the shipped SQLite driver leaves unmet. Whether it finds unit grants is its own declaration, read from it. */
 const sqliteUnmet = () => [
-  'lockWithoutWaiting',
   ...(driverEvaluatesFixedReadLeaf(sqlite() as never, 'UnitSharedRecordIds') ? [] : ['unitLeaf']),
   'provedDialect',
 ];
@@ -68,16 +67,18 @@ describe('[ADR-0170 P3] the decision', () => {
 
 describe('[ADR-0170 P3] the facts, from what the driver declares', () => {
   /** What no driver has today, whatever it declares. */
-  const NOBODY = ['lockWithoutWaiting', 'provedDialect'];
+  const NOBODY = ['provedDialect'];
 
   it.each([
     ['sqlite', declaring('sqlite'), NOBODY],
-    ['postgres', declaring('postgres'), ['lockWithoutWaiting', 'lockedReadsCurrent', 'provedDialect']],
-    ['mysql', declaring('mysql'), ['lockWithoutWaiting', 'lockedReadsCurrent', 'provedDialect']],
+    ['postgres', declaring('postgres'), ['lockedReadsCurrent', ...NOBODY]],
+    ['mysql', declaring('mysql'), ['lockedReadsCurrent', ...NOBODY]],
     ['no transactions', declaring('sqlite', { transactionsUnsupported: true }), ['transactions', ...NOBODY]],
     ['short transactions only', declaring('sqlite', { transactionsUnsupported: true, shortTransactions: true }), ['transactions', ...NOBODY]],
     ['no row locks', declaring('sqlite', { lockRows: false }), ['rowLocks', ...NOBODY]],
-    ['no unit leaf', declaring('sqlite', { fixedReadLeaves: ['SharedRecordIds'] }), ['lockWithoutWaiting', 'unitLeaf', 'provedDialect']],
+    ['no lock that does not wait', declaring('sqlite', { skipLockedRows: false }), ['lockWithoutWaiting', ...NOBODY]],
+    ['a driver that says nothing of it', declaring('sqlite', { skipLockedRows: undefined }), ['lockWithoutWaiting', ...NOBODY]],
+    ['no unit leaf', declaring('sqlite', { fixedReadLeaves: ['SharedRecordIds'] }), ['unitLeaf', ...NOBODY]],
   ])('%s', (_name, driver, unmet) => {
     expect(unmetOf(engineOn(driver))).toEqual(unmet);
   });

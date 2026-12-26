@@ -65,13 +65,14 @@
  *    ceiling while an AI service account holds it (ADR-0151 D3), with one
  *    `fields` entry per breaching item and a `userMessage` in the caller's
  *    language. The judge is the type's authoring gate (plugin-security's),
- *    asked through the protocol's write with `judgeOnly` before the
- *    confirmation and before the pair, on a save and a dry run alike, so the
- *    save's own asking of it never meets a body it refuses here. Only a row
- *    the request would store is judged: an unchanged one and restoring every
- *    cell are never refused. A protocol that does not answer the judge-only
- *    ask with `published: 'judged'` (one that does not support it) gets
- *    `503 SERVICE_UNAVAILABLE`, and the door goes no further.
+ *    asked through the protocol's `judgePermissionSetAdjustment`, which
+ *    writes nothing, before the confirmation and before the pair, on a save
+ *    and a dry run alike, so the save's own asking of it never meets a body
+ *    it refuses here. Only a row the request would store is judged: an
+ *    unchanged one and restoring every cell are never refused;
+ *  - `503 SERVICE_UNAVAILABLE`: a protocol without
+ *    `judgePermissionSetAdjustment`. The door looks for the member before it
+ *    asks, so the write is never asked in its place.
  *
  * ## Every other widening is confirmed, never refused
  *
@@ -119,7 +120,9 @@
  * `PermissionSetAdjustmentAnswerSchema`: the composed set, every cell with its
  * source, the widened cells, and the holders — the audiences it is bound to,
  * the positions external members hold it through, the delegated-admin scopes
- * that list it (`describePermissionSetHolders`).
+ * that list it (`describePermissionSetHolders`). A save also answers the
+ * write's `advisories` when it has any: the approval flows, of any package,
+ * whose person may no longer make a step's write. A dry run judges no flow.
  *
  * ## Authority
  *
@@ -215,8 +218,12 @@ interface AdjustmentProtocol {
     /** The one write of the row (`protocol-permission-set-adjustment-write.ts`, `@objectstack/metadata-protocol`). */
     writePermissionSetAdjustment?(request: {
         name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
-        userTextLocales?: readonly string[]; judgeOnly?: boolean;
-    }): Promise<unknown>;
+        userTextLocales?: readonly string[];
+    }): Promise<{ advisories?: PermissionSetAdjustmentAnswerParsed['advisories'] } | undefined>;
+    /** The row judged as that write would judge it, nothing written: throws the refusal, answers nothing when it is admitted. */
+    judgePermissionSetAdjustment?(request: {
+        name: string; packageId: string; item: AnyRecord; userTextLocales?: readonly string[];
+    }): Promise<void>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
     /** Is a hierarchy resolver mounted? The publish gate's predicate, which discovery's `hierarchyScopes` reads too. */
@@ -406,13 +413,13 @@ async function clearOrphanRow(
     if (dryRun || live.item === null) return { handled: true, response: deps.success(answer) };
     const ec: any = context.executionContext;
     const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
-    await protocol.writePermissionSetAdjustment({
+    const written = await protocol.writePermissionSetAdjustment({
         name, packageId: pair, item: null, parentVersion: live.version,
         note: requestNote || `Adjustment of permission set '${name}' removed: the app no longer ships the set.`,
         ...(actorId !== undefined ? { actor: actorId } : {}),
         userTextLocales: userTextLocalesOf(ec),
     });
-    return { handled: true, response: deps.success(answer) };
+    return { handled: true, response: deps.success({ ...answer, ...(written?.advisories ? { advisories: written.advisories } : {}) }) };
 }
 
 /** `PUT /security/permission-sets/:name/adjustment`. */
@@ -659,22 +666,19 @@ export async function handlePermissionSetAdjustmentWrite(
         if (outcome === 'saved') {
             const judging = await protocolOf();
             if (typeof judging?.writePermissionSetAdjustment !== 'function') return noProtocol();
-            const judged = await judging.writePermissionSetAdjustment({
-                name, packageId: pair, item: row as unknown as AnyRecord, parentVersion: null, judgeOnly: true, userTextLocales,
-            });
-            // Only an answer of `judged` says nothing was written: a protocol
-            // that does not support judge-only gives no verdict this door can
-            // rely on, so the door stops here, before the confirmation and the pair.
-            if ((judged as { published?: unknown } | null | undefined)?.published !== 'judged') {
+            // Looked for before anything is asked: a protocol without the member
+            // gives no verdict, and the write is never asked in its place.
+            if (typeof judging.judgePermissionSetAdjustment !== 'function') {
                 return {
                     handled: true,
                     response: deps.error(
                         'The metadata protocol does not support judging an adjustment before it is saved, so this door cannot '
-                        + 'save it. Nothing further was done.',
+                        + 'save it. Nothing was saved.',
                         503, { code: 'SERVICE_UNAVAILABLE' },
                     ),
                 };
             }
+            await judging.judgePermissionSetAdjustment({ name, packageId: pair, item: row as unknown as AnyRecord, userTextLocales });
         }
 
         if (dryRun || outcome === 'unchanged') return { handled: true, response: deps.success(answer) };
@@ -735,12 +739,12 @@ export async function handlePermissionSetAdjustmentWrite(
         )}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.3), so this is the only one.
-        await protocol.writePermissionSetAdjustment({
+        const written = await protocol.writePermissionSetAdjustment({
             name, packageId: pair, item: outcome === 'deleted' ? null : row as unknown as AnyRecord, parentVersion: live.version,
             ...(note !== undefined ? { note } : {}), ...(actorId !== undefined ? { actor: actorId } : {}),
             userTextLocales,
         });
-        return { handled: true, response: deps.success(answer) };
+        return { handled: true, response: deps.success({ ...answer, ...(written?.advisories ? { advisories: written.advisories } : {}) }) };
     } catch (err: any) {
         return { handled: true, response: deps.errorFromThrown(err, 500) };
     }

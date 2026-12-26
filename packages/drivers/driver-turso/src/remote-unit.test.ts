@@ -11,6 +11,7 @@
 import type { ResultSet } from '@libsql/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
+import { SCHEMA_QUESTION } from './remote-unit-reads.js';
 import { KEEP_PLACE_MS, RemoteUnit, RemoteUnitError, type RemoteUnitStream, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
 
 const EMPTY = { rows: [], columns: [], columnTypes: [], rowsAffected: 0 } as unknown as ResultSet;
@@ -44,7 +45,8 @@ function bench(options?: ShortTransactionOptions, answers: Answer[] = [], places
   let rollbackAnswer: Answer = 'ok';
   const stream = {
     async batch(statements: string[]) {
-      sent.push(statements.join('; '));
+      // The question of `remote-unit-reads.ts`, which the first request asks. Its own test is `remote-unit-reads.test.ts`.
+      sent.push(statements.filter((sql) => sql !== SCHEMA_QUESTION).join('; '));
       const answer = await (answers.shift() ?? 'ok');
       if (answer instanceof Error) throw answer;
       return statements.map(() => EMPTY);
@@ -126,7 +128,8 @@ describe('[#44244] what a short transaction sends', () => {
   });
 
   it('the same as the first request, and right before COMMIT', async () => {
-    const first = bench({}, [refusedAt(1)]);
+    // In front of the first statement: the question about the schema, and the savepoint.
+    const first = bench({}, [refusedAt(2)]);
     await refusal(first.run('taken'));
     await first.run('b');
     expect(first.sent).toEqual(['SAVEPOINT os_unit; taken', 'ROLLBACK TO os_unit; b']);

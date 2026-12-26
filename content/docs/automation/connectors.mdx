@@ -27,7 +27,8 @@ live in the messaging layer.
 
 A connector materialized from a `provider` names it on that list
 (`provider: 'openapi'`, say). A mapping's `connectorSource` reads the ready ones
-of `rest` and `openapi`; see
+of `rest` and `openapi`, and Studio offers those as sources under **New object → Sync
+external data**; see
 [Testing a source before you save the mapping](/docs/automation/jobs#testing-a-source-before-you-save-the-mapping).
 
 ## The three shapes of a `connectors:` entry
@@ -743,7 +744,10 @@ a rotating refresh token is never spent twice.
   whatever the status, `redirectUri`: the deployment's redirect URI to
   register with the vendor. It is absent when the deployment has no base to
   derive it from (the read still answers; a connect is then refused `503`),
-  never guessed from the request. The
+  never guessed from the request. An instance whose provider does not ask the
+  credential handle can never be served, so its read and its connect are
+  refused `400` with that reason instead of "not connected"; a connection
+  already stored for it is still read and can be revoked. The
   `state` and the PKCE verifier are bound to the user and organization that
   began the connect and are used once; a callback from anyone else is refused
   before its code is exchanged. While the connect waits (ten minutes at most)

@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-rule-pass.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D1 and D5 (pairs 1 and 2, 'No pass before its order'): a whole-rule pass writes or removes a row that names a business unit only in a page transaction that first locks the rule's ordering row, reads the rule again, then locks the page's records without waiting and judges them on what they hold there. A rule that changed ends the pass with nothing written. A held record is set aside and judged again, and until none is left aside the pass is not complete, its place does not move and no person row is removed (P2)."
+}

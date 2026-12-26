@@ -76,6 +76,8 @@ export function bitWords(bit: AnchorForbiddenBit, c: PermissionSetsC, objectLabe
       return c('bit.guestWildcard');
     case 'guest_edit':
       return c('bit.guestEdit', { obj: objectLabel(bit.object) });
+    case 'guest_delete_own':
+      return c('bit.guestDeleteOwn', { obj: objectLabel(bit.object) });
   }
 }
 
@@ -97,22 +99,46 @@ export function HighPrivilegeTag({ className }: { className?: string }): React.R
   );
 }
 
-/** Object labels from the object registry, by name (`*` is every object), with the served `isSystem` mark. */
+/**
+ * Pending object drafts a host lays over the object registry. Studio passes the ones of the package it
+ * edits, whose sets are drafts too; Setup, whose save takes effect at once, passes none.
+ */
+export const ObjectDraftsContext = React.createContext<readonly Record<string, any>[]>([]);
+
+/** The object registry's rows with the host's drafts laid over them, by name; `unpublished` names those only a draft holds. */
+export function useObjectRows(): { rows: readonly Record<string, any>[]; unpublished: ReadonlySet<string> } {
+  const { items } = useMetadataType('object');
+  const drafts = React.useContext(ObjectDraftsContext);
+  return React.useMemo(() => {
+    const served = (Array.isArray(items) ? items : []).filter((o) => o && typeof o.name === 'string');
+    const drafted = new Map(drafts.map((d) => [d.name as string, d]));
+    const names = new Set(served.map((o) => o.name as string));
+    const added = drafts.filter((d) => !names.has(d.name));
+    return {
+      rows: [...served.map((o) => drafted.get(o.name) ?? o), ...added],
+      unpublished: new Set(added.map((d) => d.name as string)),
+    };
+  }, [items, drafts]);
+}
+
+/** Object labels, by name (`*` is every object), with the served `isSystem` mark and whether only a draft holds the object. */
 export function useObjectLabels(): {
   label: (name: string) => string;
-  objects: Array<{ name: string; label: string; isSystem: boolean }>;
+  objects: Array<{ name: string; label: string; isSystem: boolean; unpublished: boolean }>;
 } {
   const { c } = usePermissionSetsCopy();
-  const { items } = useMetadataType('object');
+  const { rows, unpublished } = useObjectRows();
   return React.useMemo(() => {
-    const objects: Array<{ name: string; label: string; isSystem: boolean }> = [];
-    for (const o of Array.isArray(items) ? items : []) {
-      if (o && typeof o.name === 'string') objects.push({ name: o.name, label: typeof o.label === 'string' && o.label ? o.label : o.name, isSystem: o.isSystem === true });
-    }
+    const objects = rows.map((o) => ({
+      name: o.name as string,
+      label: typeof o.label === 'string' && o.label ? o.label : (o.name as string),
+      isSystem: o.isSystem === true,
+      unpublished: unpublished.has(o.name),
+    }));
     const byName = new Map(objects.map((o) => [o.name, o.label]));
     return {
       objects,
       label: (name: string) => (name === '*' ? c('obj.wildcard') : byName.get(name) ?? name),
     };
-  }, [items, c]);
+  }, [rows, unpublished, c]);
 }

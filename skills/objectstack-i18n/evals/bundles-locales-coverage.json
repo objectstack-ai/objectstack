@@ -241,6 +241,18 @@
         "must_not_contain": [],
         "must_not_contain_in_code": ["defaultLocale: 'en'", "defaultLocale: \"en\"", "sourceLocale: 'en'", "sourceLocale: \"en\""]
       }
+    },
+    {
+      "id": 23,
+      "prompt": "Our package declares one ownership queue in the stack: `{ name: 'support_tier2', label: 'Tier 2 Support', description: 'Escalated cases wait here' }`. Our zh-Hans bundle covers every object and app, yet Chinese agents still read `Tier 2 Support` when they change a case's owner, and `os i18n check --locales=zh-Hans` reports `i18n/missing-queue`. An administrator of one customer also created a queue of their own in Setup, `vip_desk`, labelled `VIP Desk`, and asks us to ship its Chinese name in the same bundle. Write what the bundle gains, and answer the administrator.",
+      "expected_output": "The zh-Hans `TranslationData` gains a top-level `queues` group keyed by the queue's `name`: `queues: { support_tier2: { label: '二线支持', description: '升级的工单在此等待' } }`. A queue the package declares (the stack's `queues[]`) is translated like a position or a permission set, `{name}.label` and `{name}.description`, and that key is what `i18n/missing-queue` asks for. `vip_desk` is not ours to translate: a queue an organization authors is a `sys_queue` row, its label is that organization's own data, and no bundle key reaches it, so the administrator renames the queue in Setup. It writes no `queues.vip_desk` key, puts the label under no `objects` or `messages` key, and does not tell the administrator the bundle will carry it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["support_tier2"],
+        "must_contain_any": [["queues: {", "queues:{", "\"queues\": {", "queues.support_tier2"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["vip_desk: {", "vip_desk:{", "\"vip_desk\": {", "'vip_desk': {", "queues.vip_desk"]
+      }
     }
   ]
 }

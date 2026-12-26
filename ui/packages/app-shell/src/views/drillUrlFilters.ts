@@ -129,7 +129,7 @@ export const RANGE_OP_PARAM: Record<string, string> = { $gte: 'gte', $lte: 'lte'
  *     `$null` and reached this pair.
  *   - an UNCOMPOSED one arrives spelled however the author wrote it. A widget
  *     that hands its own resolved filter straight to the escape hatch
- *     (`ObjectMetricWidget`, whose drawer renders `OpenInListButton`) passes
+ *     (`ObjectMetricWidget`, through `DrillDownDrawer`'s navigate arm) passes
  *     through no canonicaliser at all, so `$exists` reaches this function
  *     verbatim. The dataset filter inspector's "is not empty" row wrote
  *     exactly that pair until objectui#10813, so a filter stored before then

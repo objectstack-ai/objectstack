@@ -297,6 +297,9 @@ export const ENRICHED_FIELD_METADATA_KEYS = [
   'min',
   'max',
   'step',
+  // The parts an address must have: the editor marks each one, and names the
+  // missing ones when the server refuses the save.
+  'requiredParts',
   'format',
   // Per-field widget override (ADR-0056 P2) — a structured editor replaces the
   // raw type in inline edit too, matching the form path.

@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 177 rows.
+ * CENSUS (generated): this list holds 178 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -521,7 +521,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'composed entry the set\'s shape check refuses, a platform object entry the app\'s set does not carry, content left out, a set '
       + 'no adjustment targets, and `audience_floor` for a set bound to everyone or guest (or requested by a guest door) whose '
       + 'composed content that audience may not hold. Any other widening without `confirmWidening: true` is 400 `VALIDATION_FAILED` '
-      + 'on `confirmWidening` with `widened` and `holders`, nothing saved. Answer `PermissionSetAdjustmentAnswerSchema`. ⚑ '
+      + 'on `confirmWidening` with `widened` and `holders`, nothing saved. Answer `PermissionSetAdjustmentAnswerSchema`, with '
+      + '`advisories` when the save breaks an approval flow\'s step. ⚑ '
       + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
       + '`domains/permission-set-adjustment*.test.ts`' },
@@ -537,7 +538,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'row\'s save gate refuses (asked before the pair is ensured, so a refused first adjustment installs no pair), and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
       + 'position; 404 for no position of the name; 409 `RESOURCE_CONFLICT` (`reason: \'changed_meanwhile\'`) when `parentVersion` (`null`: no row) is not the stored '
       + 'row\'s version; 409 `RESOURCE_CONFLICT` over a pending draft the door did not write. Answer `{ position, package, '
-      + 'customizationPackage, outcome, extension }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
+      + 'customizationPackage, outcome, extension, advisories? }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s position page. Pinned in '
       + '`domains/position-adjustment.test.ts` and over HTTP in `position-extension-generic-doors.http.pin.test.ts`' },
   // [ADR-0168, epic phase 2] The access-impact door, beside the adjustment door.
@@ -846,6 +847,9 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   { route: 'POST /approvals/act', domain: '/approvals/act', disposition: 'public',
     note: 'the redemption half of the ADR-0043 action page: the `token` rides in the form body, so the request is forwarded with its body UNREAD (the @objectstack/hono catch-all leaves the raw request readable) to IApprovalService.handleActionPage, which decides as the approver the token binds. A body consumed before it got here is a transport fault, answered 500 and logged rather than shown to the approver as an invalid link. Same credential, absence and door notes as the GET row' },
 
+  // ── background jobs (#45722) ──────────────────────────────────────────────
+  { route: 'POST /jobs/run-again', domain: '/jobs/run-again', disposition: 'server-only',
+    note: "the Setup button that runs a background job once more because its last run failed (`run_again` on sys_job and sys_job_run). First statement: the anonymous 401. Then a signed-in session only (an agent, an OAuth token and an API key are refused whatever they hold) with `manage_platform_settings`, the capability of both objects, 403 `PERMISSION_DENIED`, ahead of the body and the service. Body `{ job }` or `{ run }`, exactly one and closed (400 `VALIDATION_FAILED`); no query parameter is read. Bridged to the job slot's optional IJobService.runAgain on the request's own kernel: 202 with the new sys_job_run id once the run is on record, 404 / 409 / 503 with `details.reason` for a refusal (`details.newestRun` when the named run is not its job's newest), 501 where the service has no such member. No SDK method: code calls `replay()`." },
   // ── webhooks redeliver (the hosted door) ──────────────────────────────────
   { route: 'POST /webhooks/redeliver', domain: '/webhooks/redeliver', disposition: 'server-only',
     note: 'the operator button that sends a finished webhook delivery again. Forwarded with its JSON body UNREAD to the webhooks slot\'s IWebhookService.handleRedeliver, resolved per request (plugin-webhooks registers the slot at kernel:ready, only once its redelivery veto is installed), and the member\'s Response returned as it is: the member judges the caller from the request\'s own credentials through the auth service (401 UNAUTHENTICATED with no signed-in user, exactly as the self-hosted mount answers it), scopes the row to the caller\'s active organization and answers every refusal itself. No preamble-gate exemption: unlike /approvals/act the credential is the session, so the ADR-0069 auth gate and the project-membership gate both apply, which makes this door stricter than the self-hosted mount, never looser. An absent slot or member answers 501 NOT_IMPLEMENTED, never ROUTE_NOT_FOUND; a body consumed before it got here is a transport fault, answered 500 and logged. POST only: the member does not match the method, so no other method is claimed and the member never runs for one. This is the door for a kernel with no raw app; a self-hosted kernel serves the same path from plugin-webhooks\' raw-app mount, which never passes through the dispatcher. NOT JS-SDK surface: the self-hosted route it bridges has never been, and this door declares no client method. Pinned in `domains/webhooks-redeliver.test.ts`' },

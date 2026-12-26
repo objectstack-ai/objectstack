@@ -10,7 +10,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import type { IEmailService, IEmailTransport, NormalizedEmailMessage, TransportSendResult } from '@objectstack/spec/contracts';
 import { EmailServicePlugin } from './email-plugin.js';
 
@@ -41,7 +41,7 @@ const emptyDriver = {
 };
 
 const translations: Record<string, Record<string, unknown>> = {
-  'zh-CN': { objects: { mol_opportunity: { fields: { stage: { options: { needs_analysis: '需求分析' } } } } } },
+  'zh-CN': { objects: { mol_opportunity: { fields: { stage: { options: { needs_analysis: '需求分析', closed_won: '赢单' } } } } } },
   en: {},
 };
 
@@ -149,5 +149,25 @@ describe('the booted email service labels an option hole in each recipient\'s la
     const res = await email.sendTemplate({ template: 'mol_stalled', to: 'ann@example.com', locale: 'en', data: { name: 'Acme', stage: 'needs_analysis' } });
     expect(res.status).toBe('sent');
     expect(transport.subjects).toEqual(['Acme is stalled at 需求分析']);
+  });
+
+  // [#45687] The catalog translates the package's text, so an option the
+  // customer renamed is mailed as they wrote it, as `/meta` serves it.
+  it('an option the customer renamed is mailed under their name in every language, an untouched one as before', async () => {
+    const { email, transport } = await boot();
+    const { registry } = kernel!.getService<ObjectQL>('objectql');
+    const packaged = registry.getPackagedObjectBase('mol_opportunity') as { fields: Record<string, any> };
+    const { stage } = packaged.fields;
+    registry.registerObject({
+      ...packaged,
+      fields: { ...packaged.fields, stage: { ...stage, options: [stage.options[0], { ...stage.options[1], label: 'Signed' }] } },
+      _provenance: 'org',
+    } as never, PACKAGE_ID, undefined, 'overlay');
+    for (const [locale, value] of [['zh-CN', 'closed_won'], ['en-US', 'closed_won'], ['zh-CN', 'needs_analysis']] as const) {
+      await email.sendTemplate({ template: 'mol_stalled', to: 'li@example.com', locale, data: { name: 'Acme', stage: value } });
+    }
+    expect(transport.subjects).toEqual([
+      'Acme is stalled at Signed', 'Acme is stalled at Signed', 'Acme is stalled at 需求分析',
+    ]);
   });
 });

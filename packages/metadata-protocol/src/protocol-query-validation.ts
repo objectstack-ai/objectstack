@@ -693,11 +693,8 @@ function assertSortFieldsAreOffered(
     );
 }
 
-/** The body of `ObjectStackProtocolImplementation#assertProjectionFieldsExist`; the method's docblock there is its contract. */
-export function assertProjectionFieldsExist(
-    this: Pick<QueryValidationHost, 'resolveQueryFields'>,
-    object: string, fields: unknown, param: string): void {
-    if (!Array.isArray(fields) || fields.length === 0) return;
+/** Refuse a projection entry that is not a string: the shape half of the gate below and of `assertExpandProjectionsExist`. */
+export function refuseNonNameProjectionEntry(object: string, fields: readonly unknown[], param: string): void {
     // [#4196] A non-string entry is the retired nested-select object form
     // (`{ field, fields, alias }`). It is checked BEFORE the field map,
     // because it is wrong about the shape rather than about this object —
@@ -732,6 +729,14 @@ export function assertProjectionFieldsExist(
         err.param = param;
         throw err;
     }
+}
+
+/** The body of `ObjectStackProtocolImplementation#assertProjectionFieldsExist`; the method's docblock there is its contract. */
+export function assertProjectionFieldsExist(
+    this: Pick<QueryValidationHost, 'resolveQueryFields'>,
+    object: string, fields: unknown, param: string): void {
+    if (!Array.isArray(fields) || fields.length === 0) return;
+    refuseNonNameProjectionEntry(object, fields, param);
     const gate = this.resolveQueryFields(object);
     if (!gate) return;
     const names = fields as string[];

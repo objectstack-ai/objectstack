@@ -76,6 +76,16 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
 }
 
 /**
+ * Whether `run` holds the result of the run it waits for. Such a run is not
+ * waiting for anybody: the next resume gives it that result, whatever else it
+ * carries, so the screen on its row, where the call first paused, asks nothing.
+ */
+export function holdsKeptResult(run: SuspendedRun): boolean {
+    const awaited = awaitedBy(run);
+    return awaited !== undefined && run.handedOver?.runId === awaited.runId;
+}
+
+/**
  * The signal that gives `run` the result kept with its pause, or `undefined`
  * when none is kept for the run it waits for. `who` says who resumes; nothing
  * else a caller sends is taken.
@@ -83,7 +93,7 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
 export function keptResultSignal(run: SuspendedRun, who: ResumeSignal): ResumeSignal | undefined {
     const kept = run.handedOver;
     const awaited = awaitedBy(run);
-    if (!kept || !awaited || kept.runId !== awaited.runId) return undefined;
+    if (!kept || !awaited || !holdsKeptResult(run)) return undefined;
     const result = awaited.link === 'map' ? itemResultSignal(kept.output, run.nodeId) : calledRunResultSignal(kept.output, kept.outputVariable);
     return engineBuilt({ ...who, ...result }, kept.runId);
 }

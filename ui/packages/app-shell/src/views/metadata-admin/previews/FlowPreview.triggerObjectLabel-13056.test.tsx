@@ -8,8 +8,8 @@
  * that label. The pill now names the object from the catalog that picker reads
  * (`useObjectCatalog`, `GET /meta/object?preview=draft`):
  *
- *  - a record trigger and a time-relative sweep read their object's label, the
- *    name on the pill's `title`;
+ *  - a record trigger and a time-relative sweep read their object's label, and
+ *    the pill has no `title` with the name (objectstack#45396);
  *  - CONTROL: an object the catalog does not label, and a catalog that fails,
  *    leave the name as the text with no `title`; a flow with no trigger still
  *    reads its type.
@@ -20,6 +20,12 @@
 
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// First loads of the packages the source loads lazily, paid at collection
+// (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
 // The object list the catalog reads. A `mock` prefix so the hoisted factory may close over it.
@@ -81,12 +87,12 @@ function renderFlow(config: Record<string, unknown>): void {
 }
 
 describe('the Trigger pill names its object by label (objectui#13056)', () => {
-  it('a record trigger reads the object label, the name on the title', async () => {
+  it('a record trigger reads the object label, and the name is nowhere', async () => {
     mockObjects = OBJECTS;
     renderFlow({ triggerType: 'record-after-update', objectName: 'showcase_task' });
 
     await waitFor(() => expect(triggerPill().value).toBe('Record updated · Task'));
-    expect(triggerPill().pill).toHaveAttribute('title', 'showcase_task');
+    expect(triggerPill().pill).not.toHaveAttribute('title');
   });
 
   it('a time-relative sweep reads the label of the object it sweeps', async () => {
@@ -97,7 +103,7 @@ describe('the Trigger pill names its object by label (objectui#13056)', () => {
     });
 
     await waitFor(() => expect(triggerPill().value).toBe('Time-relative (date sweep) · Contract'));
-    expect(triggerPill().pill).toHaveAttribute('title', 'showcase_contract');
+    expect(triggerPill().pill).not.toHaveAttribute('title');
   });
 
   it('CONTROL: an object the catalog does not label reads as its name, with no title', async () => {

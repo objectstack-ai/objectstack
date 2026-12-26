@@ -140,6 +140,13 @@ Blocks print whole:
   when the child object has more lines than that, the block draws the cap's lines and a
   note naming the cap and, when the server reports one, the total, so a printed copy never
   drops lines silently.
+- A `record:line_items` with `hideEmpty: true` prints nothing when it has no line, and its
+  title goes with it; without the key, the title, the column headings and "No items" print.
+  When the lines could not be read, the block still prints and says so. The key needs
+  `readonly: true` beside it.
+- An image field prints as a thumbnail, and at most three of several pictures. On a
+  `record:details` section, `imageSize: 'large'` prints every picture of its `image` and
+  `signature` fields, whole, two in a row.
 - A collapsible `record:details` section draws open, and a section prints every declared
   field, empty ones included, with no "Show N empty fields" row. A section's `hideEmpty`
   still hides what it hides.
@@ -183,6 +190,12 @@ does not answer is reported once, at startup, with the setting to fix; every
 print is then refused until it is. The remote endpoint is never logged beyond
 its scheme and host, since it may carry a token; the browser token is never
 logged, shown in the engine's status, or echoed in an error.
+
+A host that boots many kernels against one remote browser can compose the plugin
+with `probeAtStart: false`. Its boots then contact no browser, and the first
+print opens it: until then `status()` reads `unprobed`, and a browser that does
+not answer is reported by that print (`SERVICE_UNAVAILABLE` / 503) instead of at
+startup. A missing or misconfigured placement is still reported at startup.
 
 Chinese, Japanese and Korean text prints with whatever fonts the browser's host
 has: install a CJK font there (for example `fonts-noto-cjk`), or those
@@ -351,7 +364,7 @@ before a session is minted or a browser is started, in this order:
 | Order | Condition | `code` / `status` |
 |:---|:---|:---|
 | 1 | The caller is not a signed-in user acting for themselves (system, agent, service or guest principal; a sign-in held by an authentication policy) | `PERMISSION_DENIED` / 403 |
-| 2 | The engine is not ready (`status()` says why) | `SERVICE_UNAVAILABLE` / 503 |
+| 2 | The engine cannot print (`status()` is neither `ready` nor `unprobed`, and says why) | `SERVICE_UNAVAILABLE` / 503 |
 | 3 | No such page | `RESOURCE_NOT_FOUND` / 404 |
 | 3 | The page is not a record page of the object (`type: 'record'`, that `object`), or declares no `print` | `VALIDATION_ERROR` / 400 |
 | 4 | The record does not exist, or the caller cannot read it | `RECORD_NOT_FOUND` / 404 |

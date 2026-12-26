@@ -55,6 +55,29 @@ export default defineStack({
 });
 ```
 
+### Which object a container belongs to
+
+A container is filed under one object. The first of these that is written decides it:
+
+1. the container's own top-level `object`
+2. `list.data.object`
+3. the container's `name`
+4. the one object every `listViews` entry reads, when each entry has
+   `data: { provider: 'object', object: '...' }` and all of them name the same one
+
+A container with none of these belongs to no object, so the server registers none
+of its views. This happens when its `listViews` read different objects, or when one
+of them has no `data`. `os validate`, `os build` and `os lint` warn about it
+(`view-container-unbound`), and the server log names the entry. Write the
+container's `object`, or split it into one container per object.
+
+A name written as `object` (1), or read from the `listViews` (4), has to be a real
+object. One that neither the stack nor the platform defines is an error at the same
+three commands and at `os verify` (`object-reference-unknown`). The usual cause is a
+missing namespace prefix. An unknown name that starts with a platform prefix, such as
+`sys_`, is a warning (`object-reference-unregistered-platform`), because a package the
+stack does not know can provide it.
+
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view
@@ -86,7 +109,7 @@ A List View controls how a collection of records is presented. It supports multi
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `columns` | `string[] \| ListColumn[]` | ✅ | Column definitions (required on **every** list view, including kanban/calendar/…) |
+| `columns` | `string[] \| ListColumn[]` | ✅ | Column definitions (required on **every** list view, including kanban/calendar/…). On a phone a table list's cards follow these columns too, in this order |
 | `label` | `string` | optional | Display label shown in the view switcher |
 | `type` | `enum` | optional | View type (see table above; default `'grid'`) |
 | `data` | `ViewData` | optional | Data source configuration (defaults to the `object` provider) |
@@ -100,7 +123,7 @@ A List View controls how a collection of records is presented. It supports multi
 | `rowActions` | `array` | optional | Per-row action buttons, by action name — see [Actions](/docs/ui/actions) |
 | `bulkActionDefs` | `array` | optional | Rich bulk action definitions — mass edits, and the aggregate single-call mode (below) |
 | `inlineEdit` | `boolean` | optional | Enable inline editing |
-| `exportOptions` | `object` | optional | Export menu configuration: `{ formats?, maxRecords?, includeHeaders?, fileNamePrefix?, streaming? }`. `formats` accepts `csv`, `xlsx`, `json` (default `['csv', 'json']`). `'pdf'` is not an export format: to let users print a list as shown, set the view's `allowPrinting`; a printable document (an invoice, a delivery order) is a page that declares `print` — see the [page reference](/docs/references/ui/page). A bare format array is the legacy spelling and lifts to `{ formats: [...] }` at parse |
+| `exportOptions` | `object` | optional | Export menu configuration: `{ formats?, maxRecords?, includeHeaders?, fileNamePrefix?, streaming? }`. The file holds every record the list matches, on all its pages, up to 1,000,000; `maxRecords` asks for fewer, and `streaming: false` writes only the rows the list has loaded. When the file holds fewer records than match, the list says both numbers after the download. `formats` accepts `csv`, `xlsx`, `json` (default `['csv', 'json']`). `'pdf'` is not an export format: to let users print a list as shown, set the view's `allowPrinting`; a printable document (an invoice, a delivery order) is a page that declares `print` — see the [page reference](/docs/references/ui/page). A bare format array is the legacy spelling and lifts to `{ formats: [...] }` at parse |
 
 The view's machine name is its **key** in the container (`listViews.urgent` on
 object `task` becomes `task.urgent`); the default `list` claims `task.default`.
@@ -129,6 +152,42 @@ The Console's filter builder saves its **OR** toggle as one such group, and
 opens a filter that is exactly one group as an OR group. A filter whose group
 sits beside other conditions is applied to the list as written, but the
 builder shows it read-only, because it edits one AND or OR over flat rows.
+
+#### Comparing two fields
+
+A rule's `value` can name another field of the same record, so the list shows the
+records where the two differ in the way the rule says:
+
+```typescript
+// more is left to deliver than is already on order
+filter: [
+  { field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } },
+],
+```
+
+- The operator is one of `equals`, `not_equals`, `greater_than`, `less_than`,
+  `greater_than_or_equal`, `less_than_or_equal`, `before` and `after`.
+- Both are stored fields of the list's own object and of one kind: two numbers, two
+  dates, two texts. A date and a datetime are two kinds. A formula, a list, a file and a field of a related record are
+  refused; store a formula's value in a field to compare it.
+- Two amounts have to be in one currency, and two quantities in one unit, because
+  the comparison converts nothing. For amounts kept in each record's own currency,
+  compare their [home amounts](/docs/data-modeling/currency#declaring-the-home-amount); for quantities, their
+  base quantities (`unitConfig.baseQuantity`).
+- A record where either field is empty never matches an ordering. Give a number that
+  starts empty a default of `0`.
+
+`os validate` and `os build` refuse a rule that names an unknown field
+(`list-view-field-unknown`) or two fields that cannot be compared
+(`filter-field-comparison-refused`). The same rule works in a preset tab
+(`userFilters.tabs[]`) and in the filter of a page block.
+
+The Console names both fields by their labels, for example "Left to deliver:
+Greater than On order". Its filter builder shows the second field: a person
+can change the operator, take the second field out to compare with a value, or
+remove the condition, and an edit of the other conditions keeps it. It has no
+control that picks a second field, so a rule of this kind is written in the
+view's source.
 
 ### Toolbar search (`searchableFields`)
 
@@ -663,35 +722,33 @@ A header sort, a filter change, grouping, the search, Hide Fields, an added fiel
 column drag, a footer calculation picked under a column, and the Display panel's layout and
 row color apply at once and are a **draft**: they are kept nowhere and never write the view
 metadata, so they work even where the tenant's metadata is read-only. While the list holds a
-draft, **Discard** and **Save** sit at the end of the condition row (one **Save** whose menu
-also holds Discard on a narrow list or a phone).
+draft, **Reset** and **Update view** sit at the end of the condition row (one **Update view**
+whose menu also holds Reset on a narrow list or a phone).
 
-- **Save** names what is unsaved and keeps the sort, filters, columns, hidden fields, footer
+- **Update view** names what is unsaved and keeps the sort, filters, columns, hidden fields, footer
   calculations, layout and row color: **Save to this view**, or **Save as my view**, which
   asks a name first (the view's name with "copy") and then opens the new view. Either says
-  "Saved", and the buttons go while the conditions stay. A view the user cannot change in
-  place (one an app package ships, or a shared view they may not edit) offers **Save as my
-  view** alone.
-- **Save to this view** on a view of the user's own saves it at once. On a shared view it is
-  offered to a user who may edit the view (an administrator, on a stored view whose package
-  takes saves; while the Console has not yet read which packages take saves, it is not
-  offered). It asks once ("everyone who uses this view will see these changes"), then
-  saves the view and publishes it in the same step, so every user sees it on their next read,
-  and says "Saved, visible to everyone". It never writes the user's row height or column
-  widths into the view. When the view already has unpublished changes (a draft saved from
-  the view settings, by anyone), nothing is saved: the Console says so and points to the view
-  settings to publish or discard that draft first. Every other change to a shared view still
-  goes to a draft that the view settings publish. A view settings save is pinned to the draft
-  the settings opened, so one that lands while a Save to this view is between its save and its
-  publish is refused, never published with it: the settings say the draft changed and offer
-  to reload it, overwrite it or keep editing.
+  "Saved", and the buttons go while the conditions stay. A shared view offers **Save as my
+  view** alone, except to an administrator in design mode.
+- **Save to this view** on a view of the user's own saves it at once. A shared view is
+  everyone's, so it is changed in [design mode](/docs/build-without-code): there an
+  administrator picks **Apply to this view**, or edits the view settings, and **Save** on the
+  bar at the top saves the view and publishes it in the same step, so every user sees it on
+  their next read. It never writes the user's row height or column widths into the view.
+  A view an app package ships is changed the same way: the change is stored in that package's
+  customization, and the package itself is not written. **Restore** in **Manage views**
+  removes the customization again.
+- A shared view that cannot be changed says why in its view settings: it has unpublished
+  changes in Studio (publish or discard them there first), its package takes no
+  customization from this user, or it could not be read. When somebody else published the
+  view after it was opened, the save is refused and nothing is written over theirs.
 - A footer calculation is offered on every column the saved view would carry: the columns
   the list draws and the fields the user added. Picking the view's own calculation again
   takes that column out of the draft.
 - When the server refuses to save a view an app package ships, the list says so in the
   user's language (it cannot be changed directly; save it as your own view), never the
   server's own text.
-- **Discard** puts the list back as its view declares it, the Display panel's layout and row
+- **Reset** puts the list back as its view declares it, the Display panel's layout and row
   color included, and removes the list's `uf_*` parameters from the address bar.
 - The draft survives opening a record and coming back. Opening another view or object,
   or reloading the list's page, drops it, so that reload opens the view as it is declared.
@@ -707,7 +764,36 @@ also holds Discard on a narrow list or a phone).
   `uf_*` state, so whoever signs in next opens the view's default.
 - A user's hidden fields only subtract from the columns the view shows, never add one.
 - Pinned views, favorites, how records open and a "View all" link's `filter[...]` scope are
-  not part of a draft and stay. Nothing about Discard and Save is configurable.
+  not part of a draft and stay. Nothing about Reset and Update view is configurable.
+
+### Creating a field from a list
+
+An administrator who may author metadata creates a field without leaving the list:
+**View settings → Add column** ends with **New field**, marked "For everyone". It turns on
+design mode, where the table also ends with a **+** that opens the same list, and opens a
+form in place: a name, an optional description, a type and, for a choice field, its options.
+The field's system name is derived from its name; a name that yields none asks for one.
+
+**Add** puts the column at the end of the open view, empty and marked "Not saved". **Save** on
+the bar writes the field first, then the view, so a field the server refuses leaves no column;
+**Cancel** drops both. What Save writes where:
+
+| The object | The field is stored in |
+|:---|:---|
+| of an app you can edit | the object, after its other fields |
+| of an installed app | the app's customization, under a name that ends in `__c`; the app's package is not written |
+
+The field is everyone's. Its column goes into the view that was open: a shared view shows it to
+everyone, one of the administrator's own views to them alone, which the form and the bar say.
+A name the object already has is refused, with an offer to show that field when the list does
+not. Record pages the platform builds and the edit form show the new field at their end; a
+record page designed with its own field list does not, which is said after the save.
+
+It is offered in the table layout. An object without a view opens on the generated **All
+records** list, which nothing stores: creating a field there also keeps that list as a shared
+view, with the columns it showed and the new one. Deleting that view in **Manage views** brings
+the generated list back. Lookups and the remaining types are created in Studio, which the form
+links to. On a phone, fields are created in Studio.
 
 ### A view the user may not open
 

@@ -1,6 +1,7 @@
 # Service Registry
 
-Guide for registering and consuming services via the kernel DI container.
+`check:skill-examples` skips every block here: it does not resolve
+`@objectstack/core`.
 
 ## Service Registry API
 
@@ -66,7 +67,7 @@ async init(ctx: PluginContext) {
 | Lifecycle | Behavior | Use Case |
 |:----------|:---------|:---------|
 | `SINGLETON` | One instance shared app-wide | Database connections, caches |
-| `TRANSIENT` | New instance per `getService()` call | Stateless utilities, formatters |
+| `TRANSIENT` | New instance per `kernel.getServiceAsync()` call | Stateless utilities, formatters |
 | `SCOPED` | One instance per scope (e.g., per request) | Request-scoped contexts, transactions |
 
 ### Singleton Factory
@@ -94,10 +95,12 @@ kernel.registerServiceFactory(
 ```typescript
 kernel.registerServiceFactory(
   'unit-of-work',
-  (ctx) => new UnitOfWork(ctx.getService('db-pool')),
+  async () => new UnitOfWork(await kernel.getServiceAsync('db-pool')),
   ServiceLifecycle.SCOPED,
-  ['db-pool'],  // Dependencies — resolved before factory executes
+  ['db-pool'],  // Read for the cycle warning only: the factory resolves it
 );
+// Read per scope: a sync getService() throws `is async - use await`
+const uow = await ctx.getServiceScoped<UnitOfWork>('unit-of-work', requestId);
 ```
 
 ## Service Consumption
@@ -218,23 +221,14 @@ throws — so consumers break either way.
 
 ```typescript
 async start(ctx: PluginContext) {
-  const realtime = ctx.getService('realtime');  // ❌ Throws if not available
+  const realtime = ctx.getService<IRealtimeService>('realtime');  // ❌ Throws if not available
   await realtime.publish({ type: 'event', payload: data, timestamp: new Date().toISOString() });
 }
 ```
 
 ### ✅ Correct — Error Handling for Optional Service
 
-```typescript
-async start(ctx: PluginContext) {
-  try {
-    const realtime = ctx.getService('realtime');
-    await realtime.publish({ type: 'event', payload: data, timestamp: new Date().toISOString() });
-  } catch {
-    ctx.logger.debug('Realtime service not available');  // ✅ Graceful fallback
-  }
-}
-```
+Wrap the call in `try` / `catch` and log the miss: [Optional Services](#optional-services).
 
 ### ❌ Incorrect — Duplicate Registration
 

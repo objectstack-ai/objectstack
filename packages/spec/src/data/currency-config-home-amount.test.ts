@@ -17,7 +17,7 @@ import { describe, it, expect } from 'vitest';
 
 import { CurrencyConfigSchema } from './field.zod';
 import { ObjectExtensionSchema, ObjectSchema } from './object.zod';
-import { ObjectStackDefinitionSchema } from '../stack.zod';
+import { ObjectStackDefinitionSchema, defineStack } from '../stack.zod';
 
 const HOME = { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' } as const;
 const RECORD = { currencyMode: 'record', currencyField: 'currency_code', homeAmount: HOME } as const;
@@ -309,6 +309,100 @@ describe('`homeAmount.rateField` declares no `scale` below the rate\'s twelve de
     })] });
     expect(r.success).toBe(false);
     expect(r.error!.issues.map((i) => i.path.join('.'))).toEqual([`objects.0.${AT}.rateField`]);
+  });
+});
+
+describe('`homeAmount.rateFrom`: the amount takes over the rate of the record a lookup names', () => {
+  const REVERSES = { type: 'lookup', label: 'Reverses', reference: 'invoice', deleteBehavior: 'restrict' } as const;
+  const from = (rateFrom: string, home: Record<string, unknown> = {}) =>
+    ({ type: 'currency', label: 'Amount', currencyConfig: { ...RECORD, homeAmount: { ...HOME, ...home, rateFrom } } });
+  const following = (overrides: Record<string, unknown> = {}) =>
+    invoice({ reverses: REVERSES, amount: from('reverses.amount'), ...overrides });
+
+  it('accepts a restrict lookup of the object itself, naming the amount that declares its own `homeAmount`', () => {
+    expect(objectIssues(following())).toEqual([]);
+    const once = ObjectSchema.parse(following());
+    expect(ObjectSchema.parse(once)).toEqual(once);
+  });
+
+  it.each([
+    ['one segment', 'reverses'],
+    ['three segments', 'reverses.reverses.amount'],
+    ['an empty segment', 'reverses.'],
+    ['an empty string', ''],
+    ['a name that is no machine name', 'Reverses.amount'],
+  ])('refuses %s at the config, with the spelling', (_what, rateFrom) => {
+    const r = CurrencyConfigSchema.safeParse({ ...RECORD, homeAmount: { ...HOME, rateFrom } });
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    expect(r.error.issues.map((i) => i.path.join('.'))).toEqual(['homeAmount.rateFrom']);
+    expect(r.error.issues[0]!.message).toMatch(/^`homeAmount\.rateFrom` is `LOOKUP\.AMOUNT`/);
+  });
+
+  it('steers a misspelled key to `rateFrom`', () => {
+    const r = CurrencyConfigSchema.safeParse({ ...RECORD, homeAmount: { ...HOME, rateSource: 'reverses.amount' } });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0]!.message).toContain('rateFrom');
+  });
+
+  it.each([
+    ['no such field', undefined, /names no other field of 'invoice'\. .*declare one/],
+    ['a master_detail', { type: 'master_detail', label: 'Parent', reference: 'invoice' }, /a 'master_detail' field of 'invoice', which makes the record part of/],
+    ['a lookup that holds several records', { ...REVERSES, multiple: true }, /holds several records/],
+    ['a lookup with the default delete behavior', { type: 'lookup', label: 'Reverses', reference: 'invoice' }, /would clear it.*Add `deleteBehavior: 'restrict'` to 'reverses'/],
+    ['a cascade lookup', { ...REVERSES, deleteBehavior: 'cascade' }, /would delete this one with it/],
+  ])('refuses a first segment that is %s, at the pointer', (_what, reverses, message) => {
+    const issues = objectIssues(following({ reverses }));
+    expect(issues.map((i) => i.path)).toEqual([`${AT}.rateFrom`]);
+    expect(issues[0]!.message).toMatch(message);
+  });
+
+  it('refuses a second segment that stores no rate, naming the amounts that do', () => {
+    for (const [target, why] of [['amount_home', 'which stores none'], ['gone', "declares no field 'gone'"]] as const) {
+      const issues = objectIssues(following({ amount: from(`reverses.${target}`) }));
+      expect(issues.map((i) => i.path)).toEqual([`${AT}.rateFrom`]);
+      expect(issues[0]!.message).toContain(why);
+      expect(issues[0]!.message).toContain("candidates: 'reverses.amount'");
+    }
+  });
+
+  it('two amounts share one rate field only when both take their rate through the same lookup', () => {
+    const tax = (config: unknown) => ({
+      tax: { type: 'currency', label: 'Tax', currencyConfig: config },
+      tax_home: { type: 'currency', label: 'Tax (home)', readonly: true },
+    });
+    expect(objectIssues(following(tax(from('reverses.tax', { field: 'tax_home' }).currencyConfig)))).toEqual([]);
+    const issues = objectIssues(following(tax({ ...RECORD, homeAmount: { ...HOME, field: 'tax_home' } })));
+    expect(issues.map((i) => i.path)).toEqual(['fields.tax.currencyConfig.homeAmount.rateField']);
+    expect(issues[0]!.message).toContain('another `rateFrom` lookup');
+  });
+
+  describe('an amount on another object is judged where the stack holds both', () => {
+    const creditNote = (rateFrom: string) => ({
+      ...following({ reverses: undefined, invoice: REVERSES, amount: from(rateFrom) }), name: 'credit_note', label: 'Credit note',
+    });
+    const errorsOf = (stack: Record<string, unknown>): string[] => {
+      try {
+        defineStack(stack as never);
+        return [];
+      } catch (e) {
+        return [(e as Error).message];
+      }
+    };
+    const stackOf = (...objects: unknown[]) => ({ manifest: { id: 'com.example.books', name: 'books', version: '1.0.0', type: 'app' }, objects });
+
+    it('accepts an amount that stores its rate', () => {
+      expect(errorsOf(stackOf(invoice(), creditNote('invoice.amount')))).toEqual([]);
+    });
+
+    it('refuses one that stores none', () => {
+      const [message] = errorsOf(stackOf(invoice(), creditNote('invoice.amount_home')));
+      expect(message).toContain("Object 'credit_note' field 'amount' currencyConfig.homeAmount.rateFrom: 'invoice.amount_home' takes the rate of 'invoice.amount_home'");
+    });
+
+    it('gives no verdict over an object the stack does not hold', () => {
+      expect(objectIssues(creditNote('invoice.amount_home'))).toEqual([]);
+    });
   });
 });
 

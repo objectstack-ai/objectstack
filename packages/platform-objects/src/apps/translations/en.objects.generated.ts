@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.",
+        help: "A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",
@@ -3872,11 +3872,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Failure Count"
       },
+      failures_in_a_row: {
+        label: "Failures in a Row",
+        help: "Runs that have failed since the last successful one. A run with retries counts once."
+      },
+      failing_since: {
+        label: "Failing Since",
+        help: "Start of the first failed run after the last successful one. Empty while the job works."
+      },
+      failure_notice_at: {
+        label: "Last Failure Notice At",
+        help: "When the administrators were last told that this job keeps failing"
+      },
       created_at: {
         label: "Created At"
       },
       updated_at: {
         label: "Updated At"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.name }} again now? Its last run, of {{ record.last_run_at | datetime }}, did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
       }
     }
   },
@@ -3927,6 +3946,22 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Created At"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recent",
+        emptyState: {
+          title: "No job runs",
+          message: "No background job has run yet."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
       }
     }
   },
@@ -4053,6 +4088,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Errors"
+      },
+      document_counts: {
+        label: "Documents and Lines",
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file"
       },
       write_mode: {
         label: "Write Mode",
@@ -5328,6 +5367,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+      },
+      source_label: {
+        label: "Source Name",
+        help: "The source's own label, as its author wrote it. Written again whenever the source is registered with another one."
       },
       package_id: {
         label: "Package",

@@ -285,8 +285,34 @@ describe('approverChips', () => {
       pending_approver_groups: { u_a: ['finance'] },
     });
     expect(chips).toEqual([
-      { label: 'Ann', group: 'finance', count: 3, title: 'u_a', person: { id: 'u_a', name: 'Ann' } },
+      { label: 'Ann', group: 'finance', count: 3, person: { id: 'u_a', name: 'Ann' } },
     ]);
+  });
+
+  it('names a slot\'s group by the label its tally entry carries', () => {
+    const [chip] = approverChips({
+      ...REQ_L2,
+      pending_approvers: ['u_a'],
+      pending_approver_names: { u_a: 'Ann' },
+      pending_approver_groups: { u_a: ['finance', 'legal'] },
+      decision_progress: {
+        behavior: 'per_group',
+        got: 0,
+        need: 2,
+        groups: [
+          { group: 'finance', label: '财务', got: 0, need: 1, satisfied: false },
+          { group: 'legal', got: 0, need: 1, satisfied: false },
+        ],
+      },
+    });
+    expect(chip.group).toBe('财务 / legal');
+  });
+
+  it('keeps the raw slot for the hover only where nothing named it', () => {
+    const chips = approverChips(
+      { ...REQ_L2, pending_approvers: ['position:sales_manager', 'position:cfo'], pending_approver_names: { 'position:cfo': 'CFO' }, pending_approver_groups: null },
+    );
+    expect(chips.map((c) => [c.label, c.title])).toEqual([['Sales Manager', 'position:sales_manager'], ['CFO', undefined]]);
   });
 
   it('degrades to plain name chips when no group data exists', () => {

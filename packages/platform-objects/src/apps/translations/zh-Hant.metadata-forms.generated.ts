@@ -81,20 +81,20 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在應用搭建的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "固定概覽",
+        helpText: "桌面寬螢幕的記錄頁是否把概覽（記錄自己的欄位）固定在左欄、其他頁籤排在旁邊。未設定：只要頁面夠寬且有其他頁籤，就照舊固定；沒動過的開關不寫入任何值，所以它顯示為關閉，頁面卻仍然固定。設定為關閉後：桌面整頁在任何寬度下都不再固定，概覽是第一個頁籤並預設開啟，欄位依頁面寬度最多排三欄，概覽裡有子表時也一樣。側邊預覽和手機無論設不設都一樣。"
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "欄位頁籤",
+        helpText: "在標準記錄頁上顯示為頁籤的欄位分組，緊接在概覽之後，依此順序排在關聯清單之前。每個頁籤列出它顯示的分組及順序；概覽保留沒有頁籤認領的分組和不屬於任何分組的欄位。頁籤的標題和圖示取自它的第一個分組。輸入表單、列印頁和自訂頁面不受影響。放置關聯清單的分組會把那張表顯示在這個頁籤裡，而不是概覽中；表單仍在該分組的位置顯示它。同一分組被指名兩次、欄位分組裡沒有宣告的分組，都會被拒絕。"
       },
       "fieldTabs.key": {
         label: "鍵",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "snake_case 格式的機器鍵，在本物件的欄位頁籤中唯一；也是該頁籤在記錄頁上的位址（fields:鍵）。"
       },
       "fieldTabs.groups": {
         label: "分組",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "此頁籤顯示的欄位分組鍵，依順序排列（至少一個）。由關聯清單填入的分組，會把那張表顯示在這裡。"
       },
       searchableFields: {
         label: "可搜尋欄位",
@@ -453,29 +453,36 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "啟用或停用系統功能"
       },
       "enable.trackHistory": {
-        label: "歷史追蹤"
+        label: "歷史追蹤",
+        helpText: "在記錄的時間線上顯示欄位的變更。"
       },
       "enable.fieldHistory": {
         label: "欄位修改值",
         helpText: "在記錄的活動時間軸上顯示被修改欄位的舊值 → 新值。預設為開。關：整個物件都不顯示值，無論欄位如何設定。"
       },
       "enable.searchable": {
-        label: "可搜尋"
+        label: "可搜尋",
+        helpText: "讓全域搜尋能找到此物件的記錄。"
       },
       "enable.apiEnabled": {
-        label: "已啟用 API"
+        label: "已啟用 API",
+        helpText: "透過 API 提供此物件的記錄。關閉後，透過 API 讀取這些記錄的頁面也無法使用。"
       },
       "enable.files": {
-        label: "檔案"
+        label: "檔案",
+        helpText: "在記錄上顯示附件面板。關閉後，不能為記錄新增附件。"
       },
       "enable.feeds": {
-        label: "動態"
+        label: "動態",
+        helpText: "允許使用者對記錄發表評論。關閉後，新評論會被拒絕。"
       },
       "enable.activities": {
-        label: "活動"
+        label: "活動",
+        helpText: "在時間線上保留記錄何時建立、修改或刪除。"
       },
       "enable.clone": {
-        label: "複製"
+        label: "複製",
+        helpText: "允許使用者複製一筆記錄。"
       },
       "enable.approvalsVisibleToReaders": {
         label: "核准對讀者可見",
@@ -546,6 +553,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
+      },
+      owningCompany: {
+        label: "歸屬公司來源",
+        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。只在建立記錄時讀取一次。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "查找欄位",
+        helpText: "本物件的查找欄位名，依查看的先後順序排列。第一個已填寫且其記錄有公司的，就作為新記錄的公司來源。"
       },
       sharingModel: {
         label: "共用模型",
@@ -662,19 +677,43 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       actionLayout: {
         label: "動作佈局",
-        helpText: "本物件動作的順序及哪些顯示為按鈕，按作用域分：pinned（最多 3 個按鈕，按順序）和 more（「更多」選單的順序；兩者都沒寫的動作按預設順序排在後面）。未設定時，各處仍按動作的排序選按鈕。"
+        helpText: "本物件的哪些動作顯示為按鈕，以及所有動作的順序。留空時，各處按動作原來的順序選出按鈕。"
       },
       "actionLayout.list": {
         label: "列表",
-        helpText: "列表頁工具列，寫作 {\"pinned\": [...], \"more\": [...]}：放在列表工具列上的動作名稱；$import / $export 只能放在 pinned。最多固定 3 個。未固定時，頁面仍顯示自己的匯入 / 匯出選單。os validate 會拒絕不是本物件動作、或未放在列表工具列上的名稱；這樣的名稱什麼也不顯示。"
+        helpText: "清單頁的工具列。填寫放在這裡的動作的 API 名稱，其他名稱什麼也不顯示。$import 和 $export 代表匯入和匯出，只能作為按鈕。不寫這兩項時，頁面顯示自己的匯入匯出選單。"
+      },
+      "actionLayout.list.pinned": {
+        label: "按鈕",
+        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。空清單會把所有動作移到「更多」中。"
+      },
+      "actionLayout.list.more": {
+        label: "「更多」選單",
+        helpText: "排在「更多」選單最前面的動作名稱，按此順序排列。其餘動作按原來的順序跟在後面。"
       },
       "actionLayout.record": {
         label: "記錄",
-        helpText: "記錄頁頭（記錄頁、側邊預覽、手機底欄），寫作 {\"pinned\": [...], \"more\": [...]}：放在記錄頁頭或其「更多」選單中的動作名稱。最多固定 3 個。os validate 會拒絕不是本物件動作、或未放在記錄頁上的名稱；這樣的名稱什麼也不顯示。"
+        helpText: "記錄的頂部：記錄頁、側邊預覽和手機上的操作列。填寫放在記錄頁上的動作的 API 名稱，其他名稱什麼也不顯示。"
+      },
+      "actionLayout.record.pinned": {
+        label: "按鈕",
+        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。空清單會把所有動作移到「更多」中。"
+      },
+      "actionLayout.record.more": {
+        label: "「更多」選單",
+        helpText: "排在「更多」選單最前面的動作名稱，按此順序排列。其餘動作按原來的順序跟在後面。"
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "已選項目",
+        helpText: "在表格中選取兩列或以上時出現的操作列。填寫放在這裡的動作的 API 名稱，其他名稱什麼也不顯示。設定之後，檢視自己的批次動作排在「更多」的最前面。"
+      },
+      "actionLayout.selection.pinned": {
+        label: "按鈕",
+        helpText: "顯示為按鈕的動作名稱，按此順序排列，最多 3 個。空清單會把所有動作移到「更多」中。"
+      },
+      "actionLayout.selection.more": {
+        label: "「更多」選單",
+        helpText: "排在「更多」選單最前面的動作名稱，按此順序排列。其餘動作按原來的順序跟在後面。"
       },
       editMode: {
         label: "編輯方式",
@@ -1193,10 +1232,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "snake_case 識別碼（建立後不可修改）"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "使用者看到的鉤子名稱。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "寫明鉤子做什麼、為什麼需要它，方便維護的人查看。"
       },
       object: {
         label: "物件",
@@ -1284,6 +1325,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       onError: {
         label: "錯誤處理",
+        helpText: "鉤子出錯時如何處理。「中止」會拒絕這次操作並顯示錯誤；「記錄日誌」只記下錯誤，操作繼續。",
         options: {
           abort: "中止",
           log: "記錄日誌"
@@ -1433,10 +1475,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "snake_case，環境內唯一"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "大家看到的檢視名稱。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句話告訴大家這個檢視顯示什麼。"
       },
       type: {
         label: "類型",
@@ -1444,7 +1488,23 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       data: {
         label: "資料",
-        helpText: "資料來源——如：{\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "檢視的資料列從哪裡來。"
+      },
+      "data.provider": {
+        label: "來源",
+        helpText: "讀取某個物件的記錄，或顯示一份固定的資料列。",
+        options: {
+          object: "一個物件",
+          value: "固定清單"
+        }
+      },
+      "data.object": {
+        label: "物件",
+        helpText: "檢視顯示哪個物件的記錄。"
+      },
+      "data.items": {
+        label: "資料列",
+        helpText: "固定清單裡的資料列。"
       },
       columns: {
         label: "欄",
@@ -1588,22 +1648,363 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "可選的每頁筆數"
       },
       kanban: {
-        label: "看板"
+        label: "看板",
+        helpText: "看板和卡片的顯示方式。"
+      },
+      "kanban.groupByField": {
+        label: "分列欄位",
+        helpText: "看板按這個欄位的每個選項顯示一列，通常選狀態欄位。"
+      },
+      "kanban.lanes": {
+        label: "顯示哪幾列",
+        helpText: "要顯示的列，按此順序排列。填寫每個選項儲存的值，不是它的名稱。留空則每個選項一列。值不在其中的記錄歸入「未分類」。"
+      },
+      "kanban.columns": {
+        label: "卡片欄位",
+        helpText: "每張卡片在標題下面顯示的欄位。"
+      },
+      "kanban.titleField": {
+        label: "標題欄位",
+        helpText: "用作卡片標題的欄位。留空則顯示記錄名稱。"
+      },
+      "kanban.summarizeField": {
+        label: "列合計",
+        helpText: "選一個數字欄位，每列的頂部顯示它的合計。設定了下面的列底統計時不顯示。"
+      },
+      "kanban.summary": {
+        label: "列底統計",
+        helpText: "每列底部顯示的一個數字，例如數量或平均值。"
+      },
+      "kanban.summary.type": {
+        label: "統計方式",
+        helpText: "底部顯示哪種數字。",
+        options: {
+          none: "無",
+          count: "計數",
+          sum: "加總",
+          avg: "平均值",
+          min: "最小值",
+          max: "最大值"
+        }
+      },
+      "kanban.summary.field": {
+        label: "欄位",
+        helpText: "用來計算的欄位。加總、平均值、最小值和最大值都需要它。"
+      },
+      "kanban.showFieldLabels": {
+        label: "顯示欄位名稱",
+        helpText: "在每個值旁邊寫出欄位名稱。預設開啟，可以關閉。"
+      },
+      "kanban.hideEmptyFields": {
+        label: "隱藏空欄位",
+        helpText: "不顯示沒有值的欄位。預設開啟，可以關閉。"
+      },
+      "kanban.cardFooter": {
+        label: "卡片上的數量",
+        helpText: "顯示在每張卡片底部的數量，大於零時才顯示。"
+      },
+      "kanban.cardFooter.comments": {
+        label: "未解決的評論",
+        helpText: "這筆記錄還有多少則評論沒有解決。"
+      },
+      "kanban.cardFooter.attachments": {
+        label: "附件",
+        helpText: "這筆記錄帶有多少個附件。物件需要允許新增附件。"
       },
       calendar: {
-        label: "日曆"
+        label: "日曆",
+        helpText: "哪些欄位決定記錄在日曆上的位置，以及顯示方式。"
+      },
+      "calendar.startDateField": {
+        label: "開始日期欄位",
+        helpText: "日曆把每筆記錄放在這個日期上。"
+      },
+      "calendar.endDateField": {
+        label: "結束日期欄位",
+        helpText: "跨多天的記錄的最後一天。留空則每筆記錄佔一天。"
+      },
+      "calendar.titleField": {
+        label: "標題欄位",
+        helpText: "日曆項目上的文字。留空則顯示記錄名稱。"
+      },
+      "calendar.colorField": {
+        label: "顏色欄位",
+        helpText: "每個項目使用這個欄位中所選選項的顏色。"
+      },
+      "calendar.allDayField": {
+        label: "全天欄位",
+        helpText: "選一個是/否欄位。值為「是」的項目排在當天最上方，不帶具體時間。"
+      },
+      "calendar.initialDate": {
+        label: "開啟時的日期",
+        helpText: "留空則開啟今天。填 first_record 開啟最早的記錄，填 next_record 開啟從今天起的下一筆記錄，也可以填 {next_month_start} 這樣的日期詞。"
       },
       gantt: {
-        label: "甘特圖"
+        label: "甘特圖",
+        helpText: "哪些欄位組成任務條，以及大家可以在圖上做什麼。"
+      },
+      "gantt.startDateField": {
+        label: "開始日期欄位",
+        helpText: "任務條從這個日期開始。"
+      },
+      "gantt.endDateField": {
+        label: "結束日期欄位",
+        helpText: "任務條到這個日期結束。"
+      },
+      "gantt.titleField": {
+        label: "標題欄位",
+        helpText: "任務在任務列表和任務條上顯示的名稱。"
+      },
+      "gantt.progressField": {
+        label: "進度欄位",
+        helpText: "0 到 100 的百分比，任務條按它填滿。"
+      },
+      "gantt.dependenciesField": {
+        label: "前置任務欄位",
+        helpText: "記錄這個任務要等哪些任務完成的欄位。圖上會在它們之間畫線。"
+      },
+      "gantt.colorField": {
+        label: "顏色欄位",
+        helpText: "每個任務條使用這個欄位中所選選項的顏色。"
+      },
+      "gantt.parentField": {
+        label: "父級欄位",
+        helpText: "指出上層任務的欄位。設定後，任務列表以樹狀顯示。"
+      },
+      "gantt.typeField": {
+        label: "列類型欄位",
+        helpText: "值為 task、summary、milestone 或 group 的欄位，決定這一列怎麼畫。"
+      },
+      "gantt.baselineStartField": {
+        label: "計畫開始欄位",
+        helpText: "任務原計畫開始的日期。兩個計畫日期都有時，圖上會在任務條旁邊畫出原計畫。"
+      },
+      "gantt.baselineEndField": {
+        label: "計畫結束欄位",
+        helpText: "任務原計畫結束的日期。"
+      },
+      "gantt.groupByField": {
+        label: "分組欄位",
+        helpText: "這個欄位的值相同的任務歸在同一個標題下。"
+      },
+      "gantt.resourceView": {
+        label: "顯示工作量",
+        helpText: "不顯示任務條，改為顯示每個人或每項資源的工作量。需要設定資源欄位。"
+      },
+      "gantt.assigneeField": {
+        label: "資源欄位",
+        helpText: "任務的工作量算在哪個人或哪項資源上。"
+      },
+      "gantt.effortField": {
+        label: "工作量欄位",
+        helpText: "選一個數字欄位，表示任務算多少工作量。留空則每個任務算 1。"
+      },
+      "gantt.capacity": {
+        label: "容量",
+        helpText: "一個人或一項資源最多能承擔多少工作量，超出部分會標出來。留空則為 1。"
+      },
+      "gantt.tooltipFields": {
+        label: "懸停提示欄位",
+        helpText: "滑鼠停在任務條上時顯示的欄位，按此順序排列。欄位名稱寫成清單，例如 [\"status\", \"owner\"]。"
+      },
+      "gantt.quickFilters": {
+        label: "快速篩選",
+        helpText: "圖上方的篩選選單，每列一個。「選項」留空時，直接使用該欄位自己的選項。"
+      },
+      "gantt.quickFilters.field": {
+        label: "欄位"
+      },
+      "gantt.quickFilters.label": {
+        label: "顯示名稱"
+      },
+      "gantt.quickFilters.options": {
+        label: "選項"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "縮放到篩選結果",
+        helpText: "篩選之後，自動把日期範圍調到剩下的任務。預設開啟，可以關閉。"
+      },
+      "gantt.viewMode": {
+        label: "時間粒度",
+        helpText: "開啟圖時，每一欄代表多長時間。",
+        options: {
+          day: "天",
+          week: "週",
+          month: "月",
+          quarter: "季度",
+          year: "年"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "外框顏色欄位",
+        helpText: "存放顏色的欄位，例如 red 或 #ff0000。任務條會加上這個顏色的外框，例如用來標出逾期的任務。"
+      },
+      "gantt.lockField": {
+        label: "鎖定欄位",
+        helpText: "選一個是/否欄位。值為「是」的任務條可以開啟，但不能移動、改變長度或連線。"
+      },
+      "gantt.objectField": {
+        label: "列物件欄位",
+        helpText: "用於混合顯示多個物件的記錄的圖：存放該列所屬物件 API 名稱的欄位。開啟這一列時，會開啟對應的記錄。"
+      },
+      "gantt.summaryExtent": {
+        label: "上層任務條的長度",
+        helpText: "上層任務條的日期從哪裡來。留空則取自下層任務。上層任務自己沒有日期時，總是取自下層任務。",
+        options: {
+          children: "取自下層任務",
+          self: "取自自己的日期"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "從第幾層開始摺疊",
+        helpText: "這一層及以下的任務一開始是摺疊的。最上層是 0。留空則全部展開。"
+      },
+      "gantt.dependencyTypes": {
+        label: "連線類型",
+        helpText: "允許選擇連線的類型，例如「開始到開始」。預設開啟。如果前置任務欄位只存放先後順序，請關閉。"
+      },
+      "gantt.timeZone": {
+        label: "時區",
+        helpText: "圖使用的時區，例如 Asia/Shanghai。留空則與其他頁面相同。"
+      },
+      "gantt.exportFileName": {
+        label: "匯出檔案名稱",
+        helpText: "匯出的 PNG 或 PDF 檔案名稱的開頭，後面會加上時間。"
+      },
+      "gantt.interactions": {
+        label: "允許的修改",
+        helpText: "有權編輯記錄的人可以在圖上做什麼。每一項預設開啟，可以關閉。"
+      },
+      "gantt.interactions.move": {
+        label: "移動任務條",
+        helpText: "把任務條拖到其他日期。"
+      },
+      "gantt.interactions.resize": {
+        label: "改變長度",
+        helpText: "拖動任務條的開始或結束位置。"
+      },
+      "gantt.interactions.progress": {
+        label: "設定進度",
+        helpText: "拖動任務條上的進度。"
+      },
+      "gantt.interactions.link": {
+        label: "連接任務",
+        helpText: "新增和刪除任務之間的連線。"
+      },
+      "gantt.timeSegments": {
+        label: "班次",
+        helpText: "把每一天分成幾個班次。時間粒度為天時使用。"
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "一天的開始時間",
+        helpText: "第一個班次的開始時間，例如 08:00。留空則從零點開始。"
+      },
+      "gantt.timeSegments.bands": {
+        label: "一天的班次",
+        helpText: "從一天的開始時間起，按順序列出各個班次。時間寫成 08:00 的形式。"
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "鍵"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "顯示名稱"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "開始"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "結束"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "顏色"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "標出零點",
+        helpText: "班次跨過零點時，在零點畫一條虛線。預設開啟，可以關閉。"
       },
       gallery: {
-        label: "畫廊"
+        label: "畫廊",
+        helpText: "每張卡片顯示什麼，以及卡片的大小。"
+      },
+      "gallery.coverField": {
+        label: "圖片欄位",
+        helpText: "卡片封面取自哪個圖片或附件欄位。"
+      },
+      "gallery.coverFit": {
+        label: "圖片顯示方式",
+        helpText: "填滿封面時，圖片會被裁切。完整顯示時，圖片縮小放在標題旁邊，適合標誌和圖示。",
+        options: {
+          cover: "填滿封面",
+          contain: "完整圖片"
+        }
+      },
+      "gallery.cardSize": {
+        label: "卡片大小",
+        helpText: "卡片最初的大小。大家可以在工具列裡自己調整。",
+        options: {
+          small: "小",
+          medium: "中",
+          large: "大"
+        }
+      },
+      "gallery.titleField": {
+        label: "標題欄位",
+        helpText: "用作卡片標題的欄位。留空則顯示記錄名稱。"
+      },
+      "gallery.visibleFields": {
+        label: "卡片欄位",
+        helpText: "每張卡片在標題下面顯示的欄位。"
       },
       timeline: {
-        label: "時間軸"
+        label: "時間軸",
+        helpText: "哪些欄位決定記錄在時間軸上的位置，以及項目怎麼分組。"
+      },
+      "timeline.startDateField": {
+        label: "開始日期欄位",
+        helpText: "每筆記錄按這個日期排在時間軸上。"
+      },
+      "timeline.endDateField": {
+        label: "結束日期欄位",
+        helpText: "與開始日期不同時，項目會同時顯示兩個日期。"
+      },
+      "timeline.titleField": {
+        label: "標題欄位",
+        helpText: "時間軸項目上的文字。"
+      },
+      "timeline.groupByField": {
+        label: "分組欄位",
+        helpText: "值相同的項目放在一起。留空則按日期分組，例如「今天」和「本週」。"
+      },
+      "timeline.colorField": {
+        label: "顏色欄位",
+        helpText: "每個項目使用這個欄位中所選選項的顏色。"
       },
       chart: {
-        label: "圖表"
+        label: "圖表",
+        helpText: "圖表顯示什麼。需要一個資料集和至少一個度量。"
+      },
+      "chart.chartType": {
+        label: "圖表類型",
+        helpText: "數字用哪種圖表顯示。留空則為柱狀圖。",
+        options: {
+          bar: "柱狀圖",
+          line: "折線圖",
+          pie: "餅圖",
+          area: "面積圖",
+          scatter: "散點圖"
+        }
+      },
+      "chart.dataset": {
+        label: "資料集",
+        helpText: "圖表從哪個資料集讀取數字。"
+      },
+      "chart.dimensions": {
+        label: "維度",
+        helpText: "數字按什麼分組，填寫資料集中的名稱。"
+      },
+      "chart.values": {
+        label: "度量",
+        helpText: "要顯示的數字，填寫資料集中的名稱。"
       },
       userFilters: {
         label: "使用者篩選器",
@@ -1692,10 +2093,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "列顏色",
         helpText: "允許使用者在工具列中設定列著色。布林開關——著色規則本身在檢視級的 `rowColor` 設定中。預設關閉：列著色需顯式開啟。"
       },
-      "userActions.buttons": {
-        label: "按鈕",
-        helpText: "要在工具列中顯示的自訂操作按鈕 ID"
-      },
       addRecord: {
         label: "新增記錄",
         helpText: "新增記錄入口設定"
@@ -1706,7 +2103,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "addRecord.position": {
         label: "位置",
-        helpText: "新增記錄按鈕的位置：`top`（工具列，預設）、`bottom`（清單下方）或 `both`"
+        helpText: "新增記錄按鈕的位置：`top`（工具列，預設）、`bottom`（清單下方）或 `both`",
+        options: {
+          top: "工具列中",
+          bottom: "清單下方",
+          both: "兩處都有"
+        }
       },
       showRecordCount: {
         label: "顯示記錄數",
@@ -1745,8 +2147,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "鎖定該檢視設定的使用者"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "所需權限",
+        helpText: "誰能看此檢視：檢視者必須持有的能力，列出的每一項都要具備。能力由權限集授予，職位透過其權限集取得這些能力。留空則所有能看到該清單的人都能看到此檢視。要給多類人看，請選一個能力並授予每類人的權限集。由伺服器強制執行：其他人在清單中看不到此檢視，直接開啟也會被拒絕。這也適用於你自己：列出你未持有或拼錯的能力後，你在清單中也將看不到此檢視。"
       },
       object: {
         label: "物件"
@@ -1892,6 +2294,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "外觀",
         helpText: "允許的視覺化（表格 / 看板 / 日曆 / …）與描述是否顯示"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "顯示描述",
+        helpText: "在清單上方顯示描述。"
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "允許的視覺化",
+        helpText: "使用者可以用哪些形式檢視這個清單。只選一種時，頁面固定用這一種。"
+      },
       "interfaceConfig.userFilters": {
         label: "使用者篩選器",
         helpText: "終端使用者篩選欄：None（不顯示篩選欄）/ Tabs（命名預設）/ Dropdown（依欄位）。None 會移除該設定。"
@@ -1900,19 +2310,82 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "使用者操作",
         helpText: "工具列開關（搜尋、排序、篩選、列高）"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "排序",
+        helpText: "允許使用者對記錄排序"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "搜尋",
+        helpText: "允許使用者搜尋記錄"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "篩選",
+        helpText: "允許使用者篩選記錄"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "列高",
+        helpText: "允許使用者調整列的高度。"
+      },
+      "interfaceConfig.userActions.group": {
+        label: "分組",
+        helpText: "允許使用者更改清單的分組方式。"
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "內嵌編輯",
+        helpText: "允許有權編輯記錄的使用者直接在清單裡修改。"
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "隱藏欄位",
+        helpText: "允許使用者自行隱藏和顯示欄。"
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "列顏色",
+        helpText: "允許使用者在工具列中為列設定顏色。"
+      },
       "interfaceConfig.addRecord": {
         label: "新增記錄",
         helpText: "新增記錄的入口"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "已啟用"
+        label: "已啟用",
+        helpText: "顯示用來新增記錄的按鈕。"
       },
       "interfaceConfig.addRecord.position": {
-        label: "位置"
+        label: "位置",
+        helpText: "新增記錄的按鈕放在哪裡。",
+        options: {
+          top: "工具列中",
+          bottom: "清單下方",
+          both: "兩處都有"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "空狀態",
         helpText: "清單沒有記錄時頁面顯示的內容：標題、說明、圖示和一個連結。在此設定後，它將替換源檢視的空狀態。"
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "標題",
+        helpText: "清單沒有記錄時顯示的標題。"
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "說明",
+        helpText: "標題下方的一列文字，例如告訴使用者下一步做什麼。"
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "圖示",
+        helpText: "標題上方的圖示。留空則顯示預設圖示。"
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "連結",
+        helpText: "說明下方的一個連結，例如指向操作指南。"
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "連結文字",
+        helpText: "使用者點選的文字。"
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "位址",
+        helpText: "連結開啟的頁面或網址。"
       },
       "interfaceConfig.buttons": {
         label: "按鈕",
@@ -1946,6 +2419,18 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       aria: {
         label: "無障礙",
         helpText: "無障礙標籤與角色"
+      },
+      "aria.ariaLabel": {
+        label: "讀屏名稱",
+        helpText: "讀屏軟體對此頁面的稱呼。"
+      },
+      "aria.ariaDescribedBy": {
+        label: "說明元素",
+        helpText: "頁面上某個元素的 ID，它的文字進一步說明此頁面。"
+      },
+      "aria.role": {
+        label: "角色",
+        helpText: "讀屏軟體把此頁面當作什麼，例如 main 或 region。不確定時請留空。"
       }
     }
   },
@@ -1969,8 +2454,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "套用到所有元件的預設篩選與全域篩選"
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "存取權限",
+        description: "誰可以檢視此儀表板。"
       },
       advanced: {
         label: "進階設定",
@@ -1987,7 +2472,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "使用者看到的儀表板標題。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句話寫明此儀表板展示什麼，顯示在標題下方。"
       },
       columns: {
         label: "欄",
@@ -2100,12 +2586,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "開啟儀表板時預設的時間範圍，以及檢視者能否自選日期。"
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "日期欄位",
+        helpText: "時間段篩選所依據的日期欄位。留空則依建立日期篩選。"
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "預設時間段",
+        helpText: "開啟儀表板時顯示的時間段。",
         options: {
           today: "今天",
           yesterday: "昨天",
@@ -2127,8 +2613,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "允許自訂範圍",
+        helpText: "允許檢視者自行選擇開始和結束日期。"
       },
       globalFilters: {
         label: "全域篩選",
@@ -2170,8 +2656,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "當範圍為「元件」時，此篩選器作用的元件，按元件 ID 填寫。"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "所需權限",
+        helpText: "誰能看此儀表板：檢視者必須持有的能力，列出的每一項都要具備。能力由權限集授予，職位透過其權限集取得這些能力。留空則所有人都能看到此儀表板。要給多類人看，請選一個能力並授予每類人的權限集。由伺服器強制執行：其他人在清單中看不到此儀表板，直接開啟也會被拒絕。這也適用於你自己：列出你未持有或拼錯的能力後，你也將無法再開啟此儀表板。"
       }
     }
   },
@@ -2567,6 +3053,22 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "品牌",
         helpText: "主色、輔色、Logo 與主題"
       },
+      "branding.primaryColor": {
+        label: "主色",
+        helpText: "開啟此應用時頁面的主要顏色，填寫十六進位色值，例如 #1D4ED8。"
+      },
+      "branding.accentColor": {
+        label: "強調色",
+        helpText: "開啟此應用時醒目提示項目背後的顏色，填寫十六進位色值。"
+      },
+      "branding.logo": {
+        label: "標誌",
+        helpText: "標誌圖片的網址。請用至少 64 像素的正方形圖片，最好是 SVG。"
+      },
+      "branding.favicon": {
+        label: "瀏覽器分頁圖示",
+        helpText: "開啟此應用時瀏覽器分頁上圖示的網址。"
+      },
       requiredPermissions: {
         label: "所需權限",
         helpText: "存取該應用程式需要的權限"
@@ -2937,11 +3439,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "snake_case 唯一識別碼"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "使用者看到的報表名稱。"
       },
       description: {
         label: "描述",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "一句話說明這張報表看什麼，顯示在名稱下方。"
       },
       type: {
         label: "類型",
@@ -3032,17 +3535,155 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "圖表",
         helpText: "圖表類型與設定"
       },
+      "chart.type": {
+        label: "圖表類型",
+        helpText: "圖表畫成什麼樣。圖表必須填寫這一項、橫軸和縱軸。"
+      },
+      "chart.title": {
+        label: "標題",
+        helpText: "圖表上方的標題。"
+      },
+      "chart.subtitle": {
+        label: "副標題",
+        helpText: "標題下方的小字。"
+      },
+      "chart.description": {
+        label: "讀屏說明",
+        helpText: "圖表展示了什麼，由讀屏軟體朗讀。"
+      },
+      "chart.xAxis": {
+        label: "橫軸（分組）",
+        helpText: "圖表依資料來源裡的哪個分組畫，填寫分組的名稱。"
+      },
+      "chart.yAxis": {
+        label: "縱軸（指標）",
+        helpText: "圖表展示資料來源的哪個指標，填寫指標名稱。"
+      },
+      "chart.series": {
+        label: "系列",
+        helpText: "單獨調整某個系列的樣子。每列填寫要調整的指標名稱，或下方「拆分依據」的一個值。"
+      },
+      "chart.series.name": {
+        label: "名稱"
+      },
+      "chart.series.label": {
+        label: "顯示名稱"
+      },
+      "chart.series.type": {
+        label: "圖表類型",
+        helpText: "把這個系列畫成柱狀圖、折線圖或面積圖。選其他類型不起作用。"
+      },
+      "chart.series.color": {
+        label: "顏色"
+      },
+      "chart.series.stack": {
+        label: "堆疊組"
+      },
+      "chart.series.yAxis": {
+        label: "座標軸位置",
+        options: {
+          left: "左",
+          right: "右"
+        }
+      },
+      "chart.series.variant": {
+        label: "用途",
+        options: {
+          primary: "主要",
+          comparison: "對比"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "虛線樣式"
+      },
+      "chart.series.opacity": {
+        label: "不透明度"
+      },
+      "chart.colors": {
+        label: "顏色",
+        helpText: "圖表使用的顏色，按先後順序取用。"
+      },
+      "chart.height": {
+        label: "高度（像素）",
+        helpText: "固定高度，以像素計。留空則為 280。"
+      },
+      "chart.showLegend": {
+        label: "顯示圖例",
+        helpText: "顯示每種顏色代表什麼。"
+      },
+      "chart.showDataLabels": {
+        label: "顯示數值",
+        helpText: "在圖表上標出數字。"
+      },
+      "chart.annotations": {
+        label: "參考線和參考帶",
+        helpText: "畫在圖表上的線或色帶，例如目標值。"
+      },
+      "chart.annotations.type": {
+        label: "種類",
+        options: {
+          line: "線",
+          region: "色帶"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "座標軸",
+        options: {
+          x: "橫軸",
+          y: "縱軸"
+        }
+      },
+      "chart.annotations.value": {
+        label: "值"
+      },
+      "chart.annotations.endValue": {
+        label: "結束值"
+      },
+      "chart.annotations.color": {
+        label: "顏色"
+      },
+      "chart.annotations.label": {
+        label: "顯示名稱"
+      },
+      "chart.annotations.style": {
+        label: "線條樣式",
+        options: {
+          solid: "實線",
+          dashed: "虛線",
+          dotted: "點線"
+        }
+      },
+      "chart.interaction": {
+        label: "互動",
+        helpText: "使用者可以在圖表上做什麼。"
+      },
+      "chart.interaction.tooltips": {
+        label: "懸停時顯示詳情",
+        helpText: "滑鼠停在圖表上時顯示對應的數字。"
+      },
+      "chart.interaction.brush": {
+        label: "範圍選擇器",
+        helpText: "在圖表下方顯示滑桿，用來放大其中一段。"
+      },
+      "chart.seriesBy": {
+        label: "拆分依據",
+        helpText: "資料來源裡第二個分組的名稱，圖表為它的每個值畫一個系列。不能與橫軸相同。餅圖、環形圖、漏斗圖、矩形樹圖和桑基圖不能拆分。"
+      },
+      "chart.showEmptyGroups": {
+        label: "顯示空分組",
+        helpText: "橫軸上沒有記錄的選項也顯示出來。適用於柱狀圖、柱形圖、條形圖、折線圖、面積圖、雷達圖和組合圖。"
+      },
       dateRange: {
         label: "日期範圍",
         helpText: "預設時間段與自訂範圍開關。維度必須是資料集的日期維度；資料集只有一個日期維度時可留空"
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "日期欄位",
+        helpText: "時間段依資料來源裡的哪個日期分組篩選。只有一個日期分組時可留空。"
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "預設時間段",
+        helpText: "開啟報表時顯示的時間段。",
         options: {
           today: "今天",
           yesterday: "昨天",
@@ -3064,24 +3705,24 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "允許自訂範圍",
+        helpText: "允許使用者自行選擇開始和結束日期。"
       },
       exportOptions: {
         label: "匯出選項",
         helpText: "下載格式（csv、xlsx）與檔案名稱。誰可以下載由資料集物件上的匯出權限決定"
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "格式",
+        helpText: "可下載的格式。不設定時提供 csv 與 xlsx；空清單則關閉下載。"
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "包含表頭",
+        helpText: "在下載檔案的第一列寫入欄名。"
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "檔案名稱",
+        helpText: "下載檔案名稱的開頭。留空時以報表的顯示名稱命名，沒有顯示名稱時用名稱。"
       }
     }
   },
@@ -3354,7 +3995,36 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       errorHandling: {
         label: "錯誤處理",
-        helpText: "節點失敗時的處理方式（fail / retry / continue）"
+        helpText: "節點失敗時的處理方式（fail / retry / continue_on_error）"
+      },
+      "errorHandling.strategy": {
+        label: "步驟失敗時",
+        helpText: "「停止」會結束這次執行並報錯。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。「繼續」會把這一步記為失敗，然後執行下一步；但如果失敗的是判斷、審批、螢幕或等待步驟，執行仍會結束。",
+        options: {
+          fail: "停止",
+          retry: "重試",
+          continue_on_error: "繼續"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "重試次數",
+        helpText: "最多再試幾次，1 到 10。選擇重試時請填寫此項。"
+      },
+      "errorHandling.backoffMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重試前等待多久，以毫秒計。"
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "等待倍數",
+        helpText: "之後每次等待都是上一次乘以這個數。填 1 則每次等待相同。"
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "最長等待（毫秒）",
+        helpText: "兩次重試之間的等待不會超過這個時長，以毫秒計。"
+      },
+      "errorHandling.jitter": {
+        label: "隨機調整等待",
+        helpText: "隨機縮短每次等待，避免同時失敗的執行在同一時刻一起重試。"
       },
       successMessage: {
         label: "成功提示訊息",
@@ -3537,15 +4207,24 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   },
   translation: {
     label: "翻譯",
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "這份翻譯叫什麼、是哪種語言。要翻譯的文字在儲存後再新增。"
+      }
+    },
     fields: {
-      name: {
-        label: "名稱"
-      },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "在清單中顯示的名稱，例如「銷售應用程式日文」。"
+      },
+      name: {
+        label: "名稱",
+        helpText: "snake_case 唯一識別碼，例如 sales_ja_jp。建立後不能修改。"
       },
       locale: {
-        label: "地區語言"
+        label: "地區語言",
+        helpText: "譯成哪種語言，填語言代碼，例如 zh-CN 或 ja-JP。"
       }
     }
   },
@@ -3570,7 +4249,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       variables: {
         label: "變數",
-        description: "宣告的變數。應用搭建會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
+        description: "此範本需要的值。缺少必填的值時，郵件不會寄出。"
       },
       delivery_overrides: {
         label: "傳送覆寫項目",
@@ -3586,31 +4265,69 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "點分隔的 snake_case（如 auth.password_reset、crm.welcome）"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "在清單中顯示的名稱。"
       },
       locale: {
         label: "地區語言",
         helpText: "BCP-47 標籤，例如 en-US、zh-CN"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "這封郵件的用途。收件人看不到。"
       },
       subject: {
-        label: "主旨"
+        label: "主旨",
+        helpText: "只寫一行。在要填入值的位置寫 {{user.name}}；要設定格式，寫 {{amount | currency:EUR}}。"
       },
       bodyHtml: {
-        label: "HTML 內文"
+        label: "HTML 內文",
+        helpText: "在要填入值的位置寫 {{user.name}}；要設定格式，寫 {{amount | currency:EUR}}。"
       },
       bodyText: {
-        label: "純文字內文"
+        label: "純文字內文",
+        helpText: "供不顯示 HTML 的郵件程式使用。留空則由 HTML 內文產生。"
       },
       variables: {
         label: "變數",
-        helpText: "示例：[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "每個寫在大括號裡的值填一列，例如 {{user.name}}。"
+      },
+      "variables.name": {
+        label: "名稱",
+        helpText: "寫法與大括號裡的一致，例如 user.name。"
+      },
+      "variables.type": {
+        label: "類型",
+        helpText: "值的種類。留空為文字。",
+        options: {
+          string: "文字",
+          number: "數字",
+          boolean: "是或否",
+          date: "日期",
+          url: "網址",
+          user: "使用者",
+          record: "記錄"
+        }
+      },
+      "variables.required": {
+        label: "必填",
+        helpText: "缺少這個值時，不寄出郵件。"
+      },
+      "variables.description": {
+        label: "描述",
+        helpText: "給編輯此範本的人看的備註。"
       },
       fromOverride: {
         label: "寄件者覆寫",
-        helpText: "示例：{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "用另一個地址寄送這封郵件。留空則使用平常的寄件者。"
+      },
+      "fromOverride.name": {
+        label: "寄件人名稱",
+        helpText: "顯示在電子郵件地址旁邊的名稱。"
+      },
+      "fromOverride.address": {
+        label: "電子郵件地址",
+        helpText: "寄出這封郵件的地址。"
       },
       replyTo: {
         label: "回覆地址",
@@ -3618,7 +4335,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       active: {
         label: "啟用",
-        helpText: "未勾選時，sendTemplate() 傳回 TEMPLATE_INACTIVE。"
+        helpText: "關閉後，用此範本寄送會被拒絕。"
       }
     }
   },
@@ -3746,7 +4463,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "groups.pages": {
         label: "依此順序的文件",
-        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。"
+        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。清空後，恢復依上面的名稱收集。"
       },
       "groups.order": {
         label: "排序",
@@ -3836,13 +4553,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     fields: {
       name: {
         label: "名稱",
-        helpText: "snake_case 唯一識別碼"
+        helpText: "snake_case 唯一識別碼，例如 sales_manager。"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "使用者看到的名稱，例如「銷售經理」。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "此職位的用途。"
       },
       permissionSets: {
         label: "權限集",
@@ -3850,7 +4569,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       delegatable: {
         label: "可自助委派",
-        helpText: "持有者可自行委派該職位，需限定時段並填寫理由。預設 false——委派僅限管理員。"
+        helpText: "持有者可自行委派該職位，需限定時段並填寫理由。關閉後，只有管理員可以委派。"
       }
     }
   },
@@ -3971,8 +4690,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "智慧體人設（如：「客戶支援專家」）"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "描述",
+        helpText: "此智慧體做什麼，供挑選、審核或停用它的管理員查看"
       },
       avatar: {
         label: "頭像",
@@ -3991,17 +4710,94 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "模型",
         helpText: "AI 模型設定（模型名、溫度等）"
       },
+      "model.model": {
+        label: "模型",
+        helpText: "此 AI 智慧體使用的 AI 模型。留空則使用此環境的預設模型。"
+      },
+      "model.temperature": {
+        label: "溫度",
+        helpText: "回答的變化程度，0 到 2。數值越低越穩定，越高越自由。留空為 0.7。"
+      },
+      "model.maxTokens": {
+        label: "回答上限（token）",
+        helpText: "模型一次回答最多可以多長，以 token 計。"
+      },
+      "model.topP": {
+        label: "Top P 值",
+        helpText: "另一種設定回答變化程度的方式，大於 0，最大為 1。它與溫度只設定一個；有些模型兩者都不接受。"
+      },
       planning: {
         label: "規劃",
         helpText: "自主推理設定：防止失控迴圈的保險絲，按模型呼叫次數計（一次模型呼叫加上它發起的一批工具呼叫），達到後智慧體停止（1–1000，預設 10）。"
+      },
+      "planning.maxIterations": {
+        label: "步數上限",
+        helpText: "一次執行最多呼叫模型多少次，1 到 1000，達到後停止。留空為 10。"
       },
       memory: {
         label: "記憶",
         helpText: "長期記憶：依使用者儲存的提煉筆記，在每次工作階段前召回，並每隔 reflectionInterval 次已送達的互動由一次反思寫入。啟用長期記憶時，maxEntries 與 reflectionInterval 為必填。由雲端 AI 執行時強制執行。"
       },
+      "memory.longTerm": {
+        label: "長期記憶",
+        helpText: "為每個使用者儲存的筆記，開始對話時取回。"
+      },
+      "memory.longTerm.enabled": {
+        label: "啟用",
+        helpText: "把筆記從一次對話保留到下一次。啟用後，請填寫下面兩個數字。"
+      },
+      "memory.longTerm.maxEntries": {
+        label: "保留的筆記數",
+        helpText: "為每個使用者保留多少則筆記。超出後先丟棄最舊的。"
+      },
+      "memory.reflectionInterval": {
+        label: "兩則筆記之間的回覆數",
+        helpText: "AI 智慧體每回覆這麼多次，就寫一則新筆記。未啟用長期記憶時請留空。"
+      },
       structuredOutput: {
         label: "結構化輸出",
         helpText: "智慧體最終回答的輸出契約：JSON 格式、用於驗證回答的 JSON Schema、重試、回退格式與轉換步驟。由雲端 AI 執行時強制執行。"
+      },
+      "structuredOutput.format": {
+        label: "格式",
+        helpText: "最終回答必須是什麼。只要填寫了這裡的其他項，就必須填寫此項。",
+        options: {
+          json_object: "JSON 物件",
+          json_schema: "符合結構定義的 JSON"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON 結構定義",
+        helpText: "回答必須具有的結構，用 JSON Schema 編寫。"
+      },
+      "structuredOutput.strict": {
+        label: "嚴格匹配",
+        helpText: "回答必須與結構定義完全一致。"
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "檢查不通過時重試",
+        helpText: "回答沒有通過檢查時，讓模型重新回答。"
+      },
+      "structuredOutput.maxRetries": {
+        label: "重試次數",
+        helpText: "讓模型重新回答的次數。留空為 3。"
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "備用格式",
+        helpText: "重試次數用完後，改用此格式檢查最後一次回答。",
+        options: {
+          json_object: "JSON 物件",
+          json_schema: "符合結構定義的 JSON"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "對回答的處理",
+        helpText: "使用回答之前對它做哪些處理。",
+        options: {
+          trim: "去除首尾空白",
+          parse_json: "按 JSON 讀取",
+          validate: "按結構定義檢查"
+        }
       },
       skills: {
         label: "技能",
@@ -4056,8 +4852,17 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "護欄",
         helpText: "安全規則與內容策略"
       },
-      "model.model": {
-        label: "模型"
+      "guardrails.maxTokensPerInvocation": {
+        label: "token 上限",
+        helpText: "一輪對話最多使用多少 token，達到後停止。"
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "時限（秒）",
+        helpText: "一輪對話最多用多久，以秒計。"
+      },
+      "guardrails.blockedTopics": {
+        label: "停用的工具和動作",
+        helpText: "AI 智慧體不能使用什麼。填寫工具的準確名稱、工具類別，或 action_ 加上動作類型。"
       }
     }
   },
@@ -4195,42 +5000,42 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     label: "AI 上下文包",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "基礎資訊",
+        description: "上下文包的識別資訊，以及它讀取哪個物件的記錄。"
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "資料內容",
+        description: "把記錄的哪些內容交給模型。每個選擇器列出根物件的欄位，或該關聯清單自身物件的欄位。"
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "名稱",
+        helpText: "唯一識別碼（snake_case）。技能的 context 鍵和 get_record_context 工具都以它指名上下文包。"
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "顯示名稱",
+        helpText: "顯示名稱，即工具回答的標題。上下文包沒有描述：用途寫在這裡。"
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "根物件",
+        helpText: "根物件：上下文包讀取它的一筆記錄。"
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "欄位",
+        helpText: "交給模型的根物件欄位，依順序（最多 30 個）。其中的查閱欄位以它指向的記錄名稱作答。"
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "關聯清單",
+        helpText: "指向這筆記錄的子清單，只讀一層（最多 3 個）。每個清單指明子物件、指向根物件的參照欄位，以及每列讀取的欄（最多 10 欄）；不選欄時每列只讀取其名稱。"
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "內文",
+        helpText: "作為記錄內文讀取的那一個長文字欄位。"
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "內文欄位",
+        helpText: "根物件的一個長文字欄位（textarea、markdown、html、richtext）。選其他欄位會在儲存時回報，上下文包也就不帶內文。"
       }
     }
   },
@@ -4238,69 +5043,69 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     label: "知識來源",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "基礎資訊",
+        description: "知識來源的識別資訊、智慧體能否檢索它，以及存放其索引的儲存。"
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "記錄",
+        description: "索引哪個物件的哪些記錄，以及記錄的哪些欄位。每個欄位選擇器提供此處所選物件的欄位。"
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "重新整理",
+        description: "索引如何跟隨記錄更新。"
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "名稱",
+        helpText: "唯一識別碼（snake_case）。search_knowledge 以它列出該知識來源，其 sourceIds 參數也以它指名該知識來源。"
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "顯示名稱",
+        helpText: "顯示名稱，顯示在 search_knowledge 回答的知識來源清單中。"
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "描述",
+        helpText: "知識來源包含的內容，顯示在 search_knowledge 回答的知識來源清單中、名稱旁邊。"
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "可供 AI 智慧體檢索",
+        helpText: "search_knowledge 是否可為 AI 智慧體檢索此知識來源。預設開啟。"
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "儲存",
+        helpText: "存放索引的儲存，依其配接器 ID 填寫（pgvector、turso、memory）。留空則使用部署的儲存：PostgreSQL 上為 pgvector，否則為 turso，再否則為唯一掛載的儲存。本部署未掛載的儲存會在儲存設定時被拒絕。memory 儲存在重新啟動後不保留任何內容，因此每次啟動都會重新建置其索引，並把整個知識來源再次傳送給嵌入服務商。"
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "來源",
+        helpText: "知識來源索引的內容：一個物件的記錄。"
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "類型",
+        helpText: "知識來源索引的內容。一個知識來源索引一個物件的記錄。",
         options: {
           object: "物件的記錄"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "物件",
+        helpText: "其記錄被索引的物件。每筆符合的記錄成為一份文件。"
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "內容欄位",
+        helpText: "其文字被索引的欄位，依順序排列。每個欄位都需逐一指名：沒有萬用字元。嵌入即資料外送，且建置會產生費用：首次建置會讀取篩選條件符合的每筆記錄，把每個所列欄位的文字傳送給你的嵌入服務商（由其計費），這些文字會保存在記錄儲存之外的索引中。更換嵌入模型或切分方式後重建，會再次傳送全部內容。之後新增到物件上的欄位，在你於此處加入之前不會被索引。憑證類欄位和內部欄位即使列出也永遠不會被索引。"
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "篩選欄位",
+        helpText: "保存在每個段落旁邊的欄位，使檢索可以依它們篩選（例如狀態或負責人）。每個欄位都必須是你可以查詢的欄位。"
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "文件單位",
+        helpText: "選填。把每筆記錄連到它所屬父記錄的欄位（例如條款所屬的制度）：須是單值的查閱或主從欄位，並且同時列在篩選欄位中。依記錄檢索時，每個父記錄只回傳一筆命中，而不是每筆記錄一筆；沒有父記錄的記錄單獨作為一筆命中。設定它不會觸發重建；把該欄位加入篩選欄位則會。"
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "依提問人排序",
+        helpText: "選填。列出把與提問人相關的命中往前排的項目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提問人本單位，再依上級單位逐級，最後其餘；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 讓提問人負責的命中最多越過 3 筆其他命中（1 到 20）。每個欄位須列在篩選欄位中，並指向使用者（caller 為 user）或業務單位（caller 為 business_unit）；nearest 最多一筆。不會捨棄命中，也不改分數，設定它不會觸發重建。"
       },
       "source.retrieval": {
         label: "檢索",
@@ -4316,28 +5121,28 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "命中時帶出",
+        helpText: "命中時一併帶出的內容，讓答案不被截在半段。留空則不帶出任何內容。設定它不會觸發重建。"
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "相鄰段落",
+        helpText: "選填。命中段落前後各帶出幾段（同一文件內，1 到 9）。帶出的段落不計入命中筆數，答案中已有的段落不會重複帶出。整篇切分（whole）下不可用：那時一份文件只有一段。"
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "關聯記錄",
+        helpText: "選填。查閱或主從欄位，且須同時列在「篩選欄位」中：每筆命中會帶出這些欄位所指向的記錄（物件、ID 和顯示名稱），依提問人的權限讀取。提問人無權讀取的記錄不會帶出。多值查閱最多帶出前 10 筆記錄。只帶一層。"
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "要索引的記錄",
+        helpText: "對該物件的 ObjectQL 篩選條件，例如 {\"status\": {\"$ne\": \"done\"}}。只有符合的記錄會被索引。留空：所有記錄。"
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "段落",
+        helpText: "每份文件如何切分為段落。整組留空則遞迴切分，使用設定頁的分塊大小（未修改時為 800 個字元）。若要設定段落長度，還須選擇策略：只有長度而沒有策略，儲存時會被拒絕。"
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "策略",
+        helpText: "整篇：每份文件一個段落。遞迴：依序在空行、換行、句末處切分。Markdown：每個標題一個段落，並帶上其標題路徑。",
         options: {
           whole: "整份文件",
           recursive: "遞迴",
@@ -4345,20 +5150,20 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "最長段落",
+        helpText: "以字元計。需要選擇策略。優先於設定頁的分塊大小；嵌入模型的輸入上限可能會降低它。整篇文件策略不讀取此值。"
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "最短段落",
+        helpText: "以字元計。需要選擇策略。短於此長度的相鄰片段會被合併，直到達到此長度（預設 200）。僅適用於遞迴和 Markdown；在 Markdown 下，放得下的小節整節為一個段落，因此只合併放不下的小節切出的片段。"
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "重新整理",
+        helpText: "索引如何與記錄保持同步。"
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "記錄變更時同步",
+        helpText: "在記錄建立、修改和刪除時保持索引同步（預設開啟）。關閉：由外部索引器維護索引，平台既不同步也不建置它。"
       }
     }
   },

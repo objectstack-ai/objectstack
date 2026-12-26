@@ -254,6 +254,7 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
+import { skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
@@ -394,10 +395,10 @@ export class SqlDriver implements IDataDriver {
       // collation's, as for this datasource's `where` (the latitude the bit's
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
-      // `find()` honours `DriverOptions.lockRows` inside a transaction (`lockRowsIfAsked`), and `incrementById()` is one
-      // atomic change: measured on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass whose transport
-      // takes no transaction handle (TursoDriver's remote mode) is never sent the key: the engine sends it only inside one.
-      lockRows: true,
+      // `find()` honours `DriverOptions.lockRows` inside a transaction (`lockRowsIfAsked`), and `incrementById()` is one atomic change:
+      // measured on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. Those two, SQLite through node-sqlite3 and CockroachDB
+      // refuse `skipLockedRows` (`sql-driver-skip-locked.ts`). A transport with no transaction handle (TursoDriver's remote mode) is never sent it.
+      lockRows: true, skipLockedRows: skipsLockedRows(this.knex),
       atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
       // non-UTC reference zone in the database (`AT TIME ZONE` over the
@@ -8356,19 +8357,19 @@ export class SqlDriver implements IDataDriver {
    * that names the columns at fault and the remedy that actually applies
    * (commits d0e3a885b and ebcc34e89).
    *
-   * ## TWO remedies, because the refusal has two causes
+   * ## One remedy per cause
    *
    * | path | the fact | what fixes it |
    * |---|---|---|
    * | **create** | the field declares no usable `maxLength` | declare one — the next create emits `varchar(n)` |
-   * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | convert the column by hand |
+   * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | `os migrate apply` converts it |
+   * | **too long** | every column has a length, and together they pass the bytes one key may take | shorten a column, or key fewer (`mysql-key-length.ts`, #43192) |
    *
-   * One message served both until commit ebcc34e89, and on the upgrade path both of its
-   * halves were false: it diagnosed a missing declaration that was present, and
-   * prescribed a declaration that was already made. That is not merely
-   * imprecise — it fires once per boot on a production upgrade and reads as the
-   * release that added the bound being broken, so the operator's next move is to
-   * doubt a correct fix. The second cause exists at all because the additive
+   * One message served the first two until commit ebcc34e89, and on the upgrade path
+   * both of its halves were false: it diagnosed a missing declaration that was present,
+   * and prescribed one already made. It fires once per boot on a production upgrade and
+   * reads as the release that added the bound being broken, so the operator's next move
+   * is to doubt a correct fix. The second cause exists at all because the additive
    * sync is additive: it adds columns and indexes and never rewrites a column's
    * type (#3728), by design — the rewrite needs an exclusive metadata lock
    * (see the `lock_wait_timeout` note this file opens with), which is a manual

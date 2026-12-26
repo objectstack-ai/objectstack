@@ -302,6 +302,7 @@ describe('a one-shot command composes AuditPlugin with its sealer off (ADR-0154 
       'utils/data-migration-plugins.ts',
       'utils/plugin-trust-store.ts',
       'utils/schema-migration-plugins.ts',
+      'utils/sealed-row-rewrite.ts',
     ]);
     for (const site of sites) expect(site, site.file).toMatchObject({ args: '{ armSealer: false }' });
   });

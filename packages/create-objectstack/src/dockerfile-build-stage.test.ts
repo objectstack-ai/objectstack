@@ -18,7 +18,7 @@
 // the stage out of SCAFFOLDED output (`copyDir`, as `runtime-image.test.ts`
 // does), emulates its `COPY` into an empty directory (no `node_modules`, only
 // what the stage names), and runs its `RUN` line under `/bin/sh`, which is
-// dash in `node:22-slim` and here. A leg passes only if the real install
+// dash in `node:24-slim` and here. A leg passes only if the real install
 // command succeeds from that clean copy.
 //
 // ## Hermetic by construction

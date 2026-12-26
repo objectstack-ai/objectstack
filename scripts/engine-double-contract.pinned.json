@@ -1522,6 +1522,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.layered-code-unshipped-name.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -3562,6 +3577,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/sys-metadata-repository.package-writability.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3603,6 +3633,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/sys-metadata-repository.restore-and-publish-drained-keys.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -6932,6 +6977,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/read-dispatches-45602.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/record-lookup-expand.integration.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -7077,7 +7127,22 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-job/src/failing-job-notice.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-job/src/job-run-context.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-job/src/rejecting-handler-keeps-ticking-45515.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-job/src/run-again-45722.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -7538,6 +7603,11 @@
     },
     {
       "file": "packages/services/service-storage/src/tombstone-download-live-reference.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/triggers/trigger-schedule/src/failed-sweep-record-45602.test.ts",
       "verb": "update",
       "pinned": 1
     }

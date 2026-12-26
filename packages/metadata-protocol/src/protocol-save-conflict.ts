@@ -28,14 +28,13 @@
  *
  * [#39998] The save's create intent (`createOnly`) lives here beside it: the
  * check the door asks before a create writes, the refusal it answers in this
- * door's conflict envelope, and the put that asks it again inside the write's
- * transaction ({@link createOnlyTaken}, {@link createOnlyGuardedPut}).
+ * door's conflict envelope, and what the put is handed to ask it again inside
+ * the write's transaction ({@link createOnlyTaken}).
  */
 
 import { ConflictError, type MetaRef } from '@objectstack/metadata-core';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the function below reads —
@@ -97,12 +96,6 @@ export async function saveConflict(
  * with it ({@link CreateOnlyTaken}).
  */
 export interface CreateOnlyHeadReader {
-    /**
-     * The store's lock on the name, taken in the open transaction before the
-     * check reads (`SysMetadataRepository.lockName`). Optional: a reader
-     * without it reads unlocked.
-     */
-    lockName?(ref: MetaRef): Promise<void>;
     headAt(
         ref: MetaRef,
         opts: { state?: 'active' | 'draft'; packageId?: string | null; member?: string | null; body?: unknown },
@@ -134,8 +127,8 @@ async function createOnlyHolder(
 /**
  * The create-only check's finding, as a plain marker: the store's
  * `ConflictError` and the row that holds the name. It carries no envelope and
- * wrote nothing. Inside the put's transaction ({@link createOnlyGuardedPut})
- * it is what is thrown, so the rollback takes nothing of the refusal with it;
+ * wrote nothing. Inside the put's transaction ({@link createOnlyTaken}) it is
+ * what is thrown, so the rollback takes nothing of the refusal with it;
  * the door's catch, after the rollback, turns it into the refusal with
  * {@link createOnlyConflict}, audit row included, the way it does the store
  * lock's `ConflictError`. ⛔ Never build the envelope inside that transaction.
@@ -178,6 +171,24 @@ export async function createOnlyConflict(
  * The create-only check: the marker naming the row of the save's name in the
  * target package, in either lifecycle; `undefined` when there is none. It
  * reads and never writes, so it is safe inside the put's transaction.
+ *
+ * [#39998] Asked twice. The door asks it before the write, of the rows it
+ * holds, and turns a finding into the refusal. The put asks it again inside its
+ * transaction (`refusalAt`, `SysMetadataRepository.put`), of the rows the put
+ * reads there ([#44844] the same read its own lock judges). The put's lock
+ * already refuses a row of the written lifecycle stored since the first asking
+ * (the write is pinned as a first write); the second asking covers the other
+ * lifecycle. A finding there is thrown as the plain {@link CreateOnlyTaken}
+ * marker, never as the built refusal: the refusal's audit row would be inserted
+ * inside that transaction and rolled back with it, so the door's catch builds
+ * it after the rollback.
+ *
+ * Under a level weaker than serializable (Postgres READ COMMITTED) a read alone
+ * would miss a writer of the other lifecycle committing between it and the
+ * put's insert, and both rows would land. The put therefore reads under the
+ * store's lock on the name (`sys-metadata-name-lock.ts`), which every put
+ * takes: that writer either committed before the lock was granted, and is seen,
+ * or waits until this transaction ends.
  */
 export async function createOnlyTaken(
     repo: CreateOnlyHeadReader,
@@ -185,49 +196,8 @@ export async function createOnlyTaken(
     request: { packageId?: string | null; item?: unknown },
     at: { mode: 'draft' | 'publish'; member: string | null | undefined },
 ): Promise<CreateOnlyTaken | undefined> {
-    // Inside the put's transaction the check reads under the name's lock, so
-    // a writer of either lifecycle that is still open is waited for and its
-    // row then seen; outside one this runs nothing.
-    await repo.lockName?.(ref);
     const holder = await createOnlyHolder(repo, ref, {
         mode: at.mode, packageId: request.packageId, member: at.member, body: request.item,
     });
     return holder ? new CreateOnlyTaken(new ConflictError(ref, null, holder.hash), holder) : undefined;
-}
-
-/**
- * [#39998] The put of a `createOnly` save, with its check asked again inside
- * the put's transaction. The repository's lock already refuses a row of the
- * written lifecycle stored since the check (the write is pinned as a first
- * write); this re-read covers the other lifecycle, from inside the same
- * transaction the put commits in. A finding is thrown as the plain
- * {@link CreateOnlyTaken} marker, never as the built refusal: the refusal's
- * audit row would be inserted inside this transaction and rolled back with
- * it, so the door's catch builds it after the rollback.
- *
- * Under a level weaker than serializable (Postgres READ COMMITTED) the
- * re-read alone would miss a writer of the other lifecycle committing between
- * it and the put's insert, and both rows would land. The check therefore
- * reads under the store's lock on the name (`sys-metadata-name-lock.ts`),
- * which every put takes too: that writer either committed before the lock
- * was granted, and is seen, or waits until this transaction ends. Without a
- * check (`check` undefined: the save is not a create) it is the put alone,
- * unchanged. An engine with no `transaction` runs the check and the put back
- * to back.
- */
-export async function createOnlyGuardedPut<T>(
-    engine: unknown,
-    check: (() => Promise<CreateOnlyTaken | undefined>) | undefined,
-    put: () => Promise<T>,
-): Promise<T> {
-    if (!check) return put();
-    const run = async (): Promise<T> => {
-        const taken = await check();
-        if (taken) throw taken;
-        return put();
-    };
-    const transaction = (engine as { transaction?: (cb: () => Promise<T>) => Promise<T> } | null | undefined)?.transaction;
-    return typeof transaction === 'function'
-        ? retireOverlayCacheOnRollback(engine, () => transaction.call(engine, run))
-        : run();
 }

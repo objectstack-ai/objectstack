@@ -81,6 +81,8 @@ import {
 } from './engine.js';
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
 import { handedOverBy, keptResultSignal } from './handed-over-result.js';
+import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
+import { noted, setAside, withUnusedAnswer } from './unused-answer.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
@@ -679,7 +681,7 @@ export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExp
     }
 }
 
-/** The body of {@link AutomationEngine.resume}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link AutomationEngine.resume}; that method's docblock is its contract. */
 export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
     const gated = await this.refuseGatedResume(runId, signal);
     // A continuation past a cancelled `map` item is that map's own pause's to
@@ -698,7 +700,8 @@ export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 're
     // A pause with no field contract — `wait`, `approval`, a message-only
     // or object-form screen — asks for nothing an empty submission lacks, so
     // a `wait` that waits for a signal continues on it.
-    return this.resumeInternal(runId, signal ?? {}, false);
+    const sent = noted(signal ?? {});
+    return withUnusedAnswer(await this.resumeInternal(runId, sent, false), sent);
 }
 
 /**
@@ -730,6 +733,9 @@ export async function refuseGatedResume(this: Pick<RunResumeHost, 'resolveSuspen
     return judgeSuspensionChain.call(this, runId, await this.resolveSuspensionChain(runId), signal);
 }
 
+/** Whether `run` is parked at a `map` item. */
+const waitsForItem = (run: SuspendedRun): boolean => typeof run.correlation === 'string' && run.correlation.startsWith('map:');
+
 /** What a resume of `runId` is answered for the pauses `chain` holds, its own first; `null` when it may go on. */
 async function judgeSuspensionChain(
     this: Pick<RunResumeHost, 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>,
@@ -739,6 +745,15 @@ async function judgeSuspensionChain(
 ): Promise<AutomationResult | GatedResumeContinuation | null> {
     const run = chain[chain.length - 1];
     if (!run) return null;
+
+    // The answer to another screen is told that the run moved on, whatever this
+    // pause would refuse it for. Not asked here where an item or a called run
+    // stands between: an item is resumed by its own id, and a called run with no
+    // pause to read is `resumeInternal`'s to judge.
+    if (!chain.slice(0, -1).some(waitsForItem) && !run.correlation?.startsWith('subflow:')) {
+        const other = refuseOtherScreen(runId, run, signal);
+        if (other) return other;
+    }
 
     const nodeType = this.resolveSuspendedNodeType(run);
     // Authority first: an item only its owning service may continue keeps
@@ -815,6 +830,8 @@ function refusePauseAuthority(
  * - A signal that names the pause it answers (`ResumeSignal.correlation`)
  *   takes only that one, whoever built it; the empty one names a pause that has
  *   none.
+ * - A caller's signal that names the screen it answers
+ *   (`ResumeSignal.screenNodeId`) takes only a pause that shows that screen.
  * - A signal the engine built tells the end of one run, and takes only the
  *   pause that waits for that run.
  * - A caller's signal at a run waiting for a run it called (`subflow:`) is not
@@ -833,7 +850,7 @@ async function refuseTakenPause(
     if (signal.correlation !== undefined && signal.correlation !== (run.correlation ?? '')) return refuseMovedPause(run);
     const [, link, awaited] = /^(subflow|map):(.+)$/.exec(run.correlation ?? '') ?? [];
     if (!awaited) {
-        const refused = refusePauseAuthority.call(this, run.runId, run, signal);
+        const refused = refuseOtherScreen(run.runId, run, signal) ?? refusePauseAuthority.call(this, run.runId, run, signal);
         return refused ?? (isEngineBuilt(signal) ? refuseMovedPause(run) : null);
     }
     if (isEngineBuilt(signal)) return tellsEndOf(signal, awaited) ? null : refuseMovedPause(run);
@@ -941,7 +958,7 @@ const foundNoSuspension = new WeakSet<AutomationResult>();
 function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, chain: readonly SuspendedRun[]): AutomationResult | null {
     for (let i = chain.length - 2; i >= 0; i--) {
         const link = chain[i]!;
-        if (typeof link.correlation !== 'string' || !link.correlation.startsWith('map:')) continue;
+        if (!waitsForItem(link)) continue;
         const item = chain[i + 1]!;
         const at = link.runId === runId ? `'${link.nodeId}'` : `'${link.nodeId}' (linked run '${link.runId}')`;
         this.logger.warn(
@@ -1894,8 +1911,10 @@ export async function resumeInternal(
             return missing;
         }
         const refused = await refuseTakenPause.call(this, run, signal);
-        if (refused && 'continueWith' in refused) signal = refused.continueWith;
-        else if (refused) return refused;
+        if (refused && 'continueWith' in refused) {
+            setAside(signal);
+            signal = refused.continueWith;
+        } else if (refused) return refused;
         // The rest of the run, and every write it makes, goes on in the
         // record-change chain the run was started in.
         adoptRunRecordChangeChain(run.context);
@@ -2052,10 +2071,11 @@ export async function resumeInternal(
                 // `RUN_NOT_FOUND`.
                 //
                 // The child's envelope is answered VERBATIM but for the
-                // parent's `durationMs`. Propagating the `code` is half the
-                // fix: a code-less envelope is exactly what forced the
-                // transport onto `400 FLOW_FAILED`, and leaving both pauses
-                // alive while still answering one repairs the state and
+                // parent's `durationMs`, and for the run id in the refusal of
+                // an answer to another screen: the caller reads its own.
+                // Propagating the `code` is half the fix: a code-less
+                // envelope is exactly what forced the transport onto
+                // `400 FLOW_FAILED`, and leaving both pauses alive while still answering one repairs the state and
                 // leaves the caller equally misled. The child's `error` is
                 // the actionable half — `Screen field "kind" is required` —
                 // where the failure text below names neither the problem
@@ -2065,7 +2085,7 @@ export async function resumeInternal(
                 // advance.
                 if (!childRes.success && isRetryableResumeRefusal(childRes.code)) {
                     delegatedRunId = undefined;
-                    return { ...childRes, durationMs: Date.now() - run.startTime };
+                    return Object.assign(namedForCaller(runId, childRes), { durationMs: Date.now() - run.startTime });
                 }
                 // Ended before it went on, with the runs that wait on it, by a
                 // node type that judges it: this run has not failed.
@@ -2229,10 +2249,16 @@ export async function resumeInternal(
                 // as it is, and refused below.
                 const kept = keptResultSignal(run, whoResumes(signal));
                 if (kept) {
-                    if (setsNothingReserved(signal, run.nodeId)) signal = kept;
+                    if (setsNothingReserved(signal, run.nodeId)) {
+                        setAside(signal);
+                        signal = kept;
+                    }
                 } else {
                     const waiting = await refuseUnendedCalledRun.call(this, run, childRunId);
                     if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
+                    // The run still shows the screen the call first paused at.
+                    const other = refuseOtherScreen(runId, run, signal);
+                    if (other) return { ...other, durationMs: Date.now() - run.startTime };
                     // The genuinely degraded case, and the only one the
                     // sentence below was ever true of: the child has ended and
                     // left no output to carry, so this run really does continue
@@ -2332,6 +2358,7 @@ export async function resumeInternal(
         // value or a branch in its place, and an earlier call's result does not
         // stand for it. After the checks above, so what they refuse is refused.
         if (calledRunGaveNothing) {
+            setAside(signal);
             signal = whoResumes(signal);
             variables = new Map(Object.entries(run.variables));
             clearCallResult(variables, flow, node);

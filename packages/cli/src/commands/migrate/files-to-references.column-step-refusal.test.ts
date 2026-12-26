@@ -44,6 +44,23 @@ import { fileURLToPath } from 'node:url';
 import MigrateFilesToReferences from './files-to-references.js';
 import { isExitSignal } from '../../utils/format.js';
 
+// Pay the first transform of the dist-resolved workspace deps the command reaches through
+// dynamic `import()`s at MODULE LOAD, not in a clocked case (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/spec/migrations';
+
 // ⛔ `vi.hoisted`, never a value import of `bootSchemaStack`: this suite boots
 // nothing, and a value import of that symbol is what files a test in the
 // integration tier (`vitest-tiers.ts`).
@@ -52,7 +69,15 @@ const mocks = vi.hoisted(() => ({
   runFilesToReferencesMigration: vi.fn(),
 }));
 
-vi.mock('../../utils/schema-migrate.js', () => ({ bootSchemaStack: mocks.bootSchemaStack }));
+// What the boot read of the installed apps: none installed, so nothing refuses the `--apply`.
+const COMPOSITION = {
+  hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null,
+  installedPackages: { reading: { ledger: '/home/installed-packages', read: [], notRead: [] } },
+};
+vi.mock('../../utils/schema-migrate.js', () => ({
+  bootSchemaStack: mocks.bootSchemaStack,
+  compositionBeforeWriting: vi.fn(async () => COMPOSITION),
+}));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
   OCCUPANCY_HINT: 'occupancy hint',
   probeMigrationTarget: vi.fn(async () => ({ status: 'free' })),
@@ -105,6 +130,7 @@ function bootWith(planMediaColumnMove: () => Promise<unknown>) {
     },
     kernel: { getService: (name: string) => (name === 'objectql' ? engine : {}) },
     dbLabel: 'libsql://media.turso.io',
+    composition: COMPOSITION,
     shutdown: vi.fn(async () => {}),
   });
 }

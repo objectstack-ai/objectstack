@@ -1632,6 +1632,17 @@ describe('ObjectStackClient.automation', () => {
         expect(result.success).toBe(true);
     });
 
+    it('should send the screen the inputs answer, and only when the caller names it', async () => {
+        const { client, fetchMock } = createMockClient({ success: true, data: { success: true } });
+        const answer = { inputs: { note: 'ok' }, screenNodeId: 'ask' };
+        const bodyOf = (call: number) => JSON.parse(String((fetchMock.mock.calls[call] as any[])[1].body));
+
+        await client.automation.resume('my_flow', 'run_1', answer);
+        await client.environment('proj-123').automation.resume('my_flow', 'run_1', answer);
+        await client.automation.resume('my_flow', 'run_1', { inputs: { note: 'ok' } });
+        expect([0, 1, 2].map(bodyOf)).toEqual([answer, answer, { inputs: { note: 'ok' } }]);
+    });
+
     it('should resume with an approval branch label and node output', async () => {
         const { client, fetchMock } = createMockClient({ success: true, data: { success: true } });
 

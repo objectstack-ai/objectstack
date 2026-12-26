@@ -92,7 +92,7 @@ describe('what is sent', () => {
         expect(s.contexts[0].automation).toEqual({ tenantId: 'org_a' });
     });
 
-    it('is at most two calls, whatever the source answers', async () => {
+    it('is two calls for a cursor, whatever the source answers', async () => {
         const s = source((_q, n) => ok({ rows: range(n * 10, n * 10 + 9), next_cursor: `c${n}` }));
         expect((await s.run()).calls).toBe(2);
         expect(s.sent).toHaveLength(2);
@@ -258,17 +258,17 @@ describe('whether every page can be read', () => {
         ['Airtable\'s `offset`', slices(250, 100, (q) => Number(String(q.offset ?? 'r/0').slice(2)), (rows, next) => ({ records: rows, ...(next === undefined ? {} : { offset: `r/${next}` }) })),
             { state: 'proven', style: 'cursor', param: 'offset', nextPath: 'body.offset' }, 2],
         ['a page number, with a "more" flag', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, page: 1, has_more: next !== undefined })),
-            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' }, 2],
-        ['a page number nothing in the answer names', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'proven', style: 'page', param: 'page' }, 2],
+            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' }, 3],
+        ['a page number nothing in the answer names', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'proven', style: 'page', param: 'page' }, 3],
         ['a link that holds the page number', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ count: 250, next: next === undefined ? null : 'https://x.test/orders?page=2', results: rows })),
-            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.next' }, 2],
+            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.next' }, 3],
         ['SAP\'s OData V2, whose link holds only a token', slices(2300, 100, (q) => Number(q.$skip ?? 0), (rows, next) => ({ d: { results: rows, ...(next === undefined ? {} : { __next: 'https://sap.test/A_Customer?$skiptoken=9f' }) } })),
-            { state: 'proven', style: 'offset', param: '$skip', nextPath: 'body.d.__next' }, 2],
+            { state: 'proven', style: 'offset', param: '$skip', nextPath: 'body.d.__next' }, 3],
         ['Salesforce, whose next page is a link and nothing else', () => ok({ totalSize: 4500, done: false, nextRecordsUrl: '/services/data/v60.0/query/01gD-2000', records: range(1, 50) }),
             { state: 'marker_is_link', nextPath: 'body.nextRecordsUrl' }, 1],
         ['pages counted from 0', () => ok({ content: range(1, 20), number: 0, totalPages: 9, totalElements: 180 }), { state: 'zero_based' }, 1],
         ['a source that ignores the parameter', () => ok(range(1, 100)), { state: 'repeated', style: 'page', param: 'page' }, 2],
-        ['an empty second page', (_q, n) => ok(n === 1 ? range(1, 7) : []), { state: 'complete', style: 'page', param: 'page' }, 2],
+        ['an empty second page', slices(7, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'complete', style: 'page', param: 'page' }, 3],
         ['a source that says it is everything', () => ok({ rows: range(1, 7), has_more: false }), { state: 'complete', style: 'page', param: 'page', nextPath: 'body.has_more' }, 1],
         ['a total no larger than the page', () => ok({ rows: range(1, 7), total: 7 }), { state: 'complete', style: 'page', param: 'page' }, 1],
         ['a cursor the source always names, then an empty page', (q) => ok({ rows: q.cursor === undefined ? range(1, 7) : [], next_cursor: q.cursor === undefined ? 'c1' : null }),
@@ -313,7 +313,7 @@ describe('whether every page can be read', () => {
     it.each([
         ['with nothing there', { rows: range(1, 50), total: 80 }, 'marker_missing', 1],
         ['with an empty value there', { rows: range(1, 50), total: 80, nxt: null }, 'marker_missing', 1],
-        ['with an empty value there and nothing to say that there is more', { rows: range(1, 50), nxt: null }, 'complete', 1],
+        ['with an empty value there and nothing to say that there is more', { rows: range(1, 50), nxt: null }, 'complete', 2],
     ])('a declared marker %s', async (_what, body, state, calls) => {
         const report = await source(() => ok(body)).run({ paging: { style: 'page', param: 'page', nextPath: 'body.nxt' } });
         expect(report).toMatchObject({ calls, paging: { state } });
@@ -324,6 +324,215 @@ describe('whether every page can be read', () => {
         // Page 1 is the source's second: page 2 is empty, and the first 50 records were never seen.
         expect((await s.run({ paging: { style: 'page', param: 'page' } })).paging.state).toBe('second_page_empty');
         expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }]);
+    });
+
+    describe('from its first record on', () => {
+        /** `total` records, `size` a page, counted from `base` where the parameter names one, and from the start where it does not. */
+        const paged = (total: number, size: number, base = 0) => slices(total, size, (q) => (Number(q.page ?? base) - base) * size, (rows) => rows);
+        const PAGE = { style: 'page', param: 'page' } as const;
+
+        it.each<[string, (q: Rec, n: number) => Answer, Rec]>([
+            ['three pages, whose last answers `page=2`', paged(250, 100), { state: 'zero_based' }],
+            ['two pages, whose second answers `page=1`', paged(150, 100), { state: 'zero_based' }],
+            ['one page, so that `page=1` is empty', paged(50, 100), { state: 'zero_based' }],
+            ['page 1 fails', (q) => (q.page === 1 ? ok({}, 500) : paged(250, 100)(q)), { state: 'second_page_failed', sourceStatus: 500 }],
+            ['page 1 is no list', (q) => (q.page === 1 ? ok({ error: 'x' }) : paged(250, 100)(q)), { state: 'second_page_failed' }],
+        ])('a guessed page is not proven: %s', async (_what, answer, paging) => {
+            const s = source(answer);
+            const report = await s.run();
+            expect(report).toMatchObject({ outcome: 'records', calls: 3 });
+            expect(report.paging).toEqual({ ...PAGE, ...paging });
+            expect(s.sent.map((i) => i.query)).toEqual([undefined, { page: 2 }, { page: 1 }]);
+        });
+
+        it.each<[string, (q: Rec, n: number) => Answer, Rec]>([
+            ['three pages', paged(250, 100), { state: 'zero_based' }],
+            ['two pages', paged(150, 100), { state: 'zero_based' }],
+            ['two pages, whose answers say whether there is more', slices(150, 100, (q) => Number(q.page ?? 0) * 100, (rows, next) => ({ rows, more: next !== undefined })), { state: 'zero_based', nextPath: 'body.more' }],
+            ['everything when no page is named', (q) => (q.page === undefined ? ok(range(1, 250)) : paged(250, 100)(q)), { state: 'zero_based' }],
+        ])('nor is one that the request declares: %s', async (_what, answer, { nextPath, state }) => {
+            const s = source(answer);
+            expect((await s.run({ paging: { ...PAGE, ...(nextPath ? { nextPath } : {}) } })).paging).toEqual({ ...PAGE, state, ...(nextPath ? { nextPath } : {}) });
+            expect(s.sent[s.sent.length - 1].query).toBeUndefined();
+        });
+
+        it.each<[string, (q: Rec, n: number) => Answer, 'proven' | 'complete']>([
+            ['counted from 1', paged(250, 100, 1), 'proven'],
+            ['everything when no page is named', (q) => (q.page === undefined ? ok(range(1, 250)) : paged(250, 100, 1)(q)), 'proven'],
+            ['a page is always asked for', (q) => (q.page === undefined ? ok({}, 400) : paged(250, 100, 1)(q)), 'proven'],
+            ['nothing when no page is named', (q) => (q.page === undefined ? ok([]) : paged(50, 100, 1)(q)), 'complete'],
+            ['one record a page', paged(3, 1, 1), 'proven'],
+        ])('a declared page is taken where nothing speaks against it: %s', async (_what, answer, state) => {
+            expect((await source(answer).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state });
+        });
+
+        const plainly = (without: Answer, base: number) => (q: Rec): Answer => (q.page === undefined ? without : paged(250, 100, base)(q));
+
+        it.each<[string, Answer, Rec]>([
+            ['a rate limit', ok({}, 429), { sourceStatus: 429 }],
+            ['a request it waited too long for', ok({}, 408), { sourceStatus: 408 }],
+            ['an error of its own', ok({}, 503), { sourceStatus: 503 }],
+            ['a gateway\'s error page', new Error('connector \'shop\': the upstream answered HTTP 502 with a body that is not valid JSON'), {}],
+            ['a failure with no status', { ok: false }, {}],
+            ['a credential store that cannot be read', Object.assign(new Error('the store cannot be read'), { code: 'SERVICE_UNAVAILABLE' }), {}],
+            ['no answer', new Error('ECONNRESET'), {}],
+            ['no answer in time', new Promise<never>(() => {}), {}],
+        ])('a declared page is not taken where the comparison may only have failed for now: %s', async (_what, without, status) => {
+            for (const base of [0, 1]) {
+                const report = await source(plainly(without, base), { waitMs: 20 }).run({ paging: PAGE });
+                expect(report).toMatchObject({ outcome: 'records', records: 100, calls: 3 });
+                expect(report.paging).toEqual({ ...PAGE, state: 'second_page_failed', ...status });
+            }
+        });
+
+        it('nor is a first page that looks like everything', async () => {
+            const report = await source((q) => (q.page === undefined ? ok({}, 429) : paged(150, 100)(q))).run({ paging: PAGE });
+            expect(report).toMatchObject({ records: 50, calls: 3, paging: { ...PAGE, state: 'second_page_failed', sourceStatus: 429 } });
+        });
+
+        it.each<[string, Answer]>([
+            ['400', ok({}, 400)], ['401', ok({}, 401)], ['403', ok({}, 403)], ['404', ok({}, 404)], ['422', ok({}, 422)],
+            ['input the connector refuses', Object.assign(new Error('no page'), { code: 'VALIDATION_ERROR' })],
+            ['an answer that is not JSON', ok('<html>')], ['a body that cannot be parsed', new Error('connector \'shop\': the upstream answered HTTP 200 with a body that is not valid JSON')], ['no list', ok({ error: 'page is required' })], ['a list of ids', ok(['c1', 'c2'])],
+        ])('a declared page is taken where the source refuses the request without it, or answers in another shape: %s', async (_what, without) => {
+            expect((await source(plainly(without, 1)).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state: 'proven' });
+        });
+
+        it.each<[string, number, Answer, 0 | 1, Rec]>([
+            ['page 0, of a source that counts from 0', 0, ok(range(1, 100)), 0, { state: 'zero_based' }],
+            ['page 0, which a source that counts from 1 answers with nothing', 1, ok([]), 0, { state: 'proven' }],
+            ['page 0, which it refuses', 1, ok({}, 400), 0, { state: 'proven' }],
+            ['page 0, which it reads as page 1', 1, ok(range(1, 100)), 0, { state: 'proven' }],
+            ['page 0, on which it fails', 1, ok({}, 500), 0, { state: 'second_page_failed', sourceStatus: 500 }],
+            ['page 1, which is compared with itself', 1, ok({}, 500), 1, { state: 'proven' }],
+        ])('a source that always fails without the parameter is asked for a page in the fixed query: %s', async (_what, base, zero, fixed, paging) => {
+            const s = source((q) => (q.page === 0 ? zero : plainly(ok({}, 500), base)(q)));
+            expect((await s.run({ query: { page: fixed }, paging: PAGE })).paging).toEqual({ ...PAGE, ...paging });
+            expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }, { page: fixed }]);
+        });
+
+        describe('a slow source', () => {
+            const slow = (seconds: number, base: number, more: Partial<ConnectorSourceTrialInput>) => {
+                vi.useFakeTimers();
+                const answered = source((q) => new Promise<never>((done) => { setTimeout(() => done(paged(250, 100, base)(q) as never), seconds * 1000); })).run(more);
+                return vi.advanceTimersByTimeAsync(60_000).then(() => answered);
+            };
+
+            it.each([
+                ['named', 12, 1, 'proven'], ['named', 14, 1, 'proven'], ['named', 12, 0, 'zero_based'],
+                ['guessed', 12, 1, 'proven'], ['guessed', 14, 1, 'proven'], ['guessed', 12, 0, 'zero_based'],
+            ] as const)('a page that is %s, %i seconds a call, counted from %i: %s', async (how, seconds, base, state) => {
+                const report = await slow(seconds, base, how === 'named' ? { paging: PAGE } : {});
+                expect(report).toMatchObject({ outcome: 'records', calls: 3, durationMs: seconds * 3000 });
+                expect(report.paging).toEqual({ ...PAGE, state });
+            });
+
+            it('is waited for 45 seconds at most, and the two pages for 30', async () => {
+                vi.useFakeTimers();
+                const run = source((q) => (q.page === undefined ? new Promise<never>(() => {})
+                    : new Promise<never>((done) => { setTimeout(() => done(paged(250, 100, 1)(q) as never), 14_900); }))).run({ paging: PAGE });
+                await vi.advanceTimersByTimeAsync(60_000);
+                expect(await run).toMatchObject({ durationMs: 44_800, paging: { state: 'second_page_failed' } });
+                expect(await slow(16, 1, { paging: PAGE })).toMatchObject({ calls: 2, durationMs: 30_000, paging: { state: 'second_page_failed' } });
+            });
+        });
+
+        it('a list that says it is everything stands, with its marker, once page 1 was seen to be it', async () => {
+            const paging = { ...PAGE, nextPath: 'body.has_more' };
+            const s = source(slices(7, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, has_more: next !== undefined })));
+            expect(await s.run({ paging })).toMatchObject({ calls: 2, paging: { ...paging, state: 'complete' } });
+        });
+
+        it.each([[1, 'proven'], [0, 'zero_based']] as const)('records with no field to tell them by are compared whole: counted from %i', async (base, state) => {
+            const lines = range(0, 249, (n) => ({ a: n % 2, b: n }) as Rec).map(({ a, b }) => ({ a, b: Math.floor(b / 2) }));
+            const s = source((q) => { const from = (Number(q.page ?? base) - base) * 100; return ok(lines.slice(from, from + 100)); });
+            const report = await s.run();
+            expect(report).toMatchObject({ keys: [], paging: { ...PAGE, state } });
+        });
+
+        it.each([[40, 'proven'], [60, 'zero_based']] as const)('records added while it is tested move the others along: %i of 100', async (added, state) => {
+            const s = source((q, n) => {
+                const now = [...(n < 3 ? [] : range(1001, 1000 + added)), ...range(1, 250)];
+                const from = (Number(q.page ?? 1) - 1) * 100;
+                return ok(now.slice(from, from + 100));
+            });
+            expect((await s.run()).paging.state).toBe(state);
+        });
+
+        it('a guessed offset is not proven by a source that holds nothing at 0', async () => {
+            const s = source((q) => ok({ startIndex: 1, rows: range(1, 250).slice(Number(q.startIndex ?? 1) - 1, Number(q.startIndex ?? 1) + 99) }));
+            expect(await s.run()).toMatchObject({ calls: 3, paging: { state: 'unknown', style: 'offset', param: 'startIndex' } });
+            expect(s.sent.map((i) => i.query)).toEqual([undefined, { startIndex: 100 }, { startIndex: 0 }]);
+        });
+    });
+
+    describe('of records with no id', () => {
+        const PAGE = { style: 'page', param: 'page' } as const;
+        const OFFSET = { style: 'offset', param: 'offset' } as const;
+        const CURSOR = { style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' } as const;
+        type Make = (n: number, call: number) => Rec;
+        /** The state by a named offset, a named cursor and a guess, of `size` records a page; the same page every time where it does not page. */
+        const states = async (make: Make, { pages, size = 5 }: { pages: boolean; size?: number }) => {
+            const out: string[] = [];
+            for (const paging of [OFFSET, CURSOR, undefined]) {
+                const answer = (_q: Rec, call: number) => {
+                    const from = pages ? (call - 1) * size : 0;
+                    return ok({ rows: range(from + 1, from + size, (n) => make(n, call)), next_cursor: `c${call}` });
+                };
+                out.push((await source(answer).run(paging ? { paging } : {})).paging.state);
+            }
+            return out;
+        };
+        const on = (n: number, size: number, words: readonly string[]): string => words[(n - 1) % size];
+        const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+
+        it.each<[string, Make]>([
+            ['a signed link', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `f${n}.pdf`, size: n % 3 })],
+            ['a signed link, before a name with spaces', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a signed link too long to be a key', (n, call) => ({ link: `https://x.test/f/${n}?X-Amz-Signature=${String(call).repeat(300)}&X-Amz-Date=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a signed link inside a list', (n, call) => ({ title: `T${n}`, files: [{ url: `/f/${n}?token=${call}` }] })],
+            ['another text', (n, call) => ({ ticket: `t${call}-${n}`, file_name: `f${n}.pdf`, size: n % 3 })],
+            ['another text, before a name with spaces', (n, call) => ({ ticket: `t${call}-${n}`, file_name: `my file ${n}.pdf` })],
+            ['a number', (n, call) => ({ views: call * 100 + n, title: `T ${n}` })],
+        ])('a source that does not page is not proven by what changes on every request: %s', async (_what, make) => {
+            expect(await states(make, { pages: false })).toEqual(['repeated', 'repeated', 'repeated']);
+        });
+
+        it.each<[string, Make, number]>([
+            ['an hour', (n) => ({ sku: `s${n}`, slot: on(n, 5, ['09:00', '10:00', '11:00', '12:00', '13:00']), price: n * 1.5 }), 5],
+            ['a weekday', (n) => ({ email: `p${n}@x.test`, day: on(n, 5, DAYS), city: `City ${n}` }), 5],
+            ['an hour, beside a link that names its record in the query', (n) => ({ link: `https://x.test/i?id=${n}`, slot: on(n, 5, DAYS), title: `Title ${n}` }), 5],
+            ['a number', (n) => ({ file_name: `f${n}.pdf`, position: (n - 1) % 5 }), 5],
+            ['a number as text', (n) => ({ file_name: `f${n}.pdf`, position: String((n - 1) % 5) }), 5],
+            ['a status, two records a page', (n) => ({ title: `T${n}`, status: on(n, 2, ['open', 'closed']), amount: n }), 2],
+            ['a status, three records a page', (n) => ({ title: `T${n}`, status: on(n, 3, ['open', 'closed', 'held']), amount: n }), 3],
+            ['a status, one record a page', (n) => ({ title: `T${n}`, status: 'open' }), 1],
+            ['a label, beside an id', (n) => ({ id: `c${n}`, line: on(n, 5, DAYS) }), 5],
+            ['nothing, and the link is told by its token only', (n, call) => ({ link: `https://x.test/f?token=${call}-${n}`, file_name: `my file ${n}.pdf` }), 5],
+            ['nothing, and the link is signed', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` }), 5],
+        ])('a source that pages is proven beside what repeats on every page: %s', async (_what, make, size) => {
+            expect((await states(make, { pages: true, size })).slice(0, 2)).toEqual(['proven', 'proven']);
+        });
+
+        it.each<[string, Make]>([
+            ['a short link', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `f${n}.pdf` })],
+            ['a short link and a name with spaces', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a link too long to be a key', (n, call) => ({ link: `https://x.test/f/${n}?sig=${String(call).repeat(300)}`, file_name: `my file ${n}.pdf` })],
+        ])('a signed link does not hide where the pages start: %s', async (_what, make) => {
+            for (const [base, state] of [[1, 'proven'], [0, 'zero_based']] as const) {
+                const pages = (q: Rec, call: number) => { const from = (Number(q.page ?? base) - base) * 100; return ok(range(from + 1, from + 100, (n) => make(n, call))); };
+                for (const paging of [PAGE, undefined]) expect((await source(pages).run(paging ? { paging } : {})).paging).toEqual({ ...PAGE, state });
+            }
+        });
+
+        it('a signed link is the last key it suggests, and one that names its record is not', async () => {
+            const keys = async (query: (n: number) => string) =>
+                (await source(() => ok(range(1, 5, (n) => ({ link: `https://x.test/f?${query(n)}`, file_name: `f${n}.pdf` })))).run({ paging: { style: 'none' } })).keys;
+            expect(await keys((n) => `file=${n}&expires=17&signature=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `X-Amz-Date=2&X-Amz-Signature=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `access_token=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `id=${n}`)).toEqual(['link', 'file_name']);
+        });
     });
 
     it('a page number that the operation declares as text cannot be sent, and is no fault', async () => {

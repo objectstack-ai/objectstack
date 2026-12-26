@@ -139,6 +139,33 @@ function startingState(object: DuplicableObject, name: string, def: FieldDef): {
   return { value: initial?.size === 1 ? [...initial][0] : undefined, seeded: false };
 }
 
+/**
+ * The records a copy of `record` becomes a child of (objectstack#45676): the
+ * ones its `master_detail` fields point at, which own it. With none declared,
+ * the ones its form's single-value lookups point at, less those whose related
+ * list is off. The first rule is `findRelationshipField`'s preference
+ * (`@object-ui/plugin-form`), the second the related lists' own. An unset
+ * field names no parent.
+ */
+export function duplicateParents(
+  object: DuplicableObject,
+  record: Record<string, unknown>,
+): Array<{ o: string; i: string }> {
+  const defs = fieldDefsOf(object.fields);
+  const owning = Object.keys(defs).filter((name) => defs[name]?.type === 'master_detail');
+  const names = owning.length > 0
+    ? owning
+    : recordFormFieldNames(object.fields, 'create').filter((name) =>
+        defs[name]?.type === 'lookup' && defs[name].multiple !== true && defs[name].relatedList !== false);
+  return names.flatMap((name) => {
+    const target = defs[name].reference;
+    const id = storedReference(record[name]);
+    return typeof target === 'string' && target !== '' && (typeof id === 'string' || typeof id === 'number') && id !== ''
+      ? [{ o: target, i: String(id) }]
+      : [];
+  });
+}
+
 export interface RecordDuplicateDraft {
   /** The create form's opening values, by field. */
   values: Record<string, unknown>;

@@ -384,7 +384,7 @@ describe('[ADR-0168 D3.3] the one active write is judged by every gate the save 
 describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked before the confirmation and the pair, on a save and a dry run alike', () => {
     /**
      * A stand-in for plugin-security's agent-ceiling gate (the real gate is
-     * pinned through the same `judgeOnly` write in plugin-security): while
+     * pinned through the same protocol member in plugin-security): while
      * `aiHolds` is set it refuses a row carrying View All with the gate's
      * envelope, as the real gate refuses an AI-held set; otherwise it admits.
      */
@@ -450,33 +450,35 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked befor
         expect(gate.asked).toBe(5);
     }, 60_000);
 
-    /** The door's asks of a stand-in protocol write; `shape` says how it answers a judge-only ask. */
-    const unsupportingWrite = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>, shape: 'writes' | 'silent') => {
-        const real = rig.protocol.writePermissionSetAdjustment.bind(rig.protocol);
-        const asked: Array<Record<string, unknown>> = [];
-        rig.protocol.writePermissionSetAdjustment = async (request: Record<string, unknown>) => {
-            asked.push(request);
-            if (shape === 'silent') return undefined;
-            const { judgeOnly: _ignored, ...rest } = request;
-            return real(rest);
-        };
+    /** The door's asks of the protocol: which of the two members it called, in order. */
+    const recordAsks = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>) => {
+        const asked: string[] = [];
+        for (const member of ['judgePermissionSetAdjustment', 'writePermissionSetAdjustment']) {
+            const real = rig.protocol[member].bind(rig.protocol);
+            rig.protocol[member] = async (request: unknown) => { asked.push(member); return real(request); };
+        }
         return asked;
     };
 
-    it('a protocol that does not support judge-only and writes instead: the door answers 503 and asks nothing further', async () => {
+    it('the write is asked only by a confirmed save, after the judgement; a dry run and an unconfirmed save ask the judgement alone', async () => {
         const rig = await bootAdjustmentRig();
-        const asked = unsupportingWrite(rig, 'writes');
-        const res = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
-        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
-        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
-        // One ask, the judge-only one: the door's own write never follows it.
-        expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
-        expect(await rig.history(), 'only the stand-in\'s own write is recorded').toHaveLength(1);
+        const asked = recordAsks(rig);
+        await rig.put(SALES_USER, { permissionSet: viewAll() }, ADMIN(), { dryRun: 'true' });
+        await rig.put(SALES_USER, { permissionSet: viewAll() });
+        expect(asked).toEqual(['judgePermissionSetAdjustment', 'judgePermissionSetAdjustment']);
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+        asked.length = 0;
+        const saved = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(asked).toEqual(['judgePermissionSetAdjustment', 'writePermissionSetAdjustment']);
     }, 60_000);
 
-    it('a protocol that answers a judge-only ask with nothing: 503 on a dry run and a save, no confirmation asked, no pair ensured', async () => {
+    it('a protocol without the judge member: 503 on a dry run and a save, the write never asked, no pair ensured, nothing written', async () => {
         const rig = await bootAdjustmentRig({ pairs: false });
-        const asked = unsupportingWrite(rig, 'silent');
+        const asked = recordAsks(rig);
+        // An own `undefined` shadows the class's method: the protocol of a release without it.
+        rig.protocol.judgePermissionSetAdjustment = undefined;
         const ensured: unknown[] = [];
         const ensure = rig.protocol.ensureCustomizationPackage.bind(rig.protocol);
         rig.protocol.ensureCustomizationPackage = async (request: unknown) => { ensured.push(request); return ensure(request); };
@@ -485,15 +487,15 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked befor
             [{ permissionSet: viewAll() }, {}],
             [{ permissionSet: viewAll(), confirmWidening: true }, {}],
         ] as const) {
-            asked.length = 0;
             const res = await rig.put(SALES_USER, body, ADMIN(), query);
             expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
             expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
-            expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
         }
+        expect(asked, 'the write is never asked in the judgement\'s place').toEqual([]);
         expect(ensured, 'the pair is never ensured').toEqual([]);
         expect(rig.engine.registry.getPackage?.(CRM_PAIR)).toBeUndefined();
         expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
     }, 60_000);
 });
 

@@ -2501,8 +2501,11 @@ function FieldRow({
   ) : null;
 
   // Booleans render inline (label · description · switch) on one row to
-  // save vertical space and feel like a real settings panel.
-  if (isBoolean) {
+  // save vertical space and feel like a real settings panel. A boolean drawn by
+  // a registered widget (`field-history`, a list of three) is as wide as any
+  // other control: beside it the label shrank to one character per line, so it
+  // stands under its label (objectstack#45707).
+  if (isBoolean && face.kind !== 'registered') {
     return (
       <div className="flex items-start justify-between gap-3 py-1.5" onBlur={markTouched}>
         <div className="min-w-0 flex-1">
@@ -2944,14 +2947,14 @@ function FieldControl({
           <SelectValue
             placeholder={defaultInEffect == null
               ? <ChoicePrompt locale={locale} />
-              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale, enumValues) })}
           />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
           {enumValues.map((opt) => (
             <SelectItem key={String(opt)} value={String(opt)}>
-              {translateEnumOption(fieldName ?? '', String(opt), locale)}
+              {translateEnumOption(fieldName ?? '', String(opt), locale, enumValues)}
             </SelectItem>
           ))}
         </SelectContent>

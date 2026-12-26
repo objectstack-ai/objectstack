@@ -77,6 +77,9 @@ patchedDependencies:
   '@better-auth/scim@1.7.29':
     hash: 5ea058478500018a9800ea72010147eef408bb2c63db9590e27ca553ee8b1248
     path: patches/@better-auth__scim@1.7.29.patch
+  '@changesets/git@4.0.1':
+    hash: fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000
+    path: patches/@changesets__git@4.0.1.patch
   '@radix-ui/react-focus-scope@1.1.16':
     hash: 6512888b2c7cb4b20942ed027faf189e038db25e70452175d36020f0dd09fe7d
     path: patches/@radix-ui__react-focus-scope.patch
@@ -2611,6 +2614,9 @@ importers:
       '@objectstack/service-datasource':
         specifier: workspace:*
         version: link:../../services/service-datasource
+      '@objectstack/service-job':
+        specifier: workspace:*
+        version: link:../../services/service-job
       '@objectstack/service-messaging':
         specifier: workspace:*
         version: link:../../services/service-messaging
@@ -15577,7 +15583,7 @@ snapshots:
     dependencies:
       '@changesets/config': 4.0.1
       '@changesets/format': 0.1.2
-      '@changesets/git': 4.0.1
+      '@changesets/git': 4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)
       '@changesets/should-skip-package': 1.0.0
       '@changesets/types': 7.0.0
       import-meta-resolve: 4.2.0
@@ -15604,7 +15610,7 @@ snapshots:
       '@changesets/config': 4.0.1
       '@changesets/errors': 1.0.0
       '@changesets/get-dependents-graph': 3.0.0
-      '@changesets/git': 4.0.1
+      '@changesets/git': 4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)
       '@changesets/pre': 3.0.0
       '@changesets/read': 1.0.1
       '@changesets/should-skip-package': 1.0.0
@@ -15640,7 +15646,7 @@ snapshots:
       '@changesets/types': 7.0.0
       semver: 7.8.6
 
-  '@changesets/git@4.0.1':
+  '@changesets/git@4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)':
     dependencies:
       '@changesets/errors': 1.0.0
       '@changesets/types': 7.0.0
@@ -15661,7 +15667,7 @@ snapshots:
 
   '@changesets/read@1.0.1':
     dependencies:
-      '@changesets/git': 4.0.1
+      '@changesets/git': 4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)
       '@changesets/parse': 1.0.0
       '@changesets/types': 7.0.0
 

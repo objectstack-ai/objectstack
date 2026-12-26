@@ -81,20 +81,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "개요 뒤에 표시되는 레코드 페이지 탭을 순서대로 나열합니다. 각 항목은 하위 객체 이름(예: task), 그 하위 객체가 이 객체와 관계가 둘 이상이면 object.field, 기본 제공 탭(sys_attachment, sys_approval_request, sys_activity), 또는 App Studio의 객체 설정에서 자체 제목과 열을 지정한 항목입니다. 하나라도 나열하면 어떤 항목에도 없는 관련 목록은 탭이 표시되지 않으며(다른 패키지가 추가한 목록 포함), 이 객체가 그것을 나열할 때까지 표시되지 않습니다. 첨부 파일은 나열된 경우에만 표시됩니다. 비어 있으면 모든 목록이 기본 순서로 표시됩니다. 이 객체를 가리키는 관계와 일치하지 않는 이름은 객체를 저장할 때 거부됩니다."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "개요 고정",
+        helpText: "넓은 데스크톱 레코드 페이지에서 개요(레코드 자체의 필드)를 다른 탭 옆의 왼쪽 열에 고정할지 정합니다. 설정하지 않으면 페이지가 충분히 넓고 다른 탭이 있을 때 지금처럼 고정됩니다. 건드리지 않은 스위치는 아무것도 저장하지 않으므로 꺼짐으로 보여도 페이지는 고정됩니다. 끄도록 설정하면 데스크톱 전체 페이지는 어떤 너비에서도 고정하지 않고, 개요가 기본으로 열리는 첫 번째 탭이 되며 필드는 너비에 따라 최대 세 열로 배치됩니다. 개요에 관련 테이블이 있어도 같습니다. 측면 미리보기와 휴대폰에서는 어느 쪽이든 같습니다."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "필드 탭",
+        helpText: "표준 레코드 페이지에서 탭으로 표시할 필드 그룹이며, 개요 바로 뒤에 이 순서대로, 관련 목록보다 앞에 놓입니다. 탭마다 표시할 그룹을 순서대로 지정합니다. 어느 탭에도 없는 그룹과 그룹이 없는 필드는 개요에 남습니다. 탭의 제목과 아이콘은 첫 번째 그룹에서 가져옵니다. 입력 양식, 인쇄 페이지, 직접 만든 페이지는 그대로입니다. 관련 목록을 배치한 그룹은 그 테이블을 개요 대신 탭에 표시하고, 양식에서는 계속 그 그룹 위치에 표시합니다. 같은 그룹을 두 번 지정하거나 필드 그룹에 선언되지 않은 그룹을 지정하면 거부됩니다."
       },
       "fieldTabs.key": {
         label: "키",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "snake_case로 쓰는 시스템 키이며 이 객체의 필드 탭 안에서 고유해야 합니다. 레코드 페이지에서 탭의 주소(fields:키)가 됩니다."
       },
       "fieldTabs.groups": {
         label: "그룹",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "이 탭에 표시할 필드 그룹 키를 순서대로 지정합니다(하나 이상). 관련 목록이 채우는 그룹은 그 테이블을 여기에 표시합니다."
       },
       searchableFields: {
         label: "검색 가능 필드",
@@ -453,29 +453,36 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "시스템 기능 사용/사용 안 함"
       },
       "enable.trackHistory": {
-        label: "기록 추적"
+        label: "기록 추적",
+        helpText: "레코드 필드의 변경 내용을 타임라인에 표시합니다."
       },
       "enable.fieldHistory": {
         label: "필드 변경 값",
         helpText: "레코드 활동 타임라인에 변경된 필드의 이전 값 → 새 값을 표시합니다. 기본값은 켜짐입니다. 끄면 필드 설정과 관계없이 객체 전체에서 값이 표시되지 않습니다."
       },
       "enable.searchable": {
-        label: "검색 가능"
+        label: "검색 가능",
+        helpText: "이 객체의 레코드를 전역 검색에 포함합니다."
       },
       "enable.apiEnabled": {
-        label: "API 사용"
+        label: "API 사용",
+        helpText: "이 객체의 레코드를 API로 제공합니다. 끄면 API로 레코드를 읽는 페이지도 작동하지 않습니다."
       },
       "enable.files": {
-        label: "파일"
+        label: "파일",
+        helpText: "레코드에 첨부 파일 패널을 표시합니다. 끄면 파일을 첨부할 수 없습니다."
       },
       "enable.feeds": {
-        label: "피드"
+        label: "피드",
+        helpText: "사용자가 레코드에 댓글을 달 수 있게 합니다. 끄면 새 댓글이 거부됩니다."
       },
       "enable.activities": {
-        label: "활동"
+        label: "활동",
+        helpText: "레코드가 언제 생성, 변경, 삭제되었는지 타임라인에 남깁니다."
       },
       "enable.clone": {
-        label: "복제"
+        label: "복제",
+        helpText: "사용자가 레코드를 복사할 수 있게 합니다."
       },
       "enable.approvalsVisibleToReaders": {
         label: "읽기 권한자에게 승인 표시",
@@ -546,6 +553,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
+      },
+      owningCompany: {
+        label: "소속 회사 출처",
+        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+      },
+      "owningCompany.inheritFrom": {
+        label: "조회 필드",
+        helpText: "이 객체의 조회 필드 이름을 확인할 순서대로 나열합니다. 값이 있고 그 레코드에 회사가 있는 첫 번째 필드의 회사가 새 레코드에 들어갑니다."
       },
       sharingModel: {
         label: "공유 모델",
@@ -662,19 +677,43 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "작업 배치",
-        helpText: "이 객체 작업의 순서와 버튼으로 표시할 작업을 범위별로 지정합니다: pinned(버튼 최대 3개, 순서대로)와 more(「더 보기」 메뉴의 순서. 둘 다에 없는 작업은 기본 순서로 뒤에 이어집니다). 설정하지 않으면 각 화면이 이전처럼 작업의 order로 버튼을 고릅니다."
+        helpText: "이 개체의 어떤 작업을 버튼으로 표시할지와 모든 작업의 순서입니다. 비워 두면 각 위치에서 작업의 기본 순서에 따라 버튼을 고릅니다."
       },
       "actionLayout.list": {
         label: "목록",
-        helpText: "목록 페이지 도구 모음, {\"pinned\": [...], \"more\": [...]} 형식: 목록 도구 모음에 배치된 작업 이름; $import / $export는 pinned에만 씁니다. 고정은 최대 3개. 고정하지 않아도 페이지는 자체 가져오기 / 내보내기 메뉴를 표시합니다. os validate는 이 객체의 작업이 아니거나 목록 도구 모음에 배치되지 않은 이름을 거부하며, 그런 이름은 아무것도 표시하지 않습니다."
+        helpText: "목록 페이지의 도구 모음입니다. 여기에 배치된 작업의 API 이름을 적습니다. 다른 이름은 아무것도 표시하지 않습니다. $import와 $export는 가져오기와 내보내기를 뜻하며 버튼으로만 쓸 수 있습니다. 둘을 적지 않으면 페이지가 자체 메뉴를 표시합니다."
+      },
+      "actionLayout.list.pinned": {
+        label: "버튼",
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+      },
+      "actionLayout.list.more": {
+        label: "「더 보기」 메뉴",
+        helpText: "「더 보기」 메뉴의 맨 앞에 오는 작업의 이름입니다. 이 순서대로 놓이고, 나머지는 원래 순서대로 이어집니다."
       },
       "actionLayout.record": {
         label: "레코드",
-        helpText: "레코드 헤더(레코드 페이지, 측면 미리보기, 휴대폰 하단 바), {\"pinned\": [...], \"more\": [...]} 형식: 레코드 헤더나 그 「더 보기」 메뉴에 배치된 작업 이름. 고정은 최대 3개. os validate는 이 객체의 작업이 아니거나 레코드 페이지에 배치되지 않은 이름을 거부하며, 그런 이름은 아무것도 표시하지 않습니다."
+        helpText: "레코드의 맨 위입니다. 레코드 페이지, 사이드 미리보기, 휴대폰의 막대에 적용됩니다. 레코드 페이지에 배치된 작업의 API 이름을 적습니다. 다른 이름은 아무것도 표시하지 않습니다."
+      },
+      "actionLayout.record.pinned": {
+        label: "버튼",
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+      },
+      "actionLayout.record.more": {
+        label: "「더 보기」 메뉴",
+        helpText: "「더 보기」 메뉴의 맨 앞에 오는 작업의 이름입니다. 이 순서대로 놓이고, 나머지는 원래 순서대로 이어집니다."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "선택 항목",
+        helpText: "표에서 두 행 이상을 선택하면 나타나는 막대입니다. 여기에 배치된 작업의 API 이름을 적습니다. 다른 이름은 아무것도 표시하지 않습니다. 설정하면 보기의 일괄 작업이 「더 보기」의 맨 앞에 옵니다."
+      },
+      "actionLayout.selection.pinned": {
+        label: "버튼",
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+      },
+      "actionLayout.selection.more": {
+        label: "「더 보기」 메뉴",
+        helpText: "「더 보기」 메뉴의 맨 앞에 오는 작업의 이름입니다. 이 순서대로 놓이고, 나머지는 원래 순서대로 이어집니다."
       },
       editMode: {
         label: "편집 모드",
@@ -1193,10 +1232,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case 식별자(생성 후 변경 불가)"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "사용자에게 표시되는 이 훅의 이름입니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "훅이 무엇을 하고 왜 필요한지, 관리하는 사람을 위해 적습니다."
       },
       object: {
         label: "객체",
@@ -1284,6 +1325,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "오류 시",
+        helpText: "훅이 실패했을 때의 동작입니다. 중단은 작업을 거부하고 오류를 표시하며, 로그 기록은 오류를 기록하고 계속합니다.",
         options: {
           abort: "중단",
           log: "로그 기록"
@@ -1433,10 +1475,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case이며 환경별로 고유"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "이 보기가 표시되는 이름입니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 보기가 무엇을 보여 주는지 알려 주는 한 문장입니다."
       },
       type: {
         label: "유형",
@@ -1444,7 +1488,23 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "데이터",
-        helpText: "데이터 소스(예: {\"provider\":\"object\",\"object\":\"task\"})"
+        helpText: "보기의 행을 가져오는 곳입니다."
+      },
+      "data.provider": {
+        label: "출처",
+        helpText: "개체의 레코드를 읽거나 고정된 행 목록을 표시합니다.",
+        options: {
+          object: "개체 하나",
+          value: "고정 목록"
+        }
+      },
+      "data.object": {
+        label: "개체",
+        helpText: "보기가 레코드를 표시하는 개체입니다."
+      },
+      "data.items": {
+        label: "행",
+        helpText: "고정 목록의 행입니다."
       },
       columns: {
         label: "열",
@@ -1588,22 +1648,363 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "선택 가능한 페이지 크기 옵션"
       },
       kanban: {
-        label: "칸반"
+        label: "칸반",
+        helpText: "보드와 카드를 그리는 방식입니다."
+      },
+      "kanban.groupByField": {
+        label: "열 기준",
+        helpText: "보드는 이 필드의 옵션마다 열을 하나씩 표시합니다. 보통 상태 필드입니다."
+      },
+      "kanban.lanes": {
+        label: "표시할 열",
+        helpText: "표시할 열을 이 순서대로 적습니다. 옵션의 이름이 아니라 저장된 값을 적습니다. 비워 두면 모든 옵션에 열이 있습니다. 다른 값을 가진 레코드는 「미분류」에 들어갑니다."
+      },
+      "kanban.columns": {
+        label: "카드 필드",
+        helpText: "각 카드의 제목 아래에 표시할 필드입니다."
+      },
+      "kanban.titleField": {
+        label: "제목 필드",
+        helpText: "각 카드의 제목이 되는 필드입니다. 비워 두면 레코드 이름입니다."
+      },
+      "kanban.summarizeField": {
+        label: "열 합계",
+        helpText: "숫자 필드입니다. 각 열의 맨 위에 합계를 표시합니다. 아래의 열 요약을 설정하면 표시하지 않습니다."
+      },
+      "kanban.summary": {
+        label: "열 요약",
+        helpText: "각 열의 맨 아래에 표시하는 수치입니다. 예: 개수, 평균."
+      },
+      "kanban.summary.type": {
+        label: "수치",
+        helpText: "어떤 수치를 표시할지 정합니다.",
+        options: {
+          none: "없음",
+          count: "개수",
+          sum: "합계",
+          avg: "평균",
+          min: "최소",
+          max: "최대"
+        }
+      },
+      "kanban.summary.field": {
+        label: "필드",
+        helpText: "수치를 계산하는 필드입니다. 합계, 평균, 최소, 최대에 필요합니다."
+      },
+      "kanban.showFieldLabels": {
+        label: "필드 이름 표시",
+        helpText: "각 값 옆에 필드 이름을 표시합니다. 끄지 않으면 켜져 있습니다."
+      },
+      "kanban.hideEmptyFields": {
+        label: "빈 필드 숨기기",
+        helpText: "값이 없는 필드를 표시하지 않습니다. 끄지 않으면 켜져 있습니다."
+      },
+      "kanban.cardFooter": {
+        label: "카드의 개수 표시",
+        helpText: "각 카드의 맨 아래에 표시하는 개수입니다. 0보다 클 때 표시합니다."
+      },
+      "kanban.cardFooter.comments": {
+        label: "미해결 댓글",
+        helpText: "레코드의 댓글 스레드 중 아직 해결되지 않은 수입니다."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "첨부 파일",
+        helpText: "레코드에 첨부된 파일 수입니다. 개체에서 첨부 파일을 허용해야 합니다."
       },
       calendar: {
-        label: "캘린더"
+        label: "캘린더",
+        helpText: "레코드를 캘린더에 배치하는 필드와 표시 방식입니다."
+      },
+      "calendar.startDateField": {
+        label: "시작 날짜 필드",
+        helpText: "캘린더는 각 레코드를 이 날짜에 배치합니다."
+      },
+      "calendar.endDateField": {
+        label: "종료 날짜 필드",
+        helpText: "여러 날에 걸친 레코드의 마지막 날입니다. 비워 두면 레코드는 하루를 차지합니다."
+      },
+      "calendar.titleField": {
+        label: "제목 필드",
+        helpText: "항목에 표시할 텍스트입니다. 비워 두면 레코드 이름입니다."
+      },
+      "calendar.colorField": {
+        label: "색상 필드",
+        helpText: "각 항목은 이 필드에서 선택한 옵션의 색상을 사용합니다."
+      },
+      "calendar.allDayField": {
+        label: "종일 필드",
+        helpText: "예/아니요 필드입니다. 「예」인 항목은 시각 없이 그날의 맨 위에 표시됩니다."
+      },
+      "calendar.initialDate": {
+        label: "처음 여는 날짜",
+        helpText: "비워 두면 캘린더가 오늘을 엽니다. 가장 이른 레코드는 first_record, 오늘 이후의 다음 레코드는 next_record로 적거나 {next_month_start} 같은 날짜 표현을 적습니다."
       },
       gantt: {
-        label: "간트"
+        label: "간트",
+        helpText: "막대를 이루는 필드와 차트에서 할 수 있는 일입니다."
+      },
+      "gantt.startDateField": {
+        label: "시작 날짜 필드",
+        helpText: "각 막대는 이 날짜에 시작합니다."
+      },
+      "gantt.endDateField": {
+        label: "종료 날짜 필드",
+        helpText: "각 막대는 이 날짜에 끝납니다."
+      },
+      "gantt.titleField": {
+        label: "제목 필드",
+        helpText: "작업 목록과 막대에 표시되는 작업의 이름입니다."
+      },
+      "gantt.progressField": {
+        label: "진행률 필드",
+        helpText: "0에서 100까지의 백분율입니다. 막대가 그만큼 채워집니다."
+      },
+      "gantt.dependenciesField": {
+        label: "선행 작업 필드",
+        helpText: "이 작업이 기다리는 작업을 적은 필드입니다. 차트가 그 사이에 선을 그립니다."
+      },
+      "gantt.colorField": {
+        label: "색상 필드",
+        helpText: "각 막대는 이 필드에서 선택한 옵션의 색상을 사용합니다."
+      },
+      "gantt.parentField": {
+        label: "상위 필드",
+        helpText: "상위 작업을 가리키는 필드입니다. 작업 목록이 트리로 표시됩니다."
+      },
+      "gantt.typeField": {
+        label: "행 유형 필드",
+        helpText: "값이 task, summary, milestone, group 중 하나인 필드입니다. 행을 그리는 방식을 정합니다."
+      },
+      "gantt.baselineStartField": {
+        label: "계획 시작 필드",
+        helpText: "작업을 시작하기로 계획한 날짜입니다. 계획 날짜가 둘 다 있으면 막대 옆에 계획을 그립니다."
+      },
+      "gantt.baselineEndField": {
+        label: "계획 종료 필드",
+        helpText: "작업을 끝내기로 계획한 날짜입니다."
+      },
+      "gantt.groupByField": {
+        label: "그룹화 필드",
+        helpText: "이 필드의 값이 같은 작업을 한 제목 아래에 모읍니다."
+      },
+      "gantt.resourceView": {
+        label: "작업량 표시",
+        helpText: "작업 막대 대신 사람이나 리소스마다 작업이 얼마나 있는지 표시합니다. 리소스 필드가 필요합니다."
+      },
+      "gantt.assigneeField": {
+        label: "리소스 필드",
+        helpText: "작업량에서 작업을 세는 대상이 되는 사람 또는 리소스입니다."
+      },
+      "gantt.effortField": {
+        label: "공수 필드",
+        helpText: "숫자 필드입니다. 작업량에서 작업을 얼마로 셀지 정합니다. 비워 두면 작업마다 1로 셉니다."
+      },
+      "gantt.capacity": {
+        label: "수용량",
+        helpText: "한 사람 또는 한 리소스가 맡을 수 있는 작업량입니다. 넘는 부분은 표시됩니다. 비워 두면 1입니다."
+      },
+      "gantt.tooltipFields": {
+        label: "도구 설명 필드",
+        helpText: "막대에 포인터를 올리면 표시할 필드입니다. 이 순서대로 나옵니다. 필드 이름을 [\"status\", \"owner\"]처럼 목록으로 입력하세요."
+      },
+      "gantt.quickFilters": {
+        label: "빠른 필터",
+        helpText: "차트 위의 필터 메뉴입니다. 행마다 하나씩 표시합니다. 옵션을 비워 두면 필드 자체의 선택 항목이 나옵니다."
+      },
+      "gantt.quickFilters.field": {
+        label: "필드"
+      },
+      "gantt.quickFilters.label": {
+        label: "표시 이름"
+      },
+      "gantt.quickFilters.options": {
+        label: "옵션"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "필터링된 작업에 맞추기",
+        helpText: "필터링한 뒤 날짜 범위를 남은 작업에 맞춥니다. 끄지 않으면 켜져 있습니다."
+      },
+      "gantt.viewMode": {
+        label: "시간 단위",
+        helpText: "차트를 열 때 한 열이 나타내는 기간입니다.",
+        options: {
+          day: "일",
+          week: "주",
+          month: "월",
+          quarter: "분기",
+          year: "년"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "윤곽선 색상 필드",
+        helpText: "red 또는 #ff0000 같은 색상을 담은 필드입니다. 막대에 그 색상의 윤곽선이 생깁니다. 예를 들어 기한이 지난 작업에 씁니다."
+      },
+      "gantt.lockField": {
+        label: "잠금 필드",
+        helpText: "예/아니요 필드입니다. 「예」인 막대는 열 수 있지만 이동, 길이 변경, 연결은 할 수 없습니다."
+      },
+      "gantt.objectField": {
+        label: "행 개체 필드",
+        helpText: "여러 개체의 레코드를 섞은 차트에 씁니다. 행이 속한 개체의 API 이름을 담은 필드입니다. 행을 열면 해당 레코드가 열립니다."
+      },
+      "gantt.summaryExtent": {
+        label: "상위 막대의 길이",
+        helpText: "상위 작업의 막대가 날짜를 가져오는 곳입니다. 비워 두면 하위 작업에서 가져옵니다. 자체 날짜가 없는 상위 작업은 항상 하위 작업에서 가져옵니다.",
+        options: {
+          children: "하위 작업에서",
+          self: "자체 날짜에서"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "접기 시작 수준",
+        helpText: "이 수준과 그 아래의 작업은 처음에 접혀 있습니다. 가장 위 수준은 0입니다. 비워 두면 모두 펼쳐져 있습니다."
+      },
+      "gantt.dependencyTypes": {
+        label: "연결 유형",
+        helpText: "「시작-시작」 같은 연결 유형을 고를 수 있게 합니다. 기본으로 켜져 있습니다. 선행 작업 필드가 순서만 저장하면 끄세요."
+      },
+      "gantt.timeZone": {
+        label: "시간대",
+        helpText: "차트의 시간대입니다. 예: Asia/Shanghai. 비워 두면 다른 페이지와 같습니다."
+      },
+      "gantt.exportFileName": {
+        label: "내보내기 파일 이름",
+        helpText: "내보낸 PNG 또는 PDF 파일 이름의 앞부분입니다. 그 뒤에 시각이 붙습니다."
+      },
+      "gantt.interactions": {
+        label: "변경할 수 있는 것",
+        helpText: "레코드를 편집할 수 있는 사람이 차트에서 할 수 있는 일입니다. 모두 끄지 않으면 켜져 있습니다."
+      },
+      "gantt.interactions.move": {
+        label: "막대 이동",
+        helpText: "막대를 다른 날짜로 끌어 놓습니다."
+      },
+      "gantt.interactions.resize": {
+        label: "길이 변경",
+        helpText: "막대의 시작 또는 끝을 끕니다."
+      },
+      "gantt.interactions.progress": {
+        label: "진행률 설정",
+        helpText: "막대의 진행률을 끕니다."
+      },
+      "gantt.interactions.link": {
+        label: "작업 연결",
+        helpText: "작업 사이의 선을 추가하고 제거합니다."
+      },
+      "gantt.timeSegments": {
+        label: "근무조",
+        helpText: "하루를 근무조로 나눕니다. 시간 단위가 「일」일 때 사용합니다."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "하루 시작 시각",
+        helpText: "첫 근무조가 시작하는 시각입니다. 예: 08:00. 비워 두면 하루가 자정에 시작합니다."
+      },
+      "gantt.timeSegments.bands": {
+        label: "하루의 근무조",
+        helpText: "하루 시작 시각부터 순서대로 적은 근무조입니다. 시각은 08:00처럼 적습니다."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "키"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "표시 이름"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "시작"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "종료"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "색상"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "자정 표시",
+        helpText: "자정을 넘기는 근무조의 자정 위치에 점선을 그립니다. 끄지 않으면 켜져 있습니다."
       },
       gallery: {
-        label: "갤러리"
+        label: "갤러리",
+        helpText: "각 카드에 표시할 내용과 카드 크기입니다."
+      },
+      "gallery.coverField": {
+        label: "이미지 필드",
+        helpText: "각 카드의 표지로 쓰는 이미지 또는 첨부 파일 필드입니다."
+      },
+      "gallery.coverFit": {
+        label: "이미지 맞춤",
+        helpText: "표지를 채우면 이미지가 잘립니다. 전체 이미지는 제목 옆에 작게 그려지며 로고와 아이콘에 알맞습니다.",
+        options: {
+          cover: "표지 채우기",
+          contain: "전체 이미지"
+        }
+      },
+      "gallery.cardSize": {
+        label: "카드 크기",
+        helpText: "처음에 보이는 카드 크기입니다. 각자 도구 모음에서 바꿀 수 있습니다.",
+        options: {
+          small: "작게",
+          medium: "보통",
+          large: "크게"
+        }
+      },
+      "gallery.titleField": {
+        label: "제목 필드",
+        helpText: "각 카드의 제목이 되는 필드입니다. 비워 두면 레코드 이름입니다."
+      },
+      "gallery.visibleFields": {
+        label: "카드 필드",
+        helpText: "각 카드의 제목 아래에 표시할 필드입니다."
       },
       timeline: {
-        label: "타임라인"
+        label: "타임라인",
+        helpText: "레코드를 타임라인에 배치하는 필드와 항목을 묶는 방식입니다."
+      },
+      "timeline.startDateField": {
+        label: "시작 날짜 필드",
+        helpText: "각 레코드는 이 날짜로 타임라인에 배치됩니다."
+      },
+      "timeline.endDateField": {
+        label: "종료 날짜 필드",
+        helpText: "시작 날짜와 다르면 항목에 두 날짜를 모두 표시합니다."
+      },
+      "timeline.titleField": {
+        label: "제목 필드",
+        helpText: "항목에 표시할 텍스트입니다."
+      },
+      "timeline.groupByField": {
+        label: "그룹화 필드",
+        helpText: "값이 같은 항목을 함께 묶습니다. 비워 두면 「오늘」, 「이번 주」처럼 날짜로 묶습니다."
+      },
+      "timeline.colorField": {
+        label: "색상 필드",
+        helpText: "각 항목은 이 필드에서 선택한 옵션의 색상을 사용합니다."
       },
       chart: {
-        label: "차트"
+        label: "차트",
+        helpText: "차트가 그리는 내용입니다. 데이터 세트와 측정값이 하나 이상 필요합니다."
+      },
+      "chart.chartType": {
+        label: "차트 유형",
+        helpText: "숫자를 그리는 방식입니다. 비워 두면 막대 차트입니다.",
+        options: {
+          bar: "막대 차트",
+          line: "꺾은선형 차트",
+          pie: "원형 차트",
+          area: "영역 차트",
+          scatter: "분산형 차트"
+        }
+      },
+      "chart.dataset": {
+        label: "데이터 세트",
+        helpText: "차트가 숫자를 읽는 데이터 세트입니다."
+      },
+      "chart.dimensions": {
+        label: "차원",
+        helpText: "숫자를 묶는 기준입니다. 데이터 세트의 이름으로 적습니다."
+      },
+      "chart.values": {
+        label: "측정값",
+        helpText: "그릴 숫자입니다. 데이터 세트의 이름으로 적습니다."
       },
       userFilters: {
         label: "사용자 필터",
@@ -1692,10 +2093,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "행 색상",
         helpText: "사용자가 도구 모음에서 행 색상을 구성할 수 있도록 허용합니다. 부울 토글이며, 색상 규칙 자체는 뷰 수준의 `rowColor` 블록에 있습니다. 기본값은 꺼짐입니다. 행 색상은 명시적으로 켜야 합니다."
       },
-      "userActions.buttons": {
-        label: "버튼",
-        helpText: "도구 모음에 표시할 사용자 지정 작업 버튼 ID"
-      },
       addRecord: {
         label: "레코드 추가",
         helpText: "레코드 추가 진입점 구성"
@@ -1706,7 +2103,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "위치",
-        helpText: "레코드 추가 버튼의 위치: `top`(도구 모음, 기본값), `bottom`(목록 아래) 또는 `both`"
+        helpText: "레코드 추가 버튼의 위치: `top`(도구 모음, 기본값), `bottom`(목록 아래) 또는 `both`",
+        options: {
+          top: "도구 모음",
+          bottom: "목록 아래",
+          both: "둘 다"
+        }
       },
       showRecordCount: {
         label: "레코드 수 표시",
@@ -1745,8 +2147,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "뷰 구성을 잠근 사용자"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "필요한 권한",
+        helpText: "이 뷰를 볼 수 있는 사람: 보유해야 하는 시스템 권한이며, 나열된 모든 항목이 필요합니다. 시스템 권한은 권한 세트가 부여하고, 직위는 자신의 권한 세트가 부여한 권한을 전달합니다. 비워 두면 목록을 볼 수 있는 모든 사람이 이 뷰를 봅니다. 여러 그룹에 보여 주려면 시스템 권한 하나를 골라 각 그룹의 권한 세트에 부여하세요. 서버가 강제합니다. 다른 사람은 목록에서 이 뷰를 찾을 수 없고 직접 열어도 거부됩니다. 이 제한은 본인에게도 적용됩니다. 보유하지 않은 권한을 넣거나 이름을 잘못 쓰면 본인의 목록에서도 이 뷰가 사라집니다."
       },
       object: {
         label: "객체"
@@ -1892,6 +2294,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "모양",
         helpText: "허용 시각화(그리드 / 칸반 / 캘린더 / …)와 설명 표시 여부"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "설명 표시",
+        helpText: "목록 위에 설명을 표시합니다."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "허용 시각화",
+        helpText: "사용자가 이 목록을 볼 수 있는 방식입니다. 하나만 선택하면 페이지가 그 방식으로 고정됩니다."
+      },
       "interfaceConfig.userFilters": {
         label: "사용자 필터",
         helpText: "최종 사용자 필터 표시줄: 없음(표시줄 없음) / 탭(이름 있는 프리셋) / 드롭다운(필드별). 없음은 구성을 제거합니다."
@@ -1900,19 +2310,82 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "사용자 작업",
         helpText: "도구 모음 토글(검색, 정렬, 필터, 행 높이)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "정렬",
+        helpText: "사용자가 레코드를 정렬할 수 있도록 허용"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "검색",
+        helpText: "사용자가 레코드를 검색할 수 있도록 허용"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "필터",
+        helpText: "사용자가 레코드를 필터링할 수 있도록 허용"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "행 높이",
+        helpText: "사용자가 행 높이를 바꿀 수 있게 합니다."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "그룹",
+        helpText: "사용자가 목록의 그룹화 방식을 바꿀 수 있게 합니다."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "인라인 편집",
+        helpText: "레코드를 편집할 수 있는 사용자가 목록에서 바로 수정할 수 있게 합니다."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "필드 숨기기",
+        helpText: "사용자가 자신에게만 열을 숨기거나 표시할 수 있게 합니다."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "행 색상",
+        helpText: "사용자가 도구 모음에서 행에 색을 지정할 수 있게 합니다."
+      },
       "interfaceConfig.addRecord": {
         label: "레코드 추가",
         helpText: "레코드 추가 진입점"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "사용"
+        label: "사용",
+        helpText: "레코드를 추가하는 버튼을 표시합니다."
       },
       "interfaceConfig.addRecord.position": {
-        label: "위치"
+        label: "위치",
+        helpText: "레코드를 추가하는 버튼의 위치입니다.",
+        options: {
+          top: "도구 모음",
+          bottom: "목록 아래",
+          both: "둘 다"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "빈 상태",
         helpText: "목록에 행이 없을 때 페이지가 표시하는 것으로, 제목, 메시지, 아이콘, 링크 하나입니다. 여기에서 설정하면 원본 뷰의 빈 상태를 대체합니다."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "제목",
+        helpText: "목록에 행이 없을 때 표시하는 제목입니다."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "메시지",
+        helpText: "제목 아래의 한 줄 문구입니다. 예를 들어 다음에 할 일을 적습니다."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "아이콘",
+        helpText: "제목 위의 아이콘입니다. 비워 두면 기본 아이콘을 표시합니다."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "링크",
+        helpText: "메시지 아래의 링크 하나입니다. 예를 들어 사용 방법 페이지로 연결합니다."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "링크 문구",
+        helpText: "사용자가 클릭하는 문구입니다."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "주소",
+        helpText: "링크가 여는 페이지 또는 웹 주소입니다."
       },
       "interfaceConfig.buttons": {
         label: "버튼",
@@ -1946,6 +2419,18 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "ARIA",
         helpText: "접근성 속성(ARIA 레이블, 역할)"
+      },
+      "aria.ariaLabel": {
+        label: "화면 읽기 프로그램용 이름",
+        helpText: "화면 읽기 프로그램이 이 페이지를 부르는 이름입니다."
+      },
+      "aria.ariaDescribedBy": {
+        label: "설명 요소",
+        helpText: "이 페이지를 더 자세히 설명하는 글이 있는 페이지 요소의 ID입니다."
+      },
+      "aria.role": {
+        label: "역할",
+        helpText: "화면 읽기 프로그램이 이 페이지를 무엇으로 다루는지 정합니다. 예: main, region. 확실하지 않으면 비워 두세요."
       }
     }
   },
@@ -1969,8 +2454,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "위젯 전체에 적용되는 기본 필터와 전역 필터."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "액세스",
+        description: "이 대시보드를 볼 수 있는 사람입니다."
       },
       advanced: {
         label: "고급",
@@ -1987,7 +2472,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "사용자에게 보이는 대시보드 제목입니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 대시보드가 보여 주는 내용을 한 문장으로 적습니다. 제목 아래에 표시됩니다."
       },
       columns: {
         label: "열",
@@ -2100,12 +2586,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "대시보드를 열 때 적용되는 기간과 보는 사람이 직접 날짜를 고를 수 있는지 여부입니다."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "날짜 필드",
+        helpText: "기간으로 필터링할 날짜 필드입니다. 비워 두면 생성일을 사용합니다."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "기본 기간",
+        helpText: "대시보드를 열 때 표시되는 기간입니다.",
         options: {
           today: "오늘",
           yesterday: "어제",
@@ -2127,8 +2613,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "사용자 지정 범위 허용",
+        helpText: "보는 사람이 시작일과 종료일을 직접 고를 수 있게 합니다."
       },
       globalFilters: {
         label: "전역 필터",
@@ -2170,8 +2656,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "범위가 '위젯'일 때 이 필터를 적용할 위젯(위젯 ID로 지정)입니다."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "필요한 권한",
+        helpText: "이 대시보드를 볼 수 있는 사람: 보유해야 하는 시스템 권한이며, 나열된 모든 항목이 필요합니다. 시스템 권한은 권한 세트가 부여하고, 직위는 자신의 권한 세트가 부여한 권한을 전달합니다. 비워 두면 모든 사람이 이 대시보드를 봅니다. 여러 그룹에 보여 주려면 시스템 권한 하나를 골라 각 그룹의 권한 세트에 부여하세요. 서버가 강제합니다. 다른 사람은 목록에서 이 대시보드를 찾을 수 없고 직접 열어도 거부됩니다. 이 제한은 본인에게도 적용됩니다. 보유하지 않은 권한을 넣거나 이름을 잘못 쓰면 본인도 이 대시보드를 열 수 없습니다."
       }
     }
   },
@@ -2567,6 +3053,22 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "브랜딩",
         helpText: "기본/보조 색상, 로고, 테마"
       },
+      "branding.primaryColor": {
+        label: "기본 색상",
+        helpText: "이 앱이 열려 있는 동안 페이지의 주된 색상입니다. #1D4ED8 같은 16진수 코드로 입력합니다."
+      },
+      "branding.accentColor": {
+        label: "강조 색상",
+        helpText: "이 앱이 열려 있는 동안 강조된 항목의 배경 색상입니다. 16진수 코드로 입력합니다."
+      },
+      "branding.logo": {
+        label: "로고",
+        helpText: "로고 이미지의 웹 주소입니다. 64픽셀 이상의 정사각형 이미지를 사용하고, 가능하면 SVG를 사용하세요."
+      },
+      "branding.favicon": {
+        label: "브라우저 탭 아이콘",
+        helpText: "이 앱이 열려 있는 동안 브라우저 탭에 표시할 아이콘의 웹 주소입니다."
+      },
       requiredPermissions: {
         label: "필요한 권한",
         helpText: "이 앱에 액세스하는 데 필요한 권한"
@@ -2937,11 +3439,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case 고유 식별자"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "사용자에게 표시되는 이 보고서의 이름입니다."
       },
       description: {
         label: "설명",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "이 보고서가 보여 주는 내용을 한 문장으로 적습니다. 이름 아래에 표시됩니다."
       },
       type: {
         label: "유형",
@@ -3032,17 +3535,155 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "차트",
         helpText: "차트 구성(유형, 범례, 색상)"
       },
+      "chart.type": {
+        label: "차트 유형",
+        helpText: "차트를 그리는 방식입니다. 차트에는 이 항목과 가로축, 세로축이 필요합니다."
+      },
+      "chart.title": {
+        label: "제목",
+        helpText: "차트 위의 제목입니다."
+      },
+      "chart.subtitle": {
+        label: "부제목",
+        helpText: "제목 아래의 작은 문구입니다."
+      },
+      "chart.description": {
+        label: "화면 읽기 프로그램용 설명",
+        helpText: "차트가 보여 주는 내용이며, 화면 읽기 프로그램이 읽어 줍니다."
+      },
+      "chart.xAxis": {
+        label: "가로축(그룹)",
+        helpText: "차트를 묶는 데이터 원본 차원의 이름입니다."
+      },
+      "chart.yAxis": {
+        label: "세로축(지표)",
+        helpText: "차트가 보여 주는 데이터 원본 측정값의 이름입니다."
+      },
+      "chart.series": {
+        label: "계열",
+        helpText: "특정 계열의 모양을 바꿉니다. 각 행에 바꿀 측정값의 이름이나 아래 분할 기준의 값 하나를 적습니다."
+      },
+      "chart.series.name": {
+        label: "이름"
+      },
+      "chart.series.label": {
+        label: "표시 이름"
+      },
+      "chart.series.type": {
+        label: "차트 유형",
+        helpText: "이 계열을 막대, 꺾은선 또는 영역으로 그립니다. 다른 유형은 아무것도 바꾸지 않습니다."
+      },
+      "chart.series.color": {
+        label: "색상"
+      },
+      "chart.series.stack": {
+        label: "누적 그룹"
+      },
+      "chart.series.yAxis": {
+        label: "축 위치",
+        options: {
+          left: "왼쪽",
+          right: "오른쪽"
+        }
+      },
+      "chart.series.variant": {
+        label: "용도",
+        options: {
+          primary: "기본",
+          comparison: "비교"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "점선 무늬"
+      },
+      "chart.series.opacity": {
+        label: "불투명도"
+      },
+      "chart.colors": {
+        label: "색상 목록",
+        helpText: "차트에 사용할 색상을 사용하는 순서대로 적습니다."
+      },
+      "chart.height": {
+        label: "높이(px)",
+        helpText: "픽셀 단위의 고정 높이입니다. 비워 두면 280입니다."
+      },
+      "chart.showLegend": {
+        label: "범례 표시",
+        helpText: "각 색상이 무엇을 뜻하는지 표시합니다."
+      },
+      "chart.showDataLabels": {
+        label: "값 표시",
+        helpText: "차트에 숫자를 표시합니다."
+      },
+      "chart.annotations": {
+        label: "기준선과 기준 영역",
+        helpText: "차트 위에 그리는 선이나 영역입니다. 예를 들어 목표를 나타냅니다."
+      },
+      "chart.annotations.type": {
+        label: "종류",
+        options: {
+          line: "선",
+          region: "영역"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "축",
+        options: {
+          x: "가로축",
+          y: "세로축"
+        }
+      },
+      "chart.annotations.value": {
+        label: "값"
+      },
+      "chart.annotations.endValue": {
+        label: "끝값"
+      },
+      "chart.annotations.color": {
+        label: "색상"
+      },
+      "chart.annotations.label": {
+        label: "표시 이름"
+      },
+      "chart.annotations.style": {
+        label: "선 스타일",
+        options: {
+          solid: "실선",
+          dashed: "파선",
+          dotted: "점선"
+        }
+      },
+      "chart.interaction": {
+        label: "상호 작용",
+        helpText: "사용자가 차트에서 할 수 있는 일입니다."
+      },
+      "chart.interaction.tooltips": {
+        label: "마우스를 올리면 세부 정보 표시",
+        helpText: "포인터 위치의 숫자를 표시합니다."
+      },
+      "chart.interaction.brush": {
+        label: "범위 선택기",
+        helpText: "차트 아래에 일부를 확대하는 슬라이더를 표시합니다."
+      },
+      "chart.seriesBy": {
+        label: "분할 기준",
+        helpText: "두 번째 차원의 이름입니다. 차트가 이 차원의 값마다 계열을 하나씩 그립니다. 가로축과 달라야 합니다. 원형, 도넛, 깔때기, 트리맵, 생키 차트에는 사용할 수 없습니다."
+      },
+      "chart.showEmptyGroups": {
+        label: "빈 그룹 표시",
+        helpText: "가로축의 선택 항목 중 레코드가 없는 것도 표시합니다. 막대, 세로 막대, 가로 막대, 꺾은선, 영역, 방사형, 혼합 차트에서 작동합니다."
+      },
       dateRange: {
         label: "날짜 범위",
         helpText: "기본 기간과 사용자 지정 범위 전환입니다. 차원은 데이터 세트의 날짜 차원이어야 하며, 데이터 세트에 날짜 차원이 정확히 하나이면 비워 두세요."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "날짜 필드",
+        helpText: "기간을 적용할 데이터 소스의 날짜 그룹입니다. 데이터 소스에 하나만 있으면 비워 두세요."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "기본 기간",
+        helpText: "보고서를 열 때 표시되는 기간입니다.",
         options: {
           today: "오늘",
           yesterday: "어제",
@@ -3064,24 +3705,24 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "사용자 지정 범위 허용",
+        helpText: "사용자가 시작일과 종료일을 직접 고를 수 있게 합니다."
       },
       exportOptions: {
         label: "내보내기 옵션",
         helpText: "다운로드 형식(csv, xlsx)과 파일 이름입니다. 다운로드할 수 있는 사람은 데이터 세트 객체의 내보내기 권한이 결정합니다."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "형식",
+        helpText: "제공할 다운로드 형식입니다. 설정하지 않으면 csv와 xlsx를 모두 제공하고, 빈 목록이면 다운로드를 끕니다."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "머리글 포함",
+        helpText: "다운로드한 파일의 첫 행에 열 이름을 넣습니다."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "파일 이름",
+        helpText: "다운로드한 파일 이름의 앞부분입니다. 비워 두면 보고서의 레이블을, 레이블이 없으면 이름을 사용합니다."
       }
     }
   },
@@ -3354,7 +3995,36 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "오류 처리",
-        helpText: "노드가 실패했을 때 할 일(fail, retry, continue)"
+        helpText: "노드가 실패했을 때 할 일(fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "단계가 실패하면",
+        helpText: "중지는 오류와 함께 실행을 끝냅니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다. 계속은 해당 단계를 실패로 표시하고 다음 단계로 넘어갑니다. 단, 결정, 승인, 화면 또는 대기 단계가 실패하면 실행은 그대로 끝납니다.",
+        options: {
+          fail: "중지",
+          retry: "다시 시도",
+          continue_on_error: "계속"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "재시도 횟수",
+        helpText: "다시 시도하는 횟수이며 1에서 10까지입니다. 플로를 다시 시도하는 경우 입력하세요."
+      },
+      "errorHandling.backoffMs": {
+        label: "첫 대기 시간(ms)",
+        helpText: "첫 번째 재시도 전에 기다리는 시간(밀리초)입니다."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "대기 배수",
+        helpText: "다음 대기 시간은 바로 앞 대기 시간에 이 수를 곱한 값입니다. 1이면 매번 같습니다."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "최대 대기 시간(ms)",
+        helpText: "재시도 사이의 대기 시간은 이 값(밀리초)을 넘지 않습니다."
+      },
+      "errorHandling.jitter": {
+        label: "대기 시간 분산",
+        helpText: "각 대기 시간을 임의로 줄여, 함께 실패한 실행이 모두 같은 순간에 다시 시도하지 않게 합니다."
       },
       successMessage: {
         label: "성공 메시지",
@@ -3537,15 +4207,24 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "번역",
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "이 번역의 이름과 언어입니다. 번역할 텍스트는 저장한 뒤에 추가합니다."
+      }
+    },
     fields: {
-      name: {
-        label: "이름"
-      },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "목록에 표시할 이름입니다. 예: 영업 앱 일본어."
+      },
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 예: sales_ja_jp. 만든 뒤에는 바꿀 수 없습니다."
       },
       locale: {
-        label: "로캘"
+        label: "로캘",
+        helpText: "번역할 언어의 코드입니다. 예: zh-CN, ja-JP."
       }
     }
   },
@@ -3570,7 +4249,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "변수",
-        description: "선언된 변수입니다. App Studio에서 힌트로 표시되며, 필수인 경우 sendTemplate()이 검증합니다."
+        description: "이 템플릿에 필요한 값입니다. 필수 값이 빠지면 메일을 보내지 않습니다."
       },
       delivery_overrides: {
         label: "전송 재정의",
@@ -3586,31 +4265,69 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "점으로 구분한 snake_case(예: auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "목록에 표시할 이름입니다."
       },
       locale: {
         label: "로캘",
         helpText: "BCP-47 태그(예: en-US, zh-CN)"
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 메일의 용도입니다. 받는 사람에게는 보이지 않습니다."
       },
       subject: {
-        label: "제목"
+        label: "제목",
+        helpText: "한 줄로 적습니다. 값이 들어갈 자리에 {{user.name}}을 쓰고, 서식을 지정하려면 {{amount | currency:EUR}}을 씁니다."
       },
       bodyHtml: {
-        label: "HTML 본문"
+        label: "HTML 본문",
+        helpText: "값이 들어갈 자리에 {{user.name}}을 쓰고, 서식을 지정하려면 {{amount | currency:EUR}}을 씁니다."
       },
       bodyText: {
-        label: "텍스트 본문"
+        label: "텍스트 본문",
+        helpText: "HTML을 표시하지 않는 메일 프로그램용입니다. 비워 두면 HTML 본문에서 만듭니다."
       },
       variables: {
         label: "변수",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "{{user.name}}처럼 중괄호 안에 쓴 값마다 한 행씩 추가합니다."
+      },
+      "variables.name": {
+        label: "이름",
+        helpText: "중괄호 안과 똑같이 적습니다. 예: user.name."
+      },
+      "variables.type": {
+        label: "유형",
+        helpText: "값의 종류입니다. 비워 두면 텍스트입니다.",
+        options: {
+          string: "텍스트",
+          number: "숫자",
+          boolean: "예 또는 아니요",
+          date: "날짜",
+          url: "웹 주소",
+          user: "사용자",
+          record: "레코드"
+        }
+      },
+      "variables.required": {
+        label: "필수",
+        helpText: "이 값이 없으면 메일을 보내지 않습니다."
+      },
+      "variables.description": {
+        label: "설명",
+        helpText: "이 템플릿을 편집하는 사람을 위한 메모입니다."
       },
       fromOverride: {
         label: "보내는 사람 재정의",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "이 메일을 다른 주소에서 보냅니다. 비워 두면 평소 보내는 사람을 사용합니다."
+      },
+      "fromOverride.name": {
+        label: "발신자 이름",
+        helpText: "주소 옆에 표시할 이름입니다."
+      },
+      "fromOverride.address": {
+        label: "이메일 주소",
+        helpText: "메일을 보내는 주소입니다."
       },
       replyTo: {
         label: "회신 주소",
@@ -3618,7 +4335,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "활성",
-        helpText: "선택하지 않으면 sendTemplate()이 TEMPLATE_INACTIVE를 반환합니다."
+        helpText: "끄면 이 템플릿으로 보내는 요청이 거부됩니다."
       }
     }
   },
@@ -3746,7 +4463,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "이 순서로 표시할 페이지",
-        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다."
+        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다. 비우면 위의 이름 조건을 다시 씁니다."
       },
       "groups.order": {
         label: "순서",
@@ -3809,7 +4526,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "객체",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "객체별 생성, 읽기, 수정, 삭제 권한. 예: { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "필드",
@@ -3836,13 +4553,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "이름",
-        helpText: "snake_case"
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 예: sales_manager."
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "사람들에게 보이는 이름입니다. 예: 영업 관리자."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 직위의 용도입니다."
       },
       permissionSets: {
         label: "권한 세트",
@@ -3850,7 +4569,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "위임 가능",
-        helpText: "보유자가 기한과 사유를 정해 이 직위를 직접 위임할 수 있습니다. 기본값은 false이며, 위임은 관리자만 할 수 있습니다."
+        helpText: "보유자가 기한과 사유를 정해 이 직위를 직접 위임할 수 있습니다. 끄면 관리자만 위임할 수 있습니다."
       }
     }
   },
@@ -3971,8 +4690,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "에이전트 페르소나(예: \"고객 지원 전문가\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "설명",
+        helpText: "이 에이전트가 하는 일. 에이전트를 고르거나 검토하거나 끄는 관리자를 위한 설명입니다"
       },
       avatar: {
         label: "아바타",
@@ -3991,17 +4710,94 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "모델",
         helpText: "AI 모델 구성(모델 이름, 온도 등)"
       },
+      "model.model": {
+        label: "모델",
+        helpText: "이 에이전트가 사용하는 AI 모델입니다. 비워 두면 이 환경의 기본 모델을 사용합니다."
+      },
+      "model.temperature": {
+        label: "온도",
+        helpText: "답변이 달라지는 정도이며 0에서 2까지입니다. 낮을수록 일정하고 높을수록 자유롭습니다. 비워 두면 0.7입니다."
+      },
+      "model.maxTokens": {
+        label: "가장 긴 답변(토큰)",
+        helpText: "모델이 쓸 수 있는 가장 긴 답변을 토큰 수로 정합니다."
+      },
+      "model.topP": {
+        label: "Top P 값",
+        helpText: "답변이 달라지는 정도를 정하는 또 다른 방법이며 0보다 크고 1 이하입니다. 이 값과 온도 중 하나만 설정하세요. 둘 다 받지 않는 모델도 있습니다."
+      },
       planning: {
         label: "계획",
         helpText: "자율 추론 구성: 모델 호출 횟수(호출 한 번과 그에 따른 도구 일괄 실행)로 세는 폭주 방지 퓨즈로, 이 횟수에 이르면 에이전트가 멈춥니다(1–1000, 기본값 10)."
+      },
+      "planning.maxIterations": {
+        label: "단계 제한",
+        helpText: "한 번의 실행이 모델을 호출할 수 있는 횟수이며 1에서 1000까지입니다. 다다르면 멈춥니다. 비워 두면 10입니다."
       },
       memory: {
         label: "메모리",
         helpText: "장기 메모리: 사용자별로 보관되는 요약 메모로, 각 대화 전에 불러오며 reflectionInterval번의 상호 작용이 끝날 때마다 성찰을 통해 기록됩니다. 장기 메모리를 사용하면 maxEntries와 reflectionInterval이 필수입니다. 클라우드 AI 런타임이 강제합니다."
       },
+      "memory.longTerm": {
+        label: "장기 메모리",
+        helpText: "사용자마다 보관하고 대화를 시작할 때 불러오는 메모입니다."
+      },
+      "memory.longTerm.enabled": {
+        label: "사용",
+        helpText: "메모를 다음 대화까지 보관합니다. 켜면 아래 두 숫자도 입력하세요."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "보관할 메모 수",
+        helpText: "사용자마다 보관하는 메모 수입니다. 오래된 메모부터 삭제됩니다."
+      },
+      "memory.reflectionInterval": {
+        label: "메모 사이의 답변 수",
+        helpText: "에이전트가 이 횟수만큼 답변할 때마다 새 메모를 씁니다. 장기 메모리를 사용하지 않으면 비워 두세요."
+      },
       structuredOutput: {
         label: "구조화된 출력",
         helpText: "에이전트 최종 답변의 출력 계약: JSON 형식, 검사 기준이 되는 JSON 스키마, 재시도, 대체 형식, 변환 단계입니다. 클라우드 AI 런타임이 강제합니다."
+      },
+      "structuredOutput.format": {
+        label: "형식",
+        helpText: "최종 답변의 형태입니다. 여기에서 다른 항목을 설정하면 반드시 입력하세요.",
+        options: {
+          json_object: "JSON 객체",
+          json_schema: "스키마를 따르는 JSON"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON 스키마",
+        helpText: "답변이 갖춰야 할 구조를 JSON Schema로 적습니다."
+      },
+      "structuredOutput.strict": {
+        label: "엄격하게 일치",
+        helpText: "답변이 스키마와 정확히 일치해야 합니다."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "검사에 실패하면 다시 시도",
+        helpText: "답변이 검사를 통과하지 못하면 모델에 다시 묻습니다."
+      },
+      "structuredOutput.maxRetries": {
+        label: "재시도 횟수",
+        helpText: "모델에 다시 묻는 횟수입니다. 비워 두면 3입니다."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "대체 형식",
+        helpText: "다시 시도할 횟수를 모두 쓰면 마지막 답변을 이 형식으로 검사합니다.",
+        options: {
+          json_object: "JSON 객체",
+          json_schema: "스키마를 따르는 JSON"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "답변 처리 단계",
+        helpText: "답변을 사용하기 전에 하는 처리입니다.",
+        options: {
+          trim: "앞뒤 공백 제거",
+          parse_json: "JSON으로 읽기",
+          validate: "스키마로 검사"
+        }
       },
       skills: {
         label: "스킬",
@@ -4056,8 +4852,17 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "보호 장치",
         helpText: "안전 규칙과 콘텐츠 정책"
       },
-      "model.model": {
-        label: "모델"
+      "guardrails.maxTokensPerInvocation": {
+        label: "토큰 제한",
+        helpText: "한 차례에 사용할 수 있는 최대 토큰 수입니다. 다다르면 멈춥니다."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "시간 제한(초)",
+        helpText: "한 차례에 걸릴 수 있는 최대 시간이며 초 단위입니다."
+      },
+      "guardrails.blockedTopics": {
+        label: "차단된 도구와 작업",
+        helpText: "에이전트가 사용할 수 없는 것입니다. 도구의 정확한 이름, 도구 범주, 또는 action_ 뒤에 작업 종류를 붙여 입력하세요."
       }
     }
   },
@@ -4195,42 +5000,42 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "AI 컨텍스트 팩",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "기본 정보",
+        description: "컨텍스트 팩의 식별 정보와 레코드를 읽을 객체입니다."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "자료",
+        description: "레코드에서 모델에 전달할 내용입니다. 각 선택기는 루트 객체의 필드 또는 관련 목록 객체의 필드를 보여 줍니다."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "이름",
+        helpText: "고유 식별자(snake_case)입니다. 스킬의 context 키와 get_record_context 도구가 이 이름으로 팩을 가리킵니다."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "레이블",
+        helpText: "표시 이름이며 도구 응답의 제목이 됩니다. 팩에는 설명이 없으므로 용도를 여기에 적으세요."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "루트 객체",
+        helpText: "루트 객체입니다. 팩은 이 객체의 레코드 하나를 읽습니다."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "필드",
+        helpText: "모델에 전달할 루트 객체의 필드를 순서대로 고릅니다(최대 30개). 조회 필드는 가리키는 레코드의 이름으로 전달됩니다."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "관련 목록",
+        helpText: "이 레코드를 가리키는 하위 목록이며 한 단계만 읽습니다(최대 3개). 목록마다 하위 객체, 루트를 가리키는 참조 필드, 행마다 읽을 열(최대 10개)을 지정합니다. 열을 고르지 않으면 행의 이름만 읽습니다."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "본문",
+        helpText: "레코드의 본문으로 읽을 긴 텍스트 필드 하나입니다."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "본문 필드",
+        helpText: "루트 객체의 긴 텍스트 필드(textarea, markdown, html, richtext)입니다. 다른 필드를 고르면 저장할 때 알려 주며 팩에는 본문이 담기지 않습니다."
       }
     }
   },
@@ -4238,69 +5043,69 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "지식 소스",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "기본 정보",
+        description: "지식 소스의 식별 정보, 에이전트가 검색할 수 있는지 여부, 인덱스를 보관하는 저장소입니다."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "레코드",
+        description: "어떤 객체의 어떤 레코드를, 그중 어떤 필드를 인덱싱할지 정합니다. 각 필드 선택기는 여기서 고른 객체의 필드를 보여 줍니다."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "새로 고침",
+        description: "인덱스가 레코드 변경을 따라가는 방식입니다."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "이름",
+        helpText: "고유 식별자(snake_case)입니다. search_knowledge가 이 이름으로 소스를 나열하고, sourceIds 인수도 이 이름으로 소스를 가리킵니다."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "레이블",
+        helpText: "표시 이름이며 search_knowledge 응답의 소스 목록에 나타납니다."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "설명",
+        helpText: "소스에 담긴 내용입니다. search_knowledge 응답의 소스 목록에서 이름 옆에 표시됩니다."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "AI 에이전트 검색 허용",
+        helpText: "search_knowledge가 AI 에이전트를 위해 이 소스를 검색할 수 있는지 정합니다. 기본값은 켜짐입니다."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "저장소",
+        helpText: "인덱스를 보관하는 저장소의 어댑터 ID(pgvector, turso, memory)입니다. 비워 두면 배포의 저장소를 씁니다. PostgreSQL에서는 pgvector, 그 외에는 turso, 둘 다 아니면 유일하게 마운트된 저장소입니다. 이 배포에 마운트되지 않은 저장소는 저장할 때 거부됩니다. memory 저장소는 재시작하면 내용이 사라지므로 시작할 때마다 인덱스를 다시 만들고 소스 전체를 임베딩 제공업체로 다시 보냅니다."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "소스",
+        helpText: "소스가 인덱싱하는 내용: 한 객체의 레코드입니다."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "종류",
+        helpText: "소스가 인덱싱하는 내용입니다. 소스 하나는 한 객체의 레코드를 인덱싱합니다.",
         options: {
           object: "객체의 레코드"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "객체",
+        helpText: "레코드를 인덱싱할 객체입니다. 조건에 맞는 레코드마다 문서 하나가 됩니다."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "내용 필드",
+        helpText: "텍스트를 인덱싱할 필드를 순서대로 지정합니다. 필드를 하나씩 지정해야 하며 와일드카드는 없습니다. 임베딩은 데이터를 외부로 내보내는 일이고 인덱스 생성에는 비용이 듭니다. 첫 생성 때 필터에 맞는 모든 레코드를 읽어 나열된 각 필드의 텍스트를 임베딩 제공업체로 보내며, 제공업체가 요금을 청구합니다. 그 텍스트는 레코드 저장소 밖의 인덱스에 보관됩니다. 임베딩 모델이나 분할 방식을 바꾼 뒤 다시 만들면 전부 다시 보냅니다. 나중에 객체에 추가한 필드는 여기에 넣기 전까지 인덱싱되지 않습니다. 자격 증명 필드와 내부 필드는 나열해도 인덱싱되지 않습니다."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "필터 필드",
+        helpText: "각 구절과 함께 보관하는 필드이며 검색에서 이 필드로 필터링할 수 있습니다(예: 상태, 담당자). 모두 본인이 조회할 수 있는 필드여야 합니다."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "문서 단위",
+        helpText: "선택 사항. 각 레코드를 그것이 속한 상위 레코드에 연결하는 필드입니다(예: 조항이 속한 규정). 값이 하나인 조회 필드나 마스터-디테일 필드여야 하고 필터 필드에도 있어야 합니다. 그러면 레코드 단위 검색이 레코드마다가 아니라 상위 레코드마다 결과 하나를 답합니다. 상위 레코드가 없는 레코드는 그 자체가 결과입니다. 설정해도 인덱스를 다시 만들지 않지만, 필터 필드에 추가하면 다시 만듭니다."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "질문자 기준 순서",
+        helpText: "선택 사항. 질문한 사람과 관련된 결과를 위로 올리는 항목을 나열합니다. 예를 들어 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}]는 질문자의 사업부를 먼저, 그다음 상위 사업부, 나머지 순으로 놓고, [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}]는 질문자가 담당하는 결과가 다른 결과를 최대 3개까지 앞지르게 합니다(1~20). 각 필드는 필터 필드에 있어야 하고 사용자(caller user) 또는 사업부(caller business_unit)를 가리켜야 하며, nearest는 최대 하나입니다. 결과를 버리거나 점수를 바꾸지 않으며, 설정해도 인덱스를 다시 만들지 않습니다."
       },
       "source.retrieval": {
         label: "검색",
@@ -4316,28 +5121,28 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "결과와 함께 가져오기",
+        helpText: "답변이 구절 중간에서 끊기지 않도록 결과와 함께 가져올 내용입니다. 비워 두면 아무것도 가져오지 않습니다. 설정해도 인덱스를 다시 만들지 않습니다."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "이웃 구절",
+        helpText: "선택 사항. 같은 문서에서 결과 구절의 앞뒤로 각각 몇 개의 구절을 함께 가져올지 정합니다(1~9). 결과 수에는 포함되지 않으며, 이미 답변에 있는 구절은 다시 가져오지 않습니다. 전체 분할에서는 문서가 구절 하나이므로 사용할 수 없습니다."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "관련 레코드",
+        helpText: "선택 사항. 조회 필드나 마스터-디테일 필드이며 필터 필드에도 있어야 합니다. 결과마다 각 필드가 가리키는 레코드를 객체, ID, 표시 이름으로 함께 가져오고, 질문한 사람의 권한으로 읽습니다. 그 사람이 읽을 수 없는 레코드는 가져오지 않습니다. 다중 값 조회는 처음 10개 레코드를 가져옵니다. 한 단계만 따라갑니다."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "인덱싱할 레코드",
+        helpText: "객체에 적용할 ObjectQL 필터입니다. 예: {\"status\": {\"$ne\": \"done\"}}. 조건에 맞는 레코드만 인덱싱됩니다. 비워 두면 모든 레코드입니다."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "구절",
+        helpText: "각 문서를 구절로 나누는 방식입니다. 그룹 전체를 비워 두면 설정 페이지의 청크 크기(바꾸지 않았다면 800자)로 재귀 분할합니다. 구절 길이를 정하려면 전략도 선택하세요. 전략 없이 길이만 있으면 저장할 때 거부됩니다."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "전략",
+        helpText: "전체: 문서당 구절 하나. 재귀: 빈 줄, 줄바꿈, 문장 끝 순으로 자릅니다. Markdown: 제목마다 구절 하나이며 제목 경로를 함께 담습니다.",
         options: {
           whole: "전체 문서",
           recursive: "재귀",
@@ -4345,20 +5150,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "가장 긴 구절",
+        helpText: "글자 수입니다. 전략이 필요합니다. 설정 페이지의 청크 크기보다 우선하며, 임베딩 모델의 입력 한도 때문에 더 작아질 수 있습니다. 전체 문서 전략에서는 사용하지 않습니다."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "가장 짧은 구절",
+        helpText: "글자 수입니다. 전략이 필요합니다. 이보다 짧은 이웃 조각을 이 길이까지 합칩니다(기본값 200). 재귀와 Markdown에서만 쓰입니다. Markdown에서는 한도에 들어가는 절이 구절 하나가 되므로, 들어가지 않는 절의 조각만 합칩니다."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "새로 고침",
+        helpText: "인덱스를 레코드와 맞춰 유지하는 방식입니다."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "레코드 변경 시 동기화",
+        helpText: "레코드를 만들고 바꾸고 삭제할 때 인덱스를 맞춰 유지합니다(기본값 켜짐). 끄면 외부 인덱서가 인덱스를 관리하고, 플랫폼은 동기화도 생성도 하지 않습니다."
       }
     }
   },

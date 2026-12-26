@@ -15,7 +15,7 @@
  *  | `/studio/<package>` (bare)                | the package's 概览 Overview, its query kept      |
  *  | `/studio/<package>/data[?surface=object:]`| the object list, or that object's designer      |
  *  | `/studio/<package>/automations[?surface=flow:]` | the flow list, or that flow's designer    |
- *  | `/studio/<package>/access[?surface=…]`    | the permission set list, a set's matrix, or the sharing overview (`AccessPillarLanding`) |
+ *  | `/studio/<package>/access[?surface=…]`    | the permission set list, a set's Access page, or the sharing overview (`AccessPillarLanding`) |
  *  | `/studio/<package>/interfaces[?…]`        | the package's object list, saying where interface editing went |
  *  | `/studio/~org[/<anything>]`               | the Loose list of flows on the cross-package leg (the retired package-less scope) |
  *

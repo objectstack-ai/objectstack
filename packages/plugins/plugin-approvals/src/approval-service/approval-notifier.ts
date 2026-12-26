@@ -25,6 +25,7 @@ import type { ApprovalDisplay } from './approval-display.js';
 import { recordedActor } from './actors.js';
 import { approvalNotice, type ApprovalNoticeInput, type ApprovalNotificationPayload } from './notice.js';
 import type { ApprovalEngine, ApprovalMessagingSurface, ApprovalServiceOptions } from './options.js';
+import { parseJson } from './parse-json.js';
 import { addressesOutsideOrganization } from './person-address.js';
 
 /**
@@ -53,6 +54,19 @@ interface ApprovalInboxMarkRead {
 
 function offersMarkRead(messaging: unknown): messaging is ApprovalInboxMarkRead {
   return !!messaging && typeof (messaging as Partial<ApprovalInboxMarkRead>).markRead === 'function';
+}
+
+/**
+ * [#45520] Whether the step's flow tells the submitter this outcome itself
+ * (`ApprovalNodeConfig.outcomeNotice`), off the config snapshot the request
+ * opened with: `flow` for both outcomes, `flow_on_approve` / `flow_on_reject`
+ * for the one they name. Every other reading (no snapshot, no key, a value the
+ * step's contract does not declare) is the platform's to tell, so a snapshot
+ * nobody can read costs the submitter a second notice and never their only one.
+ */
+export function flowTellsOutcome(nodeConfigJson: unknown, decision: 'approve' | 'reject'): boolean {
+  const told = parseJson<{ outcomeNotice?: unknown } | null>(nodeConfigJson, null)?.outcomeNotice;
+  return told === 'flow' || told === `flow_on_${decision}`;
 }
 
 /** What `ApprovalService` hands its one {@link ApprovalNotifier}. */
@@ -313,6 +327,11 @@ export class ApprovalNotifier {
    *    outcome to that step's decision. Measured after the resume, never read off the graph, because a
    *    decision gateway can skip a later step and only the run knows whether it
    *    did. A co-sign vote that leaves the request pending never gets here;
+   *  - anyone, for an outcome the decided step leaves to its flow
+   *    (`outcomeNotice`, #45520; {@link flowTellsOutcome}): the flow's own
+   *    `notify` step tells them, and the platform does not check that it did.
+   *    The DECIDED step's setting counts, because its edge is the one that
+   *    leads there;
    *  - anyone, for the SLA sweep's auto-decision (`ApprovalService.decideAndResume`).
    *
    * Best-effort like every `notify()`: the decision is durable before this runs,
@@ -339,9 +358,11 @@ export class ApprovalNotifier {
         // so it is read off the stored row; a request opened before requests
         // recorded it falls back to its own run, as before.
         const own = await this.engine.find('sys_approval_request', {
-          where: { id: request.id }, fields: ['record_run_id'], limit: 1, context: this.systemContext,
+          where: { id: request.id }, fields: ['record_run_id', 'node_config_json'], limit: 1, context: this.systemContext,
         });
-        const recordRunId = Array.isArray(own) ? own[0]?.record_run_id : undefined;
+        const stored = Array.isArray(own) ? own[0] : undefined;
+        if (flowTellsOutcome(stored?.node_config_json, decision)) return;
+        const recordRunId = stored?.record_run_id;
         const where = recordRunId
           ? { record_run_id: String(recordRunId), status: 'pending' }
           : { flow_run_id: request.flow_run_id, status: 'pending' };

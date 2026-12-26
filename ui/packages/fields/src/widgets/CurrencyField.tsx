@@ -292,7 +292,9 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
  * document date that picked it, both read from the record's own `rateField` /
  * `rateDate` values, never recomputed. An amount already in the home currency
  * was converted at 1 with no rate row, so it says that instead. Nothing is
- * drawn while the record holds no rate (a blank amount stores a blank rate).
+ * drawn while the record holds no rate (a blank amount stores a blank rate),
+ * nor where the rate is another record's (`homeAmount.rateFrom`): the document
+ * date did not pick it, and the rate field shows it.
  * Shared by the form widget above and the record page's cell.
  */
 export function HomeAmountHint({
@@ -314,6 +316,8 @@ export function HomeAmountHint({
   if (typeof code === 'string' && homeCurrency !== undefined && code.trim() === homeCurrency) {
     return <span className={className} data-testid="home-amount-hint">{t('fields.currencyHome.homeCurrency')}</span>;
   }
+  const takenFrom = source.rateFromField ? record?.[source.rateFromField] : undefined;
+  if (takenFrom != null && takenFrom !== '') return null;
   const date = record?.[source.rateDateField];
   if (date == null || date === '') return null;
   return (

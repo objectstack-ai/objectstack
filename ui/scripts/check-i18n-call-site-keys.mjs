@@ -1138,6 +1138,15 @@ export const DYNAMIC_KEY_FAMILIES = [
     vocabulary: { module: 'packages/app-shell/src/context/RecentItemsProvider.tsx', name: 'RecentItemType', kind: 'union' },
   },
   {
+    // objectstack#45521 — the colours of an option, and the types a field is created with on a list.
+    head: 'list.newField.colors.',
+    vocabulary: { module: 'packages/app-shell/src/views/FieldOptionsEditor.tsx', name: 'OPTION_COLORS', kind: 'objectKeys' },
+  },
+  {
+    head: 'list.newField.types.',
+    vocabulary: { module: 'packages/app-shell/src/views/ListNewFieldForm.tsx', name: 'LIST_FIELD_TYPES', kind: 'array' },
+  },
+  {
     head: 'managedByBadge.',
     // The member is `variant.i18nKey`, NOT the `VARIANTS` key — the two agree
     // today and the gate must not assume they will, so the field is read.
@@ -1452,6 +1461,11 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
   // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
   'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
+  // `grid.range.*`, with an English default at each call until the grid has fetched it.
+  'packages/i18n/src/namespaces/grid-range/': Object.freeze(['packages/plugin-grid/src/']),
+  // `list.newField.*`: the entry and form render once this namespace answered ready; the design-mode
+  // save passes an English default at each call.
+  'packages/i18n/src/namespaces/list-fields/': Object.freeze(['packages/app-shell/src/']),
   // objectstack#43743: `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*`, each
   // read by one page, which renders under app-shell's `I18nNamespaceGate`. In
   // `views/setup/` those are `ConnectorConnectionsPage.tsx` and
@@ -1466,6 +1480,14 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
   // all it was given, read under `ChartNote` (`chartNotes.tsx`).
   'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
+  // objectstack#44828: `chatWords.*`, `appPages.*` and `embeddableForm.*`, each
+  // read by one package behind its own frame (`chatWords.tsx`,
+  // `appPageWords.tsx`, `embeddableFormWords.ts`).
+  'packages/i18n/src/namespaces/block-words/': Object.freeze([
+    'packages/plugin-chatbot/src/',
+    'packages/plugin-designer/src/',
+    'packages/plugin-form/src/',
+  ]),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

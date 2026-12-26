@@ -11,8 +11,8 @@ updated: 2026-05-19
 ## 0. TL;DR
 
 Enterprise users routinely build data in Excel/Google Sheets and want to land
-that data into ObjectUI grids without re-typing. Today we have a primitive
-cell-level clipboard hook (`useCellClipboard`) and a heavy file-based
+that data into ObjectUI grids without re-typing. Today we have cell and
+range copy and paste over the records already in a list, and a heavy file-based
 `ImportWizard`, but no smooth path for the most common case: **"select N rows
 in a spreadsheet → Ctrl+V into an ObjectUI grid"**.
 
@@ -35,7 +35,7 @@ integrated into `ObjectGrid` behind a feature flag.
 |---|---|---|---|---|
 | S1 | Sales ops pastes 80 new leads from a partner spreadsheet | `ObjectGrid` (master) | Re-type or use `ImportWizard` (3-step modal, overkill for 80 rows) | Ctrl+V → preview → confirm → staged → Save |
 | S2 | Finance enters an expense report with 20 line items copied from an Excel template | `EditableGridField` (child of `ObjectForm`) | Type each row | Ctrl+V → preview → rows appended to form state |
-| S3 | Project manager fixes 15 misspelt customer names by pasting a corrected column | `ObjectGrid` selection | `useCellClipboard` works only if selection size matches | Ctrl+V across selection auto-extends to clipboard range |
+| S3 | Project manager fixes 15 misspelt customer names by pasting a corrected column | `ObjectGrid` selection | Built: a pasted block goes in by position and the selection becomes the block (objectstack#45404) | As today |
 | S4 | Admin seeds dictionary data (countries, categories) during app setup | `ObjectGrid` (master) | `ImportWizard` (file required) | Paste from Sheets directly |
 
 ### 1.2 Why this is high-leverage
@@ -484,8 +484,9 @@ Per Rule #2 (Documentation Driven Development):
 > is no `clipboard` submodule in `@object-ui/core`, and no `usePasteToGrid`,
 > `PastePreviewDialog` or `features.clipboardPaste` anywhere in the workspace.
 > The user guide named in item 2 below is therefore a **planned page that does
-> not exist**; the only clipboard code shipping today is `useCellClipboard` and
-> the `ImportWizard` parsers in `@object-ui/plugin-grid`. Read the paths in this
+> not exist**; the only clipboard code shipping today is the
+> list's cell and range copy and paste (objectstack#45404), the unused
+> `useCellClipboard` hook and the `ImportWizard` parsers in `@object-ui/plugin-grid`. Read the paths in this
 > section as the plan, not as pages you can open.
 
 1. **This RFC** (`ui/docs/rfcs/0001-clipboard-paste.md`, first published as

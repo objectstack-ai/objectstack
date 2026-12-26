@@ -27,7 +27,10 @@ export interface RelatedReader {
   /**
    * Read again what the part shows, drawing nothing. Answers the objects whose
    * records differ from the ones shown; a read that fails says nothing about
-   * them, so it names none.
+   * them, so it names none. A part that failed to load names its object once a
+   * read succeeds. What no other part shows (a tab's number, a footer's totals,
+   * the attachments) takes its new answer itself and names none
+   * (objectstack#45464).
    */
   readAgain(): Promise<readonly string[]>;
 }
@@ -38,8 +41,11 @@ export interface RelatedReaders {
   add(reader: RelatedReader): () => void;
   /** The most rows a mounted part shows of a list, from its first one; 0 for none. */
   windowOf(object: string, field: string): number;
-  /** Ask every part. Answers the objects to tell the page of, each once. */
-  readAgain(): Promise<string[]>;
+  /**
+   * Ask every part, or those that show a list of `object` from its first row.
+   * Answers the objects to tell the page of, each once.
+   */
+  readAgain(object?: string): Promise<string[]>;
 }
 
 /** A fresh registry: one per record page. */
@@ -61,8 +67,9 @@ export function createRelatedReaders(): RelatedReaders {
       }
       return top;
     },
-    async readAgain() {
-      const answers = await Promise.all(Array.from(readers, (reader) => reader.readAgain().catch(() => [])));
+    async readAgain(object) {
+      const asked = Array.from(readers).filter((reader) => !object || reader.windows().some((shown) => shown.object === object));
+      const answers = await Promise.all(asked.map((reader) => reader.readAgain().catch(() => [])));
       return Array.from(new Set(answers.flat()));
     },
   };

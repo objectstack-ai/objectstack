@@ -158,6 +158,19 @@ const I18N_PKG = '@object-ui/i18n';
  */
 const REPO_ANALYSIS = analyze(repoRoot);
 
+/**
+ * The findings a one-class reader filters: a throwaway root is analysed on the
+ * spot, `main` is answered from the shared run above — never read again inside
+ * a case's clock (objectstack#45896).
+ *
+ * `{ families: [] }` keeps the synthetic roots free of the real registry's
+ * `stale-dynamic-family` findings. It decides the dynamic-family classes only,
+ * so for a reader that filters on any other class the two runs agree.
+ */
+function classFindings(root: string) {
+  return root === repoRoot ? REPO_ANALYSIS.findings : analyze(root, { families: [] }).findings;
+}
+
 /** Dotted leaf paths of a plain object — the shape the gate compares against. */
 function leafPaths(node: unknown, prefix = ''): string[] {
   return node !== null && typeof node === 'object'
@@ -720,8 +733,8 @@ export function describe(t: TranslateFn): string { return t('legacy.helper'); }
 describe('an inline defaultValue on a key that EXISTS must match the en value (objectui#3810)', () => {
   /** Findings of `reason`, rendered as `key: expected -> actual`. */
   function driftOf(root: string): string[] {
-    return analyze(root, { families: [] })
-      .findings.filter((f: { reason: string }) => f.reason === 'default-value-drift')
+    return classFindings(root)
+      .filter((f: { reason: string }) => f.reason === 'default-value-drift')
       .map((f: { detail: string; expected: string; actual: string }) => `${f.detail}: ${f.expected} -> ${f.actual}`)
       .sort();
   }
@@ -853,8 +866,8 @@ export const A = (flag: boolean) => {
 describe('what a call site passes must be what the en value has holes for (objectui#3845)', () => {
   /** Parity findings as `key: inert=[…] unfilled=[…]` — both directions visible. */
   function parityOf(root: string): string[] {
-    return analyze(root, { families: [] })
-      .findings.filter((f: { reason: string }) => f.reason === 'interpolation-parity')
+    return classFindings(root)
+      .filter((f: { reason: string }) => f.reason === 'interpolation-parity')
       .map(
         (f: { detail: string; inert: string[]; unfilled: string[] }) =>
           `${f.detail}: inert=[${f.inert.join(',')}] unfilled=[${f.unfilled.join(',')}]`,
@@ -1113,8 +1126,8 @@ export const A = () => { const { t } = useObjectTranslation(); return t('auth.fo
 describe('a literal fallback beside the call is dead on every path (objectui#4117)', () => {
   /** Sibling findings as `key@line: <op> <dead operand>` — position and text both visible. */
   function siblingsOf(root: string): string[] {
-    return analyze(root, { families: [] })
-      .findings.filter((f: { reason: string }) => f.reason === 'dead-sibling-fallback')
+    return classFindings(root)
+      .filter((f: { reason: string }) => f.reason === 'dead-sibling-fallback')
       .map((f: { detail: string; line: number; operator: string; actual: string }) =>
         `${f.detail}@${f.line}: ${f.operator} ${f.actual}`,
       )
@@ -1322,8 +1335,8 @@ describe('an inline defaultValue spells its holes the one way the fallback resol
    * drift rule pins them), the rest here.
    */
   function spellingOf(root: string): string[] {
-    return analyze(root, { families: [] })
-      .findings.filter((f: { reason: string }) => f.reason === 'unresolvable-default-spelling')
+    return classFindings(root)
+      .filter((f: { reason: string }) => f.reason === 'unresolvable-default-spelling')
       .map((f: { detail: string; actual: string }) => `${f.detail}: ${f.actual}`)
       .sort();
   }
@@ -1484,8 +1497,8 @@ export default en;
 
   /** Factory findings as `key: en -> table @file:line`. */
   function factoryDriftOf(root: string): string[] {
-    return analyze(root, { families: [] })
-      .findings.filter((f: { reason: string }) => f.reason === 'factory-default-drift')
+    return classFindings(root)
+      .filter((f: { reason: string }) => f.reason === 'factory-default-drift')
       .map(
         (f: { detail: string; expected: string; actual: string; file: string; line: number }) =>
           `${f.detail}: ${f.expected} -> ${f.actual} @${f.file}:${f.line}`,

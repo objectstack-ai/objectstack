@@ -230,7 +230,7 @@ describe('every form type Studio renders reads in zh-CN (objectstack#30039)', ()
     expect(en).toBe(getViewForm('en'));
     expect(sections(en).map((s) => s.label)).toContain('Basics');
     expect(fieldByName(en, 'searchableFields')?.label).toBeUndefined();
-    expect(fieldByName(en, 'description')?.helpText).toBeUndefined();
+    expect(fieldByName(en, 'description')?.helpText).toBe('A sentence that tells people what this view shows.');
   });
 
   it('the page and report panels read in Chinese too', () => {
