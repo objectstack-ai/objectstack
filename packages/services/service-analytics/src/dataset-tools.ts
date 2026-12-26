@@ -116,7 +116,7 @@ export const DATASET_TOOL_DEFAULT_MAX_ROWS = 50;
  * `drillRawTotals` (aligned to `totals`), `dimensionFields` and `drillScopes`
  * (keyed by member name), `object`.
  */
-const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
+const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges', 'compareDrillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
 
 /**
  * [ADR-0149 D3, amendment note of 2026-12-01] The rule for a word that names

@@ -748,6 +748,8 @@ const fr = {
     clearCell: "Effacer",
     pasteNotValue: "Le texte copié ne peut pas aller dans cette cellule.",
     pasteUnavailable: "Le navigateur n'a pas autorisé la lecture du presse-papiers. Sélectionnez la cellule et appuyez sur Ctrl+V (⌘V) pour coller.",
+    cellHasNoEmpty: 'Cette cellule est activée ou désactivée, elle ne peut pas être vide.',
+    rangeSelected: '{{rows}} lignes et {{columns}} colonnes sélectionnées',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Enregistrement…",
     cellSaved: "Enregistré",

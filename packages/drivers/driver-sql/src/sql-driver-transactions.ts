@@ -55,6 +55,7 @@ import type { IsolationLevel } from '@objectstack/spec/shared';
 import type { Knex } from 'knex';
 import { TRANSACTION_LOST, lockConflictRefusal, lostTransactionConflict } from './sql-driver-lock-conflict.js';
 import { keepSavepointsApart, lostBesideSavepoint } from './sql-driver-savepoint-turns.js';
+import { statementsGone } from './sqlite-event-loop-turn.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -427,6 +428,7 @@ export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, 
   const watch = watches.get(transaction as object);
   try {
     const trx = transaction as Knex.Transaction;
+    await statementsGone(trx);
     const lost = lostBesideSavepoint(trx);
     if (lost) {
       await trx.rollback();
@@ -451,6 +453,7 @@ export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, 
 /** The body of `SqlDriver#rollback`; the method's docblock there is its contract. */
 export async function rollback(this: Pick<TransactionHost, 'releaseTransaction'>, transaction: unknown): Promise<void> {
   try {
+    await statementsGone(transaction);
     await (transaction as Knex.Transaction).rollback();
   } finally {
     this.releaseTransaction(transaction);

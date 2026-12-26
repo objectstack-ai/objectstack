@@ -172,6 +172,7 @@
     "api/CrossObjectBatchOperation",
     "api/CrossObjectBatchRequest",
     "api/CrossObjectBatchResponse",
+    "api/CrossObjectBatchWarning",
     "api/CrudEndpointsConfig",
     "api/CrudOperation",
     "api/CursorMessage",

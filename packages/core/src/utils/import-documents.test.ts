@@ -128,6 +128,18 @@ describe('which rows are one document', () => {
 });
 
 describe('writing one document', () => {
+  it('[#45679] a stored document is not written its own key, and the dry run judges the same row', async () => {
+    store.orders = [{ id: 'o1', no: 'A', note: 'old' }];
+    const p = store.protocol;
+    p.updateData = vi.fn(p.updateData);
+    p.validateData = vi.fn(async ({ data }: Row) => ({ results: data.map(() => ({ valid: true, errors: [], warnings: [] })) }));
+    for (const dryRun of [true, false]) expect(codes(await load([['A', '', 'new', 'p1', 1]], { p, dryRun }))).toEqual(['updated']);
+    expect(p.validateData.mock.calls[0][0]).toMatchObject({ object: 'order', mode: 'update' });
+    expect(p.validateData.mock.calls[0][0].data).toEqual([{ id: 'o1', note: 'new' }]);
+    expect(p.updateData.mock.calls.map(([args]: [Row]) => args.data)).toEqual([{ note: 'new' }]);
+    expect(store.orders).toEqual([{ id: 'o1', no: 'A', note: 'new' }]);
+  });
+
   it('an insert whose mapping has a key refuses a document that leaves it blank, on a dry run too', async () => {
     for (const dryRun of [true, false]) {
       const done = await load([['', 'Sale', '', 'p1', 1], ['B', 'Sale', '', 'p1', 1]], { writeMode: 'insert', dryRun });

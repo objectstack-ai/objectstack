@@ -354,6 +354,7 @@ const auditBodies: Invoke = (argv) => MigrateAuditMetadataBodies.run(argv, { roo
  * process-global and `emitJson` sets it, so it is saved and restored; the
  * stdout spy is installed before the boot because a `--json` boot reserves
  * stdout and keeps whatever `process.stdout.write` is at that moment.
+ * `audit-metadata-bodies` ends in `process.exit()`, which is trapped too.
  */
 async function runJson(
   command: Invoke,
@@ -369,16 +370,22 @@ async function runJson(
   vi.spyOn(process.stderr, 'write').mockImplementation(swallow);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  const exited = new Error('process.exit');
+  let processExit: number | undefined;
+  vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+    processExit = code ?? 0;
+    throw exited;
+  }) as never);
   let thrownExit: number | undefined;
   try {
     try {
       await command([...argv, '--json']);
     } catch (error) {
-      if (!isExitSignal(error)) throw error;
+      if (error !== exited && !isExitSignal(error)) throw error;
       thrownExit = (error as { oclif?: { exit?: number } }).oclif?.exit;
     }
     const out = stdout.mock.calls.map((c) => String(c[0])).join('').trim();
-    return { payload: JSON.parse(out), exitCode: thrownExit ?? (process.exitCode as number | undefined) ?? 0 };
+    return { payload: JSON.parse(out), exitCode: processExit ?? thrownExit ?? (process.exitCode as number | undefined) ?? 0 };
   } finally {
     process.exitCode = savedExit;
     vi.restoreAllMocks();

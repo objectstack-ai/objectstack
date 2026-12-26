@@ -74,7 +74,9 @@ export interface WriteObservabilityOptions {
    * was "violated" (`ValidationAdvisoryEventSchema`). Advisory rules never
    * block, so the write proceeds; this listener is how a caller that answers a
    * person learns what the rule said. `metadata-protocol`'s `createData`,
-   * `updateData` and `cloneData` pass one and answer the hits as `warnings`.
+   * `updateData` and `cloneData` pass one and answer the hits as `warnings`;
+   * the cross-object `POST {basePath}/batch` answers those of each of its
+   * operations under the same name.
    *
    * The engine calls it for every evaluation of the object's rules on the write
    * the options were passed to: per row on `insert`, and on `update` both by id

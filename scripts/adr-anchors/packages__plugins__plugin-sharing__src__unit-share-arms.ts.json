@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-share-arms.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D3 and D4: a grant row that names a business unit admits a person only when a rule wrote it and its unit is among the units read for that person in the organization the row carries. The read scope, the update scope and the edit check are built from one statement of that match (the UnitSharedRecordIds leaf). A person with no unit has no arm; where the object's storage does not declare the leaf there is no arm either, and never person rows or an error in its place."
+}

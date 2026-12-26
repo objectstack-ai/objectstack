@@ -307,6 +307,27 @@ function detectDestructiveObjectChanges(prev: any, next: any): Array<{
             }
             issues.push({ code: 'currency_field_repointed', field: fname, message });
         }
+        // [ADR-0144 D5] A stored amount whose `homeAmount.rateFrom` is removed
+        // or re-pointed: a row that took over the rate of the record it
+        // reverses keeps that rate for now, and its next conversion takes
+        // another one, so the two stop cancelling with no write that says so.
+        // Raised beside `currency_field_repointed`, lifted by the same `force`,
+        // reading no row. Declaring one where there was none changes no row
+        // whose lookup is empty, and an amount that drops `homeAmount` itself
+        // is converted no more, so neither raises it.
+        const prevRateFrom = homeAmountPointersOf(prevField)?.rateFrom;
+        const nextHome = homeAmountPointersOf(nextField);
+        if (prevRateFrom !== undefined && nextHome !== undefined && nextHome.rateFrom !== prevRateFrom && isStored(prevField)) {
+            issues.push({
+                code: 'home_amount_rate_source_changed',
+                field: fname,
+                message: `Field '${fname}' ${nextHome.rateFrom === undefined ? `no longer takes its exchange rate from '${prevRateFrom}'` : `takes its exchange rate from '${nextHome.rateFrom}' instead of '${prevRateFrom}'`}`
+                    + ' — every row already stored keeps its home amount for now, and the next write or recompute of a row that names another '
+                    + `record converts it at ${nextHome.rateFrom === undefined ? 'the rate of its own document date' : 'the rate of the record the new pointer names'}, `
+                    + 'so a reversal may no longer cancel the record it reverses. Check the stored rows afterwards with '
+                    + `\`os migrate recompute-home-amounts --object ${objectName} --field ${fname}\` (a dry run; a shell command, with no REST door).`,
+            });
+        }
         // [ADR-0158 Open item 9 point 7] A stored quantity switched to
         // `unitMode: 'record'`: every stored row is now read in the unit its
         // `unitField` holds, and a quantity edited beside a blank there is
@@ -510,10 +531,10 @@ function recordCurrencyPathParentOf(pointer: string): string | undefined {
 }
 
 /** The stored `homeAmount` columns a currency field declares (ADR-0144 D5), or undefined. */
-function homeAmountPointersOf(field: any): { field: string; rateField: string } | undefined {
+function homeAmountPointersOf(field: any): { field: string; rateField: string; rateFrom?: string } | undefined {
     const home = field?.currencyConfig?.homeAmount;
     return home && typeof home === 'object' && typeof home.field === 'string' && typeof home.rateField === 'string'
-        ? { field: home.field, rateField: home.rateField }
+        ? { field: home.field, rateField: home.rateField, ...(typeof home.rateFrom === 'string' ? { rateFrom: home.rateFrom } : {}) }
         : undefined;
 }
 

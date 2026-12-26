@@ -537,6 +537,14 @@ through the `@object-ui/i18n/namespaces/grid-import` subpath and shaped like
 `developer`: `useGridImportNamespace()`, with `@object-ui/plugin-grid`'s exported
 `ImportWizard` as the frame. The rest of `grid.*` stays in the packs.
 
+## The `grid-range` namespace — a paste over a list's cells
+
+`grid.range.*`, what a list says of a block pasted into it or a range cleared,
+lives in [`src/namespaces/grid-range/`](./src/namespaces/grid-range/index.ts),
+reached through the `@object-ui/i18n/namespaces/grid-range` subpath. There is no
+frame: `@object-ui/plugin-grid`'s list fetches it once its cells can be selected,
+and says a sentence in English until it has landed.
+
 ## The `settings-pages` namespace — three single pages' strings
 
 `linkedAccounts.*` (the account app's Linked accounts page),

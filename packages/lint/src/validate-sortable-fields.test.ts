@@ -15,6 +15,7 @@ import {
   SORT_FIELD_UNKNOWN,
   SORT_FIELD_UNSORTABLE,
   SORT_FIELD_UNPROVISIONED,
+  SORT_FIELD_BY_RECORD_ID,
   GRID_AGGREGATION_FIELD_TYPE_REFUSED,
   PAGE_BLOCK_SORT_OBJECT_PROP,
   indexObjectSortability,
@@ -38,7 +39,7 @@ import {
 // one line of at most 200 characters — so the pin covers every firing variant
 // this suite exercises, not a chosen few. Run the whole file: those cases read
 // what the cases above fired.
-const SORT_IDS: readonly string[] = [SORT_FIELD_UNKNOWN, SORT_FIELD_UNSORTABLE, SORT_FIELD_UNPROVISIONED];
+const SORT_IDS: readonly string[] = [SORT_FIELD_UNKNOWN, SORT_FIELD_UNSORTABLE, SORT_FIELD_UNPROVISIONED, SORT_FIELD_BY_RECORD_ID];
 const fired: Array<{ rule: string; message: string; hint: string }> = [];
 const validateSortableFields: typeof validateSortableFieldsUnrecorded = (...args) => {
   const findings = validateSortableFieldsUnrecorded(...args);
@@ -644,8 +645,12 @@ describe('validateSortableFields — the provenance verdict (#10474)', () => {
     // visible here rather than only in the spec's own test.
     for (const anchor of ['created_at', 'created_by', 'updated_at', 'owner_id', 'organization_id']) {
       const findings = validateSortableFields(twinStack([{ field: anchor, order: 'asc' }]));
-      expect(findings.map((x) => x.rule), anchor).toEqual([SORT_FIELD_UNPROVISIONED]);
-      expect(findings[0].message, anchor).toContain(anchor);
+      // The local twin stores its anchors; where one holds a record id, its own
+      // warning says so (#44945), and that is all it hears.
+      const external = findings.filter((x) => x.path.startsWith('objects[0]'));
+      expect(external.map((x) => x.rule), anchor).toEqual([SORT_FIELD_UNPROVISIONED]);
+      expect(external[0].message, anchor).toContain(anchor);
+      expect(findings.filter((x) => x.path.startsWith('objects[1]') && x.rule !== SORT_FIELD_BY_RECORD_ID), anchor).toEqual([]);
     }
   });
 
@@ -1095,6 +1100,227 @@ describe('validateSortableFields — an unknown field on a stored PAGE sort (#30
   });
 });
 
+/**
+ * [#44945] A sort by a field that holds a record's id runs, and orders the rows
+ * by that id: to a reader the list looks unsorted, and the Console's sort button
+ * says "(by ID)". No door refuses it, so it is a warning.
+ */
+describe('validateSortableFields — a sort by a field that holds a record id (#44945)', () => {
+  const task = {
+    name: 'pm_task',
+    label: 'Task',
+    fields: {
+      name: { type: 'text' },
+      project: { type: 'lookup', label: 'Project', reference: 'pm_project' },
+      plan: { type: 'master_detail', reference: 'pm_plan' },
+      assignee: { type: 'user' },
+      parent: { type: 'tree', reference: 'pm_task' },
+      watchers: { type: 'lookup', reference: 'sys_user', multiple: true },
+      locked: { type: 'lookup', reference: 'pm_project', sortable: false },
+      stage: { type: 'select', options: [{ label: 'Open', value: 'open' }] },
+    },
+  };
+  const listOf = (sort: unknown, extra: Record<string, unknown> = {}) =>
+    validateSortableFields({ objects: [{ ...task, listViews: { all: { type: 'grid', sort } } }], ...extra });
+
+  it('warns on a list view, names the cause, and says what to do instead', () => {
+    const findings = listOf([{ field: 'project', order: 'asc' }]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'warning',
+      rule: SORT_FIELD_BY_RECORD_ID,
+      where: 'object "pm_task" › listViews.all',
+      path: 'objects[0].listViews.all.sort[0]',
+      message:
+        'list-view sort orders by "project", a `lookup` field of object "pm_task", so the rows follow the ' +
+        'stored record id, not the name shown',
+      hint: 'Sort by a field of "pm_task" that holds the value itself, or group the list by "project"',
+      userTextParams: { object: 'Task', field: 'Project', kind: 'groupable' },
+    });
+  });
+
+  it.each(['plan', 'assignee', 'parent'])('warns on every type that stores a record id: %s', (field) => {
+    expect(listOf([{ field }]).map((f) => f.rule)).toEqual([SORT_FIELD_BY_RECORD_ID]);
+  });
+
+  it('does not offer grouping for a field with several records, which cannot be grouped', () => {
+    const [finding, ...rest] = listOf([{ field: 'watchers' }]);
+    expect(rest).toEqual([]);
+    expect(finding!.rule).toBe(SORT_FIELD_BY_RECORD_ID);
+    expect(finding!.hint).toBe('Sort by a field of "pm_task" that holds the value itself');
+  });
+
+  it('warns on a column the platform adds, such as the owner', () => {
+    expect(listOf([{ field: 'owner_id' }]).map((f) => [f.rule, f.userTextParams])).toEqual([
+      [SORT_FIELD_BY_RECORD_ID, { object: 'Task', field: 'owner_id', kind: 'groupable' }],
+    ]);
+  });
+
+  it('reads every key of the string form, and every standalone view shape', () => {
+    expect(listOf('name asc, project desc').map((f) => f.path)).toEqual(['objects[0].listViews.all.sort[1]']);
+    const sort = [{ field: 'project', order: 'asc' }];
+    const views: Array<[Record<string, unknown>, string]> = [
+      [{ name: 'v', object: 'pm_task', viewKind: 'list', type: 'grid', sort }, 'views[0].sort[0]'],
+      [{ name: 'v', object: 'pm_task', viewKind: 'list', config: { sort } }, 'views[0].config.sort[0]'],
+      [{ name: 'v', objectName: 'pm_task', list: { sort } }, 'views[0].list.sort[0]'],
+      [{ name: 'v', objectName: 'pm_task', listViews: { a: { sort } } }, 'views[0].listViews.a.sort[0]'],
+    ];
+    for (const [view, path] of views) {
+      expect(validateSortableFields({ objects: [task], views: [view] }).map((f) => [f.rule, f.path])).toEqual([
+        [SORT_FIELD_BY_RECORD_ID, path],
+      ]);
+    }
+  });
+
+  it('warns on a page block, a list page and an app page', () => {
+    const sort = [{ field: 'project' }];
+    const findings = validateSortableFields({
+      objects: [task],
+      pages: [{
+        ...region({ type: 'object-grid', properties: { objectName: 'pm_task', sort } }),
+        interfaceConfig: { source: 'pm_task', sort },
+        record: { object: 'pm_task', sort },
+      }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [SORT_FIELD_BY_RECORD_ID, 'warning', 'pages[0].regions[0].components[0].properties.sort[0]'],
+      [SORT_FIELD_BY_RECORD_ID, 'warning', 'pages[0].interfaceConfig.sort[0]'],
+      [SORT_FIELD_BY_RECORD_ID, 'warning', 'pages[0].record.sort[0]'],
+    ]);
+  });
+
+  it('is silent where the list already groups by the field, and offers grouping where it could', () => {
+    const grouping = { fields: [{ field: 'project', order: 'asc' }] };
+    const sort = [{ field: 'project' }, { field: 'assignee' }];
+    const rulesOf = (found: ReturnType<typeof validateSortableFields>) => found.map((f) => [f.rule, f.path.replace(/^.*\.sort/, 'sort')]);
+    expect(rulesOf(validateSortableFields({ objects: [{ ...task, listViews: { all: { type: 'grid', sort, grouping } } }] })))
+      .toEqual([[SORT_FIELD_BY_RECORD_ID, 'sort[1]']]);
+    const grid = (extra: Record<string, unknown>) => validateSortableFields({
+      objects: [task],
+      pages: [region({ type: 'object-grid', properties: { objectName: 'pm_task', sort: [{ field: 'project' }], ...extra } })],
+    });
+    expect(grid({ grouping })).toEqual([]);
+    expect(grid({}).map((f) => f.hint)).toEqual([
+      'Sort by a field of "pm_task" that holds the value itself, or group the list by "project"',
+    ]);
+  });
+
+  it('offers grouping, and is silent for it, only on a view that can group', () => {
+    const viewOf = (type: string | undefined, grouping?: string[]) => validateSortableFields({
+      objects: [{
+        ...task,
+        listViews: { all: { type, sort: [{ field: 'project' }], ...(grouping && { grouping: { fields: grouping.map((field) => ({ field })) } }) } },
+      }],
+    }).map((f) => f.userTextParams?.kind);
+    for (const type of [undefined, 'grid', 'gallery', 'kanban']) {
+      expect(viewOf(type), String(type)).toEqual(['groupable']);
+      expect(viewOf(type, ['project']), String(type)).toEqual([]);
+    }
+    // These read no `grouping`, so one left there groups nothing.
+    for (const type of ['calendar', 'timeline', 'gantt', 'map', 'tree', 'timesheet', 'chart']) {
+      expect(viewOf(type), type).toEqual(['plain']);
+      expect(viewOf(type, ['project']), type).toEqual(['plain']);
+    }
+    // A grid groups by every level, a board by the first alone.
+    expect(viewOf('grid', ['stage', 'project'])).toEqual([]);
+    expect(viewOf('kanban', ['stage', 'project'])).toEqual(['groupable']);
+  });
+
+  it('reads the grouping of a page block for its `dataSource.sort` too', () => {
+    const gridOf = (type: string, properties: Record<string, unknown>) => validateSortableFields({
+      objects: [task],
+      pages: [region({ type, dataSource: { object: 'pm_task', sort: [{ field: 'project' }] }, properties })],
+    }).map((f) => [f.path.replace(/^.*components\[0\]\./, ''), f.userTextParams?.kind]);
+    const grouping = { fields: [{ field: 'project' }] };
+    for (const type of ['object-grid', 'list-view']) {
+      expect(gridOf(type, { grouping }), type).toEqual([]);
+      expect(gridOf(type, {}), type).toEqual([['dataSource.sort[0]', 'groupable']]);
+    }
+    // A board groups by its swimlane: `swimlaneField`, else the first level.
+    expect(gridOf('object-kanban', {})).toEqual([['dataSource.sort[0]', 'groupable']]);
+    expect(gridOf('object-kanban', { grouping })).toEqual([]);
+    expect(gridOf('object-kanban', { swimlaneField: 'project' })).toEqual([]);
+    expect(gridOf('object-kanban', { swimlaneField: 'stage', grouping })).toEqual([['dataSource.sort[0]', 'groupable']]);
+    expect(gridOf('list-view', { type: 'gantt', grouping })).toEqual([['dataSource.sort[0]', 'plain']]);
+    expect(gridOf('object-gantt', { grouping })).toEqual([['dataSource.sort[0]', 'plain']]);
+  });
+
+  it('is silent on an object with no authored field map, for a column the platform adds too', () => {
+    const { fields: _fields, ...bare } = task;
+    expect(validateSortableFields({ objects: [{ ...bare, listViews: { all: { type: 'grid', sort: [{ field: 'owner_id' }] } } }] })).toEqual([]);
+  });
+
+  it('controls: other types and another package\'s object are silent, and a refused sort is reported once', () => {
+    expect(listOf([{ field: 'name' }, { field: 'stage' }, { field: 'created_at' }])).toEqual([]);
+    expect(validateSortableFields({
+      objects: [task],
+      views: [{ name: 'v', object: 'not_in_this_stack', viewKind: 'list', type: 'grid', sort: [{ field: 'project' }] }],
+    })).toEqual([]);
+    expect(listOf([{ field: 'locked' }]).map((f) => f.rule)).toEqual([SORT_FIELD_UNSORTABLE]);
+    expect(listOf([{ field: 'project.name' }])).toEqual([]);
+    // An external object's injected owner has no storage: its own warning says so.
+    expect(validateSortableFields(twinStack([{ field: 'owner_id' }])).map((f) => [f.rule, f.path])).toEqual([
+      [SORT_FIELD_UNPROVISIONED, 'objects[0].listViews.recent.sort[0]'],
+      [SORT_FIELD_BY_RECORD_ID, 'objects[1].listViews.recent.sort[0]'],
+    ]);
+  });
+});
+
+/**
+ * [#45391] A block that shows rows written into the page, or reads another
+ * object through `data`, is not judged against the `objectName` beside them.
+ */
+describe('validateSortableFields — a page block sort beside inline rows or another object (#45391)', () => {
+  const rows = [{ id: '1', row_rank: 2 }, { id: '2', row_rank: 1 }];
+  const sortOf = (type: string, field: string, properties: Record<string, unknown>) =>
+    validateSortableFields(pageStack(region({
+      type,
+      properties: { objectName: 'help_ticket', ...properties, sort: [{ field }] },
+    }))).map((f) => f.rule);
+  const BLOCKS = ['object-grid', 'object-gantt', 'object-map', 'object-calendar', 'object-timeline'];
+
+  it.each([
+    ...BLOCKS.filter((type) => type !== 'object-timeline').map((type) => [type, 'staticData', { staticData: rows }] as const),
+    ...['object-grid', 'object-gantt', 'object-map'].map(
+      (type) => [type, 'a `value` provider', { data: { provider: 'value', items: rows } }] as const),
+    ['object-calendar', 'a `data` array', { data: rows }],
+    ['object-timeline', '`items`', { items: rows }],
+  ] as const)('%s accepts a key only its inline rows have: %s', (type, _form, inline) => {
+    expect(sortOf(type, 'row_rank', inline)).toEqual([]);
+    // Control: with no inline rows the block reads the object, which lacks the key.
+    expect(sortOf(type, 'row_rank', {})).toEqual([PAGE_FIELD_UNKNOWN]);
+  });
+
+  it.each(['object-grid', 'object-gantt', 'object-map'])(
+    '%s that reads another object through `data.object` is not judged against its `objectName`', (type) => {
+      // `amount` is a crm_opportunity field and not a help_ticket one.
+      const data = { provider: 'object', object: 'crm_opportunity' };
+      expect(sortOf(type, 'amount', { data })).toEqual([]);
+      expect(sortOf(type, 'amount', {})).toEqual([PAGE_FIELD_UNKNOWN]);
+    });
+
+  it.each(['object-grid', 'object-gantt', 'object-map'])(
+    '%s that carries both `data.object` and `staticData` reads the object, so its sort is judged', (type) => {
+      const both = (object: string) => ({ data: { provider: 'object', object }, staticData: rows });
+      expect(sortOf(type, 'row_rank', both('help_ticket'))).toEqual([PAGE_FIELD_UNKNOWN]);
+      expect(validateSortableFields(pageStack(region({
+        type,
+        dataSource: { object: 'help_ticket' },
+        properties: { ...both('help_ticket'), sort: [{ field: 'row_rank' }] },
+      }))).map((f) => f.rule)).toEqual([PAGE_FIELD_UNKNOWN]);
+      // Control: another object under `data` is still not the one judged here.
+      expect(sortOf(type, 'amount', both('crm_opportunity'))).toEqual([]);
+    });
+
+  it('an object-timeline with `staticData`, which it does not read, is still judged against its object', () => {
+    expect(sortOf('object-timeline', 'row_rank', { staticData: rows })).toEqual([PAGE_FIELD_UNKNOWN]);
+  });
+
+  it('a `data.object` that names the same object changes nothing', () => {
+    expect(sortOf('object-grid', 'row_rank', { data: { provider: 'object', object: 'help_ticket' } })).toEqual([PAGE_FIELD_UNKNOWN]);
+  });
+});
+
 /** As much of a zod (v4) node as the drift pin below reads. */
 interface ZodDefLite { type?: string; shape?: Record<string, unknown>; in?: unknown; getter?: () => unknown; innerType?: unknown }
 const defOf = (node: unknown): ZodDefLite | undefined => (node as { _zod?: { def?: ZodDefLite } } | undefined)?._zod?.def;
@@ -1496,9 +1722,10 @@ describe('[#22161] one-line verdicts — the three sort ids', () => {
     [SORT_FIELD_UNKNOWN]: ['FIRST fetch', '`assertSortFieldsExist`', 'HEAD segment', 'flattened list overlay', 'introspected datasource'],
     [SORT_FIELD_UNSORTABLE]: ['byte-identical', '`assertOrderByIsMaterializable`', '`SEARCH_VIRTUAL_TYPES`', '`COMPUTED_VALUE_TYPES`'],
     [SORT_FIELD_UNPROVISIONED]: ['ADR-0015', 'byte-identical', 'judge only `formula`', '`limit` / `offset`', 'warning'],
+    [SORT_FIELD_BY_RECORD_ID]: ['orders by the stored value', '"(by ID)"', '`multiple: true`', 'warning'],
   };
 
-  it('covers exactly the three ids', () => {
+  it('covers exactly the four ids', () => {
     expect(Object.keys(MOVED).sort()).toEqual([...SORT_IDS].sort());
   });
 
@@ -1520,7 +1747,7 @@ describe('[#22161] one-line verdicts — the three sort ids', () => {
 // one line; that both runtime doors refuse a formula sort, and how to vouch for
 // or opt out of an unprovisioned anchor, are the explanations'. The field roster
 // is not echoed: the verdict's "Did you mean" names the near miss.
-describe('[#22161] one-line fixes — the three sort ids', () => {
+describe('[#22161] one-line fixes — the sort ids', () => {
   it('every `fix:` line the cases above fired is one line of at most 200 characters', () => {
     // Coverage control: every arm fired — both unknown arms, the formula field
     // and the anchor.
@@ -1539,6 +1766,7 @@ describe('[#22161] one-line fixes — the three sort ids', () => {
     [SORT_FIELD_UNKNOWN]: ["`sort` reaches only the object's own columns"],
     [SORT_FIELD_UNSORTABLE]: ['`400 INVALID_SORT`', '`assertSortFieldsExist`', '`assertOrderByIsMaterializable`'],
     [SORT_FIELD_UNPROVISIONED]: ['`columnMap`', "`ownership: 'none'`", '`systemFields: { audit: false }`'],
+    [SORT_FIELD_BY_RECORD_ID]: ['store that value on the object', 'cannot be grouped by'],
   };
 
   it.each([...SORT_IDS])('`os explain %s` carries what its `fix:` line no longer says', (rule) => {
