@@ -52,6 +52,15 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
       for (const { recipient_type } of await t.rowsOf(rule)) count[recipient_type] = (count[recipient_type] ?? 0) + 1;
       return count;
     };
+    /** What `user` reads of the shared object through a server of this release: how many records. */
+    const reader = async () => {
+      const server = await boot({ unitRows: true });
+      const sharing = new server.modules.SharingService({ engine: server.ql as never });
+      server.ql.registerMiddleware(server.modules.buildSharingMiddleware(sharing) as never, { object: '*' });
+      return async (userId: string): Promise<number> => (await server.ql.find(DEAL, { fields: ['id'] }, {
+        context: { userId, tenantId: ORG, organizationId: ORG, positions: [], permissions: [] },
+      } as never) as unknown[]).length;
+    };
     /** What a start does with the declared rules. */
     const startDeclared = async (server: UnitServer) => {
       const deps = { engine: server.ql as never, rules: server.rules, passes: new RulePassProgress(server.ql as never) };
@@ -79,16 +88,14 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(later.reads.filter((read) => read.endsWith(DEAL))).toEqual([]);
       });
 
-      it('leaves no record without a row for the member at any moment of a pass of several pages', async () => {
+      it('a member reads every shared record at each step of a pass of several pages', async () => {
         await before();
         const ids = await t.deals(2_200);
         await t.rule();
         await t.evaluate();
         const later = await boot({ unitRows: true });
-        const reached = async () => {
-          const rows = await t.rowsOf();
-          return new Set(rows.filter((row) => row.recipient_id === UNIT || row.recipient_id === `${UNIT}_u0`).map((row) => row.record_id)).size;
-        };
+        const seenBy = await reader();
+        const reached = () => seenBy(`${UNIT}_u0`);
         const least: number[] = [];
         const look = async (): Promise<void> => {
           least.push(await reached());
@@ -105,13 +112,35 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(await kinds()).toEqual({ business_unit: ids.length });
       }, 120_000);
 
-      it('and a return to rows of people gives them to the members and leaves no row for the unit', async () => {
+      it('a rule for the top unit and all below it, which every record meets, has one row a record and reaches the lowest', async () => {
+        await before();
+        await t.deals(3);
+        await t.deals(2, 'won', { prefix: 'w' });
+        for (const [id, parent] of [['bu_top', null], ['bu_mid', 'bu_top'], ['bu_low', 'bu_mid']] as const) {
+          await t.unit(1, id);
+          if (parent) await t.one.driver.update('sys_business_unit', id, { parent_business_unit_id: parent });
+        }
+        await t.rule({ recipient_type: 'unit_and_subordinates', recipient_id: 'bu_top', criteria_json: '{"stage":{"$ne":"none"}}' });
+        await t.evaluate();
+        expect(await kinds()).toEqual({ user: 5 * 3 });
+        await upkeepOn(await boot({ unitRows: true })).run();
+        expect(await kinds()).toEqual({ unit_and_subordinates: 5 });
+        const seenBy = await reader();
+        for (const id of ['bu_top', 'bu_mid', 'bu_low']) expect(await seenBy(`${id}_u0`), id).toBe(5);
+        expect(await seenBy(`${UNIT}_u0`)).toBe(0);
+      });
+
+      it('and a return to rows of people gives them to the members, to nobody else, and leaves no row for the unit', async () => {
         await before();
         await t.deals(4);
         await t.rule();
         await t.evaluate(await boot({ unitRows: true }));
         expect(await kinds()).toEqual({ business_unit: 4 });
+        await t.unit(1, 'bu_other');
+        const seenBy = await reader();
+        expect([await seenBy(`${UNIT}_u0`), await seenBy('bu_other_u0')]).toEqual([4, 0]);
         await t.evaluate();
+        expect([await seenBy(`${UNIT}_u0`), await seenBy('bu_other_u0')]).toEqual([4, 0]);
         expect(await kinds()).toEqual({ user: 4 * PEOPLE });
         expect(new Set((await t.rowsOf()).map((row) => row.recipient_id))).toEqual(new Set([0, 1, 2].map((i) => `${UNIT}_u${i}`)));
       });
