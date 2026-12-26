@@ -33,17 +33,17 @@ export interface EditedOption {
 }
 
 /** The colours an option may take, each stored as a hex, the way the platform stores option colours. */
-export const OPTION_COLORS = [
-    ['red', '#EF4444'],
-    ['orange', '#F97316'],
-    ['yellow', '#F59E0B'],
-    ['green', '#10B981'],
-    ['blue', '#3B82F6'],
-    ['indigo', '#6366F1'],
-    ['purple', '#8B5CF6'],
-    ['pink', '#EC4899'],
-    ['gray', '#94A3B8'],
-] as const;
+export const OPTION_COLORS = {
+    red: '#EF4444',
+    orange: '#F97316',
+    yellow: '#F59E0B',
+    green: '#10B981',
+    blue: '#3B82F6',
+    indigo: '#6366F1',
+    purple: '#8B5CF6',
+    pink: '#EC4899',
+    gray: '#94A3B8',
+} as const;
 
 /** The order new options take them in: neighbours are told apart at a glance. */
 const NEW_OPTION_ORDER = [0, 2, 3, 4, 6, 1, 7, 5, 8];
@@ -53,7 +53,7 @@ let rowCount = 0;
 /** A new option after `options`, in the next colour. */
 export function nextOption(options: readonly EditedOption[]): EditedOption {
     rowCount += 1;
-    return { id: `option-${rowCount}`, label: '', color: OPTION_COLORS[NEW_OPTION_ORDER[options.length % NEW_OPTION_ORDER.length]][1] };
+    return { id: `option-${rowCount}`, label: '', color: Object.values(OPTION_COLORS)[NEW_OPTION_ORDER[options.length % NEW_OPTION_ORDER.length]] };
 }
 
 function Swatch({ color, className }: { color: string; className?: string }) {
@@ -79,7 +79,7 @@ function OptionColor({ option, onPick }: { option: EditedOption; onPick: (color:
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="grid w-auto grid-cols-3 gap-1 p-1.5">
-                {OPTION_COLORS.map(([name, hex]) => (
+                {Object.entries(OPTION_COLORS).map(([name, hex]) => (
                     <Button
                         key={name}
                         type="button"
