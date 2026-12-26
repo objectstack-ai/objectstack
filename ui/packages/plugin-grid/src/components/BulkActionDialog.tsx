@@ -22,6 +22,7 @@ import {
 import { AlertTriangle, Ban, CheckCircle2, Hourglass, Loader2, XCircle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/react';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
+import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
 import { getLazyFieldWidget } from '@object-ui/fields';
 // The two shared allow-tables of widgets that are fed the dialog's own
 // in-progress values as their record — one definition each for this dialog, the
@@ -148,6 +149,17 @@ interface LookupOption {
 }
 
 /**
+ * How many of the selected records are gone (objectstack#45728). It reads the
+ * namespace itself, so a sentence said before the words have landed is drawn
+ * again in the language of the page once they have.
+ */
+function SelectedMissing({ count, total }: { count: number; total: number }) {
+  useGridRangeNamespace();
+  const { t } = useGridRangeTranslation();
+  return <>{t('grid.range.selectedMissing', { count, total })}</>;
+}
+
+/**
  * 4-step bulk action dialog. Resolves param values, lets the user confirm the
  * impact, executes via useBulkExecutor, then displays a success/failure
  * summary with a downloadable error list when applicable.
@@ -167,7 +179,6 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   notOwnedCount = 0,
 }) => {
   const { t } = useObjectTranslation();
-  const { t: tRange } = useGridRangeTranslation();
   // The viewer's display locale, the one every date, number and currency
   // renderer and the console's action runners read: the confirm sentence's
   // formatters render in it (objectstack#26307). ⛔ No second resolution.
@@ -635,10 +646,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
               data-testid="bulk-aggregate-rejection-message"
             >
               {result.aggregateRejection.missing && result.total > 1
-                ? tRange('grid.range.selectedMissing', {
-                  count: result.aggregateRejection.missing,
-                  total: result.total,
-                })
+                ? <SelectedMissing count={result.aggregateRejection.missing} total={result.total} />
                 : result.aggregateRejection.message}
             </p>
           </div>
