@@ -501,6 +501,8 @@ export interface ScriptContext {
    * of the record they are about (`batch-records.ts`).
    */
   records?: readonly ScriptBatchRecord[];
+  /** [#46004] The members `ctx` does not have beside {@link records}, each with what reading it throws. */
+  recordRefusals?: Readonly<Record<string, string>>;
   /**
    * Host-provided log seam for the `['log']` capability — four levels, matching
    * the four `installCtx` (quickjs-runner.ts) wires onto the VM's `ctx.log` and

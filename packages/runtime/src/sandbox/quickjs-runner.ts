@@ -1525,7 +1525,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     if (ctx.records) {
       vm.setProp(vm.global, '__batchCalls', perRecord);
       perRecord.dispose();
-      for (const [name, value] of Object.entries(batchGlobals(ctx.records))) setGlobalJson(vm, name, value);
+      for (const [name, value] of Object.entries(batchGlobals(ctx.records, ctx.recordRefusals))) setGlobalJson(vm, name, value);
       const installed = vm.evalCode(INSTALL_BATCH_RECORDS);
       if (installed.error) {
         const msg = vm.dump(installed.error);

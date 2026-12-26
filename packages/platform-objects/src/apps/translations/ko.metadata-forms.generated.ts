@@ -1319,6 +1319,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "핸들러",
         helpText: "핸들러 함수 이름(사용 중단, `body` 권장)"
       },
+      batch: {
+        label: "일괄",
+        helpText: "한 번의 삽입에 포함된 모든 레코드에 대해 한 번만 실행하며, 코드는 ctx.records에서 읽습니다. 레코드마다 실행하지 않습니다. 삽입 이벤트 전용"
+      },
       async: {
         label: "비동기",
         helpText: "백그라운드에서 실행하며 트랜잭션을 차단하지 않음"

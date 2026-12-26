@@ -1319,6 +1319,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Gestionnaire",
         helpText: "Nom de la fonction de gestion (obsolète — préférez `body`)"
       },
+      batch: {
+        label: "Par lot",
+        helpText: "S’exécute une seule fois pour tous les enregistrements d’une insertion, que le code lit dans ctx.records, au lieu d’une fois par enregistrement. Événements d’insertion uniquement"
+      },
       async: {
         label: "Asynchrone",
         helpText: "Exécuter en arrière-plan, sans bloquer la transaction"

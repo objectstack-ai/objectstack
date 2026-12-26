@@ -50,7 +50,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Hook, ScriptBodyParsed } from '@objectstack/spec/data';
-import { HookBodySchema } from '@objectstack/spec/data';
+import { BATCH_HOOK_ABSENT_MEMBERS, HookBodySchema, batchHookMemberRefused } from '@objectstack/spec/data';
 import { JobSchema } from '@objectstack/spec/system';
 import type { JobHandler, JobRunOutcome } from '@objectstack/spec/contracts';
 import type { ScriptRunner, ScriptContext, ScriptResult, ScriptOrigin } from './script-runner.js';
@@ -834,6 +834,7 @@ function buildBatchSandboxContext(
       input: unwrapProxyToPlain(row.input) ?? {},
       ...(event === 'afterInsert' ? { result: row.result } : {}),
     })),
+    recordRefusals: Object.fromEntries(BATCH_HOOK_ABSENT_MEMBERS.map((member) => [member, batchHookMemberRefused(member)])),
     title: (field, source, at) => buildTitleSurface(rows[at!], opts.ql, origin)(field, source),
     notice: (message, at) => { rows[at!].notice?.(message); },
   };

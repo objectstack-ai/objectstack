@@ -1319,6 +1319,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Handler",
         helpText: "Name der Handler-Funktion (veraltet – besser `body`)"
       },
+      batch: {
+        label: "Gebündelt",
+        helpText: "Einmal für alle Datensätze einer Einfügung ausführen, die der Code aus ctx.records liest, statt einmal je Datensatz. Nur für Einfügeereignisse"
+      },
       async: {
         label: "Asynchron",
         helpText: "Im Hintergrund ausführen, die Transaktion nicht blockieren"

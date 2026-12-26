@@ -9,10 +9,12 @@
  * same on both. The write recorder is per record, for the reason the one of
  * `ctx.input` exists (`quickjs-runner.ts`): only the keys the body wrote go
  * back, so a hook that sets one field of one record has written nothing else.
+ *
+ * ⛔ Nothing of another package is imported here but types: a job body's worker
+ * thread loads this file with the runner, at the start of every run.
  */
 
 import type { QuickJSContext } from 'quickjs-emscripten';
-import { BATCH_HOOK_ABSENT_MEMBERS, batchHookMemberRefused } from '@objectstack/spec/data';
 
 /** One record as it crosses into the sandbox. */
 export interface ScriptBatchRecord {
@@ -30,9 +32,9 @@ export interface ScriptBatchRecordWrite {
 }
 
 /** The two globals the install reads and removes: the records, and the refusals of the members `ctx` does not have. */
-export const batchGlobals = (records: readonly ScriptBatchRecord[]): Record<string, unknown> => ({
+export const batchGlobals = (records: readonly ScriptBatchRecord[], refusals: Readonly<Record<string, string>> = {}): Record<string, unknown> => ({
   __batchRecords: records,
-  __batchRefusals: Object.fromEntries(BATCH_HOOK_ABSENT_MEMBERS.map((member) => [member, batchHookMemberRefused(member)])),
+  __batchRefusals: refusals,
 });
 
 /**
