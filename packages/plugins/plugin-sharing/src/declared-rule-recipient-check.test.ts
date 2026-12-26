@@ -277,11 +277,11 @@ describe('the recipient checks of one boot', () => {
   }, 30_000);
 
   it('withdraw for each rule what its own check withdraws', async () => {
-    const rules = KINDS.map(([recipientType, recipientId], i) => ({ name: `qa_many_${i}`, recipientType, recipientId }))
-      .concat([
-        { name: 'qa_many_user', recipientType: 'user' as never, recipientId: user(0, 'assigned') },
-        { name: 'qa_many_field', recipientType: 'field' as never, recipientId: 'assignee_id' },
-      ]);
+    const rules: Parameters<typeof serving>[1] = [
+      ...KINDS.map(([recipientType, recipientId], i) => ({ name: `qa_many_${i}`, recipientType, recipientId })),
+      { name: 'qa_many_user', recipientType: 'user', recipientId: user(0, 'assigned') },
+      { name: 'qa_many_field', recipientType: 'field', recipientId: 'assignee_id' },
+    ];
     const outcome = async (together: boolean) => {
       const t = await rig(2, 'position', POSITION);
       // Every rule holds what the rig's own rule holds, and one row that names a unit.
