@@ -37,9 +37,9 @@ export const salesUser = definePermissionSet({
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
   A `cascade` child needs its own `allowDelete` and row rule; a `controlled_by_parent`
   detail, however deleted, by default edit on its master row.
-- **Every member deletes their own rows:** `allowDeleteOwn` + `allowRestoreOwnDeleted` in
-  the `isDefault` set, ⛔ not `allowDelete` (refused there). By id, with the row's
-  `controlled_by_parent` details; never on `'*'`.
+- **Members delete their own rows:** `allowDeleteOwn` + `allowRestoreOwnDeleted` in the
+  `isDefault` set, ⛔ not `allowDelete` (refused there). By id, with its
+  `controlled_by_parent` details; never on `'*'`. Explain it with a `&recordId=` they own.
 - **`isDefault: true` = the `everyone` baseline (ADR-0090 D5).** A published package
   declares **exactly one**, anchor-safe: `describeAnchorForbiddenBits(set, 'everyone')`
   (`@objectstack/spec/security`) returns `null`, else lint
@@ -313,7 +313,7 @@ https://objectstack.ai/docs/deployment/tenancy-modes.
 
 Within a posture, `tenancy` on the object is the row-level knob (stamped on
 write, enforced on read); strict, two keys: `tenancy: { enabled: true }`,
-and `tenantField`, which has no default: omit it ⇒ `organization_id`.
+and `tenantField`, omitted ⇒ `organization_id`.
 
 ## Platform-global / admin-only objects (visibility posture)
 
@@ -344,7 +344,7 @@ none:
 
 ## An installed app's access is adjusted in Setup, in place
 
-An administrator changes three things an installed app ships, below.
+An administrator changes three things an installed app ships.
 Each is stored as a difference in the app's `.custom` pair;
 upgrades keep reaching the rest. Explain a stored one when asked; ⛔ never
 save, draft, delete or package one (the metadata requests and the pair's

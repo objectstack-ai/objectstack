@@ -409,19 +409,22 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 >   D6). One refused, a line or any other, refuses the delete with nothing removed, on a store that cannot
 >   roll back too. The refusal is the one that row's own leg answers today and names nothing more, and each
 >   leg is still judged as it goes (reworded 2026-12-26).
-> - **A failure after that point ends as in every cascade today.** A hook may refuse, or the clear of a
->   reference may. When only the key admits the delete, there is a third failure: the record is given to
->   somebody else while the delete runs. That can happen only where the store does not hold the record for
->   the delete, and the record then stays. In all three, where the delete and its cascade are one unit of
->   work, nothing is removed. Elsewhere, on a store that cannot roll back or in a cascade that crosses two
->   datasources, the rows already removed stay removed and a reference already cleared stays cleared, with
->   no entry (reworded 2026-12-26).
+> - **A failure after that point ends as in every cascade today.** A hook may refuse, the clear of a reference
+>   may, and so may a check on a row's delete that is neither of the two above, such as the run limit of a
+>   flow that a roll-up starts. When only the key admits the delete, one more is possible: the record is
+>   given to somebody else while the delete runs. That can happen only where the store does not hold the
+>   record for the delete, and the record then stays. In each case, where the delete and its cascade are one
+>   unit of work, nothing is removed. Elsewhere, on a store that cannot roll back or in a cascade that
+>   crosses two datasources, the rows already removed stay removed and a reference already cleared stays
+>   cleared, with no entry (reworded 2026-12-26).
 > - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
 >   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
 >   it admits nothing.
-> - **Only where the store deletes by a condition.** Where the store's driver offers the engine no delete
->   by a condition (`deleteMany`), the bit has no say, and a delete there needs `allowDelete`. That
->   includes every driver plugin on an external datasource, OData for example (added 2026-12-26).
+> - **Only where the store deletes by a condition.** Where the driver of the store that keeps the record
+>   offers the engine no delete by a condition (`deleteMany`), the bit has no say in that record's delete,
+>   which then needs `allowDelete`. That includes a record on any external datasource that a driver plugin
+>   serves, OData for example. Only the record's own store is asked: a line kept on such a store still goes
+>   with a record the bit admits (added 2026-12-26).
 > - **No answer without the row.** The bit never makes a person's `allowDelete` true. A reader that holds
 >   no row answers from `allowDelete` alone and may name the own bit beside it. A reader that holds a row
 >   answers "may delete" for this bit only when that row's owner is the caller. A reader that would answer
