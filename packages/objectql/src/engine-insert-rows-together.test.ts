@@ -52,8 +52,8 @@ const refusedAbove = (field: string) => ({
 });
 
 /** The answer for `line` with one app hook on it. */
-function withHook(engine: ObjectQL, hook: Record<string, unknown>, event = 'beforeInsert') {
-  engine.registerHook(event, async () => {}, { object: 'line', meta: { name: 'h', object: 'line', events: [event], ...hook } } as any);
+function withHook(engine: ObjectQL, hook: Record<string, unknown>, event = 'beforeInsert', object = 'line') {
+  engine.registerHook(event, async () => {}, { object, meta: { name: 'h', object, events: [event], ...hook } } as any);
   return engine.rowsSavedTogether('line');
 }
 
@@ -88,12 +88,31 @@ describe('rowsSavedTogether', () => {
     expect(beside({ handler: 'inProcess' })).toBeUndefined();
     expect(beside({ body: body('log', 'email.send') }, 'afterInsert')).toBeUndefined();
     expect(beside(undefined)).toBeUndefined();
+    expect(beside(undefined, 'afterInsert')).toBeUndefined();
+    // The roll-up of the lines updates the document.
+    expect(withHook(engineOf(), { handler: 'inProcess' }, 'beforeUpdate', 'doc')).toBeUndefined();
     expect(withHook(engineOf(), { body: body('email.send') })).toBeUndefined();
     // What it did is rolled back, or it runs once: after the commit, or not in this save.
     expect(beside({ body: body('log', 'api.write', 'crypto.uuid') })).toEqual(['doc']);
     expect(beside({ body: body('email.send'), async: true }, 'afterInsert')).toEqual(['doc']);
     expect(beside({ body: body('email.send') }, 'beforeInsert', 'update')).toEqual(['doc']);
-    expect(beside(undefined, 'afterInsert')).toEqual(['doc']);
+  });
+
+  it('so does one it reaches: a hook that writes other records runs theirs', () => {
+    const reaches = (own: string, there: Record<string, unknown> | undefined, elsewhere = 'log_entry') => {
+      const engine = engineOf();
+      const on = (object: string, hook: Record<string, unknown> | undefined) => engine.registerHook('beforeInsert', async () => {}, { object, ...(hook ? { meta: { name: object, object, events: ['beforeInsert'], ...hook } } : {}) } as any);
+      on('doc', { body: body(own) });
+      on(elsewhere, there);
+      return engine.rowsSavedTogether('line', [{ object: 'doc', action: 'create' }]);
+    };
+    expect(reaches('api.write', { handler: 'inProcess' })).toBeUndefined();
+    expect(reaches('api.write', { body: body('email.send') })).toBeUndefined();
+    expect(reaches('api.write', { body: body('api.write') })).toEqual(['doc']);
+    // One in code, registered by name: a flow that runs before the save. The platform's, on its own objects, is not asked.
+    expect(reaches('api.write', undefined)).toBeUndefined();
+    expect(reaches('api.write', undefined, 'sys_log')).toEqual(['doc']);
+    expect(reaches('api.read', { handler: 'inProcess' })).toEqual(['doc']);
   });
 
   it('inside an open transaction the caller could not take a refused save back', async () => {
@@ -131,6 +150,11 @@ describe('rowsSavedTogether: a hook with `batch: true`', () => {
     expect(withHook(engineOf(), batch)).toEqual(['doc']);
     expect(withHook(engineOf(), batch, 'afterInsert')).toEqual(['doc']);
     expect(withHook(engineOf(), { batch: true })).toEqual(['doc']); // in process
+    // One that may write other records reaches the hooks of those.
+    const reaching = engineOf();
+    withHook(reaching, { handler: 'inProcess' }, 'beforeInsert', 'log_entry');
+    expect(withHook(reaching, batch)).toBeUndefined();
+    expect(withHook(reaching, { batch: true })).toBeUndefined();
     const engine = engineOf();
     withHook(engine, batch);
     expect(withHook(engine, { body: body('api.read') })).toBeUndefined();

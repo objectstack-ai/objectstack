@@ -50,7 +50,8 @@
  * save again one by one, and answers what that says. So the hooks of all the
  * save writes run a second time, with their first effects rolled back; one
  * that reaches what no rollback takes back keeps the rows one by one
- * ({@link WriteBeside}).
+ * ({@link WriteBeside}). Not asked: a hook in code on every object, and what
+ * the platform's own hooks do on its own objects.
  */
 
 import type { InsertRowListenersOptions } from '@objectstack/spec/contracts';
@@ -90,32 +91,55 @@ export interface WriteBeside {
 
 const VERB = { create: 'Insert', update: 'Update', delete: 'Delete' } as const;
 
-/** What a sandboxed body can do that a rollback takes back, or that nobody sees. */
+/** What a sandboxed body can do that a rollback takes back, or that leaves no more than a line in the log. */
 const TAKEN_BACK = /^(api\..+|crypto\..+|log)$/;
 
+/** The writes a hook runs on: `beforeInsert` … `afterDelete`. */
+const WRITE_EVENTS = Object.values(VERB).flatMap((verb) => [`before${verb}`, `after${verb}`]);
+
+const capabilitiesOf = (hook: Partial<Hook>): readonly string[] | undefined =>
+  (hook.body && typeof hook.body === 'object' ? (hook.body.language === 'expression' ? [] : hook.body.capabilities) : undefined);
+
 /**
- * Could running this hook a second time be seen from outside the save? An
- * app's in-process handler, and a body that sends mail or appends to a
- * timeline. An `async` one runs once the save has committed, so once. In code,
- * a hook before the write registered for the object by name (a flow that runs
- * before the save), unless it said that it changes nothing (`accessReads`).
- * A hook with `batch: true` is not asked: it says that it takes the rows
- * together, and its documentation that a refused save runs it again.
+ * Could running this app's hook a second time be seen from outside the save?
+ * An in-process handler, and a body that sends mail or appends to a timeline.
+ * An `async` one runs once the save has committed, so once. One with
+ * `batch: true` is not asked: it says that it takes the rows together, and its
+ * documentation that a refused save runs it again.
  */
-function repeatIsSeen(entry: HookEntry, event: string, object: string): boolean {
-  if (!hookMatchesObject(entry, object)) return false;
-  if (!entry.meta) return event.startsWith('before') && !entry.accessReads && hookNamesObject(entry, object);
-  const { async, body, batch } = entry.meta as Partial<Hook>;
-  if (batch === true) return false;
-  if (async === true && event.startsWith('after')) return false;
-  if (!body || typeof body !== 'object') return true;
-  return body.language !== 'expression' && (!Array.isArray(body.capabilities) || body.capabilities.some((capability) => !TAKEN_BACK.test(capability)));
+function repeatIsSeen(hook: Partial<Hook>, event: string): boolean {
+  if (hook.batch === true) return false;
+  if (hook.async === true && event.startsWith('after')) return false;
+  return capabilitiesOf(hook)?.every((capability) => TAKEN_BACK.test(capability)) !== true;
 }
 
-/** Would a second run of `writes` be seen? */
+/** May this app's hook write other records, and so run their hooks? One with `batch: true` that runs in process does not say. */
+const writesOthers = (hook: Partial<Hook>): boolean => (capabilitiesOf(hook) ?? (hook.batch === true ? ['api.write'] : []))
+  .some((capability) => capability === 'api.write' || capability === 'api.transaction');
+
+/**
+ * Would a second run of `writes` be seen? Asked of the hooks on them, and of
+ * every hook on an app's objects when one of those writes other records. A hook in code
+ * registered for one of the objects by name counts (a flow that runs before
+ * the save, a plugin's own), unless it said what it changes (`accessReads`: a
+ * sharing rule, a flow that waits for the commit).
+ */
 function aRepeatIsSeen(writes: readonly WriteBeside[], reads: RowsTogetherReads): boolean {
-  return writes.some(({ object, action }) => reads.hasOwnMiddleware(object)
-    || ['before', 'after'].some((phase) => reads.hooksOn(phase + VERB[action]).some((entry) => repeatIsSeen(entry, phase + VERB[action], object))));
+  let others = false;
+  for (const { object, action } of writes) {
+    if (reads.hasOwnMiddleware(object)) return true;
+    for (const event of [`before${VERB[action]}`, `after${VERB[action]}`]) {
+      for (const entry of reads.hooksOn(event)) {
+        if (!hookMatchesObject(entry, object)) continue;
+        const hook = entry.meta as Partial<Hook> | undefined;
+        if (hook ? repeatIsSeen(hook, event) : !entry.accessReads && hookNamesObject(entry, object)) return true;
+        others ||= hook !== undefined && writesOthers(hook);
+      }
+    }
+  }
+  return others && WRITE_EVENTS.some((event) => reads.hooksOn(event).some((entry) => (entry.meta
+    ? repeatIsSeen(entry.meta as Partial<Hook>, event)
+    : !entry.accessReads && [entry.object ?? []].flat().some((name) => name !== '*' && !name.startsWith('sys_')))));
 }
 
 /** What {@link rowsSavedTogether} reads of the engine. */
@@ -159,12 +183,13 @@ function hasBatchHook(object: string, hooksOn: RowsTogetherReads['hooksOn']): bo
  */
 export function rowsSavedTogether(object: string, beside: readonly WriteBeside[], reads: RowsTogetherReads): readonly string[] | undefined {
   const fields = reads.fieldsOf(object);
-  if (aRepeatIsSeen([{ object, action: 'create' }, ...beside], reads)) return undefined;
   if (!fields || reads.hasOwnMiddleware(object) || aHookCouldTell(object, reads.hooksOn) || computesFromOwnRollUp(object, reads)) return undefined;
-  const holders = pendingRollUps([object], reads);
-  const judgedOnce = hasBatchHook(object, reads.hooksOn) ? new Set([...holders.keys()].filter((holder) => holder !== object)) : undefined;
+  const rollUps = pendingRollUps([object], reads);
+  const judgedOnce = hasBatchHook(object, reads.hooksOn) ? new Set([...rollUps.keys()].filter((holder) => holder !== object)) : undefined;
   const read = reads.readByRules(judgedOnce);
-  for (const [holder, names] of holders) {
+  const parents = [...rollUps.keys()].map((holder): WriteBeside => ({ object: holder, action: 'update' }));
+  if (aRepeatIsSeen([{ object, action: 'create' }, ...beside, ...parents], reads)) return undefined;
+  for (const [holder, names] of rollUps) {
     for (const name of names) if (read.has(ruleReadKey(holder, name))) return undefined;
   }
   return Object.keys(fields).filter((name) => fields[name]?.type === 'master_detail');
