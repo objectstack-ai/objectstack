@@ -141,7 +141,7 @@ export interface ObjectChange {
   /**
    * objectstack#39372 — the read of the object's published row where its
    * write publishes (its own package, or its extension in the pair), started
-   * when the change was first staged and kept by every later part: the pin
+   * when the change was first staged, or its form opened, and kept by every later part: the pin
    * the write's publish is sent with, so a publish another admin landed since
    * is refused. Absent, or answering `null`, the publish is not pinned.
    */

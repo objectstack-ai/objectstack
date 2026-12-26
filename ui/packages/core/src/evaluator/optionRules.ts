@@ -211,8 +211,7 @@ const withSource = (condition: unknown, source: string): { dialect: 'cel'; sourc
 /**
  * Whether `option` was removed from its field: its condition is `false`, or
  * `false && (…)` around the one it had ({@link withdrawnOptionCondition}). The
- * field goes on listing it, so the records that hold it keep its name and
- * colour, no list offers it, and the server refuses a write that picks it.
+ * records that hold it keep its name and colour, and nobody can pick it.
  */
 export function isOptionWithdrawn(option: { readonly visibleWhen?: unknown } | null | undefined): boolean {
   const source = conditionSource(option?.visibleWhen);
@@ -234,9 +233,8 @@ export function offeredOptionCondition(condition: unknown): { dialect: 'cel'; so
 }
 
 /**
- * Those of `selected` that were removed (objectstack#45521), as options: under
- * the name the field keeps, else by the value itself. A widget shows them as
- * chosen and never offers them again.
+ * Those of `selected` that were removed (objectstack#45521), under the name the
+ * field keeps, else the value. A widget shows them as chosen, and offers none.
  */
 export function removedChoices(
   selected: readonly string[],

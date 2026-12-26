@@ -257,7 +257,7 @@ export async function saveObjectChange(
   const manifests = await doors.listPackages();
   const listed = manifests.get(packageId);
   if (!listed) throw new Error(texts.notListed);
-  // objectstack#39372 — the published row read when the change was first staged.
+  // objectstack#39372 — the published row read when the change was first staged, or its form opened.
   const publishPin = change.publishedRead ? await change.publishedRead : null;
 
   const edited = fieldEdits?.edited ?? {};
@@ -433,8 +433,7 @@ export function consoleObjectChangeDoors(client: ObjectChangeSaveDoors['client']
  * as staged, and `stagePart`, which sets that part (`undefined` takes it off)
  * and stages the whole change again with the one write that saves it, every
  * other part kept as staged. `client` is the metadata client the write goes
- * through, from the surface (which may load it lazily); `published`, the pin
- * read when the surface opened, when it did (`readObjectPublishPin`).
+ * through, from the surface (which may load it lazily); `published`, a pin read as it opened.
  */
 export function useDesignModeObjectChange(objectName: string): {
   readonly value: ObjectChange | undefined;
@@ -487,7 +486,7 @@ export function useDesignModeObjectChange(objectName: string): {
         translated: (name, fields) => showTranslatedNames(i18n, name, fields),
       };
       // objectstack#39372 — the first stage reads the published row its write
-      // will be pinned to; every later part keeps that read.
+      // will be pinned to, unless the form did as it opened; every later part keeps that read.
       const merged: ObjectChange = parts.publishedRead
         ? parts
         : { ...parts, publishedRead: published === undefined ? readObjectPublishPin(objectName, packageId, doors) : Promise.resolve(published) };
