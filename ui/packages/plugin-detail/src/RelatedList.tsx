@@ -131,6 +131,7 @@ import { relatedCardId } from './synth/relatedArrangement';
 import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedTabConditions';
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { RelatedImportButton } from './RelatedImportButton';
+import { RelatedTabMenu } from './RelatedTabMenu';
 import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
@@ -3140,23 +3141,32 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   }, [add, dataSource, api, referenceField, parentId, pickerDisplayField, objectLabel, objectSchema, t]);
 
   /**
-   * The related tab's one 「+ 添加」 (objectstack#35601): with a picker it
-   * opens it — the picker's first row is 「新建」 when New is offered too —
-   * and with none it creates a new row directly (New). `null` when neither is
-   * offered.
+   * The related tab's one visible add button. With a picker it opens it — the
+   * picker's first row is 「新建」 when New is offered too — and with none it
+   * creates a new row directly (New). `null` when neither is offered.
    *
    * objectstack#37251 — the entry is named for what it does: 「添加」 / Add
    * (or the authored `add.label`) only where it opens a picker; where it can
    * only create (a `master_detail` child with no catalog, since
    * objectstack#36704) it reads 「新建」 / New, the create form's own name.
+   *
+   * objectstack#45922 — where the relationship is a plain lookup and the page
+   * authored no `add` (`relinksChildren`), the picker re-parents rows that
+   * already exist, which is the less used way to add one. There New is the
+   * button, and the picker, named 「关联已有」 / Link existing, sits with Import
+   * in the ⋮ beside it (`RelatedTabMenu`). With no New to offer, Link existing
+   * is the button itself.
    */
   const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable && addWritable;
-  const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered
-    ? {
-        label: add!.label || t('detail.add', { defaultValue: 'Add' }),
-        disabled: addBusy,
-        onClick: () => { setAddError(null); setPickerOpen(true); },
-      }
+  const relinksChildren = !!derivedAdd && !derivedAdd.linkField;
+  const pickerLabel = add?.label
+    || (relinksChildren
+      ? t('detail.linkExisting', { defaultValue: 'Link existing' })
+      : t('detail.add', { defaultValue: 'Add' }));
+  const openPicker = () => { setAddError(null); setPickerOpen(true); };
+  const linkInMenu = relinksChildren && pickerOffered && !!onNew;
+  const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered && !linkInMenu
+    ? { label: pickerLabel, disabled: addBusy, onClick: openPicker }
     : onNew
       ? {
           label: t('detail.new', { defaultValue: 'New' }),
@@ -4677,7 +4687,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             multiple
             dataSource={dataSource as any}
             objectName={pickerObject}
-            title={add.label || t('detail.add', { defaultValue: 'Add' })}
+            title={pickerLabel}
             displayField={pickerDisplayField}
             columns={pickerColumns}
             cellRenderer={getCellRenderer}
@@ -4904,7 +4914,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#35892 — the record page's related tab is the child object's
   // full list (it was objectstack#35601's bare table). Row one: the child
   // list's tile and name on the left; the child object's toolbar actions and
-  // 「+ 添加」, the one add entry (`addEntry`), on the right. Row two: the list
+  // the one add button (`addEntry`), with its ⋮ where the child is linked by a
+  // plain lookup (objectstack#45922), on the right. Row two: the list
   // page's own condition row (the host's `RelatedListConditionsSlotContext`):
   // 「排序」 and 「筛选」, no view switch, view settings or search, and 「放弃」
   // at its end while the reader changed anything. The tab title keeps the
@@ -4941,7 +4952,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {onToolbarAction && permittedToolbarActions.map((a) => (
               <RelatedToolbarButton key={a.name} action={a} onToolbarAction={onToolbarAction} />
             ))}
-            {onImport && (
+            {onImport && !relinksChildren && (
               <RelatedImportButton variant="outline" className="sm:h-8" disabled={importDisabled} onImport={onImport} />
             )}
             {addEntry && (
@@ -4956,6 +4967,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <Plus className="h-3.5 w-3.5" />
                 {addEntry.label}
               </Button>
+            )}
+            {relinksChildren && (
+              <RelatedTabMenu
+                title={title}
+                linkExisting={linkInMenu ? { label: pickerLabel, disabled: addBusy, onSelect: openPicker } : undefined}
+                importRows={onImport ? { disabled: importDisabled, onSelect: () => onImport() } : undefined}
+              />
             )}
           </div>
         </div>
