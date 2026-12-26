@@ -69,6 +69,6 @@ export * from './token-estimate';
 export * from './deep-equal';
 // The window a `previousPeriod` comparison reads (`previousWindow`): whole
 // calendar months step back by that many months, any other window by its number
-// of days. Read by the dataset executor and by the Console, so neither carries
-// its own rule. Pure; links no zod.
+// of days. Read by the dataset executor, and to be read by the Console's object
+// path, so neither carries its own rule. Pure; links no zod.
 export * from './previous-window';

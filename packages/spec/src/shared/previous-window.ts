@@ -2,8 +2,9 @@
 
 /**
  * The window a `compareTo: { kind: 'previousPeriod' }` compares with: the ONE
- * statement of the rule, read by the dataset executor and by the Console, so two
- * charts over the same records cannot compare with different days.
+ * statement of the rule. The dataset executor reads it, and the Console's object
+ * path is to read it too, so two charts over the same records cannot compare with
+ * different days.
  *
  *  - A window of **whole calendar months** (it starts on the first day of a month
  *    and ends on the last day of a month: a month, a quarter, a year, February to
@@ -31,6 +32,9 @@ export interface PreviousWindow {
   /**
    * How many calendar months the window stepped back by: 1 for a month, 3 for a
    * quarter, 12 for a year. Absent when it stepped back by its number of days.
+   *
+   * 3 and 12 name a quarter or a calendar year only together with the month of
+   * `start`: 1 February to 30 April answers 3, and July to June answers 12.
    */
   months?: number;
 }
