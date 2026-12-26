@@ -44,7 +44,8 @@
  * a second reading of the permission sets: `getReadableFields` for the field
  * universe (system context), for the reader who holds nothing and for the
  * owner; `getQueryableFields` for which of the served fields that reader is
- * served whole; `canReadObject` for whether the owner reads the object at all.
+ * served whole; `canReadObject` for whether the owner reads the object at all,
+ * asked `byGrant` because no row scope of the owner's is applied to the record.
  * The masked VALUE is the rule's transform (`maskFieldValue`, the one the
  * security plugin's result masker applies). The object's own declarations
  * (`maskingRule`, `requiredPermissions`) are applied as well, so the answer is
@@ -232,7 +233,7 @@ export async function readShareLinkFieldShape(input: ShareLinkFieldShapeInput): 
     // there, whatever the sets held outside any organization read.
     if (input.organization && owner.tenantId !== input.organization) return shareLinkNoFieldShape();
     const ownerReadsObject = typeof security.canReadObject === 'function'
-      ? await security.canReadObject(input.object, owner)
+      ? await security.canReadObject(input.object, owner, { byGrant: true })
       : true;
     const ownerFields = ownerReadsObject ? await security.getReadableFields(input.object, owner) : undefined;
     if (!ownerFields) return shareLinkNoFieldShape();

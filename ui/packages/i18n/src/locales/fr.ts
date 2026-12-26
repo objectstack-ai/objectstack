@@ -748,6 +748,8 @@ const fr = {
     clearCell: "Effacer",
     pasteNotValue: "Le texte copié ne peut pas aller dans cette cellule.",
     pasteUnavailable: "Le navigateur n'a pas autorisé la lecture du presse-papiers. Sélectionnez la cellule et appuyez sur Ctrl+V (⌘V) pour coller.",
+    cellHasNoEmpty: 'Cette cellule est activée ou désactivée, elle ne peut pas être vide.',
+    rangeSelected: '{{rows}} lignes et {{columns}} colonnes sélectionnées',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Enregistrement…",
     cellSaved: "Enregistré",
@@ -3179,6 +3181,7 @@ const fr = {
         outsideMode: "Les vues partagées se modifient dans {{mode}}. Activez-le depuis le menu de l’application pour modifier cette vue.",
         viewPendingDraft: "Cette vue a des modifications non publiées dans App Studio. Publiez-les ou annulez-les là-bas, puis modifiez-la ici.",
         viewNotWritable: "Cette vue provient d’un package en lecture seule et ne peut pas être modifiée ici. Enregistrez plutôt la liste comme votre propre vue.",
+        viewUnreadable: "La vue n’a pas pu être lue, elle ne peut donc pas être modifiée pour le moment. Rechargez la page et réessayez.",
       },
       linkFilterRefused: 'Le filtre de ce lien n’a pas été appliqué. Il cite un champ sur lequel vous ne pouvez pas filtrer ici, la liste affiche donc la vue sans ce filtre.',
       personalizedParts: {
@@ -3252,7 +3255,7 @@ const fr = {
       deleteDefaultViewConfirm: "Supprimer la vue \"{{name}}\" ? C’est la vue par défaut de cette liste. Sans elle, la liste s’ouvre sur \"{{next}}\" pour tous ceux qui n’ont pas épinglé une autre vue. Ceci est irréversible.",
       restoreFactory: "Restaurer",
       restoreFactoryTitle: "Restaurer la version d’origine",
-      restoreFactoryConfirm: "Restaurer la vue \"{{name}}\" à la version fournie par son paquet ? Toutes les personnes qui utilisent cette vue verront de nouveau la version d’origine ; le nom, l’épinglage et la vue par défaut modifiés ici sont supprimés.",
+      restoreFactoryConfirm: "Restaurer la vue \"{{name}}\" à la version fournie par son paquet ? Toutes les personnes qui utilisent cette vue verront de nouveau la version d’origine ; tout ce qui a été modifié ici, comme le nom, les colonnes et le filtre, est supprimé.",
       restoreFactoryDone: "Version d’origine de \"{{name}}\" restaurée",
       bulkDeleteConfirm: "Supprimer {{count}} enregistrements sélectionnés ? Ceci est irréversible.",
       bulkDeleteConfirm_one: "Supprimer {{count}} enregistrement sélectionné ? Ceci est irréversible.",
@@ -4581,7 +4584,7 @@ const fr = {
     requiredError: "{{label}} est obligatoire",
     placementIncomplete: "Choisissez aussi {{label}} : les postes exigent une unité commerciale. Pour inviter sans placement, laissez les postes vides.",
     unresolvedParam: 'Ce paramètre ne peut pas être affiché : le champ dont il dépend est absent des métadonnées de l’objet, le contrôle nécessaire ne peut donc pas être construit. Demandez à un administrateur de corriger la définition de l’action.',
-    carryOverHint: 'Repris tel quel (lecture seule)',
+    carryOverHint: 'Lecture seule',
     preflight: {
       heading: 'Avant de confirmer',
       waiting: 'Renseignez {{fields}} pour voir ce que fera cette action.',
@@ -6086,6 +6089,7 @@ const fr = {
   filterBuilder: {
     currency: 'Devise',
     currencyNeedsAnd: "Un montant en devise n'est comparé dans la devise choisie que lorsque toutes les conditions doivent être remplies (ET).",
+    compareWithValue: 'Comparer à une valeur',
     and: "ET",
     or: "OU",
     clearAll: "Tout effacer",

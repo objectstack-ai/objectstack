@@ -33,8 +33,8 @@ const LOCALES: Readonly<Record<string, Record<string, any>>> = {
   'zh-Hant': zhHantMetadataForms,
 };
 
-/** The types that got their form under #44830. */
-const TYPES = ['job', 'doc', 'book', 'connector'] as const;
+/** The types that got their form, or the help it lacked, under #44830. */
+const TYPES = ['job', 'doc', 'book', 'connector', 'translation', 'position', 'email_template'] as const;
 
 /** Leaves whose rendering in one locale is spelled as the English is. */
 const SAME_WORD: ReadonlySet<string> = new Set([
@@ -47,6 +47,19 @@ const SAME_WORD: ReadonlySet<string> = new Set([
   'de:connector.name.label',
   'fr:connector.description.label',
   'fr:connector.actions.description.label',
+  'de:translation.name.label',
+  'de:position.section.position.label',
+  'de:position.name.label',
+  'fr:position.description.label',
+  'de:email_template.name.label',
+  'de:email_template.section.status.label',
+  'pt-BR:email_template.section.status.label',
+  'fr:email_template.description.label',
+  'fr:email_template.section.variables.label',
+  'fr:email_template.variables.label',
+  'de:email_template.variables.name.label',
+  'fr:email_template.variables.type.label',
+  'fr:email_template.variables.description.label',
 ]);
 
 /** Every string leaf of one type's sections and fields, by path. */
@@ -76,7 +89,8 @@ describe.each(TYPES)('objectstack#44830: the %s form reads in the reader’s lan
   it('the source gives every row a label and a help line', () => {
     const form = METADATA_FORM_REGISTRY[type] as { sections?: Array<{ fields?: unknown[] }> };
     const declared = (form.sections ?? []).flatMap((s) => rows(s.fields));
-    expect(declared.length).toBeGreaterThan(5);
+    // The translation form has three rows by ruling; the others have more.
+    expect(declared.length).toBeGreaterThan(type === 'translation' ? 2 : 4);
     const missing = declared.flatMap((path) => ['label', 'helpText'].map((leaf) => `${type}.${path}.${leaf}`))
       .filter((path) => !source.get(path));
     expect(missing).toEqual([]);
@@ -89,6 +103,35 @@ describe.each(TYPES)('objectstack#44830: the %s form reads in the reader’s lan
         ([path, en]) =>
           !SAME_WORD.has(`${locale}:${path}`) &&
           (!translated.get(path) || translated.get(path) === en),
+      );
+      expect(echoes.map(([path]) => path)).toEqual([]);
+    });
+  }
+});
+
+/**
+ * The types whose nested settings Studio drew from the schema's text until
+ * #45707 (`view` follows). Every leaf is read, the older ones included.
+ */
+const SETTINGS_TYPES = ['agent', 'app', 'dashboard', 'flow', 'hook', 'object', 'page', 'report'] as const;
+
+/**
+ * The languages that share words with English. A one-word label may be the same
+ * word there ("Navigation", "Description"), so only longer texts are held to
+ * differ; a language with its own script has no such excuse.
+ */
+const SHARES_WORDS: ReadonlySet<string> = new Set(['de', 'es-ES', 'fr', 'pt-BR']);
+
+describe.each(SETTINGS_TYPES)('objectstack#45707: the settings of the %s form read in the reader’s language', (type) => {
+  const source = leaves(enMetadataForms, type);
+
+  for (const [locale, forms] of Object.entries(LOCALES)) {
+    it(`${locale}: every leaf is translated`, () => {
+      const translated = leaves(forms, type);
+      const echoes = [...source].filter(
+        ([path, en]) =>
+          !translated.get(path) ||
+          (translated.get(path) === en && (en.includes(' ') || !SHARES_WORDS.has(locale))),
       );
       expect(echoes.map(([path]) => path)).toEqual([]);
     });

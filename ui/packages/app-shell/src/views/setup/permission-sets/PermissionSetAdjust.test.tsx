@@ -30,6 +30,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AdapterCtx } from '@object-ui/react';
+import { toast } from 'sonner';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -195,6 +196,8 @@ beforeEach(() => {
   doorDown();
   door.submitAdjustment.mockReset();
   refresh.mockClear();
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.warning).mockClear();
   client.history.mockReset();
   client.diff.mockReset();
 });
@@ -495,6 +498,21 @@ describe('[#41801] the save asks the door, then confirms', () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
+  it('[#45294] a save that breaks an approval step says so in its one toast, in the server\'s words', async () => {
+    const finding = {
+      rule: 'flow-decider-write-ungranted', path: 'flows.f.nodes[2]', where: 'flow "f"', message: 'm', hint: 'h',
+      severity: 'warning', userMessage: '「请求审批」的审批人没有编辑权限',
+    };
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, o: { dryRun?: boolean }) =>
+      savedAnswer(o.dryRun ? {} : { dryRun: false, advisories: [finding] }));
+    editAndSave();
+    fireEvent.click(within(await screen.findByTestId('permission-set-adjust-save')).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.warning).mock.calls[0][1]).toMatchObject({ description: finding.userMessage });
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('a widening (S18/S39): bold with 「放宽」, the external-member and delegated sentences, and the button confirms', async () => {
     door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, opts: { dryRun?: boolean }) =>
       opts.dryRun
@@ -518,6 +536,23 @@ describe('[#41801] the save asks the door, then confirms', () => {
     fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
     await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(2));
     expect(door.submitAdjustment.mock.calls[1][2]).toEqual({ note: '', confirmWidening: true });
+  });
+
+  it('"delete their own" (objectstack#40588): the confirmation names it and its restore, and one press puts both back', async () => {
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, o: { dryRun?: boolean }) => savedAnswer({ dryRun: !!o.dryRun }));
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(flagOf('crm_account', 'allowDeleteOwn'));
+    const cell = document.querySelector('[data-cell="object:crm_account:allowDeleteOwn"], [data-cell*="crm_account"][data-cell*="allowDeleteOwn"]') as HTMLElement;
+    fireEvent.click(within(cell).getByTestId('permission-set-cell-restore'));
+    expect(flagOf('crm_account', 'allowDeleteOwn')).toHaveAttribute('data-state', 'unchecked');
+    fireEvent.click(flagOf('crm_account', 'allowDeleteOwn'));
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    const changes = within(dialog).getAllByTestId('permission-set-adjust-change').map((n) => n.textContent ?? '');
+    expect(changes).toHaveLength(2);
+    expect(changes.join('\n')).toContain('「客户 × 删除自己负责的记录」不允许 → 允许');
+    expect(changes.join('\n')).toContain('「客户 × 恢复自己删除的记录（随上一项一起给）」不允许 → 允许');
   });
 
   describe('[#44584] the dialog names what widens, and only that', () => {

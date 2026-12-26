@@ -415,6 +415,15 @@ The query sends the nested form the server reads,
 wire is refused. A view's own filter is read in either spelling and shown in the
 same words.
 
+### A condition that compares two fields
+
+A condition's `value` can name another field of the record,
+`{ $field: 'on_order' }`. Its chip names both fields by their labels, "Left to
+deliver: Greater than On order", in the view's own filter and in the reader's.
+The panel shows the second field: the operator can change to another one that
+compares two fields, "Compare with a value" takes the second field out, and the
+condition can be removed. No control picks a second field.
+
 "Is not", "does not contain" and "is empty" leave out the records whose lookup
 is empty, so the panel says so and offers "Show only records with no Account" as
 a condition of its own. A condition whose related field was deleted, or is
@@ -894,6 +903,16 @@ reads the same link from `toolbarTrailing`'s `state.export.grantLink`, whose
 export off, or for an object whose API serves no list. This is a React prop, not
 a schema key; without it such a reader gets no Export entry. The console passes
 Setup's permission sets to a user who may edit them.
+
+### Host prop: `fieldCreation`
+
+A host whose reader may create a field of the listed object passes `fieldCreation`:
+`label` and `note` for the fixed row that ends "Add column", `onStart()` asked when it
+is pressed (`false` keeps the reader where they are), and `renderForm({ close })`, the
+host's form, drawn in place of the column list. `atTableEnd` also draws a "+" after the
+table's last column, which opens the same list, and `columnMarks` is what a column's
+header carries after its label, by field name; such a column is also tinted. This is a React prop, not a schema key;
+without it nothing is offered, and a phone's list never offers it.
 
 ## Sorting (and why relational columns are not offered)
 

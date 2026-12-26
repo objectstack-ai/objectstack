@@ -26,6 +26,7 @@ import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/se
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
 import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF, UPGRADE_NOTICES_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
+import { objectCell, viewTypeCell } from '../views/metadata-admin/objectCell.js';
 import {
   isAggregatedViewContainer,
   viewDisplayType,
@@ -520,12 +521,17 @@ registerMetadataResource({
   domain: 'ui',
   // objectstack#36860 — the columns are the spec's.
   listCells: {
+    object: { render: objectCell },
     type: {
       width: '15%',
       // Expanded ViewItems keep their display type under `config.type`
       // and only the list/form family at the top level — derive it so the
-      // column shows "calendar" / "grid" / "form" instead of "—".
-      render: (_v, item) => viewDisplayType(item) ?? '—',
+      // column names the calendar or the grid, in the reader's language
+      // (objectstack#45396), instead of "—".
+      render: (_v, item) => {
+        const type = viewDisplayType(item);
+        return type === undefined ? '—' : viewTypeCell(type);
+      },
     },
   },
   // ADR-0017 — the framework exposes each view as a canonical first-class

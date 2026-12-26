@@ -35,6 +35,7 @@ import {
   type ServiceRead,
 } from './connectorSource.js';
 import { readServices, SyncDoorError, testSource, type SyncApi } from './syncDoors.js';
+import { deletedChoices, deletedColumnOf } from './syncWizardModel.js';
 import { ColumnPicker, PICKER, Warn } from './syncWizardParts.js';
 
 const HINT = 'text-xs text-muted-foreground';
@@ -363,7 +364,7 @@ export function ServiceChoices({ test, proposal, onProposal, locale }: { test: S
         />
         <ColumnPicker
           id="sync-which" title={t('engine.studio.sync.which', locale)} choose={t('engine.studio.sync.choose', locale)} value={changed?.column ?? ALL}
-          hint={!changed ? t('engine.studio.sync.whichAllHint', locale) : tFormat(proposal.deletedColumn ? 'engine.studio.sync.whichChangedHint' : 'engine.studio.sync.whichChangedBlind', locale, { n })}
+          hint={!changed ? t('engine.studio.sync.whichAllHint', locale) : tFormat(`engine.studio.sync.${deletedColumnOf(proposal) ? 'whichChangedHint' : deletedChoices(proposal).length > 0 ? 'whichChangedFlag' : 'whichChangedBlind'}`, locale, { n })}
           options={[{ value: ALL, label: t('engine.studio.sync.whichAll', locale) }, ...proposal.changes.map((c) => ({ value: c.field, label: tFormat('engine.studio.sync.whichChanged', locale, { field: label(c.field) }) }))]}
           onPick={(v) => choose(v === ALL ? null : v)}
         />

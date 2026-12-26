@@ -276,6 +276,8 @@ beforeAll(async () => {
   noArchiveRun = await runCommand(runtimeRowDir, runtimeRowDb, ['--apply', '--yes', '--sealer-stopped', '--json']);
   const db = new Database(runtimeRowDb);
   try {
+    // The table a server of the deployment created; the command creates only the tables it writes.
+    db.exec('CREATE TABLE sys_metadata (id TEXT PRIMARY KEY, name TEXT, type TEXT, scope TEXT, metadata TEXT, state TEXT, version INTEGER)');
     db.prepare("INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) VALUES ('md_24899', 'archive', 'datasource', 'platform', ?, 'active', 1)")
       .run(JSON.stringify({ name: 'archive', driver: 'sqlite', config: { filename: './archive.db' }, origin: 'runtime' }));
   } finally {

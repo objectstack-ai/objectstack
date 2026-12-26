@@ -25,6 +25,7 @@
 import { describe, it, expect } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 type Row = Record<string, unknown>;
 
@@ -75,9 +76,7 @@ function makeEngine(mode: TransactionMode) {
   const hop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   const engine: Record<string, unknown> = {
-    async find(table: string, opts: { where: Row; limit?: number }) {
-      // A bound this stand-in does not implement is refused, never ignored.
-      if (opts?.limit !== undefined) throw new Error('stand-in engine: find with a limit is not implemented');
+    async find(table: string, opts: { where: Row; orderBy?: EngineOrder; limit?: number }) {
       await hop();
       let found: Row[];
       if (table === 'sys_metadata_history') {
@@ -87,6 +86,7 @@ function makeEngine(mode: TransactionMode) {
           await gate.ready;
         }
         found = history.filter((h) => matches(h, opts.where));
+        sortAsAsked(found, opts.orderBy);
       } else {
         found = Array.from(rows.values()).filter((r) => {
           if (opts.where.type && r.type !== opts.where.type) return false;
@@ -94,7 +94,7 @@ function makeEngine(mode: TransactionMode) {
           return true;
         });
       }
-      return found.map((r) => ({ ...r }));
+      return (typeof opts.limit === 'number' ? found.slice(0, opts.limit) : found).map((r) => ({ ...r }));
     },
     async findOne(table: string, opts: { where: Row }) {
       assertEngineFindOnePredicate(table, opts);

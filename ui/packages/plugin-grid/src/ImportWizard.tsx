@@ -55,9 +55,11 @@ import {
 } from './importAddressParts';
 import {
   asSavedMapping, buildSourceRows, summarizeSavedMapping, savedMappingToDisplayIndexMap,
-  savedMappingCoverage, savedMappingEntrySources, savedMappingRequestHeaders,
+  savedMappingCoverage, savedMappingEntrySources, savedMappingLineColumns, savedMappingLines, savedMappingRequestHeaders,
   type SavedMapping,
 } from './savedMapping';
+import { DOCUMENT_REFUSED, JUDGED_ON_IMPORT, documentFieldLabel, documentsOfRows, reasonsByDocument, type FileDocument } from './importDocumentModel';
+import { DocumentImportCounts, DocumentImportNote, RefusedDocuments, type DocumentNames } from './ImportDocumentParts';
 import {
   buildSharedMappingDraft, isSharedMappingName, suggestSharedMappingName,
   type SharedMappingDraft, type SharedMappingRefusal,
@@ -90,6 +92,8 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.downloadTemplate': 'Download template',
   'grid.import.downloadTemplateHint': 'Get an Excel file of the columns you can import (required fields marked *), with instructions for filling it in.',
   'grid.import.templateFileName': '{{object}}-import-template',
+  // A saved mapping whose file brings documents with their lines (objectstack#44963).
+  'grid.import.documentTemplate': 'Download template: {{name}}',
   'grid.import.templateDownloadFailed': 'Could not download the template. Please try again.',
   'grid.import.templateNotPermitted': 'You do not have permission to create records of this object, so its import template is not available.',
   'grid.import.parsing': 'Parsing…',
@@ -126,6 +130,12 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.transform': 'Transform',
   'grid.import.savedMappingHint': "Mapping “{{name}}” applies rename + transforms + type coercion on the server. Column mapping is read-only.",
   'grid.import.savedMappingPreviewNote': "The preview shows your source columns; on import, mapping “{{name}}” applies rename, transforms and type coercion on the server.",
+  'grid.import.documentRowsNote': 'Each row of the file is one line ({{lines}}). The rows that belong to one “{{object}}” are imported together, or not at all.',
+  'grid.import.documentReplaceNote': 'If a “{{object}}” in the file is already stored, its lines in the file replace all of its stored lines. One that has no lines in the file keeps its stored lines.',
+  'grid.import.documentOutcome': 'What the import will do:',
+  'grid.import.documentsRefused': '{{number}} not imported',
+  'grid.import.linesDeleted': '{{number}} deleted',
+  'grid.import.documentWithRows': '{{document}} (rows {{from}}–{{to}})',
   'grid.import.csvColumn': 'Column',
   'grid.import.mapsTo': 'Maps To',
   'grid.import.typeMismatch': 'Looks like {{type}}',
@@ -554,6 +564,10 @@ export interface ImportResult {
   createdRows?: number;
   /** Rows that updated an existing record (server-side import). */
   updatedRows?: number;
+  /** What became of the documents, on an import that brings them with their lines: the row counts then count lines. */
+  documents?: ImportRecordsResult['documents'];
+  /** What became of their lines. There whenever `documents` is. */
+  lines?: ImportRecordsResult['lines'];
   /** The raw per-row server result, when the server `/import` path was used. */
   serverResult?: ImportRecordsResult;
   /** True when an async job's per-row `errors` were capped by the server. */
@@ -565,6 +579,11 @@ export interface ImportResult {
    *  with no server-side type coercion or reference resolution. Surfaced on the
    *  completion screen so a silent downgrade never passes for a full import. */
   degraded?: boolean;
+}
+
+/** The counts of an import of documents, as the server answers them; nothing for any other import. */
+function documentCounts(answer: Pick<ImportRecordsResult, 'documents' | 'lines'>): Pick<ImportResult, 'documents' | 'lines'> {
+  return answer.documents && answer.lines ? { documents: answer.documents, lines: answer.lines } : {};
 }
 
 type WizardStep = 'upload' | 'mapping' | 'preview';
@@ -1308,6 +1327,7 @@ function jobResultToImportResult(res: ImportJobResultsInfo): ImportResult {
     skippedRows: res.skipped + res.errors,
     createdRows: res.created,
     updatedRows: res.updated,
+    ...documentCounts(res),
     errors: (res.results ?? [])
       .filter((r) => !r.ok)
       .map((r) => ({
@@ -1352,6 +1372,7 @@ function cancelledJobToImportResult(prog: ImportJobProgressInfo): ImportResult {
     skippedRows: prog.skipped + prog.errors,
     createdRows: prog.created,
     updatedRows: prog.updated,
+    ...documentCounts(prog),
     errors: [],
     cancelled: true,
   };
@@ -1627,25 +1648,24 @@ const StepUpload: React.FC<{
   /** Fetches the server's import template (objectui#9600). Absent ⇒ the
    *  template is not offered: there is no client-built fallback. */
   downloadTemplate?: () => Promise<Blob>;
+  /** The templates of the saved mappings that bring lines with each document. */
+  mappingTemplates?: ReadonlyArray<{ name: string; label: string; download: () => Promise<Blob> }>;
   objectName: string;
   /** Localized display label — used for the template filename so a zh user
    *  downloads `合同-导入模板.xlsx` rather than `contracts-template.xlsx`. */
   objectLabel?: string;
-}> = ({ onFileLoaded, downloadTemplate, objectName, objectLabel }) => {
+}> = ({ onFileLoaded, downloadTemplate, mappingTemplates = [], objectName, objectLabel }) => {
   const { t } = useImportTranslation();
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [templateBusy, setTemplateBusy] = useState(false);
 
-  const handleDownloadTemplate = async () => {
-    if (!downloadTemplate) return;
+  const handleDownloadTemplate = async (download: () => Promise<Blob>, name: string) => {
     setError(null); setTemplateBusy(true);
     try {
-      const blob = await downloadTemplate();
-      const base = sanitizeFileNameBase(
-        t('grid.import.templateFileName', { object: objectLabel || objectName || 'import' }),
-      );
+      const blob = await download();
+      const base = sanitizeFileNameBase(t('grid.import.templateFileName', { object: name }));
       downloadBlob(`${base || 'import-template'}.xlsx`, blob);
     } catch (err) {
       setError(templateDownloadErrorMessage(err, t));
@@ -1721,11 +1741,24 @@ const StepUpload: React.FC<{
             variant="ghost"
             size="sm"
             disabled={templateBusy}
-            onClick={() => { void handleDownloadTemplate(); }}
+            onClick={() => { void handleDownloadTemplate(downloadTemplate, objectLabel || objectName || 'import'); }}
             data-testid="import-download-template"
           >
             <Download className="me-1 h-4 w-4" /> {t('grid.import.downloadTemplate')}
           </Button>
+          {mappingTemplates.map(({ name, label, download }) => (
+            <Button
+              key={name}
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={templateBusy}
+              onClick={() => { void handleDownloadTemplate(download, label); }}
+              data-testid={`import-download-template-${name}`}
+            >
+              <Download className="me-1 h-4 w-4" /> {t('grid.import.documentTemplate', { name: label })}
+            </Button>
+          ))}
           <p className="text-xs text-muted-foreground/70">{t('grid.import.downloadTemplateHint')}</p>
         </div>
       )}
@@ -1933,12 +1966,17 @@ const SavedMappingSummary: React.FC<{
   mapping: SavedMapping;
   fields: readonly ImportTargetField[];
   missingSources?: readonly string[];
-}> = ({ mapping, fields, missingSources = [] }) => {
+  /** How a field of the mapping's lines is named, on a mapping that brings them. */
+  lineFieldLabel?: (name: string) => string;
+}> = ({ mapping, fields, missingSources = [], lineFieldLabel }) => {
   const { t } = useImportTranslation();
   const rows = useMemo(() => {
     const labels = new Map(fields.map((f) => [f.name, f.label]));
-    return summarizeSavedMapping(mapping, (name) => labels.get(name) || name);
-  }, [mapping, fields]);
+    const lineEntries = savedMappingLines(mapping)?.fieldMapping ?? [];
+    const own = summarizeSavedMapping(mapping, (name) => labels.get(name) || name);
+    const ofLines = summarizeSavedMapping({ ...mapping, fieldMapping: lineEntries }, lineFieldLabel);
+    return [...own, ...ofLines].map((row, i) => ({ ...row, entry: [...mapping.fieldMapping, ...lineEntries][i] }));
+  }, [mapping, fields, lineFieldLabel]);
   return (
     <div data-testid="import-saved-mapping-summary">
       <p className="mb-2 flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
@@ -1956,7 +1994,7 @@ const SavedMappingSummary: React.FC<{
           </TableHeader>
           <TableBody>
             {rows.map((r, i) => {
-              const missing = savedMappingEntrySources(mapping.fieldMapping[i]).filter((source) => missingSources.includes(source));
+              const missing = savedMappingEntrySources(r.entry).filter((source) => missingSources.includes(source));
               return (
               <TableRow key={i}>
                 <TableCell className="font-medium">
@@ -2004,6 +2042,8 @@ const StepMapping: React.FC<{
   writeModes: readonly ImportWriteMode[];
   /** The source columns of `activeMapping` the file lacks. */
   missingSources: readonly string[];
+  /** See `SavedMappingSummary`. */
+  lineFieldLabel: (name: string) => string;
   /** Fields that need a column and have none — surfaced as an inline hint so the
    *  disabled Next button always explains itself. */
   missingRequired: readonly ImportTargetField[];
@@ -2013,7 +2053,7 @@ const StepMapping: React.FC<{
   missingRequiredHintId: string;
   /** See `SavedMappingBar`. */
   notCarried: (m: SavedMapping) => string[];
-}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingSources, missingRequired, missingRequiredHintId, notCarried }) => {
+}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingSources, lineFieldLabel, missingRequired, missingRequiredHintId, notCarried }) => {
   const { t } = useImportTranslation();
   // The targets of the other columns: a column may move from an address to one of its parts.
   const otherTargets = (colIdx: number) =>
@@ -2047,7 +2087,7 @@ const StepMapping: React.FC<{
         notCarried={notCarried}
       />
       {activeMapping ? (
-        <SavedMappingSummary mapping={activeMapping} fields={fields} missingSources={missingSources} />
+        <SavedMappingSummary mapping={activeMapping} fields={fields} missingSources={missingSources} lineFieldLabel={lineFieldLabel} />
       ) : (
       <>
       <TemplateBar
@@ -2152,6 +2192,12 @@ const StepMapping: React.FC<{
 
 /** How many rows the findings list names before it summarises the rest. */
 const FINDINGS_ROW_LIMIT = 20;
+
+/** The documents a file brings with their lines, and what the two are called. */
+interface DocumentImportOfFile {
+  found: FileDocument[];
+  names: DocumentNames;
+}
 
 /** A finding's field label and sentence, for a cell's tooltip and the findings list. */
 type DescribeFinding = (finding: RowFinding) => { fieldLabel?: string; message: string };
@@ -2279,9 +2325,27 @@ const ImportFindingsList: React.FC<{
   findingsByRow: ReadonlyMap<number, RowFinding[]>;
   requestFindings: readonly ImportRowResult[];
   describe: DescribeFinding;
-}> = ({ findingsByRow, requestFindings, describe }) => {
+  /** The documents of the file, where its rows are their lines: the rows are listed under them. */
+  documents: DocumentImportOfFile | null;
+}> = ({ findingsByRow, requestFindings, describe, documents }) => {
   const { t } = useImportTranslation();
   if (findingsByRow.size === 0 && requestFindings.length === 0) return null;
+  if (documents) {
+    const worded = (findings: readonly RowFinding[]) => findings.map(describe)
+      .map(({ fieldLabel, message }) => (fieldLabel ? `${fieldLabel}: ${message}` : message)).join('; ');
+    const reasons = [...findingsByRow].map(([row, findings]) => {
+      const own = findings.filter((f) => f.source === 'client' || f.result.code !== DOCUMENT_REFUSED);
+      return own.length > 0 ? { row, text: worded(own) } : { row, code: DOCUMENT_REFUSED, text: worded(findings) };
+    });
+    return (
+      <div className="max-h-40 overflow-auto rounded-md border border-destructive/30 p-2 text-xs" data-testid="import-findings">
+        {requestFindings.map((result, i) => (
+          <p key={i} className="text-destructive">{describe({ source: 'server', result }).message}</p>
+        ))}
+        <RefusedDocuments documents={documents.found} reasons={reasons} limit={FINDINGS_ROW_LIMIT} names={documents.names} t={t} />
+      </div>
+    );
+  }
   const rowsInOrder = [...findingsByRow.entries()].sort(([a], [b]) => a - b);
   const shown = rowsInOrder.slice(0, FINDINGS_ROW_LIMIT);
   const moreFindings = rowsInOrder
@@ -2943,26 +3007,6 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     (m: SavedMapping) => fixedFieldsNotCarried(m, fixedValues).map((f) => fieldLabelByName.get(f.field) ?? f.field),
     [fixedValues, fieldLabelByName],
   );
-  // Field api-name → its source CSV column (first mapped match wins), so a
-  // dry-run error can name the offending cell value without parsing the message.
-  const csvIdxByField = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const [idx, fieldName] of Object.entries(mapping)) {
-      if (!m.has(fieldName)) m.set(fieldName, Number(idx));
-      // The server names the address field, so its first part's column stands for it.
-      const written = writtenField(fieldName, fields);
-      if (!m.has(written)) m.set(written, Number(idx));
-    }
-    return m;
-  }, [mapping, fields]);
-  const dryRunCellValue = useCallback((row1Based: number, field?: string): string | undefined => {
-    if (!field) return undefined;
-    const csvIdx = csvIdxByField.get(field);
-    if (csvIdx === undefined) return undefined;
-    const rIdx = row1Based - 1;
-    return corrections[rIdx]?.[csvIdx] ?? rows[rIdx]?.[csvIdx];
-  }, [csvIdxByField, corrections, rows]);
-
   // The background-import toggle only makes sense when the data source can
   // actually run jobs (create + poll + fetch results). Mirrors the guard in
   // runAsyncImport so the checkbox never promises an unsupported path.
@@ -3041,7 +3085,21 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       .catch(() => { if (alive) setFetchedMappings([]); });
     return () => { alive = false; };
   }, [dataSource, objectName, savedMappings]);
-  const availableMappings = savedMappings ?? fetchedMappings;
+  // An import that fixes a field writes it in every row, and a row with a cell
+  // of the document starts one: a mapping that brings lines is not offered there.
+  const servedMappings = savedMappings ?? fetchedMappings;
+  const fixesFields = fixedValues.length > 0;
+  const availableMappings = useMemo(
+    () => (fixesFields ? servedMappings.filter((m) => !savedMappingLines(m)) : servedMappings),
+    [servedMappings, fixesFields],
+  );
+  const mappingTemplates = downloadTemplate && typeof fetchTemplate === 'function'
+    ? availableMappings.filter((m) => savedMappingLines(m) && savedMappingAccepted(m, writeModes)).map((m) => ({
+      name: m.name,
+      label: m.label || m.name,
+      download: () => fetchTemplate.call(templateSource, objectName, { mappingName: m.name }),
+    }))
+    : [];
   // A mapping just saved from the preview step joins the fetched list at once,
   // replacing an entry of the same name. A host that supplies `savedMappings`
   // owns that list and passes it again.
@@ -3054,6 +3112,71 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     () => availableMappings.find((m) => m.name === mappingName) ?? null,
     [availableMappings, mappingName],
   );
+
+  // ── An import of documents with their lines (objectstack#44963) ──────────
+  // The chosen mapping's `children`: a row of the file is one line of a
+  // document. The object of the lines is read for its labels alone.
+  const documentLines = savedMappingLines(activeMapping);
+  const { def: lineSchema } = useSettledSchema<{ label?: string; fields?: Record<string, { label?: string }> }>(
+    documentLines?.targetObject ?? '', typeof ownSource?.getObjectSchema === 'function' ? dataSource : hostSource,
+  );
+  const lineLabels = useMemo(
+    () => new Map(Object.entries(documentLines ? lineSchema?.fields ?? {} : {}).map(([name, f]) => [name, f?.label || name])),
+    [documentLines, lineSchema],
+  );
+  const lineObjectLabel = lineSchema?.label || documentLines?.targetObject || '';
+  const lineFieldLabel = useCallback(
+    (name: string) => `${lineObjectLabel} · ${lineLabels.get(name) ?? name}`,
+    [lineObjectLabel, lineLabels],
+  );
+  const lineColumns = useMemo<Record<number, string>>(
+    () => (activeMapping ? savedMappingLineColumns(activeMapping, headers) : {}),
+    [activeMapping, headers],
+  );
+  // The label of the field a row's error names: on such an import, of either object.
+  const rowFieldLabels = useMemo(() => {
+    if (!documentLines) return fieldLabelByName;
+    const document = { labels: fieldLabelByName, targets: new Set(Object.values(mapping)) };
+    const line = { labels: lineLabels, targets: new Set(Object.values(lineColumns)) };
+    return new Map([...fieldLabelByName.keys(), ...lineLabels.keys()]
+      .map((name) => [name, documentFieldLabel(name, document, line) ?? name]));
+  }, [documentLines, fieldLabelByName, lineLabels, mapping, lineColumns]);
+  const documentImport = useMemo<DocumentImportOfFile | null>(() => {
+    if (!activeMapping || !documentLines) return null;
+    const documentCols = Object.keys(mapping).map(Number);
+    const key = activeMapping.upsertKey ?? [];
+    const keyCols = documentCols.filter((idx) => key.includes(mapping[idx]));
+    const written = rows.map((row, i) => (corrections[i] ? row.map((cell, idx) => corrections[i][idx] ?? cell) : row));
+    return {
+      // A key the file does not hold in columns of its own leaves the document's cells to tell by.
+      found: documentsOfRows(written, keyCols.length === key.length ? keyCols : [], documentCols),
+      names: { object: label, lines: lineObjectLabel },
+    };
+  }, [activeMapping, documentLines, mapping, rows, corrections, label, lineObjectLabel]);
+
+  // Field api-name → its source CSV column (first mapped match wins), so a
+  // dry-run error can name the offending cell value without parsing the message.
+  const csvIdxByField = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const [idx, fieldName] of Object.entries(mapping)) {
+      if (!m.has(fieldName)) m.set(fieldName, Number(idx));
+      // The server names the address field, so its first part's column stands for it.
+      const written = writtenField(fieldName, fields);
+      if (!m.has(written)) m.set(written, Number(idx));
+    }
+    for (const [idx, fieldName] of Object.entries(lineColumns)) {
+      // A name both objects have: the server does not say which of the two it means.
+      if (m.has(fieldName)) m.delete(fieldName); else m.set(fieldName, Number(idx));
+    }
+    return m;
+  }, [mapping, fields, lineColumns]);
+  const dryRunCellValue = useCallback((row1Based: number, field?: string): string | undefined => {
+    if (!field) return undefined;
+    const csvIdx = csvIdxByField.get(field);
+    if (csvIdx === undefined) return undefined;
+    const rIdx = row1Based - 1;
+    return corrections[rIdx]?.[csvIdx] ?? rows[rIdx]?.[csvIdx];
+  }, [csvIdxByField, corrections, rows]);
 
   // What a saved mapping finds in a file, and the fields that then hold Next: a
   // required one an insert would create empty, or the match key of an update or
@@ -3263,7 +3386,8 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   }, [mappedCols, activeMapping, headers]);
   // A named mapping's request does not carry the setting (assembleImportRequest).
   const keepUnknownOptions = !mappingName && createMissingOptions;
-  const requireValues = writeMode === 'insert';
+  // A row that goes on with the document above leaves the document's cells blank.
+  const requireValues = writeMode === 'insert' && !documentLines;
   const uncorrectedFindings = useMemo<ClientFindings>(() => {
     const out: ClientFindings = new Map();
     const opts = { keepUnknownOptions, requireValues };
@@ -3297,20 +3421,33 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     if (finding.source === 'server') {
       return formatDryRunError(
         { ...finding.result, scope: firstCellScope(finding.result) },
-        fieldLabelByName, dryRunCellValue(finding.result.row, finding.result.field), t,
+        rowFieldLabels, dryRunCellValue(finding.result.row, finding.result.field), t,
       );
     }
     // Named the way formatDryRunError names a server finding's field, so the
     // two halves of one row read alike.
     const fieldName = finding.field.name;
-    const fieldLabel = fieldLabelByName.get(fieldName) ?? fieldName;
+    const fieldLabel = rowFieldLabels.get(fieldName) ?? fieldName;
     return { fieldLabel, message: cellRefusalMessage(finding.refusal, t) };
   };
   // The blank fields the dry run says the app may fill, each named once.
   const appMayFill = [...new Set((dryRunResult?.results ?? []).flatMap(appMayFillFields))]
-    .map((name) => fieldLabelByName.get(name) ?? name);
-  // The rows the import is expected to write: those with no finding at all.
-  const importableRowCount = rows.length - findings.byRow.size;
+    .map((name) => rowFieldLabels.get(name) ?? name);
+  // What only the import itself can check, in the server's own sentence.
+  const judgedOnImport = documentImport
+    && dryRunResult?.results.flatMap((r) => r.warnings ?? []).find((w) => w.code === JUDGED_ON_IMPORT)?.message;
+  // The rows the import is expected to write: those with no finding at all, and
+  // of a document, those of one that has no finding in any row.
+  const importableRowCount = rows.length - (documentImport
+    ? reasonsByDocument(documentImport.found, [...findings.byRow.keys()].map((row) => ({ row })))
+      .reduce((n, { document }) => n + document.last - document.first + 1, 0)
+    : findings.byRow.size);
+  // The preview's columns: the lines' own are shown under the header of the file, and checked by the server alone.
+  const previewCols = documentImport
+    ? [...mappedCols, ...Object.entries(lineColumns).map(([idx, name]) => (
+      { csvIdx: Number(idx), field: { name, label: lineLabels.get(name) ?? name, type: 'text' } }
+    ))].sort((a, b) => a.csvIdx - b.csvIdx)
+    : mappedCols;
 
   // The rows whose own cell names something other than a fixed value, and the
   // rows the request carries: all the others, by 0-based index in the file. A
@@ -3362,6 +3499,15 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // Legacy fallback — per-row `create` with light client-side validation. Used
   // only when the adapter/client can't reach the server `/import` route.
   const legacyImport = async () => {
+    // Row by row there is no document: each line would create one of its own.
+    if (documentLines) {
+      const importResult: ImportResult = {
+        totalRows: rows.length, importedRows: 0, skippedRows: rows.length,
+        errors: [{ row: 0, field: '', message: t('grid.import.notAllowed') }],
+      };
+      setResult(importResult); setImporting(false); onComplete?.(importResult);
+      return;
+    }
     // Relation columns need the server to resolve display text into record
     // IDs; per-row `create` would store the raw text verbatim. Refuse up
     // front — corrupting relation data is worse than not importing.
@@ -3561,6 +3707,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       skippedRows: res.skipped + res.errors,
       createdRows: res.created,
       updatedRows: res.updated,
+      ...documentCounts(res),
       errors: res.results
         .filter((r) => !r.ok)
         .map((r) => ({
@@ -3775,13 +3922,23 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     const errorsByRow = new Map<number, string>();
     for (const e of result.errors) {
       if (e.row < 1) continue; // top-level (row 0) errors have no source row
-      const fieldLabel = rowErrorFieldLabel(e.field, fieldLabelByName);
+      const fieldLabel = rowErrorFieldLabel(e.field, rowFieldLabels);
       const prefix = fieldLabel ? `${fieldLabel}: ` : '';
       const existing = errorsByRow.get(e.row);
       errorsByRow.set(e.row, existing ? `${existing}; ${prefix}${e.message}` : `${prefix}${e.message}`);
     }
     if (errorsByRow.size === 0) return;
-    const csv = buildFailedRowsCsv(headers, rows, mapping, errorsByRow);
+    // A document is imported again whole, so all of its rows go into the file:
+    // with some of them, its lines there would replace the others.
+    const failedRows = documentImport
+      ? new Map(reasonsByDocument(documentImport.found, [...errorsByRow.keys()].map((row) => ({ row: row - 1 }))).flatMap(({ document }) => (
+        Array.from({ length: document.last - document.first + 1 }, (_, i): [number, string] => {
+          const row = document.first + i + 1;
+          return [row, errorsByRow.get(row) ?? ''];
+        })
+      )))
+      : errorsByRow;
+    const csv = buildFailedRowsCsv(headers, rows, documentImport ? { ...mapping, ...lineColumns } : mapping, failedRows);
     try {
       const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -3793,7 +3950,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch { /* non-browser env */ }
-  }, [result, headers, rows, mapping, objectName, fieldLabelByName]);
+  }, [result, headers, rows, mapping, objectName, rowFieldLabels, documentImport, lineColumns]);
 
   const handleClose = useCallback(() => { reset(); onOpenChange?.(false); onCancel?.(); }, [reset, onOpenChange, onCancel]);
 
@@ -3807,6 +3964,18 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   const fixedNote = fixedValues.length > 0
     ? { field: fieldLabelByName.get(fixedValues[0].field) ?? fixedValues[0].field, value: fixedValueLabel(fixedValues[0]) }
     : null;
+  // Localize the same way the dry-run panel does (drive off `code`, resolve the
+  // api-name to its label, drop the raw server text for known codes) so the
+  // completion screen and the pre-check read identically (objectstack#3566).
+  const resultErrorText = (err: ImportResult['errors'][number]): string => {
+    const { fieldLabel, message } = formatDryRunError(
+      { field: err.field, error: err.message, code: err.code, scope: err.scope },
+      rowFieldLabels, dryRunCellValue(err.row, err.field), t,
+    );
+    return fieldLabel ? `${fieldLabel}: ${message}` : message;
+  };
+  // The rows of a document are listed under it, apart from what the import as a whole says.
+  const listedErrors = (result?.errors ?? []).filter((e) => !documentImport || e.row < 1);
   const importedBadgeVariant = resultOutcome === 'failed' ? 'outline' : 'default';
 
   return (
@@ -3882,7 +4051,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 <span className="min-w-0 [overflow-wrap:anywhere]">{t('grid.import.fixedValueNote', fixedNote)}</span>
               </p>
             )}
-            {step === 'upload' && <StepUpload onFileLoaded={handleFileLoaded} downloadTemplate={downloadTemplate} objectName={objectName} objectLabel={label} />}
+            {step === 'upload' && <StepUpload onFileLoaded={handleFileLoaded} downloadTemplate={downloadTemplate} mappingTemplates={mappingTemplates} objectName={objectName} objectLabel={label} />}
             {step === 'mapping' && (
               <StepMapping
                 headers={headers}
@@ -3903,6 +4072,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 onManageMappings={onManageMappings}
                 writeModes={writeModes}
                 missingSources={activeCoverage?.missing ?? []}
+                lineFieldLabel={lineFieldLabel}
                 missingRequired={fieldsHoldingNext}
                 missingRequiredHintId={missingRequiredHintId}
                 notCarried={notCarried}
@@ -3954,9 +4124,12 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     <span>{t('grid.import.savedMappingPreviewNote', { name: activeMapping.label || activeMapping.name })}</span>
                   </div>
                 )}
+                {documentImport && (
+                  <DocumentImportNote names={documentImport.names} replacesLines={documentLines?.absentLines === 'delete'} t={t} />
+                )}
                 <StepPreview
                   rows={rows}
-                  mappedCols={mappedCols}
+                  mappedCols={previewCols}
                   corrections={corrections}
                   onCorrect={handleCorrect}
                   findingsByRow={findings.byRow}
@@ -3975,6 +4148,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                   findingsByRow={findings.byRow}
                   requestFindings={findings.request}
                   describe={describeFinding}
+                  documents={documentImport}
                 />
                 {rows.length <= ASYNC_IMPORT_THRESHOLD
                   && typeof (dataSource as Partial<DataSource> | undefined)?.importRecords === 'function' && (
@@ -3998,6 +4172,17 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                             ? t('grid.import.validateFailed', { ok: dryRunResult.ok, errors: dryRunResult.errors })
                             : t('grid.import.validatePassed', { ok: dryRunResult.ok })}
                         </p>
+                        {documentImport && dryRunResult.documents && dryRunResult.lines && (
+                          <div className="flex flex-col gap-1">
+                            <p className="text-xs text-muted-foreground">{t('grid.import.documentOutcome')}</p>
+                            <DocumentImportCounts
+                              documents={dryRunResult.documents} lines={dryRunResult.lines} names={documentImport.names} t={t}
+                            />
+                          </div>
+                        )}
+                        {judgedOnImport && (
+                          <p className="text-xs text-muted-foreground" data-testid="import-validate-judged-on-import">{judgedOnImport}</p>
+                        )}
                         {appMayFill.length > 0 && (
                           <p className="text-xs text-muted-foreground" data-testid="import-validate-app-may-fill">
                             {t('grid.import.validateAppMayFill', { fields: appMayFill.join(', ') })}
@@ -4043,6 +4228,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
             <DialogDescription className={RESULT_HEADLINE_CLASS} data-testid="import-result-headline" data-outcome={resultOutcome}>
               {t(RESULT_HEADLINE_KEY[resultOutcome])}
             </DialogDescription>
+            {documentImport && result.documents && result.lines ? (
+              <DocumentImportCounts documents={result.documents} lines={result.lines} names={documentImport.names} t={t} />
+            ) : (
             <div className="flex flex-wrap justify-center gap-2">
               {/* Prefer the finer created/updated breakdown when the server
                   reports it; otherwise fall back to a single "imported" count.
@@ -4061,6 +4249,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
               )}
               {result.skippedRows > 0 && <Badge variant="destructive">{t('grid.import.skippedCount', { count: result.skippedRows })}</Badge>}
             </div>
+            )}
             {/* A cancelled job keeps the rows it committed; offer the same
                 Undo the History list does, once the job reads undoable. */}
             {result.cancelled && finishedJob?.revertedAt && (
@@ -4104,7 +4293,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
             {result.errors.length > 0 && (
               <>
                 <div className="max-h-32 w-full overflow-auto rounded border p-2 text-xs">
-                  {result.errors.slice(0, 10).map((err, i) => {
+                  {listedErrors.slice(0, 10).map((err, i) => {
                     if (err.row < 1 && err.code === IMPORT_JOB_INTERRUPTED && finishedJob) {
                       return (
                         <React.Fragment key={i}>
@@ -4117,24 +4306,21 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                         </React.Fragment>
                       );
                     }
-                    // Localize the same way the dry-run panel does (drive off
-                    // `code`, resolve the api-name to its label, drop the raw
-                    // server text for known codes) so the completion screen and
-                    // the pre-check read identically (objectstack#3566).
-                    const { fieldLabel, message } = formatDryRunError(
-                      { field: err.field, error: err.message, code: err.code, scope: err.scope },
-                      fieldLabelByName,
-                      dryRunCellValue(err.row, err.field),
-                      t,
-                    );
                     return (
                       <p key={i} className="text-destructive">
                         {err.row >= 1 ? t('grid.import.errorRowPrefix', { row: err.row }) : ''}
-                        {fieldLabel ? `${fieldLabel}: ` : ''}{message}
+                        {resultErrorText(err)}
                       </p>
                     );
                   })}
-                  {result.errors.length > 10 && <p className="text-muted-foreground">{t('grid.import.moreErrors', { count: result.errors.length - 10 })}</p>}
+                  {listedErrors.length > 10 && <p className="text-muted-foreground">{t('grid.import.moreErrors', { count: listedErrors.length - 10 })}</p>}
+                  {documentImport && (
+                    <RefusedDocuments
+                      documents={documentImport.found}
+                      reasons={result.errors.filter((e) => e.row >= 1).map((e) => ({ row: e.row - 1, code: e.code, text: resultErrorText(e) }))}
+                      limit={10} names={documentImport.names} t={t}
+                    />
+                  )}
                 </div>
                 {result.errors.some((e) => e.row >= 1) && (
                   <Button variant="outline" size="sm" onClick={handleDownloadFailed} data-testid="import-download-failed">

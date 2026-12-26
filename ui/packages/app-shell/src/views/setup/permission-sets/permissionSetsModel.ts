@@ -33,6 +33,7 @@ import {
   type ServedPosition,
 } from '../positions/positionsModel.js';
 import { readFieldRow } from '../../metadata-admin/field-row-bits.js';
+import { setOwnDelete } from '../../metadata-admin/permission-slice.js';
 
 export type { ServedPermissionSet };
 
@@ -168,6 +169,8 @@ export type ObjectGrant = Record<string, unknown> & {
   allowCreate?: boolean;
   allowEdit?: boolean;
   allowDelete?: boolean;
+  allowDeleteOwn?: boolean;
+  allowRestoreOwnDeleted?: boolean;
   allowExport?: boolean;
   allowTransfer?: boolean;
   viewAllRecords?: boolean;
@@ -182,6 +185,7 @@ export const OBJECT_FLAG_COLUMNS = [
   'allowCreate',
   'allowEdit',
   'allowDelete',
+  'allowDeleteOwn',
 ] as const;
 export const OBJECT_EXTRA_COLUMNS = ['allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords'] as const;
 export type ObjectFlag = (typeof OBJECT_FLAG_COLUMNS)[number] | (typeof OBJECT_EXTRA_COLUMNS)[number];
@@ -233,19 +237,24 @@ export function objectGrantsOf(def: SetDefinition): Array<[string, ObjectGrant]>
  * Modify All implies View All and delete (an explicit `allowDelete: false`
  * beside it is refused by the schema). What the Modify All tick turned on goes
  * back when Modify All goes off, by its own box or by View All's or Delete's.
+ * "Delete their own" needs read too, and gives and withdraws its restore with
+ * it ({@link setOwnDelete}); the all-objects entry has no such cell.
  */
 export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectFlag, on: boolean): SetDefinition {
+  if (flag === 'allowDeleteOwn' && object === '*') return def;
   const objects = { ...(def.objects ?? {}) };
   const before: ObjectGrant = objects[object] ?? {};
   const row: ObjectGrant = { ...before };
   row[flag] = on;
   if (on) keepAsOwnGrant(row, flag);
-  if (on && (flag === 'allowEdit' || flag === 'allowDelete' || flag === 'allowExport' || flag === 'allowTransfer')) {
+  if (flag === 'allowDeleteOwn') setOwnDelete(row, on);
+  if (on && (flag === 'allowEdit' || flag === 'allowDelete' || flag === 'allowDeleteOwn' || flag === 'allowExport' || flag === 'allowTransfer')) {
     row.allowRead = true;
     keepAsOwnGrant(row, 'allowRead');
   }
   if (!on && flag === 'allowRead') {
     for (const dependent of ['allowEdit', 'allowDelete', 'allowExport', 'allowTransfer'] as const) row[dependent] = false;
+    if (row.allowDeleteOwn) setOwnDelete(row, false);
   }
   if (on && flag === 'modifyAllRecords') {
     row.viewAllRecords = true;
@@ -295,6 +304,8 @@ export function withObjectBulk(def: SetDefinition, object: string, action: Objec
     if (!grants.includes(flag) && next.objects?.[object]?.[flag] === true) next = withObjectFlag(next, object, flag, false);
   }
   for (const flag of grants) next = withObjectFlag(next, object, flag, true);
+  // Delete covers "delete their own", so only `read` withdraws it.
+  if (action === 'read' && next.objects?.[object]?.allowDeleteOwn) next = withObjectFlag(next, object, 'allowDeleteOwn', false);
   return next;
 }
 

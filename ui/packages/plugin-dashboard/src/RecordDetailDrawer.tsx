@@ -26,7 +26,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   EmptyValue,
 } from '@object-ui/components';
-import { useSafeFieldLabel, useLocalization, useDisplayLocale } from '@object-ui/i18n';
+import { useSafeFieldLabel, useObjectTranslation, useLocalization, useDisplayLocale, pickLocalized } from '@object-ui/i18n';
 import { MaskedCellRenderer } from '@object-ui/fields';
 import {
   indexObjectFields,
@@ -102,6 +102,7 @@ export const RecordDetailDrawer: React.FC<DashboardRecordDetailDrawerProps> = ({
   objectTypesPending = false,
 }) => {
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
+  const { language } = useObjectTranslation();
   const { currency: tenantCurrency } = useLocalization();
   // objectui#4553: see ObjectDataTable — formatted in the memo, so it is a dep.
   const displayLocale = useDisplayLocale();
@@ -125,9 +126,8 @@ export const RecordDetailDrawer: React.FC<DashboardRecordDetailDrawerProps> = ({
     return keys.map((key) => {
       const def = fieldsByName[key];
       // Same shape as `ObjectDataTable`'s `buildHeader` half, function for
-      // function: `humanizeFieldKey` derives the fallback and the i18n wrapper
-      // (bundle entry wins, this is only its fallback) and the `objectName`
-      // guard are unchanged. This line used to carry a FOURTH inline spelling
+      // function: the translation, else the label the field declares
+      // (objectstack#45180), else `humanizeFieldKey`. This line used to carry a FOURTH inline spelling
       // that upper-cased only the first word, so one key rendered as
       // `Close Date` in the column the user clicked and `Close date` in the
       // field this drawer opened — one key, two spellings, one uninterrupted
@@ -138,8 +138,8 @@ export const RecordDetailDrawer: React.FC<DashboardRecordDetailDrawerProps> = ({
       // docblock gives the per-input difference table and rules that
       // converging the two "is a decision, not a refactor … it needs its own
       // card". This card adopts the KEY convention; it does not merge them.
-      const humanized = humanizeFieldKey(key);
-      const label = objectName ? fieldLabel(objectName, key, humanized) : humanized;
+      const fallback = pickLocalized(def?.label, language) || humanizeFieldKey(key);
+      const label = objectName ? fieldLabel(objectName, key, fallback) : fallback;
       const fieldMeta = buildFieldMeta({ accessorKey: key, label, def, objectName, fieldOptionLabel });
       return {
         key,
@@ -152,7 +152,7 @@ export const RecordDetailDrawer: React.FC<DashboardRecordDetailDrawerProps> = ({
         numeric: !objectTypesPending && isNumericFieldMeta(fieldMeta),
       };
     });
-  }, [record, objectSchema, objectName, fields, fieldLabel, fieldOptionLabel, tenantCurrency, displayLocale, objectTypesPending]);
+  }, [record, objectSchema, objectName, fields, fieldLabel, fieldOptionLabel, tenantCurrency, displayLocale, objectTypesPending, language]);
 
   if (!record) return null;
 

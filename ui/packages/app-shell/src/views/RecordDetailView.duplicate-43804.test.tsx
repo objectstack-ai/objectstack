@@ -17,7 +17,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // The source's own dynamic imports, paid at collection (check:test-source-alias).
@@ -103,8 +103,15 @@ const PART = {
   },
 };
 
-async function mount(opts: { object?: Record<string, unknown>; host?: boolean; read?: () => Promise<unknown> } = {}) {
-  const objects = [orderObject(opts.object), PART];
+async function mount(opts: {
+  object?: Record<string, unknown>;
+  host?: boolean;
+  read?: () => Promise<unknown>;
+  /** Other objects of the app, and every record's stored row by `object/id`. */
+  objects?: Array<Record<string, unknown>>;
+  rows?: Record<string, unknown>;
+} = {}) {
+  const objects = [orderObject(opts.object), PART, ...(opts.objects ?? [])];
   const metadata = {
     objects,
     pages: [],
@@ -118,7 +125,7 @@ async function mount(opts: { object?: Record<string, unknown>; host?: boolean; r
   } as any;
   const dataSource = {
     find: vi.fn(async () => ({ data: [] })),
-    findOne: vi.fn(async (): Promise<unknown> => RECORD),
+    findOne: vi.fn(async (object: string, id: string): Promise<unknown> => (opts.rows ? await opts.rows[`${object}/${id}`] : RECORD)),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -214,5 +221,127 @@ describe('Duplicate in the record page\'s ⋯', () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1));
     expect(toasts.error.mock.calls[0][0]).toBe('This record could not be read, so it was not duplicated');
     expect(openForm).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#45676: a copy of a line is one more line under the line's own
+ * parent, so the object's `userActions.create` conditions read that parent, as
+ * New and Add on the parent's page do.
+ */
+describe('Duplicate on a line reads its parent', () => {
+  const PLAIN = "record.stage != 'closed'";
+  const GUARDED = "!(has(record.stage) && record.stage == 'closed')";
+  const parentObject = (name: string) => ({
+    name,
+    label: name,
+    fields: { name: { type: 'text', label: 'Name' }, stage: { type: 'text', label: 'Stage' } },
+  });
+  const site = parentObject('site');
+  const contract = parentObject('contract');
+  const NAME = { name: { type: 'text', label: 'Name' } };
+  const toSite = { site: { type: 'master_detail', label: 'Site', reference: 'site' } };
+  const toContract = { contract: { type: 'lookup', label: 'Contract', reference: 'contract' } };
+  const line = (create: Record<string, unknown> | undefined, fields: Record<string, unknown> = toSite) => ({
+    fields: { ...NAME, ...fields },
+    validations: [],
+    ...(create ? { userActions: { create } } : {}),
+  });
+  const rows = (own: Record<string, unknown>, parents: Record<string, unknown> = {}) => ({
+    'repair_order/r22': { id: 'r22', name: 'Light is stuck', ...own },
+    ...parents,
+  });
+  const parent = (id: string, stage?: string) => ({ id, name: id, ...(stage ? { stage } : {}) });
+  const parentReads = (dataSource: { findOne: ReturnType<typeof vi.fn> }) =>
+    dataSource.findOne.mock.calls.filter(([object]) => object !== 'repair_order').map(([object, id]) => `${object}/${id}`);
+  /** Whether the open menu holds Duplicate once every parent read has answered. */
+  const offered = async (dataSource: { findOne: ReturnType<typeof vi.fn> }, reads: number) => {
+    await waitFor(() => expect(parentReads(dataSource)).toHaveLength(reads));
+    await act(async () => {});
+    const items = await openMenu();
+    expect(parentReads(dataSource)).toHaveLength(reads);
+    return items.some((item) => item.startsWith('Duplicate')); // A greyed entry carries its reason too.
+  };
+
+  it.each([
+    ['open', 'plain', PLAIN, true],
+    ['closed', 'plain', PLAIN, false],
+    ['open', 'guarded', GUARDED, true],
+    ['closed', 'guarded', GUARDED, false],
+  ])('an %s parent under a %s condition', async (stage, _kind, visibleWhen, expected) => {
+    const { dataSource } = await mount({
+      object: line({ visibleWhen }),
+      objects: [site],
+      rows: rows({ site: { id: 's1', name: 's1' } }, { 'site/s1': parent('s1', stage) }),
+    });
+    expect(await offered(dataSource, 1)).toBe(expected);
+    expect(parentReads(dataSource)).toEqual(['site/s1']);
+  });
+
+  it('greys it when the parent answers `disabledWhen`', async () => {
+    const { dataSource } = await mount({
+      object: line({ disabledWhen: "record.stage == 'closed'" }),
+      objects: [site],
+      rows: rows({ site: 's1' }, { 'site/s1': parent('s1', 'closed') }),
+    });
+    expect(await offered(dataSource, 1)).toBe(true);
+    expect(screen.getByRole('menuitem', { name: /^Duplicate/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is not offered while the parent is read, then once', async () => {
+    let answer!: (row: unknown) => void;
+    const { dataSource } = await mount({
+      object: line({ visibleWhen: GUARDED }),
+      objects: [site],
+      rows: rows({ site: 's1' }, { 'site/s1': new Promise((resolve) => { answer = resolve; }) }),
+    });
+    expect(await offered(dataSource, 1)).toBe(false);
+    await act(async () => answer(parent('s1', 'open')));
+    expect(await screen.findByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['no condition', undefined, { site: 's1' }, true],
+    ['a plain `true`', { visibleWhen: true }, { site: 's1' }, true],
+    ['no parent set, a plain condition', { visibleWhen: PLAIN }, {}, false],
+    ['no parent set, a guarded condition', { visibleWhen: GUARDED }, {}, true],
+  ])('reads no parent with %s', async (_why, create, own, expected) => {
+    const { dataSource } = await mount({
+      object: line(create),
+      objects: [site],
+      rows: rows(own, { 'site/s1': parent('s1', 'closed') }),
+    });
+    expect(await offered(dataSource, 0)).toBe(expected);
+  });
+
+  it('is judged with no record when the parent cannot be read', async () => {
+    const { dataSource } = await mount({ object: line({ visibleWhen: PLAIN }), objects: [site], rows: rows({ site: 's1' }) });
+    expect(await offered(dataSource, 1)).toBe(false);
+  });
+
+  it('an owning parent answers alone, whatever else the line points at', async () => {
+    const { dataSource } = await mount({
+      object: line({ visibleWhen: GUARDED }, { ...toContract, ...toSite }),
+      objects: [site, contract],
+      rows: rows({ site: 's1', contract: 'c1' }, { 'site/s1': parent('s1', 'closed'), 'contract/c1': parent('c1', 'open') }),
+    });
+    expect(await offered(dataSource, 1)).toBe(false);
+    expect(parentReads(dataSource)).toEqual(['site/s1']);
+  });
+
+  // A parent without a `stage`: the plain condition cannot be read on it.
+  it.each([
+    ['one admits it and the other has no say', PLAIN, 'open', undefined, true],
+    ['one refuses it and the other has no say', PLAIN, 'closed', undefined, false],
+    ['one refuses it and the other admits it', PLAIN, 'closed', 'open', false],
+    ['one refuses it and a guarded condition admits the other', GUARDED, 'closed', undefined, false],
+    ['neither can say', PLAIN, undefined, undefined, false],
+  ])('with two parents by lookup, when %s', async (_why, visibleWhen, siteStage, contractStage, expected) => {
+    const { dataSource } = await mount({
+      object: line({ visibleWhen }, { site: { ...toSite.site, type: 'lookup' }, ...toContract }),
+      objects: [site, contract],
+      rows: rows({ site: 's1', contract: 'c1' }, { 'site/s1': parent('s1', siteStage), 'contract/c1': parent('c1', contractStage) }),
+    });
+    expect(await offered(dataSource, 2)).toBe(expected);
   });
 });

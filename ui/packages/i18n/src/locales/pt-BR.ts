@@ -748,6 +748,8 @@ const pt = {
     clearCell: "Limpar",
     pasteNotValue: "O texto copiado não pode ir nesta célula.",
     pasteUnavailable: "O navegador não permitiu ler a área de transferência. Selecione a célula e pressione Ctrl+V (⌘V) para colar.",
+    cellHasNoEmpty: 'Esta célula só pode estar ativada ou desativada, então não pode ficar vazia.',
+    rangeSelected: '{{rows}} linhas e {{columns}} colunas selecionadas',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Salvando…",
     cellSaved: "Salvo",
@@ -3178,6 +3180,7 @@ const pt = {
         outsideMode: "Exibições compartilhadas são alteradas em {{mode}}. Ative-o no menu do aplicativo para alterar esta exibição.",
         viewPendingDraft: "Esta exibição tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois altere-a aqui.",
         viewNotWritable: "Esta exibição vem de um pacote somente leitura, então não pode ser alterada aqui. Salve a lista como sua própria exibição.",
+        viewUnreadable: "Não foi possível ler a exibição, então ela não pode ser alterada agora. Recarregue a página e tente novamente.",
       },
       linkFilterRefused: 'O filtro deste link não foi aplicado. Ele cita um campo pelo qual você não pode filtrar aqui, então a lista mostra a visualização sem ele.',
       personalizedParts: {
@@ -3251,7 +3254,7 @@ const pt = {
       deleteDefaultViewConfirm: "Excluir a exibição \"{{name}}\"? Ela é a exibição padrão desta lista. Sem ela, a lista abre em \"{{next}}\" para todos que não fixaram outra exibição. Isso não pode ser desfeito.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versão de fábrica",
-      restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e o nome, a fixação e o padrão alterados aqui serão removidos.",
+      restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e tudo o que foi alterado aqui, como o nome, as colunas e o filtro, será removido.",
       restoreFactoryDone: "Versão de fábrica de \"{{name}}\" restaurada",
       bulkDeleteConfirm: "Excluir {{count}} registros selecionados? Isso não pode ser desfeito.",
       bulkDeleteConfirm_one: "Excluir {{count}} registro selecionado? Isso não pode ser desfeito.",
@@ -4580,7 +4583,7 @@ const pt = {
     requiredError: "{{label}} é obrigatório",
     placementIncomplete: "Escolha também {{label}}: os cargos precisam de uma unidade de negócio. Para convidar sem alocação, deixe os cargos vazios.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
-    carryOverHint: 'Mantido sem alterações (somente leitura)',
+    carryOverHint: 'Somente leitura',
     preflight: {
       heading: 'Antes de confirmar',
       waiting: 'Preencha {{fields}} para ver o que esta ação fará.',
@@ -6085,6 +6088,7 @@ const pt = {
   filterBuilder: {
     currency: 'Moeda',
     currencyNeedsAnd: 'Um valor em moeda só é comparado na moeda escolhida quando todas as condições devem ser atendidas (E).',
+    compareWithValue: 'Comparar com um valor',
     and: "E",
     or: "OU",
     clearAll: "Limpar tudo",

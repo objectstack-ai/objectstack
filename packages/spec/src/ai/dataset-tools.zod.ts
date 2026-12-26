@@ -482,8 +482,9 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
     + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
     + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
-    + 'listed only when a dimension this caller may use labels it, or when it is a select field that stores several '
-    + 'values, which no dimension can group by, under its own label; one that is not listed is shown by its name. '
+    + 'listed only when a dimension this caller may use labels it, or when no dimension of the dataset reads it and '
+    + 'this caller may read it and filter on it: then by its own label, as the caller is served it (for a field of a '
+    + 'related record, the labels of the path joined by a dot). One that is not listed is shown by its name. '
     + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
     + 'or two of its fields would read the same',
   ),

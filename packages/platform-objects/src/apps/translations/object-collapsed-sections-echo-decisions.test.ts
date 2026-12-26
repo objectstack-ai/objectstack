@@ -977,14 +977,18 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // 131 since ADR-0162 D1 gave `advanced` the object's closed states
     // (`closedStates`) — a label and a help text, two leaves, all translated
     // leaves authored in every locale by that card. `advanced` reads 116 → 118.
-    // 133 since #44081 (ADR-0117) gave `advanced` the lookups a new record
+    // 150 since #45707: the seven `enable` rows that had only a label carry a
+    // help text (`capabilities` reads 13 → 20), and the three `actionLayout`
+    // scopes name their two lists, a label and a help text each (`advanced`
+    // reads 118 → 130). All translated leaves authored in every locale.
+    // 152 since #44081 (ADR-0117) gave `advanced` the lookups a new record
     // takes its company from (`owningCompany`) — a label and a help text,
     // two leaves, all translated leaves authored in every locale by that card.
-    // `advanced` reads 118 → 120.
-    expect(PANEL_LEAVES.length).toBe(133);
+    // `advanced` reads 130 → 132.
+    expect(PANEL_LEAVES.length).toBe(152);
     expect(PANEL_LEAVES.every((l) => l.prop === 'label' || l.prop === 'helpText')).toBe(true);
-    expect(PANEL_LEAVES.filter((l) => l.section === 'capabilities').length).toBe(13);
-    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(120);
+    expect(PANEL_LEAVES.filter((l) => l.section === 'capabilities').length).toBe(20);
+    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(132);
   });
 
   it('⭐ DARK, OUTWARD — the open sections are excluded, and `fields.placeholder` is the one that proves it', () => {
@@ -1168,15 +1172,16 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     expect(flagged.length).toBe(PANEL_LEAVES.length);
   });
 
-  it('⭐ the capability block is now DONE — zero of its 13 leaves echoes in any locale', () => {
+  it('⭐ the capability block is now DONE — zero of its 20 leaves echoes in any locale', () => {
     const capability = PANEL_LEAVES.filter((l) => l.section === 'capabilities');
     const echoing = capability.filter((l) =>
       TRANSLATED_LOCALES.some(([, forms]) => catalogLeaf(forms, l.path, l.prop) === l.en),
     );
     expect(echoing.map((l) => `${l.path}.${l.prop}`)).toEqual([]);
     // Lit — and it really walked the section, which a zero alone would not show.
-    // 13 since #36290 added `enable.fieldHistory` and its help text.
-    expect(capability.length).toBe(13);
+    // 13 since #36290 added `enable.fieldHistory` and its help text, 20 since
+    // #45707 gave the other seven rows a help text.
+    expect(capability.length).toBe(20);
   });
 });
 

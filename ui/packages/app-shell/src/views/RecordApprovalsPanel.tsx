@@ -134,7 +134,8 @@ export interface ApproverChip {
    * which counts that person once (objectui#12781).
    */
   count: number;
-  title: string;
+  /** The raw slot for the hover text. Set only when neither the server nor the directory named it. */
+  title?: string;
   /**
    * The people filling the seat, already joined for display. Absent (rather
    * than empty) when there is nothing to add, so a caller comparing chips with
@@ -172,6 +173,7 @@ export function approverChips(
 ): ApproverChip[] {
   const copy = opts?.copy ?? DEFAULT_APPROVER_COPY;
   const directory = opts?.directory ?? {};
+  const groupNames = new Map((r.decision_progress?.groups ?? []).map((g) => [g.group, g.label || g.group]));
   const order: string[] = [];
   const byKey = new Map<string, ApproverChip>();
   for (const a of r.pending_approvers || []) {
@@ -182,7 +184,7 @@ export function approverChips(
     });
     const label = shown.label;
     const gs = r.pending_approver_groups?.[a];
-    const group = gs && gs.length ? gs.join(' / ') : undefined;
+    const group = gs && gs.length ? gs.map((g) => groupNames.get(g) ?? g).join(' / ') : undefined;
     const origin = approverOriginText(r.pending_approver_origins?.[a], {
       directory, copy, servedLabels: r.pending_approver_origin_labels,
     }) || undefined;
@@ -190,10 +192,13 @@ export function approverChips(
     // label, and collapsing them would merge two different slates into one chip.
     const key = [label, shown.detail, origin, group].filter(Boolean).join(' ');
     const personId = personSlotId(a);
+    // The raw slot, only where nothing named it. A person chip is drawn by the
+    // user cell, which names the person or marks the id as unresolved itself.
+    const unnamed = !shown.named && !personId && a ? a : undefined;
     const seen = byKey.get(key);
     if (seen) {
       seen.count += 1;
-      if (a && !seen.title.split(', ').includes(a)) seen.title += `, ${a}`;
+      if (unnamed && !seen.title?.split(', ').includes(unnamed)) seen.title = seen.title ? `${seen.title}, ${unnamed}` : unnamed;
       // Two different people under one label: the chip no longer names one user.
       if (seen.person && seen.person.id !== personId) delete seen.person;
     } else {
@@ -203,7 +208,7 @@ export function approverChips(
         group,
         ...(origin ? { origin } : {}),
         count: 1,
-        title: a || label,
+        ...(unnamed ? { title: unnamed } : {}),
         ...(shown.detail ? { detail: shown.detail } : {}),
         ...(shown.unstaffed ? { unstaffed: true } : {}),
         ...(personId
@@ -615,8 +620,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                   key={`${chip.label}-${chip.group ?? ''}-${i}`}
                   variant="outline"
                   className="text-xs"
-                  /* The raw `position:…` reference belongs on hover, not as the
-                     primary identification — `77f846a8b`. */
+                  /* The raw reference, only where no name answered for it. */
                   title={chip.title}
                   data-testid="approver-chip"
                   data-unstaffed={chip.unstaffed ? 'true' : undefined}

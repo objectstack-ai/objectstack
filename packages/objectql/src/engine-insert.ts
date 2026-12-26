@@ -60,7 +60,7 @@ import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
-import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
@@ -1392,6 +1392,8 @@ export class InsertFacet {
           rows.filter((_, i) => rowErrors[i] === undefined) as Array<Record<string, unknown>>,
           homeServing.parentRows,
         );
+        // So are the records whose exchange rate the rows take over (`homeAmount.rateFrom`).
+        await readRateSources(homeAmountPlan, rows.filter((_, i) => rowErrors[i] === undefined) as Array<Record<string, unknown>>, homeServing);
         // [ADR-0158 U5] The organization units the rows' unit codes name: ONE
         // read per organization for the whole batch, before the validation
         // loop judges each row against it (`assertUnitCodes`). Free (nothing

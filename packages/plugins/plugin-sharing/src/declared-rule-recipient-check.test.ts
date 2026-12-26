@@ -146,7 +146,7 @@ async function rig(organizations: number, recipientType: SharingRuleRecipientTyp
     const retired = await service.withdrawDeclaredRuleGrantsFromRetiredRecipients(RULE);
     return { retired, reads };
   };
-  return { engine, held, reachedOneByOne, check };
+  return { engine, driver, held, reachedOneByOne, check };
 }
 
 const KINDS = [
@@ -177,6 +177,31 @@ describe('the recipient check of a rule served in many organizations', () => {
     const reads = [(await few.check()).reads, (await many.check()).reads];
     if (growth === 'across') expect(reads[1]).toBe(reads[0]);
     else expect(reads[1]).toBeGreaterThan(reads[0]);
+  }, 30_000);
+
+  // [ADR-0170] No rule of these kinds writes a row that names a unit, and a unit row is no person's.
+  // The two unit kinds are among them here, where a rule's rows name people (`unit-row-storage.ts`).
+  it.each([
+    ['user', user(0, 'assigned')], ['field', 'assignee_id'], ['position', POSITION], ['team', 'team_reach'], ['queue', 'reach_desk'],
+    ['business_unit', 'bu_root'], ['unit_and_subordinates', 'bu_root'],
+  ] as const)('%s %s: a row of the rule that names a business unit is removed, and nobody else loses one', async (type, id) => {
+    const t = await rig(2, type, id);
+    await t.check();
+    const people = await t.held('rule');
+    expect(people.length).toBeGreaterThan(0);
+    const manual = await t.held('manual');
+    for (const recipient_type of ['business_unit', 'unit_and_subordinates']) {
+      for (const [source, source_id] of [['rule', RULE], ['manual', null]] as const) {
+        await t.driver.create('sys_record_share', {
+          id: `s_${source}_${recipient_type}`, object_name: 'qa_reach_deal', record_id: 'deal_0', recipient_type, recipient_id: 'bu_root',
+          access_level: 'read', source, source_id, organization_id: org(0),
+        } as never);
+      }
+    }
+
+    expect((await t.check()).retired).toBe(1);
+    expect(await t.held('rule')).toEqual(people);
+    expect(await t.held('manual')).toHaveLength(manual.length + 2);
   }, 30_000);
 
   it('a position switched off reaches nobody in any organization', async () => {

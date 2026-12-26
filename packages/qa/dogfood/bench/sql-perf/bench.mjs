@@ -62,6 +62,7 @@ function parseArgs(argv) {
     grantsCacheTtlMs: undefined,
     sqlLog: false,
     unitRules: false,
+    unitRows: false,
     unitRecords: 1_000_000,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -86,9 +87,10 @@ function parseArgs(argv) {
       case '--grants-cache-ttl-ms': out.grantsCacheTtlMs = Number(val()); break;
       case '--sql-log': out.sqlLog = true; break;
       case '--unit-rules': out.unitRules = true; break;
+      case '--unit-rows': out.unitRows = true; break;
       case '--unit-records': out.unitRecords = Number(val()); break;
       case '--help': case '-h':
-        console.log('usage: bench.mjs --dialect sqlite|pg|mysql --scale N [--iterations 20] [--warmup 3] [--pg-url URL] [--mysql-url URL] [--work-dir DIR] [--out DIR] [--only scenario,...] [--shares N] [--db-latency-ms N] [--grants-cache-ttl-ms N] [--sql-log] [--unit-rules [--unit-records N]]');
+        console.log('usage: bench.mjs --dialect sqlite|pg|mysql --scale N [--iterations 20] [--warmup 3] [--pg-url URL] [--mysql-url URL] [--work-dir DIR] [--out DIR] [--only scenario,...] [--shares N] [--db-latency-ms N] [--grants-cache-ttl-ms N] [--sql-log] [--unit-rules [--unit-records N] [--unit-rows]]');
         process.exit(0);
         break;
       default: throw new Error(`unknown argument: ${argv[i]}`);
@@ -102,6 +104,8 @@ function parseArgs(argv) {
   if (out.grantsCacheTtlMs !== undefined && (!Number.isInteger(out.grantsCacheTtlMs) || out.grantsCacheTtlMs < 0)) throw new Error('--grants-cache-ttl-ms must be an integer >= 0');
   if (!Number.isInteger(out.unitRecords) || out.unitRecords < 20_000) throw new Error('--unit-records must be an integer >= 20000');
   if (out.unitRules && (out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-rules is a run of its own: it takes no --shares, --db-latency-ms or --only');
+  if (out.unitRows && !out.unitRules) throw new Error('--unit-rows is a variant of --unit-rules: give both');
+  if (out.unitRows && out.dialect === 'sqlite') throw new Error('--unit-rows loads grants while the server runs, so it needs --dialect pg or mysql');
   // A start reads every grant a rule made, and the unit-rule leg seeds millions.
   out.bootTimeoutMs ??= out.unitRules ? 900_000 : 240_000;
   // A run with a non-default leg writes its own result files, never over the baseline's.
@@ -110,6 +114,7 @@ function parseArgs(argv) {
     out.dbLatencyMs ? `rtt${out.dbLatencyMs}` : '',
     out.grantsCacheTtlMs !== undefined ? `gc${out.grantsCacheTtlMs}` : '',
     out.sqlLog ? 'sqllog' : '',
+    out.unitRows ? 'unitrows' : '',
   ].filter(Boolean).map((p) => `-${p}`).join('');
   out.out ??= join(out.workDir, 'results');
   return out;

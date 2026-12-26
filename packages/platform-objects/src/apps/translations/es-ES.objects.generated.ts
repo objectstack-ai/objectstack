@@ -4075,6 +4075,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Errores"
       },
+      document_counts: {
+        label: "Documentos y líneas",
+        help: "Se rellena cuando termina una importación de documentos con sus líneas: cuántos documentos y cuántas líneas. Una importación interrumpida puede dejarlo vacío. Los recuentos anteriores son filas del archivo"
+      },
       write_mode: {
         label: "Modo de escritura",
         options: {
@@ -5349,6 +5353,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Fuente",
         help: "La fuente tal como la nombran los llamadores: NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más."
+      },
+      source_label: {
+        label: "Nombre de la fuente",
+        help: "La etiqueta propia de la fuente, tal como la escribió su autor. Se vuelve a escribir cada vez que la fuente se registra con otra."
       },
       package_id: {
         label: "Paquete",

@@ -603,14 +603,14 @@ export class AutomationEngine implements IAutomationService {
     /**
      * Read one dispatch claim (#14501): `null` when the key was never claimed.
      *
-     * A ledger that cannot answer — none attached, one predating #14501, or a
-     * read that throws — reports the key as UNCLAIMED rather than guessing.
-     * That is the availability-over-strict-once direction this ledger already
-     * takes everywhere else: the caller re-runs, it never refuses on a reading
-     * it could not make.
+     * A ledger that cannot answer reports the key as UNCLAIMED, never a guess.
      */
     readDispatch(key: string): Promise<FlowDispatchClaim | null> {
         return this.dispatch.readDispatch(key);
+    }
+    /** Many claims, in one read where the ledger can; a key never claimed is left out, `null` is "no outcome can be read". */
+    readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
+        return this.dispatch.readDispatches(keys);
     }
 
     /**

@@ -82,6 +82,10 @@ export * from './owning-company.js';
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+// The async storage a kernel-lived instance gives back at teardown. Here
+// because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
+// `@objectstack/driver-turso`) cannot import each other.
+export { ReleasableAsyncLocalStorage } from './releasable-async-storage.js';
 export * from './lite-kernel.js';
 export * from './types.js';
 export * from './logger.js';
@@ -150,6 +154,7 @@ export * from './utils/import-coerce.js';
 export { importUnitName } from './utils/import-unit-names.js';
 export * from './utils/import-mapping.js';
 export * from './utils/import-runner.js';
+export * from './utils/import-documents.js';
 export * from './utils/match-key.js';
 
 // Export the shared write-response `internal: true` strip (#7823, #8497) — the
@@ -311,7 +316,7 @@ export * from './dispatch-loop.js';
 // Which `metadata:reloaded` consumers a reload concerns: the one closed list of
 // display types and the one rule over it. Here because its consumers (the
 // translation sync, @objectstack/service-automation, @objectstack/objectql)
-// cannot import each other.
+// cannot import each other. The list itself is `@internal`.
 export * from './metadata-reload-scope.js';
 
 // How many record-change flow runs the code being executed descends from: the

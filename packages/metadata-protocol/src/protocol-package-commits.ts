@@ -104,7 +104,8 @@ import {
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
-import { disabledRowAddressRefusal, packagelessHolderRefusal } from './protocol-save.js';
+import { disabledRowAddressRefusal, everyHolderDisabled, packagelessHolderRefusal } from './protocol-save.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { heldNameCreateRefusal, heldNameDeleteRefusal } from './protocol-held-name.js';
@@ -616,7 +617,34 @@ export class ProtocolPackageCommitsFacet {
         // row waits on a page. A page whose object the copy could not write is
         // then judged without it, and is in `failed[]` with the save's reason.
         const isPageRow = (row: any): boolean => (PLURAL_TO_SINGULAR[String(row?.type)] ?? String(row?.type)) === 'page';
-        for (const row of [...rows.filter((r) => !isPageRow(r)), ...rows.filter(isPageRow)]) {
+        // [#44817] The save refuses a row naming an item the target does not hold
+        // yet: a list view, dataset, action, flow or permission set on an object,
+        // a report or dashboard on a dataset. The stored order need not hold the
+        // named item first, and no order by type does it either (an object's own
+        // list view may chart a dataset, which is over an object). So a row
+        // refused as INVALID_METADATA is in `failed[]` and also goes back to the
+        // end of its queue: it is tried again if anything was copied since, and
+        // otherwise stays in `failed[]` with its last refusal. A growing array's
+        // iterator reaches what is pushed onto it.
+        const otherRows = rows.filter((r) => !isPageRow(r));
+        const pageRows = rows.filter(isPageRow);
+        const writeOrder = function* (): Generator<any> {
+            yield* otherRows;
+            yield* pageRows;
+        };
+        // The first try's order, which `failed[]` is answered in whenever a row is given up.
+        const firstTry = new Map([...writeOrder()].map((r, i) => [`${r?.type}/${r?.name}`, i]));
+        const firstTryOf = (f: { type: string; name: string }): number => firstTry.get(`${f.type}/${f.name}`) ?? 0;
+        /** Each refused row's `failed[]` entry, and how many items were copied by then. */
+        const lastRefusal = new Map<unknown, { entry: (typeof failed)[number]; copiedByThen: number }>();
+        /** The save's own message behind a `failed[]` entry, logged once the row is given up. */
+        const saveFailures = new Map<(typeof failed)[number], unknown>();
+        for (const row of writeOrder()) {
+            const refused = lastRefusal.get(row);
+            if (refused) {
+                if (refused.copiedByThen === copied.length) continue;
+                failed.splice(failed.indexOf(refused.entry), 1);
+            }
             const refusal = row?.type === 'object' ? rename.objectRefusal(row.name) : undefined;
             if (refusal !== undefined) {
                 failed.push({ type: row.type, name: row.name, error: refusal });
@@ -860,15 +888,26 @@ export class ProtocolPackageCommitsFacet {
                 // are deliberately untouched: they interpolate authored
                 // schema-validation text, not driver text, and #8333 records
                 // them as examined-and-left.
-                failed.push({
+                const entry = {
                     type: row.type, name: row.name,
                     error: clientFacingFailureText(e, 'copy failed'),
-                });
-                console.warn(
-                    `[protocol.duplicatePackage] copy failed for ${row.type}/${row.name} → `
-                    + `'${request.targetPackageId}': ${e?.message ?? e}`,
-                );
+                };
+                failed.push(entry);
+                saveFailures.set(entry, e?.message ?? e);
+                // [#44817] What it names may still be on its way in.
+                if (e?.code === 'INVALID_METADATA') {
+                    lastRefusal.set(row, { entry, copiedByThen: copied.length });
+                    (isPageRow(row) ? pageRows : otherRows).push(row);
+                }
             }
+        }
+        failed.sort((a, b) => firstTryOf(a) - firstTryOf(b));
+        for (const entry of failed) {
+            if (!saveFailures.has(entry)) continue;
+            console.warn(
+                `[protocol.duplicatePackage] copy failed for ${entry.type}/${entry.name} → `
+                + `'${request.targetPackageId}': ${saveFailures.get(entry)}`,
+            );
         }
         // [#38595] The flow plan, settled. The publish gate passed every
         // copied caller on the plan's word, but this copy is best-effort: a
@@ -2725,7 +2764,13 @@ export class ProtocolPackageCommitsFacet {
             // naming the package would let it through.
             hiddenRowRefusal = disabledRowAddressRefusal(
                 host, 'rollback', request.type, singularType, request.name, rollbackPackageId, active,
-            );
+            )
+                // [#43855] …nor into one hidden with its disabled holders, or
+                // a new one no read would show
+                // ({@link hiddenWithDisabledHoldersRefusal}).
+                ?? hiddenWithDisabledHoldersRefusal(host, 'rollback', request.type, singularType, request.name, {
+                    target: rollbackPackageId, candidates: active.candidates, unbound: rollbackPackageId === null,
+                });
             // [#43600, ADR-0070 D1] No row of the name is stored: the item was
             // deleted, so no row says whose it is, but the version records the
             // package it was written for. It goes back there, as the rollback
@@ -2750,7 +2795,12 @@ export class ProtocolPackageCommitsFacet {
                 } else if (recorded && host.isWritablePackage(recorded)
                     && !host.uninstalledNamedBaseRefusal(target, { verb: 'rollback' })
                     && !organizationCustomizationTypeRefusal(host.engine, target, 'rollback')
-                    && host.engine.registry?.isPackageDisabled?.(recorded) !== true) {
+                    && host.engine.registry?.isPackageDisabled?.(recorded) !== true
+                    // [#43855] …and no package whose row is hidden with the
+                    // name's disabled holders: the customization pair of one
+                    // is never disabled itself, and the restore there would
+                    // store a row no read shows. Refused below instead.
+                    && !(hiddenRowRefusal && everyHolderDisabled(host, singularType, request.name, [recorded]))) {
                     recordedPackageId = recorded;
                 }
             }
@@ -2786,7 +2836,9 @@ export class ProtocolPackageCommitsFacet {
                     // [#44182] An edit of a shipped item whose type takes no
                     // overlay is left to the store, which refuses it as sealed.
                     const sealed = intent === 'override-artifact' && !host.registryAllowsOverlay(singularType);
-                    if (hiddenRowRefusal && !sealed) throw hiddenRowRefusal;
+                    // [#43855] The package the version records takes the
+                    // restore only where its row is no hidden one (above).
+                    if (hiddenRowRefusal && !sealed && (packageId === null || packageId !== recordedPackageId)) throw hiddenRowRefusal;
                     return body;
                 },
                 // [#22877] The member whose lineage `toVersion` is taken from.

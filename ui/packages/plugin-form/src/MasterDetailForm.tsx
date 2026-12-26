@@ -30,12 +30,12 @@
  * `lookup`) FK on the child object.
  */
 
-import React, { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { startTransition, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
+import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -52,9 +52,11 @@ import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fie
 import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { underLineHeader, useHeldHeader, useHeldValue, type HeldHeader, type LineHeaderHandoff } from './lineHeader';
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
+import { scrollToHeading } from './FormSectionNav';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -77,6 +79,7 @@ import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
+import { isStoredAsNull, type BlankableSchema } from './insertBlanks';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
@@ -719,9 +722,7 @@ function linesUnsaved(
  * A listener set, not React state in <MasterDetailForm>: a landing reaches only
  * <MasterDetailLines>, and never re-renders the header <ObjectForm> (#1581).
  */
-interface HeaderRecordFeed {
-  /** The latest record; read by a subscriber that mounts after a landing. */
-  record: Record<string, unknown>;
+interface HeaderRecordFeed extends HeldHeader {
   /** The header object's field names, once its schema read has answered. */
   objectFields: readonly string[] | null;
   /**
@@ -756,11 +757,67 @@ interface HeaderRecordFeed {
   objectSchemaAnswer: Promise<unknown> | undefined;
   /** Bumped per header record read started, so only the newest answer lands. */
   seq: number;
-  listeners: Set<(landed: 'record' | 'objectFields') => void>;
+  /**
+   * Takes every value the header form holds, unsaved edits included
+   * (`FormLiveValuesContext`, objectstack#45389). A field the form has not
+   * registered yet reads `undefined`: the record's own value stands for it.
+   */
+  report: (values: Readonly<Record<string, unknown>>) => void;
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set() };
+  const feed: HeaderRecordFeed = {
+    record: opening, values: null, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set(),
+    report: (values) => {
+      feed.values = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+      feed.listeners.forEach((listener) => listener('values'));
+    },
+  };
+  return feed;
+}
+
+/**
+ * The header as a save of the form would store it: the loaded record under the
+ * form's own values. A blank the form holds for a field stored as null is that
+ * null, and so is one an insert stores as null.
+ */
+function headerAsStored({ record, values, objectSchema }: HeaderRecordFeed): Record<string, unknown> {
+  const out = { ...record };
+  for (const [name, value] of Object.entries(values ?? {})) {
+    const blank = value === '' && (record[name] == null || isStoredAsNull(name, value, (objectSchema ?? {}) as BlankableSchema));
+    out[name] = blank ? null : value;
+  }
+  return out;
+}
+
+/**
+ * The full form of one line, its pickers reading the header as the user has it
+ * (objectstack#45389), as the line's cells in the grid do. A component of its
+ * own, so a header edit redraws this form and never the header.
+ */
+function LineObjectForm({ header, relationshipField, childSchema, schema, dataSource }: {
+  header: HeaderRecordFeed;
+  relationshipField: string | undefined;
+  childSchema: { fields?: Record<string, unknown> } | undefined;
+  schema: Record<string, unknown>;
+  dataSource: DataSource | undefined;
+}) {
+  const record = useHeldHeader(header, [{ relationshipField, defs: Object.values(childSchema?.fields ?? {}) }]);
+  const lineHeader = useMemo(
+    () => (record && relationshipField ? { field: relationshipField, record } : undefined),
+    [record, relationshipField],
+  );
+  return <ObjectForm schema={{ ...schema, lineHeader } satisfies LineHeaderHandoff as any} dataSource={dataSource} />;
+}
+
+/** Brings the card of a line's full form into view when it opens: it opens below its table, often past the fold. */
+function RowFormInView() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const card = ref.current?.closest<HTMLElement>('[data-testid="md-row-form"]');
+    if (card) scrollToHeading(card);
+  }, []);
+  return <span ref={ref} hidden />;
 }
 
 /**
@@ -1211,7 +1268,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const editedKeyRef = useRef<string>('');
 
   useEffect(() => {
-    const land = (landed: 'record' | 'objectFields') => {
+    const land = (landed: 'record' | 'objectFields' | 'values') => {
+      if (landed === 'values') return; // read by `useHeldHeader`
       if (landed === 'objectFields') {
         setObjectFields(headerRecord.objectFields);
         setParentHandLock(headerRecord.objectHandLock);
@@ -1267,6 +1325,11 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     () => (editedRecord ? { ...loadedRecord, ...editedRecord } : loadedRecord),
     [loadedRecord, editedRecord],
   );
+  // objectstack#45389 — the header the line pickers' filters read.
+  const pickerHeader = useHeldHeader(
+    headerRecord,
+    entries.map(({ config }) => ({ relationshipField: config.relationshipField, defs: config.columns ?? [] })),
+  );
 
   // objectstack#38249 — the PARENT's whole-record hand lock covers its lines.
   // Judged as the header's own fields judge it: over the live header record
@@ -1278,6 +1341,20 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // in the row editor, and every cell whose child field owns no hand lock is
   // locked (`lockColumnsByParentHandLock`).
   const predicateScope = usePredicateScope();
+  // Per collection, the child's `create.visibleWhen`, by New's own function
+  // over the parent as a save of this form would store it (objectstack#45599).
+  // Read off the header form itself, never its controls: a control draws a
+  // value its own way (a percent times 100, an unset yes/no as unticked). A
+  // create form has no parent record yet, so there it is not judged.
+  const createVisible = useHeldValue(headerRecord, () => (formMode !== 'edit' ? '' : entries.map(({ config: { childObject } }) => {
+    const objectSchema = (childSchemas[childObject] ?? null) as SchemaLike | null;
+    const visible = relatedCreateVisible(resolveAffordance('relatedNew', { objectSchema, objectName: childObject, perms }).predicates, {
+      record: headerAsStored(headerRecord),
+      fields: (headerRecord.objectSchema as { fields?: unknown } | undefined)?.fields,
+      scope: predicateScope,
+    });
+    return visible ? 'y' : 'n';
+  }).join('')));
   const parentHandLocked = useMemo(() => {
     if (formMode !== 'edit' || parentHandLock == null) return false;
     const ruleRecord: Record<string, unknown> = {};
@@ -1370,7 +1447,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
           grid's own bordered table) rather than a heavy Card — a Card here would
           double-frame the grid and its p-6 padding wastes the width the line
           table needs. */}
-      {entries.map((entry) => {
+      {entries.map((entry, entryIndex) => {
         const d = entry.config;
         // objectui#12082 — adding and removing a line are rows of the
         // affordance-to-grant map, asked of the CHILD object, the same two
@@ -1378,19 +1455,22 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // child created under this parent (`relatedNew`), a removed line a
         // child deleted (`relatedRowDelete`). Each is the child's policy, its
         // effective operation set and the caller's grant on it; the policy half
-        // reads the default bucket, since a fully configured entry loads no
-        // child schema into this render. Remove asks only on an EDIT form: a
+        // reads the default bucket, whatever child schema is loaded, and only
+        // the create condition (`createVisible`) reads that schema. Remove asks only on an EDIT form: a
         // create form's batch holds nothing but creates
         // (`buildMasterDetailBatch`), so a line removed there is a draft dropped
         // before it is ever written, never a server delete. With no permission
         // provider mounted both read open, as before.
         const lineSource = { objectSchema: null, objectName: d.childObject, perms };
-        const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed;
+        const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed && createVisible[entryIndex] !== 'n';
         const lineRemoveGranted =
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
         // A column the caller may not read is left out above (`servedColumns`);
         // a cell they may not write is locked by the grid (`fieldAccess`).
-        const gridColumns = (parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns) ?? [];
+        const gridColumns = underLineHeader(
+          (parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns) ?? [],
+          pickerHeader && d.relationshipField ? { field: d.relationshipField, record: pickerHeader } : undefined,
+        );
         const addLabel = d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel;
         const lineStatus = linesStatusOf(entry);
         return (
@@ -2431,6 +2511,13 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     expanded ? rowState[expanded.entryId]?.rows?.[expanded.rowIdx] : undefined;
   const expandedDetail = expanded ? entries.find((e) => e.id === expanded.entryId)?.config : undefined;
 
+  // The declared or derived fields, else the child's own, always without the link to the parent.
+  const rowFormFields = (
+    expandedDetail?.formFields?.length
+      ? expandedDetail.formFields
+      : Object.keys(childSchemas[expandedDetail?.childObject ?? '']?.fields ?? {})
+  ).filter((name) => name !== expandedDetail?.relationshipField);
+
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
@@ -2449,7 +2536,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
       const recompute = recomputeLineRef.current;
       const applied = (r: Record<string, any>) => {
-        const line = rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied);
+        // A line added before the child's schema answered has no defaults yet.
+        const started = isUntouchedNewRow(r) ? { ...newRowValuesByChild[config?.childObject ?? ''], ...r } : r;
+        const line = rowAfterEditor(withoutUntouchedMark(started), values, defaultsInput, isEmptied);
         return recompute ? recompute(entryId, line) : line;
       };
       setRowState((prev) => {
@@ -2462,19 +2551,26 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         };
       });
     },
-    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
+    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms, newRowValuesByChild],
   );
 
-  /** List/form mode "Add": append a blank row and open it in the full form. */
+  /**
+   * List/form mode "Add": append a line and open it in the full form. It starts
+   * as a line of the grid's Add does: on the child's defaults, those of a field
+   * the form does not draw or this person may not write included, and untouched
+   * until the form is applied, so no save writes it and no total counts it.
+   */
   const addRowViaForm = useCallback((entryId: string) => {
     nextEntryStarted(true);
+    const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
+    const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
-      const rows = [...cur.rows, {}];
+      const rows = [...cur.rows, line];
       setExpanded({ entryId, rowIdx: rows.length - 1, isNew: true });
       return { ...prev, [entryId]: { ...cur, rows } };
     });
-  }, [nextEntryStarted]);
+  }, [nextEntryStarted, entries, newRowValuesByChild]);
 
   /** Editor cancelled: drop the row if it was a freshly-added (empty) one. */
   const cancelRowEdit = useCallback(() => {
@@ -2741,13 +2837,16 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
             // deletes the created record and creates the row as it now stands.
             // A line the save skipped untouched (objectstack#35940) leaves
             // with the save, as it does on the record page: it was never
-            // written, and the notice above says so.
+            // written, and the notice above says so. Not while a row editor is
+            // open on the collection: it holds its line by position, and that
+            // line is untouched until Apply.
+            const editing = rowEditorEntryRef.current === s.entryId;
             const rows = (s.createdIds.size === 0
               ? cur.rows
               : cur.rows.map((r) => {
                   const id = s.createdIds.get(r);
                   return id === undefined ? r : { ...r, id };
-                })).filter((r) => !isUntouchedNewRow(r));
+                })).filter((r) => editing || !isUntouchedNewRow(r));
             next = { ...next, [s.entryId]: { ...cur, rows, original: s.original } };
           }
           return next;
@@ -2981,7 +3080,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           <CreatedRecordLine objectName={schema.objectName} objectSchema={createdObjectSchema} record={created} />
         )}
         <FormDirtyReportContext.Provider value={reportHeaderDirty}>
-          <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
+          <FormLiveValuesContext.Provider value={headerRecord.report}>
+            <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
+          </FormLiveValuesContext.Provider>
         </FormDirtyReportContext.Provider>
       </div>
 
@@ -3024,7 +3125,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       {expanded && expandedDetail && (
         // Beside its collection: where the header placed that collection, there.
         <FormSlotPlacement store={slotStore} id={expanded.entryId} ownsForm>
-        <Card className="border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
+        <Card className="scroll-mt-16 border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
           <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 space-y-0">
             <CardTitle className="text-sm font-medium">
               {t('form.masterDetail.rowTitle', {
@@ -3051,16 +3152,29 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 editor, "Apply" included, until the save has settled. */}
             <fieldset disabled={saving} className="min-w-0">
               <FormDirtyReportContext.Provider value={reportRowEditorDirty}>
-              <ObjectForm
+              {/* The form's own boundary: a field widget still loading would
+                  otherwise suspend the host's, which hides the whole form, takes
+                  every collection out of its slot and loses the scroll place. */}
+              <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">{t('common.loading')}</p>}>
+              <RowFormInView key={`view-${expanded.entryId}-${expanded.rowIdx}`} />
+              <LineObjectForm
                 key={`row-${expanded.entryId}-${expanded.rowIdx}`}
+                header={headerRecord}
+                relationshipField={expandedDetail.relationshipField}
+                childSchema={childSchemas[expandedDetail.childObject]}
                 schema={{
                   type: 'object-form',
                   objectName: expandedDetail.childObject,
-                  mode: 'edit',
+                  // A new line is saved as a create, so its form asks the
+                  // create right, as its cells in the grid do (`fieldAccess`).
+                  mode: idOf(expandedRow) == null ? 'create' : 'edit',
                   connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
                   initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
-                  ...(expandedDetail.formFields?.length ? { fields: expandedDetail.formFields } : {}),
+                  // Never the link to the parent: this form's record is the
+                  // parent, one being created has no row to pick, and the save
+                  // writes the link itself.
+                  ...(rowFormFields?.length ? { fields: rowFormFields } : {}),
                   submitText: t('form.masterDetail.applyRow'),
                   // Non-persisting: return the values; the atomic batch on the
                   // parent Save does the real write.
@@ -3070,9 +3184,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                     setExpanded(null);
                   },
                   onCancel: cancelRowEdit,
-                } as any}
+                }}
                 dataSource={dataSource}
               />
+              </Suspense>
               </FormDirtyReportContext.Provider>
             </fieldset>
           </CardContent>

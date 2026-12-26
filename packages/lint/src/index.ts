@@ -724,6 +724,7 @@ export {
   SORT_FIELD_UNKNOWN,
   SORT_FIELD_UNSORTABLE,
   SORT_FIELD_UNPROVISIONED,
+  SORT_FIELD_BY_RECORD_ID,
   GRID_AGGREGATION_FIELD_TYPE_REFUSED,
 } from './validate-sortable-fields.js';
 export type {
@@ -1150,7 +1151,7 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
-export { validateDeciderWriteUngranted, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
+export { validateDeciderWriteUngranted, addedDeciderWriteFindings, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
 export type { DeciderWriteUngrantedFinding, DeciderWriteUngrantedSeverity } from './validate-decider-write-ungranted.js';
 export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
 export type {
@@ -1695,3 +1696,7 @@ export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
 // An action open to AI that deletes without `ai.requiresConfirmation: true`.
 export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
 export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';
+
+// A reference a delete clears, beside a validation rule that reads through a reference.
+export { validateClearedReferenceRuleReads, CLEARED_REFERENCE_RULE_READS } from './validate-cleared-reference-rule-reads.js';
+export type { ClearedReferenceRuleReadsFinding } from './validate-cleared-reference-rule-reads.js';

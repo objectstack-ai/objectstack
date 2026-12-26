@@ -184,7 +184,7 @@ describe('PlatformObjectsPlugin: a host translation bundle wins over the platfor
     ctx.registerService('i18n', {
       ...real,
       loadTranslations: (locale: string, data: Record<string, unknown>) => {
-        loads.push(locale);
+        if (Object.keys(data).length > 0) loads.push(locale); // an empty load only holds the locale
         real.loadTranslations(locale, data);
       },
     });
@@ -193,6 +193,62 @@ describe('PlatformObjectsPlugin: a host translation bundle wins over the platfor
 
     // Two bundles (Setup, MetadataForms) times the eleven locales each ships.
     expect(loads.sort()).toEqual(['ar', 'ar', 'de', 'de', 'en', 'en', 'es-ES', 'es-ES', 'fr', 'fr', 'ja-JP', 'ja-JP', 'ko', 'ko', 'pt-BR', 'pt-BR', 'ru', 'ru', 'zh-CN', 'zh-CN', 'zh-Hant', 'zh-Hant']);
+  });
+
+  // The in-memory provider answers a locale it does not hold with another
+  // locale's bundle; that answer must never be laid over the platform's own.
+  const USER_COUNT = 'datasets.sys_user_metrics.measures.user_count.label';
+
+  it('zh-Hant serves its own platform text, not the zh-CN bundle loaded before it', async () => {
+    const ctx = makeCtx();
+    const i18n = createMemoryI18n();
+    ctx.registerService('i18n', i18n);
+
+    await boot(ctx);
+
+    expect(i18n.t(USER_COUNT, 'zh-Hant')).toBe('使用者');
+    expect(i18n.t(USER_COUNT, 'zh-CN')).toBe('用户');
+    for (const [locale, bundle] of Object.entries(SetupAppTranslations)) {
+      expect(i18n.getTranslations(locale), locale).toMatchObject(bundle as object);
+    }
+    // A locale with no bundle still falls back.
+    expect(i18n.t(USER_COUNT, 'zh-TW')).toBe('使用者');
+    expect(i18n.t(LABEL, 'fr-CA')).toBe(platform('fr').label);
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['zh-Hant, before any zh-Hant bundle', ['zh-CN', 'zh-Hant', 'fr']],
+    ['neither zh-Hant nor fr', ['zh-CN']],
+  ])('a host bundle reaches its own locale only, with supportedLocales declaring %s', async (_name, declared) => {
+    const ctx = makeCtx();
+    const i18n = createMemoryI18n();
+    ctx.registerService('i18n', i18n);
+    i18n.setSupportedLocales(declared);
+    const host = (label: string) => ({ objects: { sys_organization: { label } } });
+    i18n.loadTranslations('zh-CN', host('工作区'));
+    i18n.loadTranslations('fr-CA', host('Espace')); // no table tag: a bundle beside `fr`, not `fr`
+    i18n.loadTranslations('zh-TW', { objects: { sys_organization: { pluralLabel: '工作區' } } }); // zh-Hant by the table
+
+    await boot(ctx);
+
+    expect(i18n.t(LABEL, 'zh-CN')).toBe('工作区');
+    expect(i18n.t(LABEL, 'zh-Hant')).toBe(platform('zh-Hant').label);
+    expect(i18n.t(PLURAL, 'zh-Hant')).toBe('工作區');
+    expect(i18n.t(LABEL, 'fr')).toBe(platform('fr').label);
+    expect(i18n.t(LABEL, 'fr-CA')).toBe('Espace');
+  });
+
+  it('a zh-Hant host bundle loaded AFTER the platform bundles wins too', async () => {
+    const ctx = makeCtx();
+    const i18n = createMemoryI18n();
+    ctx.registerService('i18n', i18n);
+    await boot(ctx);
+
+    i18n.loadTranslations('zh-Hant', { objects: { sys_organization: { label: '工作區' } } });
+
+    expect(i18n.t(LABEL, 'zh-Hant')).toBe('工作區');
+    expect(i18n.t(PLURAL, 'zh-Hant')).toBe(platform('zh-Hant').pluralLabel);
   });
 
   it('fail-safe: a provider with no getTranslations still gets the platform bundles, and says so', async () => {

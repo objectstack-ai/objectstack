@@ -96,7 +96,7 @@ import {
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
+import { evalCreatePredicate, isMultiValueRelationship, parentRelationshipFieldDef, relatedCreateVisible, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type CreatePredicateParent, type RowCrudPredicates } from '@object-ui/core';
 import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
 import { actionRendersAt, type ActionLocation, type ActionRecord } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
@@ -125,43 +125,6 @@ import { RelatedListImportWizard, relatedListImportHandlers } from './RelatedLis
  */
 export function notifyRelatedChanged(objectName: string): void {
   notifyDataChanged({ objectName });
-}
-
-/**
- * [#4646] Evaluate one toolbar-scope create predicate the way the record
- * header's edit/delete predicates are evaluated — on the canonical CEL engine,
- * failing CLOSED with a diagnosable warning — but WITHOUT a hook.
- *
- * Mirrors `useRowPredicate(pred, record, { fallback: false, warnOnError: true,
- * label, fields })` exactly, boolean short-circuit included. The short-circuit
- * is not an optimisation: a boolean handed to the engine faults ("AST-only
- * evaluation not yet supported") and would fail closed, which is how
- * `visible: true` once hid a bulk button from everyone (objectui#3492).
- *
- * Hook-free for the reason `plugin-grid`'s `evalRowActionVisibility` is: the
- * caller answers for a VARIABLE number of related lists inside one `useMemo`.
- *
- * Whether a gate was DECLARED is not decided here — each caller below answers
- * that first, by its own rule (`?? true` for `visibleWhen`, `!= null` for
- * `disabledWhen`). An empty predicate that reaches an evaluator is unevaluable
- * and fails closed like any other.
- */
-function evalCreatePredicate(
-  pred: unknown,
-  record: Record<string, any> | null | undefined,
-  scope: Record<string, unknown>,
-  label: string,
-  fields: unknown,
-): boolean {
-  if (typeof pred === 'boolean') return pred;
-  if (pred == null || pred === '') return false;
-  return evalRowPredicate(pred as never, record ?? {}, {
-    fallback: false,
-    scope,
-    warnOnError: true,
-    label,
-    fields: fields as never,
-  });
 }
 
 /**
@@ -641,6 +604,7 @@ export function RelatedRecordActionsBridge({
         // predicate cannot re-open an affordance the bucket, the effective API
         // operations or the principal's grant already closed.
         const createPredicates: RowCrudPredicates | undefined = newVerdict.predicates;
+        const createParent: CreatePredicateParent = { record: parentRecord, fields: parentObjectFields, scope: predicateScope };
         /**
          * `visibleWhen` — fails CLOSED, and counts as DECLARED by `!= null`
          * rather than by truthiness, so `visibleWhen: false` hides "+ New"
@@ -650,13 +614,7 @@ export function RelatedRecordActionsBridge({
          * object with no `userActions.create` predicates takes no evaluation at
          * all and this gate is a literal `true`.
          */
-        const createVisible = evalCreatePredicate(
-          createPredicates?.visibleWhen ?? true,
-          parentRecord,
-          predicateScope,
-          'builtin:create:visibleWhen',
-          parentObjectFields,
-        );
+        const createVisible = relatedCreateVisible(createPredicates, createParent);
         /**
          * `disabledWhen` — fails SOFT (an unevaluable predicate must not grey a
          * button forever), and the `!= null` gate lives OUTSIDE the evaluation,
@@ -666,13 +624,7 @@ export function RelatedRecordActionsBridge({
          */
         const createDisabled =
           createPredicates?.disabledWhen != null &&
-          evalCreatePredicate(
-            createPredicates.disabledWhen,
-            parentRecord,
-            predicateScope,
-            'builtin:create:disabledWhen',
-            parentObjectFields,
-          );
+          evalCreatePredicate(createPredicates.disabledWhen, 'builtin:create:disabledWhen', createParent);
         /**
          * objectstack#37248 — + New opens the child's create form pre-linked to
          * this parent. When the relationship field is one that form will not
@@ -791,7 +743,7 @@ export function RelatedRecordActionsBridge({
         Object.assign(handlers, relatedListImportHandlers({
           source,
           evaluate: (predicate, label) =>
-            evalCreatePredicate(predicate, parentRecord, predicateScope, label, parentObjectFields),
+            evalCreatePredicate(predicate, label, createParent),
           link: {
             childDef, objectName, relationshipField, parentId, pointerSeed, perms,
             parentDef: objects.find((o: any) => o?.name === parentObjectName),

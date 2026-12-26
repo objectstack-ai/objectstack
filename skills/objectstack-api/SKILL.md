@@ -37,13 +37,14 @@ metadata:
 Served with nothing authored (`data`: an object with `apiEnabled: true`, the default):
 
 ```
-GET|POST /api/v1/data/{object}             # list | create
-GET|PATCH|DELETE /api/v1/data/{object}/:id # get | update | delete
-POST /api/v1/data/{object}/query           # QueryAST body, aggregation
-POST /api/v1/data/{object}/batch           # per-object batch
-POST /api/v1/batch                         # cross-object atomic batch
-POST /api/v1/data/{object}/import, GET …/export
-GET /api/v1/meta/:type[/:name]             # metadata read (object, view, flow, …)
+GET|POST /api/v1/data/{object}
+GET|PATCH|DELETE /api/v1/data/{object}/:id
+POST /api/v1/data/{object}/query # QueryAST body, aggregation
+POST /api/v1/data/{object}/batch
+POST /api/v1/batch # cross-object atomic batch
+POST /api/v1/data/{object}/import
+GET|POST /api/v1/data/{object}/export
+GET /api/v1/meta/:type[/:name] # metadata read
 ```
 
 No `/bulk` route, no `GET …/aggregate`.
@@ -52,10 +53,12 @@ No `/bulk` route, no `GET …/aggregate`.
   `include`, `id`, `names`, `locale`) and refuses any other key with `400 VALIDATION_ERROR`.
   `?names=a,b,c` narrows the list to the named items the caller may see: an unknown name is
   absent, an empty value is refused `400`.
+- **An export whose filter is too long for a URL** (`431`) goes to `POST …/export`: the
+  GET's parameters in a JSON body, none in its address (`400 VALIDATION_ERROR`), the same
+  file. `client.data.export()` chooses by length.
 - **An import** takes `mapping` as `{ Column: field }` or as `FieldMappingEntry[]`
   (`api/export.zod.ts`). Only an entry, `{ sourceField, targetField, applyOn }`, takes
-  `applyOn: 'create'` (default `'always'`): the column is written only on create, so a
-  re-run `upsert` keeps a value an admin set since.
+  `applyOn: 'create'` (default `'always'`): the column is written only on create.
 
 ## API Methods (Operations)
 
@@ -79,11 +82,11 @@ import type { ApiEndpoint } from '@objectstack/spec/api';
 // `manifest: { namespace: 'acme', … }` is required, never derived from `id`.
 export const leadFeed: ApiEndpoint = {
   name: 'acme_lead_feed',
-  path: '/api/v1/apps/acme/leads',      // /api/v1/apps/<namespace>/<subpath>
+  path: '/api/v1/apps/acme/leads', // /api/v1/apps/<namespace>/<subpath>
   method: 'GET',
   type: 'object_operation',
   objectParams: { object: 'acme_lead', operation: 'find' },
-  cacheTtlSeconds: 30,                   // GET-only
+  cacheTtlSeconds: 30, // GET-only
 };
 ```
 
@@ -139,7 +142,7 @@ rejected: compute the value in a flow or a formula field.
    `api/auth.zod.ts`: `AuthProvider`, `LoginRequestSchema`. `os serve` reads
    `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and `GITHUB_CLIENT_ID` +
    `GITHUB_CLIENT_SECRET`; a stack's own `AuthPlugin` (`@objectstack/plugin-auth`) takes
-   `socialProviders`: `{ google: { clientId, clientSecret }, github: { clientId, clientSecret } }`,
+   `socialProviders`: `{ google: { clientId, clientSecret }, github: {…} }`,
    read from `process.env`, never literal. Password login stays on. The callback address to
    register; new accounts refused by default: https://objectstack.ai/docs/permissions/authentication
 

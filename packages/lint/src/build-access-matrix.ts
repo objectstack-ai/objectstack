@@ -56,7 +56,9 @@ export function buildAccessMatrix(stack: AnyRec): AccessMatrixParsed {
       // what the set declares, which is the context the reviewer reads the CRUD
       // columns against. So is `viewAllFields` (the field-axis split, ruling of
       // record 6912661484), written only when `true`: a stack that does not
-      // author the bit keeps a byte-identical snapshot.
+      // author the bit keeps a byte-identical snapshot. And `allowDeleteOwn`
+      // (ADR-0090 D5), written the same way: its fold would repeat every
+      // `delete`, and what a reviewer looks for is a set that gained the key.
       const effective = p as EffectiveObjectPermission;
       const entry: AccessMatrixEntry = {
         permissionSet: psName,
@@ -69,6 +71,7 @@ export function buildAccessMatrix(stack: AnyRec): AccessMatrixParsed {
         modifyAllRecords: p.modifyAllRecords === true,
       };
       if (p.viewAllFields === true) entry.viewAllFields = true;
+      if (p.allowDeleteOwn === true) entry.deleteOwn = true;
       if (typeof p.readScope === 'string') entry.readScope = p.readScope;
       if (typeof p.writeScope === 'string') entry.writeScope = p.writeScope;
       const owd = owdByObject.get(objName);
@@ -94,6 +97,7 @@ const BIT_LABELS: Array<[keyof AccessMatrixEntry, string]> = [
   ['modifyAllRecords', 'Modify All Data'],
   // Written only when true (see above); the diff reads an absent bit as `false`.
   ['viewAllFields', 'View All Fields'],
+  ['deleteOwn', 'delete of own records'],
 ];
 
 /**

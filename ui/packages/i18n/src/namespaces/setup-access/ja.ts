@@ -90,6 +90,7 @@ const ja = {
         colCreate: "作成",
         colEdit: "編集",
         colDelete: "削除",
+        colDeleteOwn: "自分が所有するレコードの削除",
         colExport: "エクスポート",
         colTransfer: "移管",
         colReadScope: "レコード範囲（参照）",
@@ -160,6 +161,7 @@ const ja = {
         create: "作成",
         edit: "編集",
         delete: "削除",
+        deleteOwn: "自分が所有するレコードの削除",
         export: "エクスポート",
         sep: "、",
         objSep: "、",
@@ -698,7 +700,7 @@ const ja = {
           baseline: "全メンバーの「{{set}}」", derived: "本人の立場に応じて与えられる「{{set}}」",
         },
         cell: {
-          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowExport: "エクスポート",
+          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowDeleteOwn: "自分が所有するレコードの削除", allowExport: "エクスポート",
           allowTransfer: "所有者の変更", allowRestoreOwnDeleted: "自分が削除したレコードの復元", manageRecycleBin: "ごみ箱の管理",
           viewAllRecords: "すべてのレコードの参照", modifyAllRecords: "すべてのレコードの編集", viewAllFields: "すべての項目の参照", other: "その他の権限の使用",
         },
@@ -863,6 +865,9 @@ const ja = {
       write: { working: "保存中…", failed: "保存できませんでした：{{reason}}" },
       obj: {
         object: "オブジェクト", allTitle: "共有ルールによる制限を受けません", fields: "項目", all: "すべて", fieldsAll: "すべて表示",
+        deleteOwnTip: "自分が所有するレコードを削除し、自分が削除したものを復元できます",
+        deleteOwnImplied: "グレーのチェック：「{{delete}}」にすでに含まれています。",
+        deleteOwnRecords: "自分が所有するレコードの削除", restoreOwnDeletedRecords: "自分が削除したレコードの復元",
         fieldsRestricted: "制限付きの項目 {{count}} 件", fieldsRestricted_one: "制限付きの項目 {{count}} 件",
         fieldsRestricted_other: "制限付きの項目 {{count}} 件", field: "項目",
         fieldDefault: "（個別に設定していない項目はオブジェクト権限に従います）", restrictField: "＋ 項目を制限", restrictPick: "項目を選択",
@@ -919,7 +924,7 @@ const ja = {
       bit: {
         system: "システム機能", viewModifyAll: "「{{obj}}」の「すべて参照」または「すべて変更」",
         viewAllFields: "「{{obj}}」のすべての項目", deleteTransfer: "「{{obj}}」の削除、ごみ箱の管理、移管のいずれか",
-        export: "「{{obj}}」のエクスポート", guestWildcard: "すべてのオブジェクトへのアクセス", guestEdit: "「{{obj}}」の編集",
+        export: "「{{obj}}」のエクスポート", guestWildcard: "すべてのオブジェクトへのアクセス", guestEdit: "「{{obj}}」の編集", guestDeleteOwn: "「{{obj}}」の自分が所有するレコードの削除",
       },
       adj: {
         adjust: "調整", done: "調整を終了", intro: "{{app}} の既定から {{n}} 件を調整", header: "{{count}} か所を調整済み",
@@ -984,7 +989,7 @@ const ja = {
           confirmRestrict: "制限して保存",
           recordsRead: "保存すると、この権限セットの保持者が「{{fields}}」を参照できることも記録されます。別の権限セットで非表示になっている人も、参照できるようになります。",
           lifts: "保存すると、「{{cells}}」の制限も解除されます。この権限セットがそこで与える権限は変わりませんが、別の権限セットで許可されている人は、それを行えるようになります。",
-          widenIntro: "この変更により、保持者は現在より多くの権限を得ます：", saved: "調整を保存しました",
+          withDeleteOwn: "（上の項目と一緒に付与）", widenIntro: "この変更により、保持者は現在より多くの権限を得ます：", saved: "調整を保存しました",
           unchanged: "現在有効な内容と違いがないため、何も保存していません。", refusedAt: "ここが拒否されました：{{reason}}",
         },
         audienceFloor: {
@@ -1011,6 +1016,7 @@ const ja = {
       refresh: "更新", new: "新しいデータソース", loading: "読み込み中…",
       empty: "データソースはまだありません。{{action}}をクリックして接続してください。", test: "テスト", sync: "オブジェクトを同期", edit: "編集",
       statusOk: "接続済み", statusError: "接続に失敗", statusBlocked: "ポリシーによりブロック", statusUnvalidated: "未接続",
+      defaultLabel: "既定のデータベース", originCode: "コードで定義", originRuntime: "ここで追加",
       editTitle: "「{{name}}」を編集", editDescription: "接続を更新します。現在の認証情報を保持するには、空欄のままにしてください。",
       newDescription: "外部データベースに接続します。認証情報は暗号化され、メタデータに保存されることはありません。", name: "名前",
       nameInvalid: "英小文字、数字、アンダースコアが使えます。先頭に数字は使えません。", label: "ラベル", labelPlaceholder: "わかりやすい名前",

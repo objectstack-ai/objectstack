@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["tsconfig.json", "tsconfig.base.json", "tsconfig.test.base.json", "tsup.config.ts"],
+  "globalDependencies": [".nvmrc", "tsconfig.json", "tsconfig.base.json", "tsconfig.test.base.json", "tsup.config.ts"],
   "globalEnv": ["OS_SKIP_DTS"],
   "globalPassThroughEnv": ["VITEST_MAX_WORKERS"],
   "agentGuidance": false,
@@ -923,6 +923,7 @@
         "$TURBO_ROOT$/content/docs/protocol/objectql/state-machine.mdx",
         "$TURBO_ROOT$/skills/objectstack-automation/SKILL.md",
         "$TURBO_ROOT$/packages/types/src/data-error-classification.ts",
+        "$TURBO_ROOT$/packages/core/src/utils/import-documents.ts",
         "$TURBO_ROOT$/packages/core/src/utils/import-runner.ts",
         "$TURBO_ROOT$/examples/app-crm/src/objects/index.ts",
         "$TURBO_ROOT$/examples/app-crm/src/forms/lead.form.ts",

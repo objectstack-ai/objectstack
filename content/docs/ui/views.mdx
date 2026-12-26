@@ -55,6 +55,29 @@ export default defineStack({
 });
 ```
 
+### Which object a container belongs to
+
+A container is filed under one object. The first of these that is written decides it:
+
+1. the container's own top-level `object`
+2. `list.data.object`
+3. the container's `name`
+4. the one object every `listViews` entry reads, when each entry has
+   `data: { provider: 'object', object: '...' }` and all of them name the same one
+
+A container with none of these belongs to no object, so the server registers none
+of its views. This happens when its `listViews` read different objects, or when one
+of them has no `data`. `os validate`, `os build` and `os lint` warn about it
+(`view-container-unbound`), and the server log names the entry. Write the
+container's `object`, or split it into one container per object.
+
+A name written as `object` (1), or read from the `listViews` (4), has to be a real
+object. One that neither the stack nor the platform defines is an error at the same
+three commands and at `os verify` (`object-reference-unknown`). The usual cause is a
+missing namespace prefix. An unknown name that starts with a platform prefix, such as
+`sys_`, is a warning (`object-reference-unregistered-platform`), because a package the
+stack does not know can provide it.
+
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view
@@ -86,7 +109,7 @@ A List View controls how a collection of records is presented. It supports multi
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `columns` | `string[] \| ListColumn[]` | ✅ | Column definitions (required on **every** list view, including kanban/calendar/…) |
+| `columns` | `string[] \| ListColumn[]` | ✅ | Column definitions (required on **every** list view, including kanban/calendar/…). On a phone a table list's cards follow these columns too, in this order |
 | `label` | `string` | optional | Display label shown in the view switcher |
 | `type` | `enum` | optional | View type (see table above; default `'grid'`) |
 | `data` | `ViewData` | optional | Data source configuration (defaults to the `object` provider) |
@@ -158,6 +181,13 @@ filter: [
 (`list-view-field-unknown`) or two fields that cannot be compared
 (`filter-field-comparison-refused`). The same rule works in a preset tab
 (`userFilters.tabs[]`) and in the filter of a page block.
+
+The Console names both fields by their labels, for example "Left to deliver:
+Greater than On order". Its filter builder shows the second field: a person
+can change the operator, take the second field out to compare with a value, or
+remove the condition, and an edit of the other conditions keeps it. It has no
+control that picks a second field, so a rule of this kind is written in the
+view's source.
 
 ### Toolbar search (`searchableFields`)
 
@@ -692,35 +722,33 @@ A header sort, a filter change, grouping, the search, Hide Fields, an added fiel
 column drag, a footer calculation picked under a column, and the Display panel's layout and
 row color apply at once and are a **draft**: they are kept nowhere and never write the view
 metadata, so they work even where the tenant's metadata is read-only. While the list holds a
-draft, **Discard** and **Save** sit at the end of the condition row (one **Save** whose menu
-also holds Discard on a narrow list or a phone).
+draft, **Reset** and **Update view** sit at the end of the condition row (one **Update view**
+whose menu also holds Reset on a narrow list or a phone).
 
-- **Save** names what is unsaved and keeps the sort, filters, columns, hidden fields, footer
+- **Update view** names what is unsaved and keeps the sort, filters, columns, hidden fields, footer
   calculations, layout and row color: **Save to this view**, or **Save as my view**, which
   asks a name first (the view's name with "copy") and then opens the new view. Either says
-  "Saved", and the buttons go while the conditions stay. A view the user cannot change in
-  place (one an app package ships, or a shared view they may not edit) offers **Save as my
-  view** alone.
-- **Save to this view** on a view of the user's own saves it at once. On a shared view it is
-  offered to a user who may edit the view (an administrator, on a stored view whose package
-  takes saves; while the Console has not yet read which packages take saves, it is not
-  offered). It asks once ("everyone who uses this view will see these changes"), then
-  saves the view and publishes it in the same step, so every user sees it on their next read,
-  and says "Saved, visible to everyone". It never writes the user's row height or column
-  widths into the view. When the view already has unpublished changes (a draft saved from
-  the view settings, by anyone), nothing is saved: the Console says so and points to the view
-  settings to publish or discard that draft first. Every other change to a shared view still
-  goes to a draft that the view settings publish. A view settings save is pinned to the draft
-  the settings opened, so one that lands while a Save to this view is between its save and its
-  publish is refused, never published with it: the settings say the draft changed and offer
-  to reload it, overwrite it or keep editing.
+  "Saved", and the buttons go while the conditions stay. A shared view offers **Save as my
+  view** alone, except to an administrator in design mode.
+- **Save to this view** on a view of the user's own saves it at once. A shared view is
+  everyone's, so it is changed in [design mode](/docs/build-without-code): there an
+  administrator picks **Apply to this view**, or edits the view settings, and **Save** on the
+  bar at the top saves the view and publishes it in the same step, so every user sees it on
+  their next read. It never writes the user's row height or column widths into the view.
+  A view an app package ships is changed the same way: the change is stored in that package's
+  customization, and the package itself is not written. **Restore** in **Manage views**
+  removes the customization again.
+- A shared view that cannot be changed says why in its view settings: it has unpublished
+  changes in Studio (publish or discard them there first), its package takes no
+  customization from this user, or it could not be read. When somebody else published the
+  view after it was opened, the save is refused and nothing is written over theirs.
 - A footer calculation is offered on every column the saved view would carry: the columns
   the list draws and the fields the user added. Picking the view's own calculation again
   takes that column out of the draft.
 - When the server refuses to save a view an app package ships, the list says so in the
   user's language (it cannot be changed directly; save it as your own view), never the
   server's own text.
-- **Discard** puts the list back as its view declares it, the Display panel's layout and row
+- **Reset** puts the list back as its view declares it, the Display panel's layout and row
   color included, and removes the list's `uf_*` parameters from the address bar.
 - The draft survives opening a record and coming back. Opening another view or object,
   or reloading the list's page, drops it, so that reload opens the view as it is declared.

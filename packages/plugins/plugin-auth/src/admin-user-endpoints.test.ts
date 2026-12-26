@@ -4,6 +4,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { isAccountCreationGrantFor, markAccountCreationGrant } from '@objectstack/core';
 import { assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SysUser } from '@objectstack/platform-objects/identity';
+// Loaded here, so that no case spends its own time limit on the load.
+import { PermissionDeniedError } from '@objectstack/plugin-security';
 import { validationFailure, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import {
   mapAuthApiError,
@@ -1425,7 +1427,6 @@ describe('create-user: an optional permission set, granted under the caller\'s o
   });
 
   it('refused without authority: 403 PERMISSION_DENIED, the account rolls back, and nothing is audited or returned', async () => {
-    const { PermissionDeniedError } = await import('@objectstack/plugin-security');
     const g = makeGrantSeam();
     const m = makeDeps({ createGrant: g.seam });
     m.engineCreate.mockImplementation((async (object: string) => {
@@ -1601,7 +1602,6 @@ describe('create-user: an optional permission set, granted under the caller\'s o
   });
 
   it('a refused position rolls the account back and names the position, not the permission set', async () => {
-    const { PermissionDeniedError } = await import('@objectstack/plugin-security');
     const g = makeGrantSeam();
     const m = makeDeps({ createGrant: g.seam });
     m.engineCreate.mockImplementation((async (object: string) => {

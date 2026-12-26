@@ -1246,6 +1246,9 @@ function unscalarFk(value: unknown): boolean {
   return scalarFk(value) === null;
 }
 
+/** How long the detail-row lock goes by an answer "nothing holds this master", counted from its question. */
+const FREE_MASTER_KEPT_MS = 250;
+
 /**
  * Bind the DETAIL-ROW lock (ruling A on the record-page edit card,
  * 「一起锁」): while a master record is held by a LOCKING pending approval, its
@@ -1270,6 +1273,18 @@ function unscalarFk(value: unknown): boolean {
  * predicate write handed over in one call — fails CLOSED whenever any record
  * of a master object is held by a locking approval: "we could not tell which
  * rows" is never read as "no locked row is touched".
+ *
+ * ## One question for the lines of one master (#45704)
+ *
+ * The lines of one save nearly always stand under one master, so the answer
+ * "nothing holds this master against this writer" serves the lines after it as
+ * well. It is kept on the open transaction the write runs in, else on the one
+ * engine call (`dispatch.scope`), and never for another. It serves for
+ * {@link FREE_MASTER_KEPT_MS}, so an approval another person opens while the
+ * save runs is met that much later at most. A write of any approval request
+ * through this engine drops every kept answer, so one opened or decided inside
+ * the same transaction is met by the next line. A master that IS held is asked
+ * about by every line: a refusal never outlives its approval.
  *
  * ## Exemptions — the record lock's own, carried over
  *
@@ -1327,6 +1342,10 @@ export function bindDetailRowLockHook(
   logger?: MinimalLogger,
   i18nService?: () => ReaderLabelI18n | undefined,
 ): void {
+  /** Per open transaction or engine call: until when each master is taken to be free. */
+  let freeMasters = new WeakMap<object, Map<string, number>>();
+  const forgetFreeMasters = () => { freeMasters = new WeakMap(); };
+
   const guard = (event: 'insert' | 'update' | 'delete') => async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object || isApprovalBookkeepingObject(object)) return;
@@ -1428,12 +1447,26 @@ export function bindDetailRowLockHook(
       }
     }
 
+    if (touched.length === 0) return;
+    const holder: unknown = inOpenUnit(engine, ctx?.transaction) ? ctx.transaction : ctx?.dispatch?.scope;
+    // Taken before the question: an answer a request write overtook lands in the map that write dropped.
+    let free: Map<string, number> | undefined;
+    if (typeof holder === 'function' || (typeof holder === 'object' && holder !== null)) {
+      free = freeMasters.get(holder) ?? new Map();
+      freeMasters.set(holder, free);
+    }
     for (const { master, id } of touched) {
+      const key = JSON.stringify([master, id, writer.run, writer.root]);
+      const asked = performance.now();
+      if (asked < (free?.get(key) ?? 0)) continue;
       const locking = [
         ...(await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p)),
         ...await holdingInPassage(await passageRequestsFor(engine, master, [id])),
       ];
-      if (locking.length === 0) continue;
+      if (locking.length === 0) {
+        free?.set(key, asked + FREE_MASTER_KEPT_MS);
+        continue;
+      }
       logger?.info?.(
         `[approvals] ${event} on detail object '${object}' refused RECORD_LOCKED: its master '${master}' ` +
         (locking[0]?.status === 'pending'
@@ -1447,6 +1480,9 @@ export function bindDetailRowLockHook(
   engine.registerHook('beforeInsert', guard('insert'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeUpdate', guard('update'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeDelete', guard('delete'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  for (const event of ['beforeInsert', 'beforeUpdate']) {
+    engine.registerHook(event, forgetFreeMasters, { object: 'sys_approval_request', packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  }
   logger?.info?.('[approvals] detail-row lock hook bound');
 }
 

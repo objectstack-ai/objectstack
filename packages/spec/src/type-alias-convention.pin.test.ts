@@ -315,7 +315,7 @@ import type * as M211 from './api/ai-agent-batch.zod.js';
 import type * as M212 from './ai/conversation-window.zod.js';
 
 // ---------------------------------------------------------------------------
-// 936 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 938 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -557,6 +557,8 @@ export type Iso_api_automationApi__TriggerFlowRequestSchema = Assert<Eq< z.input
 export type Iso_api_batch__BatchOperationType = Assert<Eq< z.input< typeof M15.BatchOperationType >, z.infer< typeof M15.BatchOperationType > >>;
 export type Iso_api_batch__BatchRecordSchema = Assert<Eq< z.input< typeof M15.BatchRecordSchema >, z.infer< typeof M15.BatchRecordSchema > >>;
 export type Iso_api_batch__CrossObjectBatchDroppedFieldsSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchDroppedFieldsSchema >, z.infer< typeof M15.CrossObjectBatchDroppedFieldsSchema > >>;
+export type Iso_api_batch__CrossObjectBatchNoticeSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchNoticeSchema >, z.infer< typeof M15.CrossObjectBatchNoticeSchema > >>;
+export type Iso_api_batch__CrossObjectBatchWarningSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchWarningSchema >, z.infer< typeof M15.CrossObjectBatchWarningSchema > >>;
 export type Iso_api_batch__CrossObjectBatchResponseSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchResponseSchema >, z.infer< typeof M15.CrossObjectBatchResponseSchema > >>;
 export type Iso_api_batch__MatchFieldsSchema = Assert<Eq< z.input< typeof M15.MatchFieldsSchema >, z.infer< typeof M15.MatchFieldsSchema > >>;
 export type Iso_api_batch__UpdateManyRecordSchema = Assert<Eq< z.input< typeof M15.UpdateManyRecordSchema >, z.infer< typeof M15.UpdateManyRecordSchema > >>;
@@ -1925,7 +1927,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 936 isomorphic pins', () => {
+  it('still declares all 938 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3148,7 +3150,11 @@ describe('ADR-0122 type-alias convention', () => {
     // (`ai/dataset-tools.zod.ts` `NotAnOptionSchema`), a plain object of
     // strings, scalars and one literal, no default and no transform
     // (Iso_ai_datasetTools__NotAnOptionSchema). +1 added.
-    expect(pins).toHaveLength(936);
+    // 936 -> 937 is #45421: one operation's save notice in the batch answer
+    // (`CrossObjectBatchNoticeSchema`), a number and a string with no default.
+    // 937 -> 938 is #45523: one operation's advisory rule hit in the same answer
+    // (`CrossObjectBatchWarningSchema`), the engine's event plus a number.
+    expect(pins).toHaveLength(938);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

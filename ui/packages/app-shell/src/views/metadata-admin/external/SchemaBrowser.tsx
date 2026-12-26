@@ -27,6 +27,7 @@ import {
 } from './api.js';
 import { ImportObjectDialog } from './ImportObjectDialog.js';
 import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice.js';
+import { reviewCount, ReviewNoteList } from './ReviewNotes.js';
 import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
 import { withNodes } from '../previews/row-nodes.js';
 
@@ -301,9 +302,8 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
 
 /**
  * What "Import selected" did, table by table, in the order the tables were
- * saved: the object the server saved each as and how many review notes it
- * carries (the notes themselves are in the single-table dialog), or the
- * refusal, as the server worded it.
+ * saved: the object the server saved each as and its review notes, folded
+ * under their count, or the refusal, as the server worded it.
  */
 function BatchResults({ results, locale }: { results: RemoteTableImport[]; locale: string }) {
   const imported = results.filter((r) => r.name && !r.error).length;
@@ -329,17 +329,10 @@ function BatchResults({ results, locale }: { results: RemoteTableImport[]; local
                 <span className="text-muted-foreground rtl:-scale-x-100">→</span>
                 <span className="font-mono font-medium break-all">{r.name}</span>
                 {r.review.length > 0 && (
-                  <span className="text-amber-700 dark:text-amber-400">
-                    (
-                    {tFormat(
-                      r.review.length === 1
-                        ? 'engine.externalDatasource.import.reviewOne'
-                        : 'engine.externalDatasource.import.reviewOther',
-                      locale,
-                      { count: r.review.length },
-                    )}
-                    )
-                  </span>
+                  <details className="basis-full">
+                    <summary className="cursor-pointer text-warning-subtle-foreground">{reviewCount(r.review.length, locale)}</summary>
+                    <ReviewNoteList notes={r.review} />
+                  </details>
                 )}
               </>
             )}

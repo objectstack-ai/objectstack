@@ -259,7 +259,7 @@ interface PackageTargets {
  * action under (`collectBundleActions`, `@objectstack/runtime`), read the way
  * `validate-ai-tool-references.ts` reads it.
  */
-function targetsOf(body: AnyRec, id?: string): PackageTargets {
+export function targetsOf(body: AnyRec, id?: string): PackageTargets {
   const actions: DeclaredAction[] = [];
   const walk = (list: unknown, holder?: string) => {
     for (const action of recordsOf(list)) {
@@ -350,7 +350,7 @@ function reachOf(stack: AnyRec): Reach {
  * is none of their bodies); `undefined` for a package's own pass or a stack
  * with no `packages[]`. See "Which stack is the record's package".
  */
-function recordsHeldByCarriedPackages(stack: AnyRec): Set<string> | undefined {
+export function recordsHeldByCarriedPackages(stack: AnyRec): Set<string> | undefined {
   const entries = packagesOf(stack);
   if (entries.length === 0) return undefined;
   if (entries.some((entry) => entry.manifest === stack.manifest)) return undefined;
@@ -401,7 +401,7 @@ function bindingNamesOwner(declared: string | undefined, objectName: string | un
  * happens to bear the name. Owner keys match as {@link bindingNamesOwner}
  * says, which is how the door resolves them.
  */
-function actionsNamed(pkg: PackageTargets, name: string, objectName?: string): DeclaredAction[] {
+export function actionsNamed(pkg: PackageTargets, name: string, objectName?: string): DeclaredAction[] {
   return pkg.actions.filter((a) => a.name === name && bindingNamesOwner(a.objectName, objectName));
 }
 

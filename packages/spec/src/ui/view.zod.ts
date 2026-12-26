@@ -3661,7 +3661,11 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
     + 'baseline order; `hiddenFields` subtracts from it and `fieldOrder` orders what survives. '
     + '`hiddenFields` and `fieldOrder` cannot add a field omitted here. An empty list declares '
     + 'no projection, so neither of them applies: which columns show is then left to the '
-    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns).',
+    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns). '
+    + 'On a phone a table list draws each record as a card that follows the columns it shows, in '
+    + 'the same order: the first money column is the amount, the next three columns are the line '
+    + 'under the title, so order the columns to change the card. A list with no columns takes its '
+    + 'card from the object\'s `highlightFields`.',
   ),
   filter: z.array(ViewFilterElementSchema).optional().describe('Filter criteria (JSON Rules)'),
   /**
@@ -6173,7 +6177,7 @@ export const ViewSchema = lazySchema(() => strictObject({
     // must be `crm_lead.<viewKey>`. Stated once in this module's header block.
     name: z.string().optional().describe('Item name — supplied by the metadata door; for an object-scoped container it is the object name.'),
     label: I18nLabelSchema.optional().describe('Human-readable label shown in metadata lists.'),
-    object: z.string().optional().describe('Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`.'),
+    object: z.string().optional().describe('Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`. Left out, the container binds to `list.data.object`, else its `name`, else the one object every `listViews` entry reads (`data.object`); with none of these the server registers none of its views.'),
     list: ObjectListViewSchema.optional(), // Default list view (views mode — dropdown userFilters allowed, no tabs; ADR-0047)
     // [ADR-0159 D7] RETIRED in protocol 19 — see {@link VIEW_FORM_RETIRED}.
     form: retiredKey(VIEW_FORM_RETIRED),

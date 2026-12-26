@@ -357,7 +357,7 @@ const zh = {
     },
     signature: {
       clear: '清除',
-      none: '无签名',
+      none: '尚未签名',
       hint: '请在上方签名',
       alt: '签名',
       captured: '已签名',
@@ -753,6 +753,8 @@ const zh = {
     clearCell: '清空',
     pasteNotValue: '复制的内容不能放进这个格子。',
     pasteUnavailable: '浏览器不允许列表读取剪贴板。请选中这个格子，按 Ctrl+V（⌘V）粘贴。',
+    cellHasNoEmpty: '这个格子只有开和关，不能清空。',
+    rangeSelected: '已选中 {{rows}} 行、{{columns}} 列',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: '保存中…',
     cellSaved: '已保存',
@@ -3252,6 +3254,7 @@ const zh = {
         outsideMode: '共享视图在「{{mode}}」中修改。请从应用菜单开启它，再修改此视图。',
         viewPendingDraft: '这个视图在应用搭建里有未发布的改动。请先在那里发布或丢弃，再在这里修改。',
         viewNotWritable: '这个视图来自只读的包，不能在这里修改。可以把列表另存为你自己的视图。',
+        viewUnreadable: '读不到这个视图的定义，现在不能修改。请刷新页面后再试。',
       },
       linkFilterRefused: '此链接的筛选条件未应用：其中包含你在此处无法筛选的字段，因此列表按视图本身显示。',
       personalizedParts: {
@@ -3314,7 +3317,7 @@ const zh = {
       deleteDefaultViewConfirm: '确定要删除视图 "{{name}}" 吗？它是这个列表的默认视图。删除后，没有固定其他视图的人打开列表时，看到的是 "{{next}}"。此操作无法撤销。',
       restoreFactory: '恢复',
       restoreFactoryTitle: '恢复出厂版本',
-      restoreFactoryConfirm: '将视图 "{{name}}" 恢复为其包自带的版本？此视图的所有用户都将重新看到出厂版本，在此处修改的名称、固定和默认设置将被移除。',
+      restoreFactoryConfirm: '将视图 "{{name}}" 恢复为其包自带的版本？此视图的所有用户都将重新看到出厂版本，在此处做过的修改（如名称、列、筛选）都将被移除。',
       restoreFactoryDone: '已恢复 "{{name}}" 的出厂版本',
       bulkDeleteConfirm: '确定要删除选中的 {{count}} 条记录吗？此操作无法撤销。',
       bulkDeleteConfirm_one: '确定要删除选中的 {{count}} 条记录吗？此操作无法撤销。',
@@ -4872,7 +4875,7 @@ const zh = {
     lookupPlaceholder: '{{label}}的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',
     unresolvedParam: '无法显示该参数：它所依据的字段不在对象元数据中，因此无法构建它所需的控件。请联系管理员修正该动作定义。',
-    carryOverHint: '原样带入（只读）',
+    carryOverHint: '只读',
     preflight: {
       heading: '确认前请查看',
       waiting: '填写{{fields}}后即可查看此操作将执行的内容。',
@@ -5974,6 +5977,7 @@ const zh = {
   filterBuilder: {
     currency: '币种',
     currencyNeedsAnd: '只有在「全部条件都满足（AND）」时，币种金额才按所选币种比较。',
+    compareWithValue: '改为与具体的值比较',
     and: '且',
     or: '或',
     clearAll: '清除全部',

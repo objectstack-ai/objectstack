@@ -90,6 +90,7 @@ const zh = {
         colCreate: "创建",
         colEdit: "编辑",
         colDelete: "删除",
+        colDeleteOwn: "删除 自己负责的",
         colExport: "导出",
         colTransfer: "转移",
         colReadScope: "记录范围（看）",
@@ -160,6 +161,7 @@ const zh = {
         create: "建",
         edit: "改",
         delete: "删",
+        deleteOwn: "删自己负责的",
         export: "导出",
         sep: "、",
         objSep: "、",
@@ -698,7 +700,7 @@ const zh = {
           baseline: "全体成员的「{{set}}」", derived: "身份自带的「{{set}}」",
         },
         cell: {
-          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowExport: "导出",
+          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowDeleteOwn: "删除自己负责的", allowExport: "导出",
           allowTransfer: "转移负责人", allowRestoreOwnDeleted: "恢复自己删除的", manageRecycleBin: "管理回收站里的",
           viewAllRecords: "查看全部", modifyAllRecords: "修改全部", viewAllFields: "查看全部字段的", other: "使用其他权限操作",
         },
@@ -863,6 +865,9 @@ const zh = {
       write: { working: "正在保存…", failed: "保存没有成功：{{reason}}" },
       obj: {
         object: "对象", allTitle: "不受共享规则限制", fields: "字段", all: "全部", fieldsAll: "全部可见",
+        deleteOwnTip: "可删除自己负责的记录，并能恢复自己删除的",
+        deleteOwnImplied: "灰色勾：已勾「{{delete}}」，自己负责的也包含在内。",
+        deleteOwnRecords: "删除自己负责的记录", restoreOwnDeletedRecords: "恢复自己删除的记录",
         fieldsRestricted: "{{count}} 个字段受限", fieldsRestricted_one: "{{count}} 个字段受限",
         fieldsRestricted_other: "{{count}} 个字段受限", field: "字段", fieldDefault: "（未单独设置的字段按对象权限）",
         restrictField: "＋ 限制一个字段", restrictPick: "选择字段", fieldRemove: "取消限制", add: "＋ 添加对象",
@@ -914,7 +919,7 @@ const zh = {
       bit: {
         system: "系统功能", viewModifyAll: "「{{obj}}」的查看全部或修改全部", viewAllFields: "「{{obj}}」的全部字段",
         deleteTransfer: "「{{obj}}」的删除、管理回收站或转移", export: "「{{obj}}」的导出", guestWildcard: "全部对象的权限",
-        guestEdit: "「{{obj}}」的编辑",
+        guestEdit: "「{{obj}}」的编辑", guestDeleteOwn: "「{{obj}}」里删除自己负责的记录",
       },
       adj: {
         adjust: "调整", done: "结束调整", intro: "在 {{app}} 默认之上调整了 {{n}} 项", header: "已调整 {{count}} 处",
@@ -973,7 +978,7 @@ const zh = {
           confirmWiden: "确认放宽并保存", confirmRestrict: "确认收紧并保存",
           recordsRead: "保存还会记下这份权限集允许读取「{{fields}}」。如果有人的另一份权限集隐藏了它，保存后这个人能读到。",
           lifts: "保存还会去掉对「{{cells}}」的限制。这份权限集在这里给的权限不变；如果有人的另一份权限集允许，保存后这个人就能做到。",
-          widenIntro: "这次改动让持有人比现在多出：", saved: "已保存调整", unchanged: "和现在生效的没有不同，没有保存。",
+          withDeleteOwn: "（随上一项一起给）", widenIntro: "这次改动让持有人比现在多出：", saved: "已保存调整", unchanged: "和现在生效的没有不同，没有保存。",
           refusedAt: "这里不能保存：{{reason}}",
         },
         audienceFloor: {
@@ -998,6 +1003,7 @@ const zh = {
       boundObjectSeparator: "、", title: "数据源", subtitle: "连接外部数据库，并将其中的表同步为对象。", refresh: "刷新",
       new: "新建数据源", loading: "加载中…", empty: "还没有数据源。点击{{action}}连接一个。", test: "测试", sync: "同步对象",
       edit: "编辑", statusOk: "已连接", statusError: "连接失败", statusBlocked: "被策略阻止", statusUnvalidated: "未连接",
+      defaultLabel: "默认数据库", originCode: "由代码定义", originRuntime: "在此添加",
       editTitle: "编辑“{{name}}”", editDescription: "更新连接。凭据留空则保留当前凭据。",
       newDescription: "连接外部数据库。凭据会加密保存，绝不写入元数据。", name: "名称", nameInvalid: "仅限小写字母、数字和下划线，且不能以数字开头。",
       label: "显示名", labelPlaceholder: "便于识别的名称", package: "所属软件包",

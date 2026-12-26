@@ -92,6 +92,11 @@ export type {
 // "Save conflict" dialog, for the record page's edit state (objectstack#43692):
 // one guarded path for the forms and the page.
 export { useOccSave } from './occSave';
+// One save per document until it is confirmed, and the line that says where it
+// stands, for the same edit state (objectstack#45565).
+export { useRepeatableSave } from './useRepeatableSave';
+export type { SaveStep } from './useRepeatableSave';
+export { SaveConfirming } from './SaveConfirming';
 export { masterDetailBaseRecords } from './masterDetailVersions';
 export { childLinesOpenUnderParentHandLock, deriveDetail, deriveColumns, deriveFormFields, findRelationshipField, resolveInlineMode } from './deriveMasterDetail';
 export type { DerivedDetail, InlineMode, ChildObjectSchemaLike } from './deriveMasterDetail';
@@ -766,7 +771,7 @@ ComponentRegistry.register('line_items', LineItemsPanelRenderer, {
   // members: with no binding the gate hands the schema through untouched and
   // `LineItemsPanel` reads them itself; with one, the gate composes them with
   // the binding before the panel reads them. A key the panel does not read is
-  // not declared here, and none of the row's fifteen is such a key.
+  // not declared here, and none of the row's sixteen is such a key.
   //
   // `childObject` is NOT required, as on the row (objectui#11569): the node's
   // `dataSource` binding can supply it, and the page compile reads this list,
@@ -813,6 +818,12 @@ ComponentRegistry.register('line_items', LineItemsPanelRenderer, {
       type: 'boolean',
       description:
         'Shows the lines without editing: no Save button, no Add line / Duplicate row / Remove row actions, and the grid draws a read-only table.',
+    },
+    {
+      name: 'hideEmpty',
+      type: 'boolean',
+      description:
+        'Leaves the whole panel out, its title included, once the lines were read and there is none. While they load, and when they could not be read, the panel is drawn. Read only beside `readonly: true`.',
     },
     {
       name: 'minRows',

@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { findExisting, inexactKeyFields, inexactKeyRefusal, rowsSharingKey } from './match-key.js';
+import { findExisting, inexactKeyFields, inexactKeyRefusal, rowsSharingKey, withoutHeldKey } from './match-key.js';
 
 const KEY = [['erp_ref']];
 
@@ -151,5 +151,38 @@ describe('[#44912] blankKeyFields: a key field a row may leave blank', () => {
       [1, { rowNos: [1, 2], keySet: ['item', 'customer'] }],
     ]);
     expect(rowsSharingKey(rows, PRICE_KEY).size).toBe(0);
+  });
+});
+
+describe('[#45679] withoutHeldKey: an update leaves out the key fields the record holds already', () => {
+  const kept = (sent: unknown, stored: unknown, type?: string) =>
+    'key' in withoutHeldKey({ key: sent, note: 'n' }, ['key'], { id: 'r', key: stored }, () => type);
+
+  it('leaves out the key alone, and hands back a new row', () => {
+    const row = { code: 'C1', name: 'Acme', note: 'n' };
+    expect(withoutHeldKey(row, ['code'], { id: 'r', code: 'C1', name: 'Acme' }, () => 'text')).toEqual({ name: 'Acme', note: 'n' });
+    expect(row).toEqual({ code: 'C1', name: 'Acme', note: 'n' });
+  });
+
+  it.each([
+    ['one text', 'C1', 'C1', 'text'],
+    ['a decimal the database answers as text', 12.5, '12.50', 'currency'],
+    ['a day and the midnight it is answered as', '2026-01-05', '2026-01-05T00:00:00.000Z', 'date'],
+    ['one instant in two spellings', '2026-01-05T08:00:00+08:00', new Date('2026-01-05T00:00:00Z'), 'datetime'],
+    ['a number as the text of a text field', 7, '7', 'text'],
+    ['a blank, and the empty text', null, '', 'text'],
+  ])('the same value: %s', (_what, sent, stored, type) => { expect(kept(sent, stored, type)).toBe(false); });
+
+  it.each([
+    ['another case', 'c1', 'C1', 'text'],
+    ['a trailing space', 'C1', 'C1 ', 'text'],
+    ['leading zeros of a text field', '007', '7', 'text'],
+    ['another day', '2026-01-05', '2026-01-06', 'date'],
+    ['a blank, and a value', '', 'C1', 'text'],
+    ['a record expanded in place of its id', 'b1', { id: 'b1' }, 'lookup'],
+  ])('another value, written as any field: %s', (_what, sent, stored, type) => { expect(kept(sent, stored, type)).toBe(true); });
+
+  it('a key field the read left out is written', () => {
+    expect(withoutHeldKey({ key: null }, ['key'], { id: 'r' }, () => 'text')).toEqual({ key: null });
   });
 });

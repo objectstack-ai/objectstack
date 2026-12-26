@@ -587,6 +587,15 @@ const homeAmountPointerRequired = (key: string, names: string): (() => string) =
   `\`homeAmount\` needs \`${key}\`, the name of ${names} on this object: the engine has no default for it. `
   + 'Name the field, or delete `homeAmount` if the amount needs no stored home-currency projection.';
 
+/** The spelling of `homeAmount.rateFrom`: two field machine names and one dot. */
+const HOME_AMOUNT_RATE_FROM_PATH = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
+
+/** The message any other spelling of `homeAmount.rateFrom` meets. */
+const HOME_AMOUNT_RATE_FROM_SHAPE =
+  '`homeAmount.rateFrom` is `LOOKUP.AMOUNT`: a `lookup` field of this object, one dot, and the amount on the record it '
+  + 'names whose stored exchange rate this amount takes over (e.g. `rateFrom: \'reverses.amount\'`). It names one hop. '
+  + 'Delete `rateFrom` if every record converts at the rate of its own `rateDate`.';
+
 /**
  * [ADR-0144 D5] `homeAmount` — a `record`-mode amount's stored home-currency
  * projection, declared by three pointers into the same object. At write the
@@ -598,6 +607,15 @@ const homeAmountPointerRequired = (key: string, names: string): (() => string) =
  * no injected column, no fixed name, and no `created_at` as the document
  * date. The names `rateDate` / `rateField` are this card's spelling (ADR-0144
  * Open item 1); the ADR corrects the drafted optional `rateField?` to required.
+ *
+ * `rateFrom` is the one optional pointer, for a record that reverses or
+ * corrects another: while its lookup is filled, the amount takes the rate the
+ * named record stored instead of its own document date's, so the two stored
+ * home amounts cancel. It adds a source of the rate, never a value: the engine
+ * still writes both fields. Its spelling is judged here; what the first segment
+ * names is the object's to judge, and the second the stack's and the engine
+ * registry's (`homeAmountRateFromLookupError` and
+ * `homeAmountRateFromAmountError`, record-currency-path.ts).
  *
  * This shape sees only names. What each one names — a `dynamic`-mode stored
  * `currency` field, a `date` / `datetime` field, a `number` field, the home
@@ -616,6 +634,7 @@ const HomeAmountSchema = strictObject({
     homeField: 'field', target: 'field', amountField: 'field',
     date: 'rateDate', dateField: 'rateDate', documentDate: 'rateDate',
     rate: 'rateField', exchangeRate: 'rateField', rateUsed: 'rateField',
+    rateSource: 'rateFrom', rateOf: 'rateFrom', copyRateFrom: 'rateFrom', inheritRateFrom: 'rateFrom', rateFromField: 'rateFrom',
   },
 }, {
   field: z.string({ error: homeAmountPointerRequired('field', 'the `dynamic`-mode `currency` field that stores the home amount') }).min(1, homeAmountEmptyPointer('field', 'the `dynamic`-mode `currency` field that stores the home amount'))
@@ -624,6 +643,8 @@ const HomeAmountSchema = strictObject({
     .describe('The field on the same object holding the record\'s document date, whose value picks the exchange rate: a `date` or `datetime` field. Required, with no default — the engine never guesses the date (not `created_at`).'),
   rateField: z.string({ error: homeAmountPointerRequired('rateField', 'the `number` field that stores the rate used') }).min(1, homeAmountEmptyPointer('rateField', 'the `number` field that stores the rate used'))
     .describe('The field on the same object that stores the exchange rate the conversion used: a `number` field declaring `readonly: true` — only the engine writes it. Required: the home amount is stored with the rate used. Conventionally `AMOUNT_rate`.'),
+  rateFrom: z.string({ error: HOME_AMOUNT_RATE_FROM_SHAPE }).regex(HOME_AMOUNT_RATE_FROM_PATH, HOME_AMOUNT_RATE_FROM_SHAPE).optional()
+    .describe('Optional, for a record that reverses or corrects another: `LOOKUP.AMOUNT`, a single-value `lookup` field of this object declaring `deleteBehavior: \'restrict\'`, one dot, and the `record`-mode amount with its own `homeAmount` on the object it references. While the lookup is filled, the amount converts at the rate that record\'s amount stored (`rateDate` is not read, and no exchange rate has to exist), so the two home amounts cancel; while it is empty, at the rate of `rateDate`.'),
 });
 
 /** `fixed` ⇒ an authored `defaultCurrency`; `dynamic` reads none, so it needs none. */
@@ -745,7 +766,7 @@ export const CurrencyConfigSchema = lazySchema(() => strictObject({
   // Optional; `refuseRecordModeKeyMismatch` below refuses it outside `record`,
   // and the object's `superRefine` (`refuseDishonestHomeAmount`,
   // object.zod.ts) checks what its three pointers name.
-  homeAmount: HomeAmountSchema.optional().describe('`record` mode only, optional: where the engine stores this amount converted into the organization\'s home currency (the `localization.currency` setting) at write, at the rate of the record\'s document date, and the rate it used. `field` names a `dynamic`-mode `currency` field, `rateDate` a `date` / `datetime` field and `rateField` a `number` field, all on the same object; all three are required, and the home and rate fields declare `readonly: true` because only the engine writes them. Consolidated totals aggregate the home field. Refused under `dynamic` and `fixed`.'),
+  homeAmount: HomeAmountSchema.optional().describe('`record` mode only, optional: where the engine stores this amount converted into the organization\'s home currency (the `localization.currency` setting) at write, at the rate of the record\'s document date, and the rate it used. `field` names a `dynamic`-mode `currency` field, `rateDate` a `date` / `datetime` field and `rateField` a `number` field, all on the same object; these three are required, and the home and rate fields declare `readonly: true` because only the engine writes them. Optional `rateFrom` lets a record that reverses or corrects another take over that record\'s stored rate. Consolidated totals aggregate the home field. Refused under `dynamic` and `fixed`.'),
   // #19992 — no `.overwrite()` here any more: the #7918 ISO 4217 contradiction
   // check and the #11423 default-materializing `.overwrite()` both existed only
   // for the removed `precision` key (see CURRENCY_CONFIG_DECIMAL_PLACES_GUIDANCE
@@ -1574,13 +1595,15 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *     form's lines, a record page's body table in its edit state,
  *     `record:line_items`), in the cell of a lookup field of the child object
  *     — the record being edited is the LINE, the cells not saved yet
- *     included. A hop reads the STORED row, so a saved line does not see a
- *     change of its parent that is not saved yet. A line started with Add
- *     holds its cells and, in the entry form and the record page's table, the
- *     child object's static defaults; it does not hold its parent until it is
- *     saved, so a path through that relationship is empty there. A copy of a
- *     line holds what its source held, the parent included, except in a
- *     column the user may not edit;
+ *     included. A path through the line's relationship to its parent reads
+ *     the parent as the user has it, changes not saved yet included, on a
+ *     saved line and on one started with Add (#45389); any other hop reads
+ *     the STORED row. A `record:line_items` whose parent is not the page's
+ *     record does not hold that parent: a saved line reads it as stored, and
+ *     a line started with Add leaves the entry out. A line started with Add
+ *     holds its cells and the child object's static defaults. A copy of a
+ *     line holds what its source held, except in a column the user may not
+ *     edit;
  *   - an action's parameter dialog opened on one record — from a record
  *     page's header or from a list row — where a param's own `lookupFilters`
  *     (`ActionParamSchema.lookupFilters`) read the row the dialog was opened
@@ -2811,11 +2834,12 @@ export const FieldSchema = lazySchema(() => {
     + 'hop). In a record form, whatever its layout, the picker sends that value in its place and re-queries whenever a '
     + 'referenced field changes. A line grid that edits child records in place (a master-detail entry form\'s lines, a '
     + 'record page\'s body table in its edit state, `record:line_items`) does the same in a lookup cell: '
-    + 'the record it reads is the line being edited, unsaved cell values included. A hop reads the stored row, so a '
-    + 'saved line does not see a change of its parent that is not saved yet. A line started with Add holds its cells '
-    + 'and, in the entry form and the record page\'s table, the child object\'s static defaults; it does not hold its '
-    + 'parent until it is saved, so a path through that relationship is empty there. A copy of a line holds what its '
-    + 'source held, the parent included, except in a column the user may not edit. Every other picker host leaves every '
+    + 'the record it reads is the line being edited, unsaved cell values included. A path through the line\'s '
+    + 'relationship to its parent reads the parent as the user has it, unsaved changes included, on a saved line and on '
+    + 'one started with Add; any other hop reads the stored row. A `record:line_items` whose parent is not the page\'s '
+    + 'record reads that parent as stored on a saved line, and leaves the entry out on one started with Add. A line '
+    + 'started with Add holds its cells and the child object\'s static defaults. A copy of a line holds what its '
+    + 'source held, except in a column the user may not edit. Every other picker host leaves every '
     + '{ $record } entry out: inline edit on a record page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
     + '`lookupFilters`, never the ones it borrows from this field), and a picker with no single record being edited (a '
     + 'bulk action over selected rows). The referenced fields '

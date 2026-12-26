@@ -382,7 +382,7 @@ describe('「+ 添加」 is decided by the relationship, and a pick is one trans
       total: { type: 'formula', required: true },
       owner_id: { type: 'lookup', reference: 'sys_user' },
     };
-    expect(derivedAddOf(fields, 'lead', 'task')).toEqual({ picker: { object: 'product' }, linkField: 'product' });
+    expect(derivedAddOf(fields, 'lead', 'task')).toEqual({ picker: { object: 'product', limit: fields.product.lookupFilters }, linkField: 'product' });
   });
 
   it('master_detail with no catalog: 「+ 添加」 creates a row directly', async () => {

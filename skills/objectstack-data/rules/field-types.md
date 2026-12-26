@@ -323,8 +323,9 @@ Beyond `SKILL.md` § Field Type Selection:
   another field, worked out again when a field it reads changes. `'NOW()'`, CEL
   `now()` and an expression that reads what only the server knows (`label()`,
   `current_user.can()`, working days) stay empty until the save. The form does
-  not refill a field the person typed in or cleared; a field saved empty still
-  takes the default.
+  not refill a field the person typed in or cleared.
+- A record number nobody types (`REQ-0042`) is `autonumber`, never unique
+  text: a person who sees only some rows cannot know which numbers are taken.
 
 ## Changing a field that has data
 
