@@ -637,6 +637,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   thumbnails for images; `accept` and `multiple` restrict it. Derived columns map `file`,
   `image` and `avatar` child fields to `file` cells, an image field accepting `image/*`. Shown as
   text, a file cell reads the file's name, or a count when it holds several.
+- **Addresses.** An `address` child field is edited in a panel under its cell, with the form's
+  address inputs and the field's `requiredParts`. Any other value of several parts (a `location`,
+  a `composite`) is shown in the grid and edited in the row's full form.
 - **Booleans.** A derived `boolean` or `toggle` child field becomes a checkbox cell storing
   `true` / `false`; read-only, it shows the session language's yes / no word. A column authored
   as `type: 'select'` over a boolean field keeps the select.

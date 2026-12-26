@@ -1460,6 +1460,8 @@ const fr = {
     exportColumnsNotServed: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez ou retirez ces colonnes pour ne plus voir ce message.",
     exportColumnsNothingToWrite: "Ces colonnes ne contiennent rien qui puisse être exporté : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez-les ou retirez-les, affichez au moins une autre colonne, puis relancez l'exportation.",
     exportNoFile: "Aucun fichier n'a été exporté. {{reasons}}",
+    exportFewerRecords: "Le fichier exporté contient {{held}} enregistrements sur {{total}}. Pour exporter les autres, filtrez la liste et exportez à nouveau.",
+    exportTooLarge: "Filtrez la liste ou affichez moins de colonnes, puis exportez à nouveau. Aucun fichier n’a été créé, car il serait trop volumineux.",
     noObject: "Aucun objet indiqué : définissez {{property}} ou dataSource.object.",
   },
   designer: {

@@ -115,6 +115,13 @@ const ANCHOR_WIDE = 'min-w-[max(var(--radix-popper-anchor-width),12rem)]';
 // Written out whole, not composed: Tailwind finds a class only as literal text.
 const CONTENT_WIDE = 'min-w-48 has-[[data-in-cell-face=input]]:min-w-[max(var(--radix-popper-anchor-width),12rem)]';
 
+/**
+ * An address is five inputs, two side by side. At the 12rem floor each half
+ * shows about four characters, so the layer takes a width that shows a city
+ * and a postal code whole, or all the room there is on a narrow screen.
+ */
+const ADDRESS_WIDE = 'min-w-[min(28rem,var(--radix-popper-available-width))]';
+
 /** Whether a field type flips between two states on a click. */
 export function isToggleFieldType(type: unknown): boolean {
   return type === 'boolean' || type === 'toggle';
@@ -367,6 +374,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         side="bottom"
         align="start"
         sideOffset={-anchorHeight}
+        // Wide enough to reach a phone's edges: keep the page's margin there.
+        collisionPadding={type === 'address' ? 16 : undefined}
         aria-labelledby={labelledBy}
         data-field-in-place-editor={name}
         data-owns-escape=""
@@ -375,8 +384,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
             ? cn(LONG_CONTENT_LAYER_CLASS, 'max-h-(--radix-popper-available-height) overflow-auto p-0 shadow-lg')
             : cn(
                 'w-max max-w-[min(32rem,var(--radix-popper-available-width))]',
-                multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
-                'max-h-(--radix-popper-available-height) overflow-auto p-1 shadow-lg',
+                type === 'address' ? ADDRESS_WIDE : multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
+                'max-h-(--radix-popper-available-height) overflow-auto shadow-lg',
+                type === 'address' ? 'p-3' : 'p-1',
                 'has-[[data-in-cell-face=input]]:p-0 has-[[data-in-cell-face=input]]:border-2 has-[[data-in-cell-face=input]]:border-primary',
               ),
         )}

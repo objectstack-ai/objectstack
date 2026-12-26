@@ -677,11 +677,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Action Layout",
-        helpText: "The order of this object's actions and which are buttons, per scope: pinned (at most 3 buttons, in order) and more (the More menu's order; an action named in neither follows in its default order). Unset: each surface picks its buttons by the actions' order, as before."
+        helpText: "Which of this object's actions are shown as buttons, and the order of all of them. Left empty, each place picks its buttons by the usual order of the actions."
       },
       "actionLayout.list": {
         label: "List",
-        helpText: "The list page toolbar, as {\"pinned\": [...], \"more\": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing."
+        helpText: "The toolbar of the list page. Use the API names of actions that are placed on it; other names show nothing. $import and $export stand for Import and Export, and can only be buttons. Without them, the page shows its own menu for the two."
       },
       "actionLayout.list.pinned": {
         label: "Buttons",
@@ -693,7 +693,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record": {
         label: "Record",
-        helpText: "The record header (record page, side preview, phone bar), as {\"pinned\": [...], \"more\": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing."
+        helpText: "The top of a record, on its page, in the side preview and in the bar on a phone. Use the API names of actions that are placed on the record page; other names show nothing."
       },
       "actionLayout.record.pinned": {
         label: "Buttons",
@@ -705,7 +705,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection": {
         label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. With this set, a view's own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        helpText: "The bar that appears when two or more rows of a grid are selected. Use the API names of actions that are placed there; other names show nothing. Once this is set, the bulk actions of a view stand first under More."
       },
       "actionLayout.selection.pinned": {
         label: "Buttons",
@@ -1475,10 +1475,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique per environment"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this view."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "A sentence that tells people what this view shows."
       },
       type: {
         label: "Type",
@@ -1486,7 +1488,23 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Data",
-        helpText: "Data source — e.g. {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "Where the view gets its rows."
+      },
+      "data.provider": {
+        label: "Source",
+        helpText: "Read the records of an object, or show a fixed list of rows.",
+        options: {
+          object: "An object",
+          value: "A fixed list"
+        }
+      },
+      "data.object": {
+        label: "Object",
+        helpText: "The object whose records the view shows."
+      },
+      "data.items": {
+        label: "Rows",
+        helpText: "The rows of the fixed list."
       },
       columns: {
         label: "Columns",
@@ -1630,22 +1648,363 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Available page size options"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "How the board and its cards are drawn."
+      },
+      "kanban.groupByField": {
+        label: "Columns by",
+        helpText: "The board has one column for each choice of this field, usually a status."
+      },
+      "kanban.lanes": {
+        label: "Visible columns",
+        helpText: "The columns to draw, in this order. Write the stored value of each choice, not its name. Left empty, every choice has a column. Records with any other value stand under Uncategorized."
+      },
+      "kanban.columns": {
+        label: "Card fields",
+        helpText: "The fields each card shows under its title."
+      },
+      "kanban.titleField": {
+        label: "Title field",
+        helpText: "The field each card is headed by. Left empty, it is the name of the record."
+      },
+      "kanban.summarizeField": {
+        label: "Column total",
+        helpText: "A number field. The top of each column shows its total. Not shown when the column summary below is set."
+      },
+      "kanban.summary": {
+        label: "Column summary",
+        helpText: "A figure at the foot of each column, such as a count or an average."
+      },
+      "kanban.summary.type": {
+        label: "Figure",
+        helpText: "What the figure is.",
+        options: {
+          none: "None",
+          count: "Count",
+          sum: "Sum",
+          avg: "Average",
+          min: "Min",
+          max: "Max"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Field",
+        helpText: "The field the figure is worked out from. A sum, an average, a min or a max needs one."
+      },
+      "kanban.showFieldLabels": {
+        label: "Show field names",
+        helpText: "Write the name of each field beside its value. On unless you turn it off."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Hide empty fields",
+        helpText: "Leave out a field that has no value. On unless you turn it off."
+      },
+      "kanban.cardFooter": {
+        label: "Counts on a card",
+        helpText: "Counts at the foot of each card, each shown when it is above zero."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Open comments",
+        helpText: "How many comment threads of the record are not resolved yet."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Attachments",
+        helpText: "How many files are attached to the record. The object must allow attachments."
       },
       calendar: {
-        label: "Calendar"
+        label: "Calendar",
+        helpText: "Which fields place a record on the calendar, and how it looks there."
+      },
+      "calendar.startDateField": {
+        label: "Start date field",
+        helpText: "The calendar places each record on this date."
+      },
+      "calendar.endDateField": {
+        label: "End date field",
+        helpText: "The last day of a record that runs over several days. Left empty, a record takes one day."
+      },
+      "calendar.titleField": {
+        label: "Title field",
+        helpText: "The text of an entry. Left empty, it is the name of the record."
+      },
+      "calendar.colorField": {
+        label: "Color field",
+        helpText: "Each entry takes the color set on its choice in this field."
+      },
+      "calendar.allDayField": {
+        label: "All-day field",
+        helpText: "A yes/no field. An entry with Yes stands at the top of the day, without a clock time."
+      },
+      "calendar.initialDate": {
+        label: "Opens on",
+        helpText: "Left empty, the calendar opens on today. Write first_record for the earliest record, next_record for the next one from today, or a date word such as {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Which fields make a bar, and what people can do with the chart."
+      },
+      "gantt.startDateField": {
+        label: "Start date field",
+        helpText: "Each bar begins on this date."
+      },
+      "gantt.endDateField": {
+        label: "End date field",
+        helpText: "Each bar ends on this date."
+      },
+      "gantt.titleField": {
+        label: "Title field",
+        helpText: "The name of a task in the list and on its bar."
+      },
+      "gantt.progressField": {
+        label: "Progress field",
+        helpText: "A percentage from 0 to 100. The bar is filled that far."
+      },
+      "gantt.dependenciesField": {
+        label: "Predecessors field",
+        helpText: "The field that lists the tasks this one waits for. The chart draws a line between them."
+      },
+      "gantt.colorField": {
+        label: "Color field",
+        helpText: "Each bar takes the color set on its choice in this field."
+      },
+      "gantt.parentField": {
+        label: "Parent field",
+        helpText: "The field that names the parent task. The list then shows tasks as a tree."
+      },
+      "gantt.typeField": {
+        label: "Row type field",
+        helpText: "A field that holds task, summary, milestone or group. It decides how the row is drawn."
+      },
+      "gantt.baselineStartField": {
+        label: "Planned start field",
+        helpText: "When the task was planned to start. With both planned dates, the plan is drawn beside the bar."
+      },
+      "gantt.baselineEndField": {
+        label: "Planned end field",
+        helpText: "When the task was planned to end."
+      },
+      "gantt.groupByField": {
+        label: "Group by field",
+        helpText: "Tasks with the same value in this field stand together under one heading."
+      },
+      "gantt.resourceView": {
+        label: "Show workload",
+        helpText: "Show how much work each person or resource has, in place of the task bars. It needs a resource field."
+      },
+      "gantt.assigneeField": {
+        label: "Resource field",
+        helpText: "The person or resource a task counts for in the workload."
+      },
+      "gantt.effortField": {
+        label: "Effort field",
+        helpText: "A number field: how much a task counts in the workload. Left empty, each task counts as 1."
+      },
+      "gantt.capacity": {
+        label: "Capacity",
+        helpText: "How much one person or resource can take in the workload. Anything above it is marked. Left empty, it is 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Tooltip fields",
+        helpText: "Fields shown when the pointer rests on a bar, in this order. Write their names as a list, for example [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Quick filters",
+        helpText: "Filter menus above the chart, one for each row. Leave Options empty to offer the field's own choices."
+      },
+      "gantt.quickFilters.field": {
+        label: "Field"
+      },
+      "gantt.quickFilters.label": {
+        label: "Label"
+      },
+      "gantt.quickFilters.options": {
+        label: "Options"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Zoom to the filtered tasks",
+        helpText: "After people filter, fit the dates to the tasks that are left. On unless you turn it off."
+      },
+      "gantt.viewMode": {
+        label: "Time unit",
+        helpText: "What one column stands for when the chart opens.",
+        options: {
+          day: "Day",
+          week: "Week",
+          month: "Month",
+          quarter: "Quarter",
+          year: "Year"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Outline color field",
+        helpText: "A field that holds a color, such as red or #ff0000. The bar gets an outline in that color, for example for an overdue task."
+      },
+      "gantt.lockField": {
+        label: "Lock field",
+        helpText: "A yes/no field. A bar with Yes can be opened, but not moved, resized or linked."
+      },
+      "gantt.objectField": {
+        label: "Row object field",
+        helpText: "For a chart that mixes records of several objects: the field that holds the API name of the object a row belongs to. Opening the row then opens that record."
+      },
+      "gantt.summaryExtent": {
+        label: "Length of a parent bar",
+        helpText: "Where the bar of a parent task takes its dates from. Left empty, from its subtasks. A parent with no dates of its own always takes them from its subtasks.",
+        options: {
+          children: "From its subtasks",
+          self: "From its own dates"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Folded from level",
+        helpText: "Tasks at this level and below start folded. The top level is 0. Left empty, everything starts open."
+      },
+      "gantt.dependencyTypes": {
+        label: "Kinds of links",
+        helpText: "Let people choose the kind of a link, such as start to start. It is on by default. Turn it off when the predecessors field stores only which task comes first."
+      },
+      "gantt.timeZone": {
+        label: "Time zone",
+        helpText: "The time zone of the chart, such as Asia/Shanghai. Left empty, it is the one the other pages use."
+      },
+      "gantt.exportFileName": {
+        label: "Export file name",
+        helpText: "What the name of an exported PNG or PDF file begins with. The time is added after it."
+      },
+      "gantt.interactions": {
+        label: "What people can change",
+        helpText: "What a person who may edit the records can do on the chart. Each is on unless you turn it off."
+      },
+      "gantt.interactions.move": {
+        label: "Move bars",
+        helpText: "Drag a bar to other dates."
+      },
+      "gantt.interactions.resize": {
+        label: "Change length",
+        helpText: "Drag the start or the end of a bar."
+      },
+      "gantt.interactions.progress": {
+        label: "Set progress",
+        helpText: "Drag the progress of a bar."
+      },
+      "gantt.interactions.link": {
+        label: "Link tasks",
+        helpText: "Add and remove the lines between tasks."
+      },
+      "gantt.timeSegments": {
+        label: "Shifts",
+        helpText: "Split each day into shifts. Used when the time unit is Day."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "Day starts at",
+        helpText: "When the first shift starts, such as 08:00. Left empty, a day starts at midnight."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Shifts of a day",
+        helpText: "The shifts in order, from the start of the day. Write times as 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Key"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Label"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Start"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "End"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Color"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Mark midnight",
+        helpText: "Draw a dashed line at midnight in a shift that runs past it. On unless you turn it off."
       },
       gallery: {
-        label: "Gallery"
+        label: "Gallery",
+        helpText: "What each card shows and how large it is."
+      },
+      "gallery.coverField": {
+        label: "Image field",
+        helpText: "The image or attachment field the cover of each card comes from."
+      },
+      "gallery.coverFit": {
+        label: "Image fit",
+        helpText: "A filled cover crops the image. A whole image is drawn small beside the title, which suits logos and icons.",
+        options: {
+          cover: "Fill the cover",
+          contain: "Whole image"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Card size",
+        helpText: "How large the cards are at first. People can change it for themselves in the toolbar.",
+        options: {
+          small: "Small",
+          medium: "Medium",
+          large: "Large"
+        }
+      },
+      "gallery.titleField": {
+        label: "Title field",
+        helpText: "The field each card is headed by. Left empty, it is the name of the record."
+      },
+      "gallery.visibleFields": {
+        label: "Card fields",
+        helpText: "The fields each card shows under its title."
       },
       timeline: {
-        label: "Timeline"
+        label: "Timeline",
+        helpText: "Which fields place a record on the timeline, and how entries are grouped."
+      },
+      "timeline.startDateField": {
+        label: "Start date field",
+        helpText: "Each record stands on the timeline by this date."
+      },
+      "timeline.endDateField": {
+        label: "End date field",
+        helpText: "When it differs from the start date, an entry shows both dates."
+      },
+      "timeline.titleField": {
+        label: "Title field",
+        helpText: "The text of an entry."
+      },
+      "timeline.groupByField": {
+        label: "Group by field",
+        helpText: "Entries with the same value stand together. Left empty, they are grouped by date, such as Today and This week."
+      },
+      "timeline.colorField": {
+        label: "Color field",
+        helpText: "Each entry takes the color set on its choice in this field."
       },
       chart: {
-        label: "Chart"
+        label: "Chart",
+        helpText: "What the chart draws. It needs a dataset and at least one measure."
+      },
+      "chart.chartType": {
+        label: "Chart type",
+        helpText: "How the numbers are drawn. Left empty, it is a bar chart.",
+        options: {
+          bar: "Bar",
+          line: "Line",
+          pie: "Pie",
+          area: "Area",
+          scatter: "Scatter"
+        }
+      },
+      "chart.dataset": {
+        label: "Dataset",
+        helpText: "The dataset the chart reads its numbers from."
+      },
+      "chart.dimensions": {
+        label: "Dimensions",
+        helpText: "What the numbers are grouped by, by their names in the dataset."
+      },
+      "chart.values": {
+        label: "Measures",
+        helpText: "The numbers to draw, by their names in the dataset."
       },
       userFilters: {
         label: "User Filters",
@@ -1734,10 +2093,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Row Color",
         helpText: "Allow users to configure row colouring from the toolbar. Boolean toggle — the colour rules themselves live in the view-level `rowColor` block. Off by default: row colouring is opt-in."
       },
-      "userActions.buttons": {
-        label: "Buttons",
-        helpText: "Custom action button IDs to show in the toolbar"
-      },
       addRecord: {
         label: "Add Record",
         helpText: "Add record entry point configuration"
@@ -1748,7 +2103,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Position",
-        helpText: "Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`"
+        helpText: "Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`",
+        options: {
+          top: "In the toolbar",
+          bottom: "Under the list",
+          both: "Both"
+        }
       },
       showRecordCount: {
         label: "Show Record Count",

@@ -726,6 +726,7 @@ const ru = {
         keep: "по-прежнему может: {{what}} (источник: {{source}})",
         keepPosition: "также занимает должность «{{position}}» с этим же набором разрешений",
         objects: "{{verbs}} ({{objects}})", fieldsRead: "видеть поля {{fields}}", fieldsEdit: "редактировать поля {{fields}}",
+        deleteOwn: "удалять свои записи, включая строки ({{objects}})", restoreOwn: "восстанавливать удалённые собой записи ({{objects}})",
         apps: "видеть приложения {{apps}}", system: "использовать системные разрешения {{permissions}}",
         records: "записи, видимые по умолчанию ({{object}}): было «{{from}}», станет «{{to}}»",
         rec: { private: "только свои", read: "просмотр всех, редактирование своих", public: "просмотр и редактирование всех" },
@@ -740,8 +741,8 @@ const ru = {
           baseline: "«{{set}}», есть у всех участников", derived: "«{{set}}», даётся по статусу человека",
         },
         cell: {
-          allowRead: "просматривать", allowCreate: "создавать", allowEdit: "редактировать", allowDelete: "удалять", allowDeleteOwn: "удалять свои", allowExport: "экспортировать",
-          allowTransfer: "менять владельца", allowRestoreOwnDeleted: "восстанавливать удалённое собой", manageRecycleBin: "управлять корзиной",
+          allowRead: "просматривать", allowCreate: "создавать", allowEdit: "редактировать", allowDelete: "удалять", allowExport: "экспортировать",
+          allowTransfer: "менять владельца", manageRecycleBin: "управлять корзиной",
           viewAllRecords: "просматривать все записи", modifyAllRecords: "редактировать все записи", viewAllFields: "просматривать все поля", other: "использовать другие разрешения",
         },
         notice: {

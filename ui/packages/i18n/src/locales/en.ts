@@ -1788,6 +1788,8 @@ const en = {
     exportColumnsNothingToWrite: 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove them, show at least one other column, and export again.',
     // Around the sentences above when no file was made. `reasons` is one or more of them.
     exportNoFile: 'No file was exported. {{reasons}}',
+    exportFewerRecords: 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+    exportTooLarge: 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
     // objectui#11605 — an object-bound block whose node names its object in
     // neither place (no own key, no `dataSource.object`). `{{property}}` is the
     // block's object key (`objectName`), interpolated and never translated; the

@@ -85,7 +85,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1754,6 +1754,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
   'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
   'view.exportNoFile': 'No file was exported. {{reasons}}',
+  'view.exportFewerRecords': 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+  'view.exportTooLarge': 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
   // Between the column names of the sentences above.
   'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
@@ -7184,7 +7186,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       const refused = relatedColumnRefused(err);
       sayExportFailure(refused ? columnsLeftOutText(refused, false, t, labelsOf)
         : isPermissionError(err) ? t('view.exportNotPermitted')
+          : exportTooLarge(err) ? t('view.exportTooLarge')
           : err instanceof Error ? err.message : String(err));
+    };
+
+    // objectstack#45725 — said once the file is there, on a toast as the
+    // columns left out are: the menu that ran the export has closed by now.
+    // `known` is the total that came with the rows of the file.
+    const sayFewerRecords = async (held: number, query: Record<string, unknown>, known?: number | null) => {
+      const count = async () => (known != null ? { total: known } : dataSource!.find(schema.objectName!, { ...query, $top: 0 }));
+      const text = await exportedFewerText(held, count, t, displayLocale);
+      if (text) toast.warning(text, { duration: EXPORT_NOTICE_MS });
     };
 
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
@@ -7263,6 +7275,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // On a toast: the menu that ran the export has closed by now.
           const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
           if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
+          void sayFewerRecords(exportRowLimit(maxRecords), {
+            ...(finalFilter !== undefined ? { $filter: finalFilter } : {}),
+            ...(searchTerm ? {
+              $search: searchTerm,
+              ...(searchFieldsSent && searchFieldsSent.length > 0 ? { $searchFields: searchFieldsSent } : {}),
+            } : {}),
+          });
         } catch (err) {
           showExportFailure(err);
         } finally {
@@ -7273,7 +7292,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
 
     // Client-side fallback (csv / json only).
-    const writeClientFile = (rows: ReadonlyArray<Record<string, unknown>>) => {
+    const writeClientFile = (rows: ReadonlyArray<Record<string, unknown>>, total: number | null | undefined) => {
       const exportData = maxRecords > 0 ? rows.slice(0, maxRecords) : rows;
 
       if (format === 'csv') {
@@ -7321,12 +7340,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         URL.revokeObjectURL(url);
       }
       setShowExport(false);
+      // Only the rows the list has loaded are in this file.
+      if (dataSource && schema.objectName && lastFindParams) {
+        const { $filter, $search, $searchFields } = lastFindParams;
+        void sayFewerRecords(exportData.length, {
+          ...($filter !== undefined ? { $filter } : {}),
+          ...($search !== undefined ? { $search } : {}),
+          ...($searchFields !== undefined ? { $searchFields } : {}),
+        }, total);
+      }
     };
     // objectstack#42687 — a grouped grid asks for its own rows and this list
     // holds none, so the window the file is written from is read here, with
     // the query the list would have sent for it.
     if (!gridOwnsGroupedFetch || !dataSource || !schema.objectName || !lastFindParams) {
-      writeClientFile(data);
+      writeClientFile(data, fetchedTotal);
       return;
     }
     const objectName = schema.objectName;
@@ -7334,7 +7362,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setExportBusy(true);
     void (async () => {
       try {
-        writeClientFile(readListRows(await dataSource.find(objectName, lastFindParams)));
+        const window = await dataSource.find(objectName, lastFindParams);
+        writeClientFile(readListRows(window), window?.total);
       } catch (err) {
         showExportFailure(err);
       } finally {
@@ -7343,7 +7372,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms, relatedColumn, relatedScope]);
+  }, [data, fetchedTotal, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, displayLocale, queryDropFields, affordancePerms, relatedColumn, relatedScope]);
 
   // All available fields for hide/show (with i18n)
   //
