@@ -7093,6 +7093,14 @@ export class ObjectStackClient {
        * terminal `AutomationResult`. Without this method a paused run can only
        * be finished by hand-rolling the HTTP call (#3528).
        *
+       * **Name the screen you answer:** `{ inputs, screenNodeId: screen.nodeId }`.
+       * An answer sent twice (a repeated click, a retry after a lost response)
+       * is then refused **409** `RESUME_IN_PROGRESS` once the run has moved on.
+       * Without it the second one is taken as the answer to the next screen.
+       * This client keeps no screen between calls, so it cannot add the id
+       * itself. A server older than this member refuses it as an unknown key
+       * (**400** `VALIDATION_FAILED`) and leaves the run paused.
+       *
        * **Not the door for an approval (#3801).** A run parked on an
        * `approval` node — directly, or as the child of a `subflow` pause — is
        * resumable only through the approvals API
@@ -7109,7 +7117,7 @@ export class ObjectStackClient {
        * layer before any unwrapping — so this promise now **rejects**:
        *
        * ```ts
-       * try { await client.automation.resume(flow, runId, { inputs }); }
+       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId }); }
        * catch (err: any) {
        *   err.code;                    // 'FLOW_FAILED'
        *   err.httpStatus;              // 400
@@ -7141,7 +7149,8 @@ export class ObjectStackClient {
        * under a live pause) rejects with **404** rather than 400: nothing ran,
        * and the pause is gone for good. The refusals that leave the suspension
        * intact keep their own codes and stay retryable — `INVALID_SIGNAL` /
-       * `INVALID_SCREEN_INPUT` (400), `RESUME_IN_PROGRESS` (409),
+       * `INVALID_SCREEN_INPUT` (400), `RESUME_IN_PROGRESS` (409: another
+       * resume has the run, or it shows another screen than `screenNodeId`),
        * `RESUME_CHILD_PENDING` (409: the run waits on a `map` item run that is
        * still suspended; the message names that run, resume it instead — or
        * whose suspension is gone without a `cancelled` history entry; the
@@ -7158,6 +7167,8 @@ export class ObjectStackClient {
               output?: Record<string, unknown>;
               /** Out-edge to follow, where no out-edge of the step carries a condition. */
               branchLabel?: string;
+              /** The screen `inputs` answer (`screen.nodeId`): refused, changing nothing, when the run shows another. */
+              screenNodeId?: string;
           },
           address?: QualifiedAddressOptions,
       ): Promise<T> => {
@@ -10148,6 +10159,8 @@ export class ScopedEnvironmentClient {
         inputs?: Record<string, unknown>;
         output?: Record<string, unknown>;
         branchLabel?: string;
+        /** The screen `inputs` answer (`screen.nodeId`), as on the unscoped method. */
+        screenNodeId?: string;
       },
       address?: QualifiedAddressOptions,
     ): Promise<T> => {

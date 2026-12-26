@@ -313,3 +313,34 @@ describe('label() over a multi-select reads each selected label, joined, in the 
     expect((await readIn(engine, none.id, enUS)).gaps_note).toBe('');
   });
 });
+
+/**
+ * [#45687] The packaged object declares two options and its package translates
+ * both; an administrator renames one (a tenant overlay, ADR-0029 D9). The
+ * metadata route serves the renamed option as the customer wrote it, because
+ * the catalog translates the package's text, not theirs. So must `label()`.
+ */
+describe('[#45687] label() of an option the customer renamed', () => {
+  async function renamedEngine() {
+    const { engine } = await makeEngine();
+    const kind = { ...VERSION.fields.kind, options: [{ label: 'Signed off', value: 'clean' }, VERSION.fields.kind.options[1]] };
+    engine.registry.registerObject(
+      { ...VERSION, fields: { ...VERSION.fields, kind }, _provenance: 'org' } as never, 'test', undefined, 'overlay',
+    );
+    return engine;
+  }
+  const nameOf = async (engine: ObjectQL, kind: string, context: never) =>
+    ((await engine.insert('ol_version', { version_no: 2, kind }, { context } as never)) as Rec).display_name;
+
+  it('reads the customer\'s name, and an untouched option its translation', async () => {
+    const engine = await renamedEngine();
+    expect(await nameOf(engine, 'clean', zhCN)).toBe('v2 · Signed off');
+    expect(await nameOf(engine, 'redline', zhCN)).toBe('v2 · 修订稿');
+  });
+
+  it('CONTROL: a reader of the source language reads the labels as they stand', async () => {
+    const engine = await renamedEngine();
+    expect(await nameOf(engine, 'clean', enUS)).toBe('v2 · Signed off');
+    expect(await nameOf(engine, 'redline', enUS)).toBe('v2 · Redline');
+  });
+});

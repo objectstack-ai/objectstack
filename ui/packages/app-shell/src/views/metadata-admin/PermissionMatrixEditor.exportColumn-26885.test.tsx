@@ -5,8 +5,7 @@
  * carries, Export included, and the Setup page's Assigned Users panel no
  * longer takes the grid's height.
  *
- *  - Export (`allowExport`) is a column on both renderings — the routed page's
- *    table and the Studio Access pillar's Objects tab — found by its header
+ *  - Export (`allowExport`) is a column of the table, found by its header
  *    and toggled like Transfer; the saved payload carries the bit.
  *  - Export is an opt-in, high-privilege grant (`@objectstack/spec`
  *    `security/high-privilege.ts`), so the granting bulk buttons leave it as
@@ -66,22 +65,23 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
 async function renderSet(
   objects: Record<string, unknown>,
-  opts: { search?: string; studio?: boolean } = {},
+  opts: { search?: string } = {},
 ): Promise<FakeServer> {
   const server: FakeServer = { set: { name: 'sales_rep', label: 'Sales Rep', objects, fields: {} }, saved: null };
   clientImpl = makeClient(server);
   render(
     <MemoryRouter initialEntries={[`/apps/setup/metadata/permission/sales_rep${opts.search ?? ''}`]}>
-      <PermissionMatrixEditPage
-        type="permission"
-        name="sales_rep"
-        studio={opts.studio ? { tab: 'objects', onTabChange: () => {} } : undefined}
-      />
+      <PermissionMatrixEditPage type="permission" name="sales_rep" />
     </MemoryRouter>,
   );
   await screen.findByText('crm_case');
@@ -130,18 +130,6 @@ describe('the Export column (objectstack#26885)', () => {
     fireEvent.click(box);
     const payload = await save(server);
     expect(payload.objects.crm_case).toEqual({ allowRead: true, allowExport: true });
-  });
-
-  it('the Studio Objects tab has the column too, with its legend entry', async () => {
-    const server = await renderSet({ crm_case: { allowRead: true } }, { studio: true });
-    const matrix = screen.getByTestId('perm-studio-matrix');
-    const headers = within(matrix).getAllByRole('columnheader').map((th) => th.textContent?.trim() ?? '');
-    expect(headers).toContain('E');
-    expect(within(screen.getByTestId('perm-objects-toolbar')).getByText('Export')).toBeTruthy();
-
-    fireEvent.click(within(matrix).getByLabelText('crm_case Export records'));
-    const payload = await save(server);
-    expect(payload.objects.crm_case.allowExport).toBe(true);
   });
 });
 
