@@ -6,26 +6,27 @@
  * changed, and each function here lays it over what is STORED, so every other
  * key of the field, and of each option, stays as its author wrote it.
  *
- * An option removed while records hold it stays on the field's list under a
- * condition that is never met (`isOptionWithdrawn`): they keep its name, and
- * nobody is offered it. One no record holds leaves the list.
+ * An option removed stays on the field's list under a condition that is never
+ * met (`isOptionWithdrawn`): the records that hold it keep its name, nobody is
+ * offered it, and it is no default any more. Put back, it has its own
+ * condition again.
  *
  * @module
  */
 
-import { WITHDRAWN_OPTION_CONDITION, isOptionWithdrawn } from '@object-ui/core';
+import { isOptionWithdrawn, offeredOptionCondition, withdrawnOptionCondition } from '@object-ui/core';
 import { transformSpecTranslations, type SpecTranslationData, type useObjectTranslation } from '@object-ui/i18n';
 import type { AppMenuSaveDoors } from './designModeMenuSave.js';
 import { objectChangeParts, type ObjectChange, type ObjectFieldEdit } from './designModeObjectChange.js';
 
-type Doc = Record<string, unknown>;
+type StoredBody = Record<string, unknown>;
 type Edited = Readonly<Record<string, ObjectFieldEdit>>;
 
-const isDoc = (value: unknown): value is Doc => !!value && typeof value === 'object' && !Array.isArray(value);
+const isDoc = (value: unknown): value is StoredBody => !!value && typeof value === 'object' && !Array.isArray(value);
 const has = (doc: unknown, key: string) => isDoc(doc) && Object.prototype.hasOwnProperty.call(doc, key);
 
 /** `doc` with each key of `values` set, or taken off where it is `null` or `undefined`. */
-function withKeys(doc: Doc, values: Doc): Doc {
+function withKeys(doc: StoredBody, values: StoredBody): StoredBody {
   const next = { ...doc };
   for (const [key, value] of Object.entries(values)) {
     if (value === null || value === undefined) delete next[key];
@@ -35,23 +36,27 @@ function withKeys(doc: Doc, values: Doc): Doc {
 }
 
 /** The field `def` as stored, with `edit` over it. */
-export function withFieldEdit(def: Doc, edit: ObjectFieldEdit): Doc {
+export function withFieldEdit(def: StoredBody, edit: ObjectFieldEdit): StoredBody {
   let next = { ...def };
   if (edit.label !== undefined) next.label = edit.label;
   if (edit.description !== undefined) next = withKeys(next, { description: edit.description });
   if (edit.options) {
     const stored = new Map((Array.isArray(def.options) ? def.options : []).filter(isDoc).map((option) => [option.value, option]));
     next.options = edit.options.map(({ withdrawn, ...option }) => {
-      const kept: Doc = { ...stored.get(option.value), ...option };
-      if (withdrawn) return { ...kept, visibleWhen: WITHDRAWN_OPTION_CONDITION };
+      const kept: StoredBody = { ...stored.get(option.value), ...option };
+      if (withdrawn) return withKeys(kept, { default: null, visibleWhen: withdrawnOptionCondition(kept.visibleWhen) });
       // Added back under its name: offered again.
-      return isOptionWithdrawn(kept) ? withKeys(kept, { visibleWhen: null }) : kept;
+      return isOptionWithdrawn(kept) ? withKeys(kept, { visibleWhen: offeredOptionCondition(kept.visibleWhen) }) : kept;
     });
+    // Left as a default, it would refuse every record created without the field.
+    const gone = (value: unknown) => edit.options?.some((option) => option.withdrawn && option.value === value);
+    const kept = [def.defaultValue].flat().filter((value) => !gone(value));
+    next = withKeys(next, { defaultValue: kept.length > 0 && Array.isArray(def.defaultValue) ? kept : kept[0] });
   }
   if (edit.defaultValue !== undefined) {
     // The default has two spellings, and the option's own mark is the other one.
     if (Array.isArray(next.options)) {
-      next.options = next.options.map((option) => (has(option, 'default') ? withKeys(option as Doc, { default: null }) : option));
+      next.options = next.options.map((option) => (has(option, 'default') ? withKeys(option as StoredBody, { default: null }) : option));
     }
     next = withKeys(next, { defaultValue: edit.defaultValue });
   }
@@ -66,7 +71,7 @@ export function withFieldEdits(fields: unknown, edited: Edited, gone: (name: str
     if (Array.isArray(next)) {
       const at = next.findIndex((def) => isDoc(def) && def.name === name);
       if (at < 0) throw gone(name);
-      next = next.map((def, i) => (i === at ? withFieldEdit(def as Doc, edit) : def));
+      next = next.map((def, i) => (i === at ? withFieldEdit(def as StoredBody, edit) : def));
     } else {
       if (!isDoc(next) || !has(next, name) || !isDoc(next[name])) throw gone(name);
       next = { ...next, [name]: withFieldEdit(next[name], edit) };
@@ -85,8 +90,8 @@ export function withFieldPatches(
   edited: Edited,
   appFields: unknown,
   gone: (name: string) => Error,
-): Doc | undefined {
-  const next: Doc = isDoc(stored) ? { ...stored } : {};
+): StoredBody | undefined {
+  const next: StoredBody = isDoc(stored) ? { ...stored } : {};
   for (const [name, edit] of Object.entries(edited)) {
     if (edit.own) continue;
     if (!has(appFields, name) && !(Array.isArray(appFields) && appFields.some((def) => isDoc(def) && def.name === name))) throw gone(name);
@@ -95,7 +100,7 @@ export function withFieldPatches(
       ...(edit.description !== undefined ? { description: edit.description } : {}),
     });
     if (edit.options) {
-      const options: Doc = isDoc(patch.options) ? { ...patch.options } : {};
+      const options: StoredBody = isDoc(patch.options) ? { ...patch.options } : {};
       for (const { value, label } of edit.options) {
         if (label !== undefined) options[value] = { ...(isDoc(options[value]) ? options[value] : {}), label };
       }

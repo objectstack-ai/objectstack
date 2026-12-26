@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-const held = vi.hoisted(() => ({ refusal: null as string | null, home: null as any, failed: false, language: null as any, target: null as any }));
+const held = vi.hoisted(() => ({ refusal: null as string | null, home: null as any, pin: null as any, failed: false, language: null as any, target: null as any }));
 vi.mock('./objectViewNewField', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useNewFieldTarget: () => held.target,
@@ -34,6 +34,10 @@ vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchDeploymentLocales: async () => null,
   labelLanguageOf: () => held.language,
+}));
+vi.mock('../layout/designModeObjectSave', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readObjectPublishPin: async () => held.pin,
 }));
 const client = vi.hoisted(() => ({}));
 vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
@@ -106,13 +110,17 @@ afterEach(cleanup);
 
 describe('objectstack#45521 — 「Done」 stages what changed', () => {
   it('and opened again the form shows it; taken back, nothing is left staged', async () => {
+    held.pin = { ifMatch: 'opened' };
     await mount();
+    held.pin = { ifMatch: 'since' };
     expect(screen.getByTestId('edit-field-name')).toHaveValue('Risk');
     type('edit-field-name', 'Danger');
     type('edit-field-description', 'Weekly');
     fireEvent.click(done());
     expect(close).toHaveBeenCalled();
     expect(edits()).toEqual({ risk: { shown: 'Danger', own: true, label: 'Danger', description: 'Weekly' } });
+    // Published by somebody else while the form was open: the save is refused.
+    expect(await seen.change?.publishedRead).toEqual({ ifMatch: 'opened' });
     await reopen();
     expect(screen.getByTestId('edit-field-name')).toHaveValue('Danger');
     type('edit-field-name', 'Risk');
@@ -158,7 +166,7 @@ describe('objectstack#45521 — an option records use', () => {
     expect(edits()?.risk).toEqual({ shown: 'Risk', own: true, options: [{ value: 'low' }, { value: 'mid', withdrawn: true }] });
   });
 
-  it('is withdrawn when it could not be counted, for a record may hold it; the default goes with it', async () => {
+  it('is withdrawn when it could not be counted too; the default goes with it', async () => {
     held.target.dataSource = {};
     await mount();
     remove(0);

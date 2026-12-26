@@ -85,30 +85,20 @@ export interface ObjectNewFieldsPart {
   readonly offRecordPage?: boolean;
 }
 
-/**
- * One option as edited: the value it is stored by, and only what changed about
- * it. An option just added carries both its name and its colour.
- */
+/** One option as edited: the value it is stored by, and only what changed about it. One just added carries its name and colour. */
 export interface ObjectFieldOptionEdit {
   readonly value: string;
   readonly label?: string;
   readonly color?: string;
-  /** Removed while records hold it: the field goes on listing it for them, and offers it to nobody (`isOptionWithdrawn`). */
+  /** Removed: the field goes on listing it for the records that hold it, and offers it to nobody (`isOptionWithdrawn`). */
   readonly withdrawn?: boolean;
 }
 
-/**
- * objectstack#45521 — what an administrator changed about one field on a list.
- * Only what changed is held, so a save writes nothing else of the field.
- */
+/** objectstack#45521 — what an administrator changed about one field on a list, and only that. */
 export interface ObjectFieldEdit {
   /** The field's name as readers see it, the new one when it is renamed: what the bar says. */
   readonly shown: string;
-  /**
-   * The document that holds the object declares the field. Else the installed
-   * app does, and the change is its customization's patch of the field, which
-   * the platform takes for the texts alone (`BASE_FIELD_DISPLAY_WHITELIST`).
-   */
+  /** The object's own document declares the field. Else the installed app does, and only its texts are patched (`BASE_FIELD_DISPLAY_WHITELIST`). */
   readonly own: boolean;
   readonly label?: string;
   /** `null` takes it off. */

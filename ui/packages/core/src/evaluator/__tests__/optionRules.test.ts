@@ -17,7 +17,8 @@ import {
   isValueStillOffered,
   isOptionWithdrawn,
   removedChoices,
-  WITHDRAWN_OPTION_CONDITION,
+  withdrawnOptionCondition,
+  offeredOptionCondition,
   resolveCascadingOptions,
   optionDisplayLabel,
   type OptionLike,
@@ -134,7 +135,7 @@ describe('isValueStillOffered — cascade clear decision', () => {
 });
 
 describe('an option an administrator removed (objectstack#45521)', () => {
-  const authored: OptionLike[] = [...provinces, { label: 'Old', value: 'old', visibleWhen: WITHDRAWN_OPTION_CONDITION }];
+  const authored: OptionLike[] = [...provinces, { label: 'Old', value: 'old', visibleWhen: withdrawnOptionCondition(null) }];
   const offered = resolveVisibleOptions(authored, { country: 'cn' });
 
   it('is told by its constant condition, in either spelling, and offered to nobody', () => {
@@ -142,7 +143,18 @@ describe('an option an administrator removed (objectstack#45521)', () => {
     expect(isOptionWithdrawn({ visibleWhen: 'false' })).toBe(true);
     expect(isOptionWithdrawn({ visibleWhen: "record.a == 'false'" })).toBe(false);
     expect(isOptionWithdrawn(undefined)).toBe(false);
+    expect(isOptionWithdrawn({ visibleWhen: 'false || record.a' })).toBe(false);
     expect(offered.map((o) => o.value)).toEqual(['zj', 'gd', 'other']);
+  });
+
+  it('keeps the condition it had, never met until it is offered again', () => {
+    const own = "record.country == 'cn' && (record.a || record.b)";
+    const kept = withdrawnOptionCondition(own);
+    expect(isOptionWithdrawn({ visibleWhen: kept })).toBe(true);
+    expect(withdrawnOptionCondition(kept)).toEqual(kept);
+    expect(resolveVisibleOptions([{ label: 'Z', value: 'z', visibleWhen: kept }], { country: 'cn', a: true })).toEqual([]);
+    expect(offeredOptionCondition(kept)).toEqual({ dialect: 'cel', source: own });
+    expect(offeredOptionCondition(withdrawnOptionCondition(undefined))).toBeNull();
   });
 
   it('stays the value of a record that holds it, listed or not; one its condition hides does not', () => {

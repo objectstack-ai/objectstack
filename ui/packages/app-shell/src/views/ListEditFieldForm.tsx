@@ -6,10 +6,9 @@
  * What it reads, and the difference it stages, are `./listFieldEdit.ts`;
  * 「Done」 stages, and the design mode's 「Save」 writes.
  *
- * Its type, and everything else about the field, is changed in the object's
- * settings, which the form leads to. A field created here and not saved yet is
- * edited where it is staged. A field an installed app brought changes its
- * texts alone.
+ * Everything else about the field is changed in the object's settings, which
+ * the form leads to. A field not saved yet is edited where it is staged. A
+ * field an installed app brought changes its texts alone.
  */
 
 import { createElement, useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -23,7 +22,7 @@ import { withFieldEdit } from '../layout/designModeFieldEdits.js';
 import { objectPinsSelectionRefusal, type ObjectPinsSelectionDoors } from '../layout/designModeHeaderPinsSave.js';
 import { fetchDeploymentLocales, labelLanguageOf } from '../layout/designModeMenuSave.js';
 import { objectChangeKey, type ObjectFieldEdit } from '../layout/designModeObjectChange.js';
-import { useDesignModeObjectChange, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
+import { consoleObjectChangeDoors, readObjectPublishPin, useDesignModeObjectChange, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
 import { useObjectSettingsGate, useObjectSettingsPath } from '../layout/SidebarItemMenu.js';
 import { FieldOptionNames, FieldOptionsEditor, optionRow, type EditedOption } from './FieldOptionsEditor.js';
 import { LIST_FIELD_TYPES, optionValue } from './ListNewFieldForm.js';
@@ -31,7 +30,7 @@ import {
     countOptionUses,
     fieldBaseline,
     fieldEdit,
-    fieldForm,
+    openFieldForm,
     readFieldHome,
     type FieldBaseline,
     type FieldForm,
@@ -40,6 +39,7 @@ import {
 import { t as designerText, useMetadataLocale } from './metadata-admin/i18n.js';
 import { languageName } from './metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { romanizerPending, useHanRomanizer } from './metadata-admin/romanizeHan.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { useNewFieldTarget, type NewFieldTarget } from './objectViewNewField.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
@@ -55,7 +55,7 @@ export default function ListEditFieldForm({ field, close }: { field: string; clo
 }
 
 /** The field read, or why it is not: another package's, or a read that failed. */
-type Read = { readonly base: FieldBaseline } | { readonly refusal: 'otherPackage' | 'readFailed' };
+type Read = { readonly base: FieldBaseline; readonly published: DraftPin | null } | { readonly refusal: 'otherPackage' | 'readFailed' };
 
 function EditField({ target, field, close }: { target: NewFieldTarget; field: string; close: () => void }) {
     const { t, language } = useObjectTranslation();
@@ -90,12 +90,14 @@ function EditField({ target, field, close }: { target: NewFieldTarget; field: st
         };
         void (async (): Promise<Read> => {
             try {
+                // Before the field: what somebody else publishes from here on refuses the save.
+                const published = await readObjectPublishPin(objectName, packageId, consoleObjectChangeDoors(client));
                 const home = created
                     ? { own: true, def: created }
                     : await readFieldHome({ objectName, packageId, name: field }, client);
                 if (!home) return { refusal: 'otherPackage' };
                 const locales = await fetchDeploymentLocales();
-                return { base: fieldBaseline(home, field, shown, labelLanguageOf(language, locales)) };
+                return { base: fieldBaseline(home, field, shown, labelLanguageOf(language, locales)), published };
             } catch {
                 return { refusal: 'readFailed' };
             }
@@ -124,7 +126,7 @@ function EditField({ target, field, close }: { target: NewFieldTarget; field: st
         } else if (edit || staged) {
             const { [field]: _was, ...others } = change.value?.fieldEdits?.edited ?? {};
             const edited = edit ? { ...others, [field]: edit } : others;
-            change.stagePart(packageId, 'fieldEdits', Object.keys(edited).length > 0 ? { edited } : undefined, client);
+            change.stagePart(packageId, 'fieldEdits', Object.keys(edited).length > 0 ? { edited } : undefined, client, read.published);
         }
         close();
     };
@@ -163,7 +165,7 @@ function EditFieldForm({
     const navigate = useNavigate();
     const settingsPath = useObjectSettingsGate(useObjectSettingsPath({ appSegment: target.appSegment, objectName }));
     const id = useId();
-    const [opened] = useState<FieldForm>(() => fieldForm(base, staged));
+    const [opened] = useState<FieldForm>(() => openFieldForm(base, staged));
     const [label, setLabel] = useState(opened.label);
     const [description, setDescription] = useState(opened.description);
     const [rows] = useState<readonly EditedOption[]>(() => opened.options.map(optionRow));
@@ -231,8 +233,7 @@ function EditFieldForm({
             description,
             options: options.map((option) => ({ value: values.get(option.id) as string, label: option.label, color: option.color })),
             defaultValue: defaultOf(base.defaultControl, defaultText, values),
-            // Not counted: some record may hold it.
-        }, (value) => !created && (!uses || (uses.get(value) ?? 0) > 0)));
+        }, created));
     };
     const undo = (option: StoredOption) => {
         const at = (base.options ?? []).filter((held) => !held.withdrawn).indexOf(option);

@@ -419,7 +419,24 @@ describe('objectstack#45521 — the fields changed on the object\'s list', () =>
       defaultValue: 'd',
       options: [{ value: 'd', label: 'D', color: '#111111' }, { value: 'a', label: 'First', icon: 'star' }, { value: 'c', label: 'C' }, { value: 'b', label: 'B', visibleWhen: GONE }],
     });
+    // Withdrawn with a condition of its own, it has it again once put back.
+    const own = { dialect: 'cel', source: "record.country == 'cn'" };
+    const edited = (def: Record<string, unknown>, withdrawn: boolean) => withFieldEdit(def, { shown: 'Stage', own: true, options: [{ value: 'a', withdrawn }] });
+    const gone = { options: [{ value: 'a', visibleWhen: { dialect: 'cel', source: "false && (record.country == 'cn')" } }] };
+    expect(edited({ options: [{ value: 'a', visibleWhen: own }] }, true)).toEqual(gone);
+    expect(edited(gone, false)).toEqual({ options: [{ value: 'a', visibleWhen: own }] });
     expect(withFieldEdit({ type: 'text', defaultValue: 'x' }, { shown: 'Note', own: true, defaultValue: null })).toEqual({ type: 'text' });
+  });
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['a list that names it', { defaultValue: ['a', 'b'] }, ['b']],
+    ['a list of it alone', { defaultValue: ['a'] }, undefined],
+    ['it as one value', { defaultValue: 'a' }, undefined],
+    ['its own mark', { options: [{ value: 'a', default: true }, { value: 'b' }] }, undefined],
+  ])('an option withdrawn from a multiple choice is no default any more: %s', (_what, def, left) => {
+    const next = withFieldEdit({ options: [{ value: 'a' }, { value: 'b' }], ...def }, { shown: 'Tags', own: true, options: [{ value: 'b' }, { value: 'a', withdrawn: true }] });
+    expect(next.defaultValue).toEqual(left);
+    expect(next.options).toEqual([{ value: 'b' }, { value: 'a', visibleWhen: GONE }]);
   });
 
   it('of an installed app patch its texts in the customization, and an emptied patch goes', async () => {
@@ -454,6 +471,19 @@ describe('objectstack#45521 — the fields changed on the object\'s list', () =>
     // The page shows it without reading its translations again.
     expect(i18n.addResourceBundle).toHaveBeenCalledWith('zh-CN', 'translation', { app: expect.objectContaining({ fields: { account: { phone: '手机' } } }) }, true, true);
     expect(s.calls).toEqual([]);
+  });
+
+  it.each([true, false])('a name typed over a translation is not written when the rest is refused (own package: %s)', async (writable) => {
+    translations.written = [];
+    const s = store({ writable });
+    const { layered } = s.doors.client;
+    s.doors.client.layered = async (...asked) => ({ ...(await layered(...asked)) as object, overlayVersion: 'newer' });
+    const edits = change({ [writable ? 'name' : 'phone']: { own: writable, description: 'Work', translation: { locale: 'zh-CN', label: '名' } } });
+    await expect(saveObjectChange({ ...edits, publishedRead: Promise.resolve({ ifMatch: 'older' }) }, { ...texts, changedElsewhere: 'changed since' }, s.doors)).rejects.toThrow('changed since');
+    expect(translations.written).toEqual([]);
+    expect(s.calls.some((call) => call.startsWith('publish'))).toBe(false);
+    await saveObjectChange(edits, texts, s.doors);
+    expect(translations.written).toHaveLength(1);
   });
 
   it('are said on the bar after what is created, and are all it says otherwise', () => {

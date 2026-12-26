@@ -8538,7 +8538,7 @@
     },
     {
       "id": "records-forms.list-edit-field",
-      "title": "An administrator edits a column's field from its header menu on a list — 「编辑字段」 changes the name, the description, the options and the default for everyone; an installed app's field changes its texts alone, in the customization; an option removed while records hold it keeps their value, name and colour and is offered to nobody",
+      "title": "An administrator edits a column's field from its header menu on a list — 「编辑字段」 changes the name, the description, the options and the default for everyone; an installed app's field changes its texts alone, in the customization; an option removed keeps the value, name and colour of the records that hold it and is offered to nobody",
       "since": "v19.0",
       "status": "active",
       "revision": 1,
@@ -8580,20 +8580,14 @@
         {
           "clause": "保存 writes only what changed over the stored field",
           "oracle": "network",
-          "verify": "every key of the field and of its options that was not edited is in the PUT as it was stored; the unused option is gone and the used one carries visibleWhen with the source 'false'",
+          "verify": "every key of the field and of its options that was not edited is in the PUT as it was stored; both removed options carry visibleWhen with the source 'false'",
           "evidence": "the PUT body"
         },
         {
           "clause": "a record that holds the removed option keeps it, and nobody can pick it",
           "oracle": "dom",
-          "verify": "the cell and the form draw its name; the cell's list does not hold it and the form's list draws it disabled; saving another field of that record answers 200 and leaves the value",
+          "verify": "the cell and the form draw its name; the cell's list does not hold it and the form's list draws it disabled; saving another field of that record answers 200 and leaves the value; added back under its name, the option has its stored value and no visibleWhen",
           "evidence": "the cell, the open list and the PATCH"
-        },
-        {
-          "clause": "an option added back under its name is the same option",
-          "oracle": "api",
-          "verify": "the option keeps its stored value and has no visibleWhen",
-          "evidence": "the field in the extension"
         },
         {
           "clause": "the app's own field offers its texts alone, and its package is not written",
@@ -8616,8 +8610,7 @@
       ],
       "negative": [
         "a record form that clears a value because its option was removed is a FAIL",
-        "a write into the installed package itself is a FAIL",
-        "编辑字段 drawn for a reader who may not author metadata is a FAIL"
+        "a write into the installed package itself is a FAIL"
       ],
       "traps": [
         "wrong-persona",

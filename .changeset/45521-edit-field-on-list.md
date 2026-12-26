@@ -14,8 +14,8 @@ Clause-②: yes (widening)
 Metadata-protocol: none
 
 - The menu of a column's header moves the column: "Move left", "Move right". For an administrator who may author metadata it ends with "Edit field": name, description, options and default, kept in Design mode until "Save" and written for everyone. An installed app's field changes its texts alone, in its customization. A name typed over a translation is that language's.
-- An option removed while records hold it stays on the field under `visibleWhen: 'false'`: those records keep its value, name and color, and it is offered to nobody. One no record holds leaves the field.
+- An option removed stays on the field under a `visibleWhen` that is never met, `false` or `false && (…)` around its own: records that hold it keep its value, name and color, it is offered to nobody and is no default. Added back, it has its own condition again.
 - A record form and an inline editor no longer clear a value whose option was removed from the field. One the option's own condition hides is cleared as before.
 - A column header shows the field's description on hover.
 - `ListView` takes an optional `fieldEditing`; `GridFieldAuthoring` takes `columnMenuEntry` and `columnLabels`; `GridHeaderMenuProvider` takes `describeColumn`.
-- `@object-ui/core` exports `isOptionWithdrawn`, `removedChoices` and `WITHDRAWN_OPTION_CONDITION`; `isValueStillOffered` takes the authored options as an optional third argument.
+- `@object-ui/core` exports `isOptionWithdrawn`, `withdrawnOptionCondition`, `offeredOptionCondition` and `removedChoices`; `isValueStillOffered` takes the authored options as an optional third argument.

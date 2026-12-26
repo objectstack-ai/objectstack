@@ -6,10 +6,10 @@
  * form opens, and the difference between that and the form
  * (`ObjectFieldEdit`). The form is `./ListEditFieldForm.tsx`.
  *
- * A name typed in a language the deployment does not write in, or over a
- * translation on screen, is that language's name and nothing else
- * (objectstack#39470): readers of that language would otherwise keep seeing
- * the translation, and the rename would change nothing for them.
+ * A name typed over a translation, even one that reads as the field does, is
+ * that language's alone (objectstack#39470): its readers would otherwise keep
+ * seeing the translation. So is one typed for an installed app's field in a
+ * language the deployment does not write in. Any other is the field's own.
  */
 
 import { isOptionWithdrawn } from '@object-ui/core';
@@ -79,7 +79,7 @@ export interface StoredOption {
     readonly shown: string;
     readonly stored: string;
     readonly color: string;
-    /** Removed earlier, while records held it (`isOptionWithdrawn`): the form does not show it. */
+    /** Removed earlier (`isOptionWithdrawn`): the form does not show it. */
     readonly withdrawn: boolean;
 }
 
@@ -99,7 +99,7 @@ export interface FieldBaseline {
     readonly translatedTo: string | null;
 }
 
-/** The names on screen: `(name, fallback)` and `(name, value, fallback)`, a translation first. */
+/** The names on screen, a translation first, else the fallback. */
 export interface ShownNames {
     readonly field: (fallback: string) => string;
     readonly option: (value: string, fallback: string) => string;
@@ -120,7 +120,7 @@ export function fieldBaseline(
         const stored = typeof option.label === 'string' && option.label ? option.label : value;
         return { value, stored, shown: shown.option(value, stored), color: typeof option.color === 'string' ? option.color : '', withdrawn: isOptionWithdrawn(option) };
     });
-    const translated = shown.field(label) !== label || options.some((option) => option.shown !== option.stored);
+    const translated = shown.field('') !== '' || options.some(({ value }) => shown.option(value, '') !== '');
     const control = own && def.multiple !== true && !sharedOptions ? DEFAULT_CONTROLS[type] ?? null : null;
     const literal = def.defaultValue ?? listed.find((option) => option.default === true)?.value ?? null;
     // Any other default (a computed one, an option the list lacks) is left to the object's settings.
@@ -156,7 +156,7 @@ export interface FieldForm {
 }
 
 /** The form as it opens: the field, with what is already staged for it. */
-export function fieldForm(base: FieldBaseline, staged: ObjectFieldEdit | undefined): FieldForm {
+export function openFieldForm(base: FieldBaseline, staged: ObjectFieldEdit | undefined): FieldForm {
     const optionOf = (value: string, edit?: ObjectFieldOptionEdit): FormOption => {
         const held = base.options?.find((option) => option.value === value);
         return {
@@ -177,11 +177,11 @@ export function fieldForm(base: FieldBaseline, staged: ObjectFieldEdit | undefin
 }
 
 /**
- * What `form` changes about the field, or `null` when nothing. `held` says
- * whether a record holds an option the form removed: it is withdrawn, any
- * other leaves the field.
+ * What `form` changes about the field, or `null` when nothing. An option it
+ * removed is withdrawn, counted or not (a record in the recycle bin is in no
+ * count); a field `unsaved` yet drops it.
  */
-export function fieldEdit(base: FieldBaseline, form: FieldForm, held: (value: string) => boolean): ObjectFieldEdit | null {
+export function fieldEdit(base: FieldBaseline, form: FieldForm, unsaved = false): ObjectFieldEdit | null {
     const label = form.label.trim();
     const description = form.description.trim();
     const stored = new Map((base.options ?? []).map((option) => [option.value, option]));
@@ -202,7 +202,7 @@ export function fieldEdit(base: FieldBaseline, form: FieldForm, held: (value: st
     const listChanged = options.length !== offered.length
         || options.some((option, index) => option.value !== offered[index].value || option.label !== undefined || option.color !== undefined);
     const withdrawn = (base.options ?? [])
-        .filter((option) => !form.options.some(({ value }) => value === option.value) && (option.withdrawn || held(option.value)))
+        .filter((option) => !form.options.some(({ value }) => value === option.value) && !unsaved)
         .map(({ value }): ObjectFieldOptionEdit => ({ value, withdrawn: true }));
     const renamed = label !== base.shown;
     const translation = base.translatedTo && (renamed || Object.keys(translatedOptions).length > 0)

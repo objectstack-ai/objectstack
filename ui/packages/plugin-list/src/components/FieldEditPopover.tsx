@@ -7,12 +7,9 @@
  */
 
 /**
- * The panel that edits a column's field in place (objectstack#45521), opened
- * from the column's own menu and placed under its header. The form is the
- * host's.
- *
- * The header is looked up each time it is measured, never held: entering the
- * mode the change is made in redraws the table around it.
+ * The panel that edits a column's field under its header (objectstack#45521);
+ * the form is the host's. The header is looked up each time it is measured:
+ * entering the mode the change is made in redraws the table around it.
  */
 
 import * as React from 'react';

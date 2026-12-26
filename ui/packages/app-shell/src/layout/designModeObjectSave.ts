@@ -56,8 +56,8 @@
  *   document that declares it (`designModeFieldEdits.ts`); a field the
  *   installed app declares is patched in the extension (`fieldPatches`). A
  *   name typed over a translation is that language's: it is written to the
- *   translation of that package first, so a refusal there leaves the object
- *   as it was.
+ *   translation of that package once the object's draft was taken and is still
+ *   over the row it was made from, so a refused object leaves the name too.
  *
  * @module
  */
@@ -262,16 +262,20 @@ export async function saveObjectChange(
 
   const edited = fieldEdits?.edited ?? {};
   const fieldGone = (name: string) => new Error(texts.fieldGone?.(name) ?? name);
-  if (fieldEdits) {
+  const saveNames = async () => {
+    if (!Object.values(edited).some((edit) => edit.translation)) return;
+    const now = publishPin && changesDocument(change) ? await readObjectPublishPin(objectName, packageId, doors) : null;
+    if (now && JSON.stringify(now) !== JSON.stringify(publishPin)) throw new Error(texts.changedElsewhere);
     await saveFieldTranslations(
       { objectName, edited, target: async () => (listed.writable ? packageId : (await pairOf(packageId, texts, doors)).packageId) },
       texts,
       doors,
     );
-    if (!changesDocument(change)) {
-      doors.refreshed();
-      return;
-    }
+  };
+  if (!changesDocument(change)) {
+    await saveNames();
+    doors.refreshed();
+    return;
   }
 
   if (!listed.writable) {
@@ -309,6 +313,7 @@ export async function saveObjectChange(
           return patch;
         },
         publishPin,
+        beforePublish: saveNames,
       },
       {
         notListed: texts.notListed,
@@ -355,6 +360,7 @@ export async function saveObjectChange(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
+    await saveNames();
     await doors.client.publish('object', objectName, { packageId, ...(publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the
@@ -425,7 +431,8 @@ export function consoleObjectChangeDoors(client: ObjectChangeSaveDoors['client']
  * as staged, and `stagePart`, which sets that part (`undefined` takes it off)
  * and stages the whole change again with the one write that saves it, every
  * other part kept as staged. `client` is the metadata client the write goes
- * through, from the surface (which may load it lazily).
+ * through, from the surface (which may load it lazily); `published`, the pin
+ * read when the surface opened, when it did (`readObjectPublishPin`).
  */
 export function useDesignModeObjectChange(objectName: string): {
   readonly value: ObjectChange | undefined;
@@ -434,6 +441,7 @@ export function useDesignModeObjectChange(objectName: string): {
     part: P,
     value: ObjectChange[P] | undefined,
     client: ObjectChangeSaveDoors['client'],
+    published?: DraftPin | null,
   ) => void;
 } {
   const { t, i18n } = useObjectTranslation();
@@ -466,7 +474,7 @@ export function useDesignModeObjectChange(objectName: string): {
   );
   const { value, stage, unstage } = change;
   const stagePart = React.useCallback(
-    <P extends ObjectChangePart>(packageId: string, part: P, next: ObjectChange[P] | undefined, client: ObjectChangeSaveDoors['client']) => {
+    <P extends ObjectChangePart>(packageId: string, part: P, next: ObjectChange[P] | undefined, client: ObjectChangeSaveDoors['client'], published?: DraftPin | null) => {
       const parts = withObjectChangePart(value, { objectName, packageId }, part, next);
       if (!parts || objectChangeParts(parts).length === 0) {
         unstage();
@@ -480,7 +488,7 @@ export function useDesignModeObjectChange(objectName: string): {
       // will be pinned to; every later part keeps that read.
       const merged: ObjectChange = parts.publishedRead
         ? parts
-        : { ...parts, publishedRead: readObjectPublishPin(objectName, packageId, doors) };
+        : { ...parts, publishedRead: published === undefined ? readObjectPublishPin(objectName, packageId, doors) : Promise.resolve(published) };
       stage(merged, (staged) => saveObjectChange(staged, texts, doors), {
         label: objectChangeLabel(merged, t),
         ...objectChangeNotes(merged, t),

@@ -181,10 +181,8 @@ export function optionDisplayLabel(option: OptionLike): string {
  * no longer offered). An empty value is always "valid" (nothing to clear).
  *
  * With the field's `authoredOptions`, only an option a condition hides counts
- * as no longer offered (objectstack#45521). One an administrator removed does
- * not: the records that hold it keep it, and opening one in a form must not
- * clear it. That is a value the field does not list, or one it lists as
- * {@link isOptionWithdrawn withdrawn}.
+ * as no longer offered (objectstack#45521). One an administrator removed, not
+ * listed or {@link isOptionWithdrawn withdrawn}, stays the record's value.
  */
 export function isValueStillOffered(
   value: unknown,
@@ -199,33 +197,47 @@ export function isValueStillOffered(
   return Array.isArray(value) ? value.every(offered) : offered(value);
 }
 
-/** The condition of an option nobody is offered any more, as it is stored. */
-export const WITHDRAWN_OPTION_CONDITION = { dialect: 'cel', source: 'false' } as const;
+/** A condition's source, in either spelling. */
+const conditionSource = (condition: unknown): unknown =>
+  condition !== null && typeof condition === 'object' ? (condition as { source?: unknown }).source : condition;
+/** A withdrawn option's condition: `false`, with the one it had kept behind it. */
+const WITHDRAWN = /^\s*false\s*(?:&& \(([\s\S]*)\)\s*)?$/;
 
 /**
- * Whether `option` was removed while records held it: its condition is the
- * constant `false` ({@link WITHDRAWN_OPTION_CONDITION}). The field goes on
- * listing it, so those records keep its name and colour, no list offers it,
- * and the server refuses a write that picks it.
+ * Whether `option` was removed from its field: its condition is `false`, or
+ * `false && (…)` around the one it had ({@link withdrawnOptionCondition}). The
+ * field goes on listing it, so the records that hold it keep its name and
+ * colour, no list offers it, and the server refuses a write that picks it.
  */
 export function isOptionWithdrawn(option: { readonly visibleWhen?: unknown } | null | undefined): boolean {
-  const condition = option?.visibleWhen;
-  const source = condition !== null && typeof condition === 'object' ? (condition as { source?: unknown }).source : condition;
-  return typeof source === 'string' ? source.trim() === 'false' : source === false;
+  const source = conditionSource(option?.visibleWhen);
+  return typeof source === 'string' ? WITHDRAWN.test(source) : source === false;
+}
+
+/** The condition an option is withdrawn under: never met, and holding `condition`, its own, for when it is offered again. */
+export function withdrawnOptionCondition(condition: unknown): { dialect: 'cel'; source: string } {
+  const source = conditionSource(condition);
+  if (typeof source !== 'string' || !source.trim()) return { dialect: 'cel', source: 'false' };
+  return { dialect: 'cel', source: WITHDRAWN.test(source) ? source : `false && (${source})` };
+}
+
+/** The condition an option {@link isOptionWithdrawn withdrawn} under `condition` had before; `null` when it had none. */
+export function offeredOptionCondition(condition: unknown): { dialect: 'cel'; source: string } | null {
+  const own = WITHDRAWN.exec(String(conditionSource(condition)))?.[1];
+  return own ? { dialect: 'cel', source: own } : null;
 }
 
 /**
- * Those of `selected` that were removed while this record held them
- * (objectstack#45521), as options: under the name the field keeps for a
- * withdrawn one, and by the value itself where the field lists it no more. A
- * widget shows them as chosen and never offers them again.
+ * Those of `selected` that were removed (objectstack#45521), as options: under
+ * the name the field keeps, else by the value itself. A widget shows them as
+ * chosen and never offers them again.
  */
 export function removedChoices(
   selected: readonly string[],
   authoredOptions: readonly OptionLike[],
 ): Array<{ value: string; label: string }> {
   return selected.flatMap((value) => {
-    const option = authoredOptions.find((o) => String(o.value) === value);
+    const option = authoredOptions.find((o) => String(o.value) === String(value));
     if (option && !isOptionWithdrawn(option)) return [];
     return [{ value, label: option ? optionDisplayLabel(option) : value }];
   });

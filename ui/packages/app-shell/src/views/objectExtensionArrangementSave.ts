@@ -152,6 +152,8 @@ export async function saveObjectExtensionArrangement(
      * version, `If-None-Match: *` for none); absent or `null`, unpinned.
      */
     publishPin?: DraftPin | null;
+    /** What goes live with it, written once its draft was taken; refused, nothing is published. */
+    beforePublish?: () => Promise<void>;
   },
   texts: ExtensionArrangementTexts,
   doors: ExtensionArrangementDoors,
@@ -186,6 +188,7 @@ export async function saveObjectExtensionArrangement(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
+    await input.beforePublish?.();
     await doors.client.publish(OBJECT_EXTENSION_TYPE, objectName, { packageId: target, ...(input.publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the
