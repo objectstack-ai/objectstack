@@ -47,9 +47,18 @@ export function claimedByOthers(others: readonly any[], onPage: RestOfPage | und
 /**
  * Does a block before this one on the page draw the rest already, for this
  * reader and on this record? Two blocks may hold `'*'`; the first in page order
- * that is not hidden draws it, in a closed tab too. A block whose `visibleWhen`, or a container's, is false draws
- * nothing, so it leaves the rest to the next. A condition that cannot be
- * evaluated hides its block (`SchemaRenderer`), and is reported there.
+ * (the order in which the metadata lists them, regions included) that is not
+ * hidden draws it, in a closed tab too. A block whose `visibleWhen`, or a
+ * container's, is false draws nothing, so it leaves the rest to the next. A
+ * condition that cannot be evaluated hides its block (`SchemaRenderer`), and is
+ * reported there.
+ *
+ * The limit: `scope` is the later block's. A condition that needs what only its
+ * own place gives (`data` of a container with an API binding, a tab's own row
+ * fields, the page's `record` before a block bound to another record) cannot be
+ * evaluated here, so it reads as not met and both blocks draw the rest. Where
+ * the later block stands inside a `data` of its own, that one is read, and
+ * neither may draw it.
  */
 export function restDrawnEarlier(
   onPage: RestOfPage | undefined,

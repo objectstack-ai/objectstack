@@ -25,9 +25,16 @@ name and the fields they list.
   `hideFields` drops a field of it.
 - A block bound to another record through `dataSource` is not counted.
 - Blocks in tabs, in other slots and in containers count alike, whether the tab has been opened or not.
-- When several blocks hold `'*'`, the first one in page order draws the rest and the others draw none
-  of it, also when the first one stands in a tab nobody has opened. A block that a condition hides, or
-  whose `requiredPermissions` the reader lacks, leaves the rest to the next one.
+- When several blocks hold `'*'`, the first one in page order draws the rest, also when it stands in a
+  tab nobody has opened. Page order is the order in which the metadata lists the blocks, regions
+  included. A block that a condition hides, or whose `requiredPermissions` the reader lacks, leaves the
+  rest to the next one.
+- The `visibleWhen` in front of an earlier such block, its own or a container's, is read where the later
+  block stands, so write it with what both places have: `current_user`, `page`, and `record` on blocks of
+  the page's record. One that needs what only its own place gives (`data` of a container with an API
+  binding, a tab's own row fields, or the page's `record` before a block bound to another record) reads
+  as not met there, and both blocks draw the rest. If the later block stands inside a `data` of its own,
+  that one is read, and neither may draw it.
 - Studio's page designer shows the same as the page.
 
 A page with one `record:details` block is drawn as before. If a page names a group in one block
