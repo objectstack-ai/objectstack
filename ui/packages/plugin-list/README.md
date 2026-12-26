@@ -914,6 +914,13 @@ table's last column, which opens the same list, and `columnMarks` is what a colu
 header carries after its label, by field name; such a column is also tinted. This is a React prop, not a schema key;
 without it nothing is offered, and a phone's list never offers it.
 
+### Host prop: `fieldEditing`
+
+Beside it, `fieldEditing` ends the menu of a column's header with an entry that edits the
+column's field: `label` and `note` for the entry, `offers(field)` for the columns it is on,
+`onStart()` asked when it is pressed (`false` opens nothing), and `renderForm({ field, close })`,
+the host's form, opened under the header. A phone's list never offers it.
+
 ## Sorting (and why relational columns are not offered)
 
 The toolbar sort becomes a server `$orderby` on the **flat field name**, so the

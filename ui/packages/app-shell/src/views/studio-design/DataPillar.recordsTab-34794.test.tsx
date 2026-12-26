@@ -175,6 +175,10 @@ describe('Data pillar Records tab (objectstack#34794)', () => {
     await renderGrid({ readOnly: true });
     expect(screen.queryByTestId('data-records-add-field')).not.toBeInTheDocument();
     expect(screen.queryByTestId('grid-add-column')).not.toBeInTheDocument();
+    // Its header cannot be dragged, so its menu moves no column (objectstack#45521).
+    await userEvent.click(within(header('title')).getByRole('button', { name: COLUMN_MENU }));
+    expect(within(screen.getByTestId('column-context-menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
+      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
   });
 
   it("a header click selects the field and opens its properties, and does not sort; the caret's menu sorts, filters and hides", async () => {

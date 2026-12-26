@@ -8370,13 +8370,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // The lanes the lane field offers: its options, in their own order, under
   // the labels the board draws. A field with no options (a person, a linked
   // record) has its lanes from the data, and the panel lists none. One removed
-  // from the field is left out: hiding a lane would write it as chosen.
+  // from the field is left out, unless the view lists it: hiding a lane would
+  // write it as chosen.
   const boardLaneOptions: Array<{ value: string; label: string }> = (() => {
+    const listed: unknown[] = Array.isArray(kanbanBlock?.lanes) ? kanbanBlock!.lanes : [];
     const raw = Array.isArray(boardLaneDef?.options) ? (boardLaneDef!.options as unknown[]) : [];
     const translated = schema.objectName && boardLaneField ? translateOptions(schema.objectName, boardLaneField, raw as any[]) : raw;
     return (translated as Array<{ value?: unknown; label?: unknown; visibleWhen?: unknown } | string>).flatMap((option) => {
       const value = typeof option === 'string' ? option : option?.value;
-      if (typeof value !== 'string' || value === '' || (typeof option === 'object' && isOptionWithdrawn(option))) return [];
+      if (typeof value !== 'string' || value === '' || (typeof option === 'object' && isOptionWithdrawn(option) && !listed.includes(value))) return [];
       const label = typeof option === 'object' && typeof option?.label === 'string' && option.label ? option.label : value;
       return [{ value, label }];
     });

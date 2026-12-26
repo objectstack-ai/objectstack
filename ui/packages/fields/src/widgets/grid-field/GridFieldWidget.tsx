@@ -447,6 +447,19 @@ const BOOLEAN_READINGS: ReadonlyMap<unknown, boolean> = new Map<unknown, boolean
   [0, false],
 ]);
 
+/** What a copied line starts without: the options removed from the field since, which a new line may not hold (objectstack#45521). */
+function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row {
+  const left: Row = {};
+  for (const { name, options } of columns) {
+    const removed = new Set((options ?? []).filter((o) => isOptionWithdrawn(o as { visibleWhen?: unknown })).map((o) => String(o.value)));
+    const held = line[name];
+    if (Array.isArray(held) ? held.some((v) => removed.has(String(v))) : removed.has(String(held))) {
+      left[name] = Array.isArray(held) ? held.filter((v) => !removed.has(String(v))) : null;
+    }
+  }
+  return left;
+}
+
 /**
  * A column over a `boolean` / `toggle` child field: the `select` column
  * `@object-ui/plugin-form` derives for one, whose two options store the
@@ -1344,7 +1357,7 @@ function GridFieldBody({
       if (!src) return;
       const { id: _i, _id: _i2, recordId: _i3, ...copy } = src as any;
       const next = [...rows];
-      const left = cellsNotCopied(copy, fieldAccess, newRowValues);
+      const left = { ...cellsNotCopied(copy, fieldAccess, newRowValues), ...removedChoicesNotCopied(copy, allColumns) };
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
       next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow([...allColumns, ...(offGridColumns ?? [])], line, tenantCurrency, columnCurrencies, fieldAccess) : line);

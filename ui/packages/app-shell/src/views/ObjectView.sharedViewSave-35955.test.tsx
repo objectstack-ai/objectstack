@@ -144,11 +144,15 @@ import { resetListDraftStoreForTests } from './listDraftStore';
 import { listLayoutStorageKey, resetListLayoutStoreForTests } from './listLayoutStore';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
+import { objectChangeKey } from '../layout/designModeObjectChange';
 
+/** The mode of the last render; `stage` is the store's own, under the value the pages read. */
+const shell = {} as { mode: { stage: (key: string, change: object) => void } };
 /** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
 function DesignModeOn({ children }: { children: React.ReactNode }) {
   const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
   const { enter } = mode;
+  shell.mode = mode as never;
   React.useEffect(() => {
     enter();
   }, [enter]);
@@ -543,5 +547,33 @@ describe('objectstack#36194 + objectstack#36195 — a shared view\'s save carrie
     await settle();
     await sortByAmount();
     await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
+  });
+});
+
+describe('objectstack#45521 — a copy of a shared view staged on a field that is not saved', () => {
+  it('is the layout stored, not a board without a lane, and keeps the sort beside it', async () => {
+    const { dataSource } = mount(SHARED.name);
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    act(() => shell.mode.stage(objectChangeKey(OBJECT), {
+      label: 'Task', commit: vi.fn(), value: { objectName: OBJECT, packageId: CUSTOM_PACKAGE, newFields: { added: { stage: { type: 'select', label: 'Stage' } } } },
+    }));
+    await act(async () => {
+      listProps.current?.onViewChange?.('kanban');
+      listProps.current?.onKanbanChange?.({ groupByField: 'stage', lanes: undefined });
+      listProps.current?.onPersonalizationChange?.(['layout']);
+    });
+    await waitFor(() => expect(listProps.current?.onSaveView).toBeTypeOf('function'));
+    await pressSave();
+    await sortByAmount();
+    await act(async () => listProps.current?.onKanbanChange?.({ lanes: ['one'] }));
+    dataSource.create.mockResolvedValue({ id: 'p1' });
+    render(<>{listProps.current?.conditionRowEnd}</>);
+    fireEvent.pointerDown(screen.getByTestId('list-draft-save'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByTestId('list-draft-save-as'));
+    fireEvent.click(await screen.findByTestId('personal-view-name-submit'));
+    await waitFor(() => expect(dataSource.create).toHaveBeenCalled());
+    const { config } = (dataSource.create.mock.calls[0] as any[])[1];
+    expect(config).toMatchObject({ type: 'grid', sort: [{ field: 'amount', order: 'desc' }] });
+    expect(config.kanban).toEqual(SHARED.kanban);
   });
 });

@@ -8537,6 +8537,105 @@
       ]
     },
     {
+      "id": "records-forms.list-edit-field",
+      "title": "An administrator edits a column's field from its header menu on a list — 「编辑字段」 changes the name, the description, the options and the default for everyone; an installed app's field changes its texts alone, in the customization; an option removed keeps the value, name and colour of the records that hold it and is offered to nobody",
+      "since": "v19.0",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "browser",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), signed in through the form",
+        "a second signed-in member without metadata authoring"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
+          "the console in zh-CN (语言 中文), and a field created from the list of showcase_project as records-forms.list-create-field creates it: 单选, three options, two of them held by records"
+        ]
+      },
+      "steps": [
+        "as the admin open a shared grid view of showcase_project, press the header of the created field; read the menu, then press 右移 and 左移",
+        "press 编辑字段; rename the field and one option, remove an option that records use and one that none uses, set a default; press 确定",
+        "read the header, the cells, the bar and the network log; press 保存; read the body of the PUT and the cells again",
+        "double-click a cell that holds the removed option; open that record's edit form, change another field and save",
+        "edit the field again and add an option under the removed one's name; save",
+        "press the header of 项目健康 (the app's own field), 编辑字段; change its name and its description; save; read the extension and the zh-CN translation of the customization, then switch the console to English and read the header",
+        "as the second member press a column header on the same view; repeat on a phone as the admin"
+      ],
+      "acceptance": [
+        {
+          "clause": "the menu moves the column one place each way and ends with 编辑字段, marked 对所有人生效",
+          "oracle": "dom",
+          "verify": "[data-testid=column-menu-move-left] and [data-testid=column-menu-move-right] change the header order; [data-testid=column-menu-field] is the last entry",
+          "evidence": "the menu and the headers after each move"
+        },
+        {
+          "clause": "before 保存 nothing is written, and the list already shows the change",
+          "oracle": "network",
+          "verify": "no PUT, POST or DELETE under /api/v1/meta between 确定 and 保存; the header carries the new name and 未保存, and the cells the new option name",
+          "evidence": "the request log and the table"
+        },
+        {
+          "clause": "保存 writes only what changed over the stored field",
+          "oracle": "network",
+          "verify": "every key of the field and of its options that was not edited is in the PUT as it was stored; both removed options carry visibleWhen with the source 'false'",
+          "evidence": "the PUT body"
+        },
+        {
+          "clause": "a record that holds the removed option keeps it, and nobody can pick it",
+          "oracle": "dom",
+          "verify": "the cell and the form draw its name; the cell's list does not hold it and the form's list draws it disabled; saving another field of that record answers 200 and leaves the value; added back under its name, the option has its stored value and no visibleWhen",
+          "evidence": "the cell, the open list and the PATCH"
+        },
+        {
+          "clause": "the app's own field offers its texts alone, and its package is not written",
+          "oracle": "api",
+          "verify": "the form has no type, option or default to change; the description is in the extension's fieldPatches, the name in the zh-CN translation of the customization; the object's code layer is unchanged and the English header keeps its name",
+          "evidence": "the form, the two documents and the English header"
+        },
+        {
+          "clause": "a reader without the right, and a phone, see no 编辑字段",
+          "oracle": "dom",
+          "verify": "[data-testid=column-menu-field] is absent",
+          "evidence": "the member's menu and the phone's list"
+        },
+        {
+          "clause": "the pins pass at the run subject sha",
+          "oracle": "test",
+          "verify": "run ListEditFieldForm-45521.test.tsx and listFieldEdit-45521.test.ts in ui/packages/app-shell/src/views, ui/packages/app-shell/src/layout/__tests__/designModeObjectSave-39376.test.tsx, ui/packages/components/src/renderers/complex/__tests__/data-table-column-field-45521.test.tsx and ui/packages/fields/src/widgets/optionWidgets.unconfiguredOptions.test.tsx from ui/ with vitest; each reports ≥1 test and 0 failed",
+          "evidence": "the vitest summary lines, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a record form that clears a value because its option was removed is a FAIL",
+        "a write into the installed package itself is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "hydration-race"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/app-shell/src/views/ListEditFieldForm-45521.test.tsx (the form), ui/packages/app-shell/src/layout/__tests__/designModeObjectSave-39376.test.tsx (what is written, own object and installed object), ui/packages/fields/src/widgets/optionWidgets.unconfiguredOptions.test.tsx (a removed option in a form); no live spec drives it against a server"
+      },
+      "source": [
+        "ui/packages/app-shell/src/views/ListEditFieldForm.tsx#ListEditFieldForm",
+        "ui/packages/app-shell/src/views/listFieldEdit.ts#fieldEdit",
+        "ui/packages/app-shell/src/layout/designModeFieldEdits.ts#withFieldEdit",
+        "#45521"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-26",
+          "change": "initial, read from source on the PR branch; its admin steps were driven once against a dev showcase while it was built, the second member's were not",
+          "ref": "#45521"
+        }
+      ]
+    },
+    {
       "id": "records-forms.time-budgets-100k-rows",
       "title": "List, aggregate and 问数 answer within their time budgets at 100,000 rows: on one object holding 100,000 rows, the median of 5 warm requests is at most 500 ms for a list page with its total, 1,000 ms for a grouped aggregate and 2,000 ms for each 问数 tool call, for the admin and for a member who reads half the rows through private sharing, and every answer is the whole answer",
       "since": "v19",

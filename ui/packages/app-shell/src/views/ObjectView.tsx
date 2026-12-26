@@ -952,9 +952,16 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const personalViewsReady = personalViews.status === 'ready';
     const personalGrant = (action: 'create' | 'update') => !perms.isLoaded || perms.can(PERSONAL_VIEW_OBJECT, action);
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
-    /** A board's changed settings as one of the reader's own views may store them. */
-    const boardToStore = () => (listDraft.draft.kanban
-        ? { kanban: kanbanDraftToSave(activeView, objectDef, boardWithoutStaged(listDraft.draft.kanban, newField.stagedFields?.added)) }
+    /**
+     * A board's changed settings as one of the reader's own views may store
+     * them: none when the board itself was only staged on a field not saved yet.
+     */
+    const boardToStore = () => (listDraft.draft.kanban && (listDraft.draft.viewType || storableView?.type === activeView?.type)
+        ? {
+            kanban: kanbanDraftToSave(storableView, objectDef, boardWithoutStaged(
+                listDraft.draft.kanban, newField.stagedFields?.added, (activeView as any)?.kanban?.groupByField,
+            )),
+        }
         : {});
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
@@ -1247,7 +1254,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         const built = buildInPlaceViewConfig(
             objectDef.name,
             storableView,
-            { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
+            { type: listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid') },
             listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),

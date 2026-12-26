@@ -73,27 +73,60 @@ export function viewWithColumn(view: ViewBody, name: string): ViewBody {
     return out;
 }
 
+/** Whether `name` is a field of `staged`, those created and not saved yet. */
+const isStagedIn = (staged: object) => (name: unknown) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(staged, name);
+
+/** Whether the condition `node` names such a field, a group through any of its own. */
+const conditionNames = (node: unknown, isStaged: (name: unknown) => boolean): boolean => (Array.isArray(node)
+    ? isStaged(node[0]) || ((node[0] === 'and' || node[0] === 'or') && node.slice(1).some((each) => conditionNames(each, isStaged)))
+    : isStaged(columnName(node)));
+
+/**
+ * A setting without what names such a field, `undefined` when nothing is left
+ * of it. An entry of a list goes alone; a block goes with the one field it
+ * stands on (a lane field, a colour's). Only where a field is named: a value
+ * or a direction can be spelled like one.
+ */
+function settingWithoutStaged(value: unknown, key: string, isStaged: (name: unknown) => boolean): unknown {
+    if (typeof value === 'string') return /field$/i.test(key) && isStaged(value) ? undefined : value;
+    if (Array.isArray(value)) {
+        if (key === 'filter' && (value[0] === 'or' || isStaged(value[0]))) return conditionNames(value, isStaged) ? undefined : value;
+        const kept = value
+            .map((entry) => (typeof entry !== 'object' && !/(?:fields|columns|fieldOrder)$/i.test(key) ? entry
+                : isStaged(entry) || (key === 'filter' && conditionNames(entry, isStaged)) ? undefined
+                    : Array.isArray(entry) ? entry : settingWithoutStaged(entry, '', isStaged)))
+            .filter((entry) => entry !== undefined);
+        return kept.length === 0 && value.length > 0 ? undefined : kept;
+    }
+    if (typeof value !== 'object' || value === null) return value;
+    const out: ViewBody = {};
+    for (const [name, part] of Object.entries(value)) {
+        const kept = settingWithoutStaged(part, name, isStaged);
+        if (kept !== undefined) out[name] = kept;
+        else if (typeof part === 'string' || (part !== undefined && name === 'fields')) return undefined;
+    }
+    return out;
+}
+
 /**
  * `view` as it may be stored now: without what it says of `staged`, the fields
  * created and not saved yet. A view of the reader's own is saved apart from
  * the design mode, and a cancelled field must leave nothing in it. A shared
- * view changed under the mode can name one anywhere: a part that does is
- * `stored`'s again, a layout with its block.
+ * view changed under the mode can name one anywhere: where nothing else is
+ * left of a part it is `stored`'s again, a layout with its block.
  */
 export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, staged: ObjectNewFieldsPart['added'] | undefined, stored: ViewBody = {}): T {
-    if (!view || !staged || Object.keys(staged).length === 0) return view;
+    if (!view || !staged) return view;
     const out: ViewBody = { ...view };
-    const back = (key: string) => {
-        if (stored[key] === undefined) delete out[key];
-        else out[key] = stored[key];
+    const put = (key: string, value: unknown) => {
+        if (value === undefined) delete out[key];
+        else out[key] = value;
     };
-    const names = new RegExp(`\\b(?:${Object.keys(staged).join('|')})\\b`);
     for (const [key, value] of Object.entries(view)) {
-        if (key === 'columns' && Array.isArray(value)) out.columns = value.filter((column) => !Object.prototype.hasOwnProperty.call(staged, columnName(column) ?? ''));
-        else if (value !== stored[key] && names.test(JSON.stringify(value) ?? '')) {
-            back(key);
-            if (key === view.type) back('type');
-        }
+        if (value === undefined || value === stored[key]) continue;
+        const kept = settingWithoutStaged(value, key, isStagedIn(staged));
+        put(key, key === 'columns' ? kept ?? [] : kept ?? stored[key]);
+        if (kept === undefined && key === view.type) put('type', stored.type);
     }
     return out as T;
 }
@@ -128,7 +161,7 @@ export interface StagedFields {
  */
 export function listStateWithoutStaged<T extends Partial<PersonalViewListState>>(state: T, staged: ObjectNewFieldsPart['added'] | undefined): T {
     if (!staged) return state;
-    const isStaged = (name: unknown) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(staged, name);
+    const isStaged = isStagedIn(staged);
     const out: T = { ...state };
     if (state.preference?.addedFields) {
         out.preference = { ...state.preference, addedFields: state.preference.addedFields.filter((name) => !isStaged(name)) };
@@ -139,10 +172,7 @@ export function listStateWithoutStaged<T extends Partial<PersonalViewListState>>
         out.url = { ...state.url, grouping: fields.length > 0 ? { ...grouping, fields } : undefined };
     }
     if (state.toolbarFilters) {
-        const names = (node: unknown): boolean => (Array.isArray(node)
-            ? isStaged(node[0]) || ((node[0] === 'and' || node[0] === 'or') && node.slice(1).some(names))
-            : isStaged(columnName(node)));
-        out.toolbarFilters = { ...state.toolbarFilters, conditions: state.toolbarFilters.conditions.filter((node) => !names(node)) };
+        out.toolbarFilters = { ...state.toolbarFilters, conditions: state.toolbarFilters.conditions.filter((node) => !conditionNames(node, isStaged)) };
     }
     if (state.display) {
         // A key left out is the view's own; one left empty would take the view's away.
@@ -154,19 +184,17 @@ export function listStateWithoutStaged<T extends Partial<PersonalViewListState>>
 
 /**
  * A board's unsaved settings (`ListDraft.kanban`) as they may be stored now,
- * likewise. A lane field that goes takes its `lanes` with it: they are values
- * of that field. Cleaned before `kanbanDraftToSave` names the board's own lane.
+ * likewise. `lanes` are values of the lane field they were chosen on, the
+ * draft's or else the `drawn` one, and go with it. Cleaned before
+ * `kanbanDraftToSave` names the board's own lane.
  */
-export function boardWithoutStaged(board: KanbanDraft | undefined, staged: ObjectNewFieldsPart['added'] | undefined): KanbanDraft | undefined {
+export function boardWithoutStaged(board: KanbanDraft | undefined, staged: ObjectNewFieldsPart['added'] | undefined, drawn?: unknown): KanbanDraft | undefined {
     if (!board || !staged) return board;
-    const isStaged = (name: unknown) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(staged, name);
-    const { groupByField, lanes, columns, ...rest } = board;
-    const kept = {
-        ...('groupByField' in board && !isStaged(groupByField) ? { groupByField } : {}),
-        ...('lanes' in board && !isStaged(groupByField) ? { lanes } : {}),
-        ...('columns' in board ? { columns: Array.isArray(columns) ? columns.filter((column) => !isStaged(columnName(column))) : columns } : {}),
-        ...Object.fromEntries(Object.entries(rest).filter(([, value]) => !isStaged(value) && !isStaged(columnName(value)))),
-    };
+    const isStaged = isStagedIn(staged);
+    const lane = 'groupByField' in board ? board.groupByField : drawn;
+    const kept = Object.fromEntries(Object.entries(board)
+        .map(([key, value]) => [key, key === 'lanes' && isStaged(lane) ? undefined : settingWithoutStaged(value, key, isStaged)])
+        .filter(([, value]) => value !== undefined));
     return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
