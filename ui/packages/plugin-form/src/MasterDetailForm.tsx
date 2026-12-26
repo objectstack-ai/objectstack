@@ -79,7 +79,7 @@ import { masterDetailBaseRecords } from './masterDetailVersions';
 import { editHeaderWrite, storedHeaderTotals, type WrittenTotals } from './masterDetailHeader';
 import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
-import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
@@ -469,8 +469,9 @@ interface DetailEntry {
   columnsWith?: (booleanLabel: BooleanValueLabel) => GridColumn[];
   /**
    * The amount column and the computed fields it reads that `config.columns`
-   * leaves out (`offGridAmountColumns`, objectstack#45096), set where the lines
-   * are drawn. Internal state, never part of the authored config.
+   * leaves out (`offGridAmountColumns`, objectstack#45096), and the fields an
+   * edit of another cell may empty (`offGridDependentColumns`,
+   * objectstack#46040), set where the lines are drawn. Internal state, never part of the authored config.
    */
   offGridColumns?: GridColumn[];
   /**
@@ -1196,7 +1197,10 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
         parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
         currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
-        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
+        offGridColumns: servedColumns([
+          ...offGridAmountColumns(columns, amountField, childSchemas[d.childObject]),
+          ...offGridDependentColumns(columns, childSchemas[d.childObject], d.relationshipField),
+        ], served),
         fieldAccess: lineFieldAccess(perms, d.childObject, childSchemas[d.childObject]),
       };
     }),

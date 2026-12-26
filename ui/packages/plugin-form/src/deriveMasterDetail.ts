@@ -206,8 +206,9 @@ function optionsFor(def: any, booleanLabel: BooleanValueLabel): GridColumn['opti
       ? {
         label: String(o.label ?? o.value),
         value: String(o.value),
-        // Told to the cell, which names it for the line that holds it and offers it to no other (objectstack#45521).
-        ...(isOptionWithdrawn(o) ? { visibleWhen: o.visibleWhen } : {}),
+        // Read by the cell on each line, as the record form reads it (objectstack#46040). A removed option's is never
+        // met: the line that holds it names it, and no other is offered it (objectstack#45521).
+        ...(o.visibleWhen != null ? { visibleWhen: o.visibleWhen } : {}),
       }
       : { label: String(o), value: String(o) },
   );
@@ -276,14 +277,50 @@ function withLookupPicker(
   const next = { ...col } as GridColumn & LookupColumnPicker;
   if (lookupFilters !== undefined) next.lookupFilters = lookupFilters;
   if (allowCreate !== undefined) next.allowCreate = allowCreate;
-  if (dependsOn !== undefined) {
-    next.dependsOn = dependsOn;
-    next.dependsOnLabels = Object.fromEntries(resolveDependsOnFields(dependsOn).flatMap((name) => {
+  if (dependsOn !== undefined) Object.assign(next, dependsOnKeys(dependsOn, childSchema));
+  return withRecordBeingEdited(next, childSchema?.fields);
+}
+
+/** `dependsOn` as a column carries it, with the parents' labels. */
+function dependsOnKeys(
+  dependsOn: NonNullable<LookupColumnPicker['dependsOn']>,
+  childSchema: ChildObjectSchemaLike | undefined,
+): Pick<LookupColumnPicker, 'dependsOn' | 'dependsOnLabels'> {
+  return {
+    dependsOn,
+    dependsOnLabels: Object.fromEntries(resolveDependsOnFields(dependsOn).flatMap((name) => {
       const label = childSchema?.fields?.[name]?.label;
       return typeof label === 'string' && label ? [[name, label]] : [];
-    }));
-  }
-  return withRecordBeingEdited(next, childSchema?.fields);
+    })),
+  };
+}
+
+/**
+ * The child select FIELD's `dependsOn` and its options' own conditions, carried
+ * onto its column in memory (objectstack#46040), so that the cell offers on each
+ * line what the line's form offers. Never authored `formColumns` keys, as the
+ * picker keys above. An option an author listed on the column takes the
+ * condition of the field's option of the same value.
+ */
+function withOptionRules(
+  col: GridColumn,
+  d: Record<string, unknown> | null | undefined,
+  childSchema: ChildObjectSchemaLike | undefined,
+): GridColumn {
+  if ((col.type !== 'select' && col.type !== 'multiselect') || !Array.isArray(col.options) || !Array.isArray(d?.options)) return col;
+  const conditions = new Map((d.options as unknown[]).flatMap((o) => {
+    const { value, visibleWhen } = (o !== null && typeof o === 'object' ? o : {}) as { value?: unknown; visibleWhen?: unknown };
+    return visibleWhen != null ? [[String(value), visibleWhen] as const] : [];
+  }));
+  const dependsOn = Array.isArray(d.dependsOn) && d.dependsOn.length > 0
+    ? (d.dependsOn as NonNullable<LookupColumnPicker['dependsOn']>)
+    : undefined;
+  if (conditions.size === 0 && dependsOn === undefined) return col;
+  return {
+    ...col,
+    options: col.options.map((o) => ({ ...(conditions.has(String(o.value)) ? { visibleWhen: conditions.get(String(o.value)) } : {}), ...o })),
+    ...(dependsOn !== undefined ? dependsOnKeys(dependsOn, childSchema) : {}),
+  };
 }
 
 /**
@@ -444,7 +481,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withNumberField(withUnitCode(withLookupPicker(col, d, childSchema), d, childSchema), d);
+  return withNumberField(withUnitCode(withOptionRules(withLookupPicker(col, d, childSchema), d, childSchema), d, childSchema), d);
 }
 
 /**
@@ -543,7 +580,7 @@ export function hydrateColumns(
       // its lookup's or person's picker keys and its unit code, which no column declares
       // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def);
+      return withNumberField(withUnitCode(withOptionRules(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def, childSchema), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -574,7 +611,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withNumberField(withUnitCode(withLookupPicker(next, d, childSchema), d, childSchema), d);
+    return withNumberField(withUnitCode(withOptionRules(withLookupPicker(next, d, childSchema), d, childSchema), d, childSchema), d);
   });
 }
 
@@ -862,6 +899,33 @@ export function offGridAmountColumns(
   };
   visit(amountField);
   return out;
+}
+
+/**
+ * The child fields a line's edit may empty though the grid draws no column for
+ * them (`GridField`'s `offGridColumns`, objectstack#46040): those of the line's
+ * full form whose choices hang on another field of the line. The form empties
+ * them when that field changes, and their values are saved with the line.
+ */
+export function offGridDependentColumns(
+  columns: readonly GridColumn[] | undefined,
+  childSchema: ChildObjectSchemaLike | null | undefined,
+  relationshipField: string | undefined,
+): GridColumn[] {
+  const fields = childSchema?.fields;
+  if (!fields || typeof fields !== 'object') return [];
+  const listed = new Set((columns ?? []).map((c) => c.name));
+  return deriveFormFields(childSchema, { relationshipField }).flatMap((name) => {
+    const d = (fields as Record<string, any>)[name];
+    if (listed.has(name) || !d || d.readonly === true) return [];
+    const conditional = Array.isArray(d.options) && d.options.some((o: any) => o?.visibleWhen != null && !isOptionWithdrawn(o));
+    if (!conditional && !(Array.isArray(d.dependsOn) && d.dependsOn.length > 0)) return [];
+    // No word of a column that is never drawn is read.
+    const col = deriveColumn(name, d, String, childSchema);
+    return col.type === 'lookup' || col.type === 'user' || col.type === 'select' || col.type === 'multiselect'
+      ? [withHandLock(col, d, childSchema)]
+      : [];
+  });
 }
 
 export interface DerivedDetail {
