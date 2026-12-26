@@ -47,6 +47,8 @@ export const PLATFORM_OBJECT_ACTIONS: Readonly<Record<string, readonly string[]>
     'reject_invitation',
     'resend_invitation',
   ],
+  sys_job: ['run_again'],
+  sys_job_run: ['run_again'],
   sys_member: [
     'add_member',
     'invite_user',

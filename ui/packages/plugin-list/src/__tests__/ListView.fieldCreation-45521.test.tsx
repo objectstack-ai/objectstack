@@ -50,6 +50,14 @@ function OpenSettings() {
   return <button type="button" data-testid="open-settings" onClick={panels?.openViewSettings}>settings</button>;
 }
 
+/** A press as a browser has it: React has drawn what it set before the document hears of it. */
+async function pressDrawn(user: ReturnType<typeof userEvent.setup>, button: HTMLElement) {
+  const draw = () => flushSync(() => {});
+  document.body.addEventListener('click', draw);
+  await user.click(button);
+  document.body.removeEventListener('click', draw);
+}
+
 async function mount(fieldCreation?: ListFieldCreation, props: Partial<ListViewProps> = {}, lists = 1) {
   const dataSource = {
     find: vi.fn().mockResolvedValue({ data: RECORDS, total: 1 }),
@@ -120,11 +128,7 @@ describe('objectstack#45521 — creating a field on a list', () => {
     await mount(creation());
     await user.click(screen.getByTestId('toolbar-display-trigger'));
     expect(await screen.findByTestId('options-menu')).toBeInTheDocument();
-    // As in a browser, React has drawn what the press set before the document hears of it.
-    const draw = () => flushSync(() => {});
-    document.body.addEventListener('click', draw);
-    await user.click(screen.getByTestId('grid-add-column'));
-    document.body.removeEventListener('click', draw);
+    await pressDrawn(user, screen.getByTestId('grid-add-column'));
     expect(await screen.findByTestId('options-new-field')).toBeInTheDocument();
     expect(screen.queryByTestId('options-menu')).toBeNull();
     // The trigger then opens them on their first level again.
@@ -177,7 +181,7 @@ describe('objectstack#45521 — the "+" pressed or taken away while its panel is
     const [first, second] = screen.getAllByTestId('grid-add-column');
     await user.click(first);
     await screen.findByTestId('options-new-field');
-    await user.click(second);
+    await pressDrawn(user, second);
     await waitFor(() => expect(screen.getAllByTestId('view-settings-content')).toHaveLength(1));
     expect(screen.getByTestId('options-new-field')).toBeInTheDocument();
   });

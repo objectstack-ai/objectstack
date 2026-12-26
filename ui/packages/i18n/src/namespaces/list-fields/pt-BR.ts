@@ -23,6 +23,7 @@ const pt = {
       saved: 'Salvo. Todos agora têm o campo {{fields}}.',
       savedOffRecordPage: 'Salvo. Todos agora têm o campo {{fields}}. A página do registro tem design próprio: adicione o campo nela separadamente.',
       takenSince: 'O objeto agora tem um campo chamado "{{name}}". Ele não foi substituído.',
+      ownViewGone: 'Sua visualização "{{view}}" não existe mais, então a coluna não foi adicionada a ela.',
       name: 'Nome',
       description: 'Descrição (opcional)',
       descriptionPlaceholder: 'O que preencher neste campo',

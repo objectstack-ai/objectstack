@@ -8424,6 +8424,119 @@
       ]
     },
     {
+      "id": "records-forms.list-create-field",
+      "title": "An administrator creates a field from 「添加列」 on a list — the column is drawn at once marked 「未保存」, 「保存」 writes the field and then the view for everyone, 「取消」 leaves nothing; an installed app's package is not written, and a reader without the right sees no entry",
+      "since": "v19.0",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "browser",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), signed in through the form",
+        "a second signed-in member without metadata authoring"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
+          "the console in zh-CN (语言 中文), and a shared grid view of an object the showcase package ships (showcase_project)"
+        ]
+      },
+      "steps": [
+        "as the admin open a shared grid view of showcase_project, open 视图设置, then 添加列; read the last row",
+        "press 新建字段; type the name of a field the object already has, then a new one (风险等级); choose 单选 and give it two options; press 添加",
+        "read the table, the bar at the top and the network log; press 取消 and confirm; read the table again",
+        "create the same field again and press 保存; read the order of the requests",
+        "reload the page; open a record of the object, and its edit form",
+        "GET /api/v1/meta/object_extension/showcase_project?package=com.example.showcase.custom, and the object's layers",
+        "open one of the admin's own views (另存为我的视图), create a second field there and save",
+        "as the second member open the shared view, then 视图设置 and 添加列"
+      ],
+      "acceptance": [
+        {
+          "clause": "the entry is the fixed last row of 添加列, marked 对所有人生效, and pressing it opens the form in place and turns on design mode",
+          "oracle": "dom",
+          "verify": "[data-testid=options-new-field] is outside the scrolled column list; after the press [data-testid=new-field-form] and the design mode bar are drawn, in the same panel",
+          "evidence": "the panel before and after the press"
+        },
+        {
+          "clause": "a name the object has is refused in the form, and a field the list does not show is offered to be shown",
+          "oracle": "dom",
+          "verify": "[data-testid=new-field-wrong] is drawn, 添加 is aria-disabled; for a field not on the list [data-testid=new-field-show] is offered",
+          "evidence": "the form with the refused name"
+        },
+        {
+          "clause": "before 保存 nothing is written: the column stands at the end, empty and marked 未保存, the bar names the field, and 取消 removes both",
+          "oracle": "network",
+          "verify": "no PUT, POST or DELETE under /api/v1/meta between 添加 and 取消; the header is gone after 取消",
+          "evidence": "the request log and the two table screenshots"
+        },
+        {
+          "clause": "保存 writes the field before the view",
+          "oracle": "network",
+          "verify": "the object_extension save and publish precede the view's; both answer 200",
+          "evidence": "the request log"
+        },
+        {
+          "clause": "the field is on the list after a reload, at the end of the generated record page and in the edit form",
+          "oracle": "dom",
+          "verify": "the header, the detail row and the form control carry the field's label",
+          "evidence": "three screenshots"
+        },
+        {
+          "clause": "the installed package is unchanged",
+          "oracle": "api",
+          "verify": "the extension holds the field under a name ending in __c, and the object's code layer does not hold it",
+          "evidence": "the two responses"
+        },
+        {
+          "clause": "with an own view open the column goes into that view alone, and the form and the bar say so",
+          "oracle": "dom",
+          "verify": "after the save the shared view has no column for the second field and the own view has one",
+          "evidence": "both views"
+        },
+        {
+          "clause": "the second member sees the first field's column on the shared view, and no 新建字段",
+          "oracle": "dom",
+          "verify": "the header is drawn; [data-testid=options-new-field] is absent",
+          "evidence": "the member's list and panel"
+        },
+        {
+          "clause": "the pins pass at the run subject sha",
+          "oracle": "test",
+          "verify": "run ui/packages/app-shell/src/views/ListNewFieldForm-45521.test.tsx, objectViewNewField-45521.test.tsx and ObjectView.sharedViewDesignMode-39377.test.tsx beside it, and ui/packages/plugin-list/src/__tests__/ViewSettingsPopover.newField-45521.test.tsx from ui/ with vitest; each reports ≥1 test and 0 failed",
+          "evidence": "the vitest summary lines, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a column left on the view after its field was refused is a FAIL",
+        "a write into the installed package itself is a FAIL",
+        "新建字段 drawn for a reader who may not author metadata is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "hydration-race"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/app-shell/src/views/ObjectView.sharedViewDesignMode-39377.test.tsx (staged, the order of the writes, a refused field, an own view), ui/packages/app-shell/src/views/ListNewFieldForm-45521.test.tsx (the form), ui/packages/app-shell/src/layout/__tests__/designModeObjectSave-39376.test.tsx (own object and installed object); no live spec drives it against a server"
+      },
+      "source": [
+        "ui/packages/app-shell/src/views/objectViewNewField.tsx#useObjectViewNewField",
+        "ui/packages/app-shell/src/views/ListNewFieldForm.tsx#ListNewFieldForm",
+        "ui/packages/app-shell/src/layout/designModeObjectSave.ts#saveObjectChange",
+        "#45521"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-26",
+          "change": "initial, read from source on the PR branch; its admin steps were driven once against a dev showcase while it was built, the second member's were not",
+          "ref": "#45521"
+        }
+      ]
+    },
+    {
       "id": "records-forms.time-budgets-100k-rows",
       "title": "List, aggregate and 问数 answer within their time budgets at 100,000 rows: on one object holding 100,000 rows, the median of 5 warm requests is at most 500 ms for a list page with its total, 1,000 ms for a grouped aggregate and 2,000 ms for each 问数 tool call, for the admin and for a member who reads half the rows through private sharing, and every answer is the whole answer",
       "since": "v19",

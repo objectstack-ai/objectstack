@@ -40,6 +40,33 @@ export const SysJob = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'schedule_type', 'active', 'last_run_at', 'last_status'],
 
+  // [#45722] "Run Again" on a job whose last run failed: the button of
+  // `sys_job_run`, through the same door, which is given the job's name.
+  actions: [
+    {
+      name: 'run_again',
+      label: 'Run Again',
+      icon: 'rotate-cw',
+      variant: 'secondary',
+      locations: ['record'],
+      type: 'api',
+      method: 'POST',
+      target: '/api/v1/jobs/run-again',
+      recordIdParam: 'job',
+      recordIdField: 'name',
+      requiredPermissions: ['manage_platform_settings'],
+      visible: 'has(record.active) && record.active == true && has(record.last_status) && (record.last_status == "failed" || record.last_status == "timeout" || record.last_status == "degraded")',
+      confirmText:
+        'Run {{ record.name }} again now? Its last run, of {{ record.last_run_at | datetime }}, did not do all of its work. '
+        + 'It runs as of now, not for the day of that run. A flow that goes through records by date leaves out '
+        + 'the records it has already done. Any other job starts from the beginning, so it may repeat what it did '
+        + 'before it failed.',
+      successMessage: '{{ result.job }} has started. Its new run is in this list.',
+      onSuccess: { navigate: '/apps/setup/sys_job_run/view/recent?filter[job_name]=${result.job}', openIn: 'self' },
+      refreshAfter: true,
+    },
+  ],
+
   fields: {
     id: Field.text({ label: 'Job ID', required: true, readonly: true, group: 'System' }),
 
