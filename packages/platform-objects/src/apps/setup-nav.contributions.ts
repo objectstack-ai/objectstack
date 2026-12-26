@@ -292,7 +292,9 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // the hub at `/apps/setup/system/settings` lists the same pages (#27854,
       // pinned in `@objectstack/service-settings` `setup-nav-hub-parity.test.ts`).
       { id: 'nav_settings_mail', type: 'url', label: 'Email Channel', url: '/apps/setup/system/settings/mail', icon: 'mail', requiredPermissions: ['manage_platform_settings'], keywords: ['Mail Delivery'] },
-      { id: 'nav_settings_sms', type: 'url', label: 'SMS Channel', url: '/apps/setup/system/settings/sms', icon: 'message-square', requiredPermissions: ['manage_platform_settings'], keywords: ['SMS Delivery'] },
+      // A cloud-managed environment sends no text messages, and the settings
+      // doors do not offer the page there (`cloud-managed-settings.ts`).
+      { id: 'nav_settings_sms', type: 'url', label: 'SMS Channel', url: '/apps/setup/system/settings/sms', icon: 'message-square', requiredPermissions: ['manage_platform_settings'], visible: 'features.cloudManaged != true', keywords: ['SMS Delivery'] },
     ],
   },
   {
