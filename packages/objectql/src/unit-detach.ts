@@ -241,6 +241,46 @@ export function settleTrioCommitQueue(handle: unknown, committed: boolean): Unit
   return queue;
 }
 
+/** The detached runs a commit released whose turn to start has not come yet. */
+const startsInLine: Array<() => void> = [];
+let lineMoving = false;
+
+/**
+ * Start `start` now when no released run started in this turn of the event
+ * loop, else in a later one, one a turn, in the order they were released.
+ *
+ * A unit's commit releases every run that waited for it at once: a document
+ * saved with ten lines released twenty. A hook body in the sandbox computes
+ * from its start to its first database call without a pause, so twenty starts
+ * in a row held the event loop for half a second (one core, objectstack#32500),
+ * and the answer of the save, which needs nothing of these runs, waited for
+ * them with every other request of the process. Between two turns the event
+ * loop serves what has arrived.
+ *
+ * Only the STARTS are spaced. A run that waits for a database or a service
+ * holds nobody's place.
+ */
+function startInTurn(start: () => void): void {
+  if (lineMoving) {
+    startsInLine.push(start);
+    return;
+  }
+  lineMoving = true;
+  setImmediate(moveLine);
+  start();
+}
+
+function moveLine(): void {
+  const next = startsInLine.shift();
+  if (!next) {
+    lineMoving = false;
+    return;
+  }
+  // Before the start, so one that throws does not stop the line.
+  setImmediate(moveLine);
+  next();
+}
+
 /** A unit entry as the engine's ambient store and its `openedUnits` map hold it. */
 interface QueuedUnitEntry { transaction?: unknown; commitQueue?: UnitCommitQueue; scope?: { driver?: unknown }; savepoint?: boolean }
 
@@ -268,7 +308,8 @@ function unsettledUnitQueue(
  * once the unit it was dispatched in commits: queued on that unit's
  * {@link UnitCommitQueue}, in the async context of the dispatch, and answering
  * {@link UNIT_ROLLED_BACK} without running when the unit rolls back. With no
- * unsettled unit to wait for, `body` starts now.
+ * unsettled unit to wait for, `body` starts now. The runs a commit releases
+ * start one a turn of the event loop ({@link startInTurn}).
  */
 export function runOutsideOpenUnitsOnCommit<T>(
   txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
@@ -288,7 +329,7 @@ export function runOutsideOpenUnitsOnCommit<T>(
         reject(err);
       }
     });
-    queue.pending!.push({ commit: start, drop: () => resolve(UNIT_ROLLED_BACK) });
+    queue.pending!.push({ commit: () => startInTurn(start), drop: () => resolve(UNIT_ROLLED_BACK) });
   });
 }
 
