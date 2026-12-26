@@ -5,7 +5,8 @@
  * `registerHook` handler gets, what a handler may do with it, and a restore no
  * hook asks about. The driver has no transactions, so a refusal takes the
  * writes back one by one. The same events through the HTTP routes, the sandbox
- * and real databases: `packages/runtime/src/restore-hook-events.integration.test.ts`.
+ * and real databases: `packages/runtime/src/restore-hook-events.integration.test.ts` and
+ * `hook-write-unit-real-driver-45882.integration.test.ts` beside it.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -41,7 +42,10 @@ function makeDriver() {
     name: 'memory', version: '0.0.0', supports: {}, calls,
     rows: (o: string) => [...of(o).values()].map((r) => ({ ...r })),
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; }, async syncSchema() {},
-    async find(o: string, ast: any) { return driver.rows(o).filter((r: Row) => holds(r, ast?.where)); },
+    async find(o: string, ast: any) {
+      const rows = driver.rows(o).filter((r: Row) => holds(r, ast?.where));
+      return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+    },
     async findOne(o: string, ast: any) { return (await driver.find(o, ast))[0] ?? null; },
     async count(o: string, ast: any) { return (await driver.find(o, ast)).length; },
     async create(o: string, data: Row) {
