@@ -99,6 +99,10 @@ function engineOver(store: InMemorySuspendedRunStore): AutomationEngine {
         flow('routes', [call('item'), mark('after')], undefined, onFault('call')),
         flow('both', [call('item'), mark('after')], go, onFault('call')),
         flow('top', [call('stops'), mark('top_after')], go),
+        flow('works', [node('first', 'check'), call('item'), mark('after')]),
+        flow('top_works', [call('works'), mark('top_after')], go),
+        flow('stops_too', [call('works'), mark('after')]),
+        flow('far_above_works', [call('stops_too'), mark('top_after')], go),
         flow('top_stops', [call('caller'), mark('top_after')]),
         flow('batch', [each('item'), mark('after')], go),
         flow('batch_stops', [each('item'), mark('after')]),
@@ -182,6 +186,13 @@ describe.each(['its own id', 'the id of the run that called it'])('a called flow
         expect(at()).toEqual(['top_after']);
         expect(ran[0]!.error).toContain('boom');
         expect(await statusOf(runId)).toBe('completed');
+    });
+
+    it.each(['top_works', 'far_above_works'])('what the runs below it wrote counts for the run that goes on, however far below (%s)', async (flowName) => {
+        const { runId } = await run(flowName);
+        expect(at()).toEqual(['top_after']);
+        // One write of `works` before its pause, one of `item` after it.
+        expect((await engine.getRun(runId))!.summary).toMatchObject({ failed: 1, acted: 2 });
     });
 
     it('a run that went on hands its own result up as any other', async () => {
@@ -353,6 +364,25 @@ describe('what the run that goes on is and can be repaired to', () => {
         expect(await answer(runId!, 'fine')).toMatchObject({ success: true, unusedAnswer: { variables: ['answer'] } });
         expect(ran).toMatchObject([{ at: 'handler' }]);
         expect(ran[0]!.error).toContain("subflow 'gone' failed: Flow 'gone' not found");
+    });
+
+    it.each(['the called run', 'the calling run'])('counts what the called run wrote before its flow was gone (answered at %s)', async (by) => {
+        engine.registerFlow('gone', flow('gone', [node('first', 'check'), node('ask', 'ask')]) as never);
+        engine.registerFlow('goes_past', flow('goes_past', [call('gone'), mark('after')], 'continue_on_error') as never);
+        const { runId } = await engine.execute('goes_past', {} as never);
+        const item = parked('gone');
+        engine.unregisterFlow('gone');
+        await answer(by === 'the called run' ? item : runId!, 'fine');
+        expect(at()).toEqual(['after']);
+        expect((await engine.getRun(runId!))!.summary).toMatchObject({ failed: 1, acted: 1 });
+    });
+
+    it('answered at the run in between, that run fails and the one above it counts the writes too', async () => {
+        const { runId } = await engine.execute('top_works', {} as never);
+        const told = await answer(parked('works'), 'bad');
+        expect(told).toMatchObject({ success: false, summary: { acted: 2 } });
+        expect(at()).toEqual(['top_after']);
+        expect((await engine.getRun(runId!))!.summary).toMatchObject({ failed: 1, acted: 2 });
     });
 
     it('tells an answer that no step read, when the called run could no longer go on', async () => {

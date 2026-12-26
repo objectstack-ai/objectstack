@@ -70,7 +70,10 @@ export function takesChildRunFailure(flow: FlowParsed, node: FlowNodeParsed): bo
  * `subflow` or `map` step called that run (`context` is the run's own) and the
  * caller's pause does not wait for it: those two steps park on the run they
  * called, by its id. Any other step may park on a run under a key of its own,
- * so a caller it parked is never read as gone on.
+ * so a caller it parked is not read as gone on, as long as the run it called
+ * carries no link of those two. A run context begins as a copy of its caller's:
+ * a step type of a plugin that starts runs by itself, in a run that a `subflow`
+ * or `map` called, has to drop `$parentNodeId` and `$parentMapNode` from it.
  */
 export function wentPastRun(caller: Pick<SuspendedRun, 'correlation'>, runId: string, context: AutomationContext | undefined): boolean {
     const link = context as { $parentNodeId?: unknown; $parentMapNode?: unknown } | undefined;

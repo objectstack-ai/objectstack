@@ -1299,6 +1299,17 @@ export function creditChildRun(
     }
 }
 
+/**
+ * The totals of a run that fails where it waited: its own steps, with what the
+ * failed run it waited for adds ({@link totalsOfFailedRun}). `run` keeps its own
+ * log as it is: a restore runs the nested run again, which then counts afresh.
+ */
+function totalsWhereItWaited(run: Pick<SuspendedRun, 'steps' | 'nodeId'>, nested: FlowRunSummary | undefined): FlowRunSummary {
+    const steps = [...run.steps];
+    creditChildRun(steps, run.nodeId, totalsOfFailedRun(nested));
+    return summarizeRun(steps);
+}
+
 /** The body of `SubflowBubbleModule#failSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function failSuspendedRun(
     this: Pick<RunResumeHost, 'journalConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog'>,
@@ -1570,6 +1581,8 @@ export async function failAncestors(
     let parentId = (context as Record<string, unknown> | undefined)?.$parentRunId;
     let below = strandedRunId;
     let belowContext = context;
+    /** What the run `below` leaves: its own totals, those of every run under it counted in. */
+    let left = ending;
     let hops = 0;
     /** The ancestors this walk failed, marked until it is over. */
     const held: string[] = [];
@@ -1594,9 +1607,8 @@ export async function failAncestors(
                 // An earlier failure of the run below was taken here, and that
                 // run was restored and failed again.
                 if (wentPastRun(parent, below, belowContext)) return;
-                const failure = { runId: below, error: held.length === 0 ? error : `subflow descendant failed: ${error}`, ...ending?.refusal };
-                // The totals are the run's directly below: the walk's own ancestors ran nothing.
-                if (await this.handFailureUp(parent, failure, held.length === 0 ? ending : { ...ending, summary: undefined })) return;
+                const failure = { runId: below, error: held.length === 0 ? error : `subflow descendant failed: ${error}`, ...left?.refusal };
+                if (await this.handFailureUp(parent, failure, left)) return;
             }
             const claim = await this.claimFailedAncestor(parent);
             if (claim.kind === 'lost') {
@@ -1609,6 +1621,7 @@ export async function failAncestors(
             const failed = below;
             below = parent.runId;
             belowContext = parent.context;
+            left = { ...left, summary: totalsWhereItWaited(parent, left?.summary) };
             parentId = (parent.context as Record<string, unknown> | undefined)?.$parentRunId;
             await this.failSuspendedRun(
                 parent,
@@ -2127,6 +2140,9 @@ export async function resumeInternal(
                         durationMs: Date.now() - run.startTime,
                     };
                 }
+                // With its flow gone the called run answers no totals: nothing
+                // ran now, so they are those of the steps before its pause.
+                const childTotals = childRes.summary ?? summarizeRun(childRun.steps);
                 // The called run failed. A step that takes a failure
                 // (./child-run-failure.ts) fails in this run, which goes on
                 // from it below. A run this resume could not judge has not failed.
@@ -2135,6 +2151,7 @@ export async function resumeInternal(
                     && (childRes.code !== 'RUN_NOT_FOUND' || settledAsFailed.has(childRes));
                 if (!childRes.success && !failureTaken) {
                     const error = `subflow run '${childRunId}' (${childRun.flowName}) failed: ${childRes.error ?? 'unknown error'}`;
+                    const summary = totalsWhereItWaited(run, childTotals);
                     // [#15222] This frame consumes its OWN pause here, and
                     // before this card journalled nothing for it — so a
                     // child that stranded left a repairable leaf under an
@@ -2179,6 +2196,7 @@ export async function resumeInternal(
                                 await failRunsAbove.call(this, run, error, {
                                     context: childEndingContextOf(childRes),
                                     stored: run.context,
+                                    summary,
                                     refusal: carriedRefusalOfResult(childRes),
                                 });
                             }
@@ -2195,6 +2213,7 @@ export async function resumeInternal(
                         error,
                         durationMs: Date.now() - run.startTime,
                         flowLabel: flow.label,
+                        summary,
                         ...carriedRefusalOfResult(childRes),
                     };
                     // Handed on only when known: a frame above bounds by it, and
@@ -2257,7 +2276,7 @@ export async function resumeInternal(
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events, onto the same step.
-                this.creditChildRun(run.steps, run.nodeId, failureTaken ? totalsOfFailedRun(childRes.summary) : childRes.summary, childRes.droppedFields);
+                this.creditChildRun(run.steps, run.nodeId, failureTaken ? totalsOfFailedRun(childTotals) : childRes.summary, childRes.droppedFields);
             } else if (isEngineBuilt(signal) && childRunFailureOf(signal, run.nodeId)) {
                 // The called run failed after its pause, and its failure is handed
                 // to this step below (./child-run-failure.ts).
