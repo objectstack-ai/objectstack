@@ -45,8 +45,8 @@ const insertFindings = (hook: Record<string, unknown>) =>
   allFindings(hook).filter((i) => i.message.includes('an insert event, where `previous` is null'));
 
 describe('[#33529] the event sets the pass reads', () => {
-  it('INSERT_HOOK_EVENTS is every `HookEvent` that inserts', () => {
-    expect(HookEvent.options.filter((e) => /Insert$/.test(e))).toEqual([...INSERT_HOOK_EVENTS]);
+  it('INSERT_HOOK_EVENTS is every `HookEvent` that inserts or restores a record', () => {
+    expect(HookEvent.options.filter((e) => /(Insert|Restore)$/.test(e))).toEqual([...INSERT_HOOK_EVENTS]);
   });
 
   it('the unbound roots are the baseline roots minus `record` and `previous`, the acting user\'s spellings among them', () => {
@@ -246,6 +246,21 @@ describe('[#33529] a hook condition reading `previous` unguarded on an insert ev
     const insertOnly = insertFindings(hookWith(['afterInsert'], "previous.status == 'x'"))[0].message;
     expect(insertOnly).toContain('`previous` is always null');
     expect(insertOnly).not.toContain('previous != null &&');
+  });
+
+  it('[#45882] on a restore event it is refused too, in the restore\'s own words; the guarded read is not', () => {
+    const at = (events: string[], condition: string) =>
+      allFindings(hookWith(events, condition)).filter((i) => i.message.includes('where `previous` is null'));
+    for (const events of [['beforeRestore'], ['afterRestore'], ['beforeRestore', 'beforeUpdate']]) {
+      const found = at(events, "previous.status == 'x'");
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ severity: 'error', path: 'hooks[0].condition' });
+      expect(found[0].message).toContain(`\`${events[0]}\``);
+      expect(found[0].message).toContain('aborts the restore');
+      expect(found[0].message).not.toContain('insert');
+    }
+    expect(at(['beforeInsert', 'beforeRestore'], "previous.status == 'x'")[0].message).toContain('an insert or restore event');
+    expect(at(['beforeInsert', 'beforeRestore'], "previous == null && record.status == 'x'")).toEqual([]);
   });
 
   it('reads of several members earn one finding naming each', () => {

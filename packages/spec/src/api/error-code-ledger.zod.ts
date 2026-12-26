@@ -994,6 +994,11 @@ export const ERROR_CODE_LEDGER = {
     // message names the currency and the date. No 1:1 rate, later rate or empty
     // home amount is stored in its place. Fixed by adding a rate row.
     'ERR_EXCHANGE_RATE_MISSING',
+    // [#45882] A `beforeRestore` hook changed the record a recycle-bin restore
+    // writes back as it was deleted (`restoredRowChangedRefusal`,
+    // `recycle-bin/restore-hooks.ts`). Nothing is restored. The hook needs the
+    // fix, not the caller, so it has no status of its own.
+    'ERR_HOOK_CHANGED_RESTORED_ROW',
     // [#8846] a `before*` hook moved or cleared the id the engine resolved a
     // by-id (or per-row predicate) write against — refused rather than
     // silently writing a different record (`HOOK_TARGET_REBIND_ERROR_CODE`,

@@ -5020,7 +5020,8 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#30237, ADR-0148 D2] Restore one recycle-bin entry: write its rows back
    * under their original ids, the master first, with `created_by` /
-   * `created_at` as they were and no insert hook run; re-link the references
+   * `created_at` as they were and no insert hook run (`beforeRestore` / `afterRestore`
+   * run instead, `recycle-bin/restore-hooks.ts`); re-link the references
    * the delete cleared that nothing has changed since; recompute roll-ups; and
    * publish `data.record.restored` for every row. The entry is removed. Answers
    * what came back, or `null` when no entry with that id is visible to the
@@ -5056,6 +5057,8 @@ export class ObjectQL implements IObjectQLEngine {
       recomputeSummaries: (...a) => this.recomputeSummaries(...a),
       publishDataEvent: (...a) => this.publishDataEvent(...a),
       validationMessageContext: (...a) => this.validationMessageContext(...a),
+      hookHost: insertHost.of(this),
+      hasHooksFor: (...a) => this.hasHooksFor(...a),
     };
     return restoreRecycleBinEntry.call(host, entryId, options);
   }

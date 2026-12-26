@@ -91,6 +91,7 @@
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
+import { RECYCLE_BIN_ENTRY_FIELDS, RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import type { Hook, HookContext } from '@objectstack/spec/data';
 
 const TASK_FIELDS = {
@@ -285,6 +286,24 @@ describe('[#5273] the single-record rows of the table', () => {
     expect(seen[0]!.id).toBe(row.id);
     expect('data' in seen[0]!).toBe(false);
     expect('ast' in seen[0]!).toBe(false);
+  });
+
+  it('[#45882] a recycle-bin restore carries the whole record as `data`, and no `id` of its own', async () => {
+    const seen: Array<{ event: string; input: Record<string, unknown> }> = [];
+    const { engine } = await boot();
+    engine.registry.registerObject({ name: RECYCLE_BIN_OBJECT, label: 'Bin', managedBy: 'engine-owned', fields: RECYCLE_BIN_ENTRY_FIELDS } as any);
+    const [row] = await seedTasks(engine, [{ title: 'a', status: 'todo' }]);
+    await engine.delete('task', { where: { id: row.id } } as any);
+    const [entry] = await engine.find(RECYCLE_BIN_OBJECT, {});
+    for (const event of ['beforeRestore', 'afterRestore', 'beforeInsert', 'afterInsert']) {
+      engine.registerHook(event, async (ctx: any) => { seen.push({ event: ctx.event, input: { ...ctx.input } }); }, { object: 'task' });
+    }
+
+    const context = { isSystem: true };
+    await engine.restore(entry.id, { context });
+
+    const input = { data: { id: row.id, title: 'a', status: 'todo' }, options: { context } };
+    expect(seen).toEqual([{ event: 'beforeRestore', input }, { event: 'afterRestore', input }]);
   });
 });
 

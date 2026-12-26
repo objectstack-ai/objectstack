@@ -63,7 +63,9 @@ const STORED_WRITE_REFUSAL = Symbol.for('objectstack.storedWriteRefusal');
  * Every operation the engine runs is named, so a new one does not compile until
  * it is. A permanent delete by id runs as `purge` (`recycle-bin/purge.ts`) and
  * dispatches what any delete does; purging or emptying the recycle bin, the
- * other two acts of that name, and `restore` dispatch no hook of their own.
+ * other two acts of that name, dispatch no hook of their own. `restore` names
+ * none here: a throw from its `afterRestore` undoes the restore, over two
+ * datasources too, so no refusal of it is about a stored write.
  */
 const AFTER_EVENT: Readonly<Record<OperationContext['operation'], string | undefined>> = {
   insert: 'afterInsert',

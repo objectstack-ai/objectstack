@@ -748,14 +748,15 @@ function isStampedComparisonFinding(stamped: ReadonlySet<string> | undefined, fi
 /**
  * [#33246] The hook events on which a hook condition reads a STORED row the
  * platform has already stamped: `record` is the stored row (overlaid with the
- * write's payload) after the stamp on an `afterInsert`, and the prior row on
- * an update or a delete. Not here: `beforeInsert`, judged by the hook's
+ * write's payload) after the stamp on an `afterInsert`, the prior row on
+ * an update or a delete, and the deleted row, stamped when it was first
+ * stored, on a recycle-bin restore. Not here: `beforeInsert`, judged by the hook's
  * priority ({@link hookRunsBeforeStamp}); `beforeFind` / `afterFind`, which
  * carry no record at all. A hook keeps every stamped-column verdict unless
  * each of its events reads a stamped row.
  */
 const STAMPED_ROW_HOOK_EVENTS: ReadonlySet<string> = new Set([
-  'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
+  'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete', 'beforeRestore', 'afterRestore',
 ]);
 function hookReadsStampedRow(hookEvents: unknown, hookPriority: unknown): boolean {
   const afterStamp = !hookRunsBeforeStamp(['beforeInsert'], hookPriority);

@@ -10,9 +10,9 @@
  *
  * `ObjectQL.restore(entryId)` is dispatched through the middleware chain as the
  * `restore` operation, on the BUSINESS object the entry's master row belongs
- * to, with no `ast` and no id, as `purge(entryId)` is (`purge.ts`). The verb is
- * outside the hook namespace (`ENGINE_OPERATION_VERBS.restore = false`), so
- * `beforeRestore` / `afterRestore` stay plain names a plugin may dispatch.
+ * to, with no `ast` and no id, as `purge(entryId)` is (`purge.ts`). [#45882] It
+ * names a hook pair, `beforeRestore` / `afterRestore`, dispatched once for each
+ * row of the entry on the row's own object (`restore-hooks.ts`).
  *
  * ## Who may restore (ADR-0148 D5, #30237)
  *
@@ -86,9 +86,11 @@
  * The rows are written through each object's driver, not `engine.insert`: a
  * restore is not a create (ADR-0148 D2), so no insert hook runs, no default or
  * autonumber is issued and `created_by` / `created_at` stand as the snapshot
- * holds them. The re-link of a cleared reference is the opposite case: it
- * edits a live row, so it goes through `engine.update` with the restore's
- * context, as the delete's `set_null` clear went (`engine-cascade-planning.ts`).
+ * holds them. An app's rule about a restored row stands on `beforeRestore`
+ * (`restore-hooks.ts`). The re-link of a cleared reference is the opposite
+ * case: it edits a live row, so it goes through `engine.update` with the
+ * restore's context, as the delete's `set_null` clear went
+ * (`engine-cascade-planning.ts`).
  */
 
 import { judgeClosedStateRestore } from '../closed-state-lock.js';
@@ -114,6 +116,7 @@ import type { ValidationMessageContext } from '../validation/record-validator.js
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
+import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
 
 /**
  * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The engine slot
@@ -182,6 +185,10 @@ export interface RecycleBinRestoreHost {
   ): Promise<void>;
   /** The caller's locale and translator, which a refusal names a field's label in (`engine-validation-messages.ts`). */
   validationMessageContext(object: string, context?: { locale?: string }): ValidationMessageContext;
+  /** [#45882] The insert members the hook contexts of a restore are built from. */
+  readonly hookHost: RestoreHookHost;
+  /** [#45882] Does a hook on `event` match `object`? */
+  hasHooksFor(event: string, object: string): boolean;
 }
 
 /** The options `ObjectQL.restore` takes. */
@@ -541,7 +548,8 @@ export async function restoreRecycleBinEntry(
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);
     await judgeRestore.call(this, id, snapshot.rows, snapshot.clearedReferences, instantOf(entry.deleted_at), opCtx.context);
-    const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, opCtx.context);
+    const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), snapshot.rows, opCtx.context);
+    const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, hooks?.context ?? opCtx.context, hooks);
 
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
     // per object, as an insert recomputes from the rows it wrote.
@@ -865,8 +873,9 @@ interface Done {
 }
 
 /**
- * Write the entry back in one unit of work: the rows, master first; the
- * re-links; the entry's removal. Answers how many references were re-linked.
+ * Write the entry back in one unit of work: the `beforeRestore` hooks; the
+ * rows, master first; the re-links; the `afterRestore` hooks; the entry's
+ * removal. Answers how many references were re-linked.
  */
 async function writeBack(
   this: RecycleBinRestoreHost,
@@ -874,6 +883,7 @@ async function writeBack(
   rows: RecycleBinSnapshotRow[],
   clearedReferences: RecycleBinClearedReference[],
   context: ExecutionContext | undefined,
+  hooks: RestoreHooks | undefined,
 ): Promise<number> {
   const binDriver = this.getDriver(RECYCLE_BIN_OBJECT);
   const objects = new Set<string>([...rows.map((r) => r.object), ...clearedReferences.map((r) => r.object)]);
@@ -881,11 +891,13 @@ async function writeBack(
   const run = async (writeContext: ExecutionContext | undefined): Promise<number> => {
     const done: Done[] = [];
     try {
+      await hooks?.before(writeContext);
+      const stored: unknown[] = [];
       for (const row of rows) {
         const driver = this.getDriver(row.object);
         const driverOptions = this.buildDriverOptions(row.object, writeContext);
         try {
-          await driver.create(row.object, { ...row.values, id: row.id }, driverOptions);
+          stored.push(await driver.create(row.object, { ...row.values, id: row.id }, driverOptions));
         } catch (error) {
           if (isUniqueViolationError(error)) {
             // The refusal's question, not a routing one: `uniqueViolationField`
@@ -939,7 +951,9 @@ async function writeBack(
         )) ?? []) as Array<Record<string, unknown>>;
         if (after.length > 0 && relinkedValue(field, after[0][ref.field], ref.value) === undefined) relinked += 1;
       }
-      // The entry goes last: a restore that did not land keeps its entry.
+      await hooks?.after(writeContext, stored);
+      // The entry goes last: a restore that did not land keeps its entry, one
+      // that an `afterRestore` hook refused included.
       await binDriver.delete(RECYCLE_BIN_OBJECT, entryId, this.buildDriverOptions(RECYCLE_BIN_OBJECT, writeContext));
       return relinked;
     } catch (error) {

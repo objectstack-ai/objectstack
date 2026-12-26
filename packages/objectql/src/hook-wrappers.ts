@@ -1086,9 +1086,10 @@ function installFlatInput(ctx: HookContext): () => void {
 }
 
 /** Hook events whose write has no prior state at all — absence of a key on the
- *  payload genuinely means "no value", never "unchanged". */
+ *  payload genuinely means "no value", never "unchanged". [#45882] A restore's
+ *  too: the record was deleted, and the hook gets the whole row. */
 function isInsertEvent(event: unknown): boolean {
-  return event === 'beforeInsert' || event === 'afterInsert';
+  return event === 'beforeInsert' || event === 'afterInsert' || event === 'beforeRestore' || event === 'afterRestore';
 }
 
 /**
@@ -1351,7 +1352,8 @@ function pickRecordPayload(ctx: HookContext): any {
  * `rule-validator.ts` decides the binding once per evaluation
  * (`previousBinding`) and both surfaces build their scope with the same
  * `ruleScope` (#23910). Same rule here:
- *   - **insert** (`beforeInsert` / `afterInsert`) — `null`. There is no prior
+ *   - **insert** (`beforeInsert` / `afterInsert`, and a restore's
+ *     `beforeRestore` / `afterRestore`) — `null`. There is no prior
  *     row, and that is a FACT a condition may read: `previous == null` is how
  *     a condition says "this write creates the row", the binding a flow's
  *     create leg and a validation rule's insert already get. A COLUMN read off
