@@ -16,13 +16,14 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *
  * ## The defect
  *
- * The matrix has a 1304 px floor, so a narrower pane scrolls sideways. The
- * field sub-table under an expanded object sits in one cell spanning the whole
- * matrix, and its name column was the table's flexible one: it took all the
- * width the other three columns left (697 px at the floor). objectstack#26846
- * pinned that column to the pane's left edge, so from a scroll of about 80 px
- * on it covered both boxes (`elementFromPoint` at a box centre answered the
- * name cell), and below 1304 px of pane the boxes could not be reached at all.
+ * The matrix has a floor (1304 px then, 1360 px now), so a narrower pane
+ * scrolls sideways. The field sub-table under an expanded object sits in one
+ * cell spanning the whole matrix, and its name column was the table's flexible
+ * one: it took all the width the other three columns left (697 px at the
+ * floor). objectstack#26846 pinned that column to the pane's left edge, so from
+ * a scroll of about 80 px on it covered both boxes (`elementFromPoint` at a box
+ * centre answered the name cell), and below the floor the boxes could not be
+ * reached at all.
  * The whole field panel is now pinned at the cell's inset and no wider than
  * the pane shows (`FIELD_PANEL` in `PermissionMatrixEditor.tsx`).
  *
@@ -61,8 +62,8 @@ const THEME_CSS = source('packages/components/src/index.css');
 const OBJECT = 'a_project';
 /** Eight fields, so the sub-table's filter renders (it shows above six). */
 const FIELDS = ['amount', 'email', 'name', 'notes', 'phone', 'region', 'revenue', 'status'];
-/** The matrix floor (`min-w-[1304px]`). */
-const FLOOR = 1304;
+/** The matrix floor (`min-w-[1360px]`). */
+const FLOOR = 1360;
 /** The card's reading: scroll offsets around the one it broke at (80 px). */
 const OFFSETS = [0, 40, 57, 80, 120, 200, 320, 480];
 
@@ -227,7 +228,7 @@ async function tailwindFor(candidates: string[]): Promise<string> {
   const css = compiler.build(candidates);
   // A stylesheet missing the rules under test would measure an unstyled matrix
   // and could pass for the wrong reason: the floor and the pins must be there.
-  for (const needle of ['min-width: 1304px', 'position: sticky', 'overflow: auto']) {
+  for (const needle of [`min-width: ${FLOOR}px`, 'position: sticky', 'overflow: auto']) {
     if (!css.includes(needle)) throw new Error(`Tailwind emitted nothing for ${needle}; the matrix would be unstyled.`);
   }
   return css;

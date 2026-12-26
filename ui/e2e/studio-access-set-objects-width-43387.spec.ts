@@ -247,10 +247,11 @@ test.describe('the Fields column of the Objects table shows its whole summary (o
 
   for (const [window, width] of Object.entries(FRAMES)) {
     for (const { name, locale, dir, summaries } of [
-      { name: 'English', locale: 'en-US', dir: 'ltr', summaries: ['All visible', '2 fields restricted'] },
-      { name: 'Chinese', locale: 'zh-CN', dir: 'ltr', summaries: ['全部可见', '2 个字段受限'] },
+      // A no-break space follows the count, so it never stands on a line alone.
+      { name: 'English', locale: 'en-US', dir: 'ltr', summaries: ['All visible', '2\u00a0fields restricted'] },
+      { name: 'Chinese', locale: 'zh-CN', dir: 'ltr', summaries: ['全部可见', '2\u00a0个字段受限'] },
       // An Arabic session reads the English copy, right to left.
-      { name: 'Arabic', locale: 'en-US', dir: 'rtl', summaries: ['All visible', '2 fields restricted'] },
+      { name: 'Arabic', locale: 'en-US', dir: 'rtl', summaries: ['All visible', '2\u00a0fields restricted'] },
     ] as const) {
       test(`${name}, ${window} px window`, async ({ page }) => {
         await mount(page, { locale, dir, width });

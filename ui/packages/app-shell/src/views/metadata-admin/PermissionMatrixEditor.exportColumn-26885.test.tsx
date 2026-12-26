@@ -104,12 +104,12 @@ function row(objectName: string) {
 }
 
 describe('the Export column (objectstack#26885)', () => {
-  it('has a header, between Delete and Transfer, as the position summary orders it', async () => {
+  it('has a header, between the two deletes and Transfer, as the position summary orders it', async () => {
     await renderSet({ crm_case: { allowRead: true } });
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim() ?? '');
     const e = headers.indexOf('E');
     expect(e).toBeGreaterThan(0);
-    expect(headers[e - 1]).toBe('D');
+    expect(headers.slice(e - 2, e)).toEqual(['D', 'DO']);
     expect(headers[e + 1]).toBe('Tr');
     expect(screen.getAllByRole('columnheader')[e].getAttribute('title')).toBe('Export records');
   });
@@ -179,14 +179,5 @@ describe('Assigned Users does not take the grid’s height (objectstack#26885)',
     expect(table.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Control: the panel is the Setup scope's — the stub really mounted in it.
     expect(within(panel).getByTestId('assigned-users-stub')).toBeTruthy();
-  });
-});
-
-describe('a grant the matrix draws no column for', () => {
-  it('`allowDeleteOwn` is saved as it was stored when another box of its row changes', async () => {
-    const server = await renderSet({ crm_case: { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true } });
-    fireEvent.click(screen.getByLabelText('crm_case Export records'));
-    const payload = await save(server);
-    expect(payload.objects.crm_case).toEqual({ allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true, allowExport: true });
   });
 });
