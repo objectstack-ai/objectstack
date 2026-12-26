@@ -654,6 +654,46 @@
 
 ---
 
+> **Amendment II.5 (2026-12, #46004): an insert hook may take every record of
+> one insert in one run. An update or a delete hook may not.**
+> _Stands beside D3 in Addendum II above, which is unchanged. This block RECORDS
+> a decision already taken; it takes none._
+>
+> **The decision.** Maintainer, 2026-12-26: 「直接用批量吧？可以要求元数据项目迁移」
+> and 「现有的代码会崩溃可不行」. A hook declares `batch: true` and reads
+> `ctx.records`. A hook without the key runs as before, once for each record, and
+> that form has no end date.
+>
+> **Why.** On a remote database a hook that reads costs one round trip a line, and
+> it keeps the lines of a document from being stored together, because it may look
+> for the line before its own (#46002). The document holds the write lock the
+> whole time, and other people who save wait for it.
+>
+> **Why inserts only.** D3 says that a predicate update shares ONE payload over
+> all matched rows. A per-record `input` there would promise that each row may be
+> given its own value, which that write cannot store. An insert has one payload
+> for each record, so `record.input` says what is true. A batch form for updates
+> needs a decision of its own.
+>
+> **What an app accepts with the key.** The three points where the same rule can
+> answer differently are for the object that has a batch hook, and for no other:
+>
+> - The hooks run in stretches of the priority order: per-record hooks for every
+>   record, then the batch hook once, then the rest for every record.
+> - A rule of the parent that reads a total of the lines judges the last total
+>   only.
+> - The hook's own refusal stands, also when the save would pass line by line. A
+>   time limit is no refusal.
+>
+> **Where the contract text lives.** `batch` in
+> `packages/spec/src/data/hook.zod.ts`, `BatchHookContext` in
+> `packages/spec/src/data/body-context.ts`, and
+> `content/docs/automation/hooks.mdx`. The dispatch is
+> `packages/objectql/src/batch-hooks.ts`, and what lets one insert store the
+> lines is `packages/objectql/src/insert-rows-together.ts`.
+
+---
+
 ## TL;DR
 
 ObjectStack exposes **~50 authorable declarations** that hold an expression — formulas, visibility/required/readonly predicates, validation rules, hook conditions, flow/edge conditions, sharing-rule conditions, RLS `using`/`check`, action/view/app visibility, notification/ETL/export/sync/connector conditions — and they all funnel through **one authoring primitive** (`ExpressionInputSchema` → `{ dialect: 'cel', source }`, helpers `cel`/`F`/`P`). The authoring surface is already unified and clean.
