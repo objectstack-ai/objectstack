@@ -115,8 +115,8 @@ describe('ObjectGrid — a referenceVia pointer cell draws the record it names (
 
     const cell = link.closest('[data-record-pointer="readable"]') as HTMLElement;
     expect(cell).not.toBeNull();
-    // The raw id moved to the tooltip; the object's icon is drawn beside the name.
-    expect(cell).toHaveAttribute('title', 'opp-1');
+    // The tooltip is the whole name, never the id; the object's icon is drawn beside the name.
+    expect(cell).toHaveAttribute('title', 'Acme renewal');
     expect(cell.querySelector('svg.lucide-briefcase')).not.toBeNull();
     // objectstack#35985 — drawn as the object's tile, in the object's colour.
     expect(cell.querySelector('[data-object-icon-tile]')).toHaveAttribute('data-object-icon-tile', 'purple');

@@ -41,8 +41,13 @@ const PARENT_SCHEMA = {
   fields: { ref: { type: 'text', label: 'Ref' }, status: { type: 'text', label: 'Status' } },
 };
 
+/** The child's `userActions`, set by the cases on its create condition. */
+let childUserActions: Record<string, unknown> | undefined;
+afterEach(() => { childUserActions = undefined; });
+
 const childSchema = (note: Record<string, unknown>) => ({
   name: CHILD,
+  ...(childUserActions ? { userActions: childUserActions } : {}),
   fields: {
     order: { type: 'master_detail', reference: PARENT, label: 'Order' },
     qty: { type: 'number', label: 'Qty' },
@@ -154,5 +159,26 @@ describe("LineItemsPanel: the parent object's uiReadonlyWhen hand-locks the reco
     await lineLoaded(ds);
     expect(qtyCell().disabled).toBe(false);
     expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
+  });
+});
+
+/**
+ * objectstack#45599 — a new line is a child created under the parent, so the
+ * child's `userActions.create.visibleWhen` is read against it, as New reads it.
+ */
+describe("LineItemsPanel: a new line reads the child's create.visibleWhen (objectstack#45599)", () => {
+  const PLAIN = { name: PARENT, fields: PARENT_SCHEMA.fields };
+
+  it.each([
+    ['false for the parent: no Add and no Duplicate; the lines stay editable and removable', 'confirmed', {}, false],
+    ['true for the parent: as before', 'draft', {}, true],
+    ['the parent row is not loaded yet: judged as New judges it, closed', 'draft', { rowLoaded: false }, false],
+    ["the page's record is not this panel's parent: as before", 'confirmed', { panel: { parentObject: PARENT, parentId: 'SO2' } }, true],
+  ] as const)('%s', async (_label, status, opts, shown) => {
+    childUserActions = { create: { visibleWhen: "record.status != 'confirmed'" } };
+    const ds = mount(status, {}, PLAIN, opts);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered()).toEqual({ add: shown, duplicate: shown, remove: true, reorder: true }));
+    expect(qtyCell().disabled).toBe(false);
   });
 });

@@ -4077,7 +4077,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "문서와 명세 행",
-        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 위의 개수는 파일의 행 수입니다"
+        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 중단된 가져오기에서는 비어 있을 수 있습니다. 위의 개수는 파일의 행 수입니다"
       },
       write_mode: {
         label: "쓰기 모드",
@@ -5353,6 +5353,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "소스",
         help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
+      },
+      source_label: {
+        label: "소스 이름",
+        help: "작성자가 지정한 소스 자체의 레이블. 소스가 다른 레이블로 등록될 때마다 다시 기록됩니다."
       },
       package_id: {
         label: "패키지",

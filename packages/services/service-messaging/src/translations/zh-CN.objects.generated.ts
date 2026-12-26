@@ -141,6 +141,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "接收用户",
         help: "此投递所针对的用户。接收方是没有对应用户的电子邮件地址或电话号码时为空。"
       },
+      recipient_address: {
+        label: "接收地址",
+        help: "此投递发送到的电子邮件地址或电话号码。接收方是用户时为空(读取时计算)。"
+      },
       channel: {
         label: "通道"
       },

@@ -138,12 +138,12 @@ describe('objectui#12613 — the registered faces, through the key a declared wi
 
     await waitFor(() => expect(screen.getByTestId('recipient')).toHaveTextContent('Sales Manager'));
     await waitFor(() => expect(screen.getByTestId('object')).toHaveTextContent('Account'));
-    expect(screen.getByTestId('object').querySelector('[title]')?.getAttribute('title')).toBe('Account (crm_account)');
+    expect(screen.getByTestId('object').querySelector('[title]')?.getAttribute('title')).toBe('Account');
   });
 });
 
 describe('objectui#12613 — the `object-ref` face', () => {
-  it("draws the object's icon and label, with the api name in the tooltip, from ONE store read", async () => {
+  it("draws the object's icon and label, with the label in the tooltip, from ONE store read", async () => {
     const store = metadataStore();
     renderFaces(ObjectRefCellFace, [{ value: 'crm_account' }, { value: 'crm_contact' }, { value: 'crm_account' }], {
       dataSource: { find: vi.fn() },
@@ -152,7 +152,7 @@ describe('objectui#12613 — the `object-ref` face', () => {
 
     await waitFor(() => expect(cell(0)).toHaveTextContent('Account'));
     expect(cell(0)).not.toHaveTextContent('crm_account');
-    expect(cell(0).querySelector('[title]')?.getAttribute('title')).toBe('Account (crm_account)');
+    expect(cell(0).querySelector('[title]')?.getAttribute('title')).toBe('Account');
     expect(cell(1)).toHaveTextContent('Contact');
     expect(cell(2)).toHaveTextContent('Account');
     // The icon the object declares, and the database glyph for one that names
@@ -324,7 +324,7 @@ describe('the `queue-ref` face — a queue member names its queue by label', () 
 
     await waitFor(() => expect(cell(0)).toHaveTextContent('维修组'));
     expect(cell(0)).not.toHaveTextContent('weixiu_zu');
-    expect(cell(0).querySelector('[title]')).toHaveAttribute('title', '维修组 (weixiu_zu)');
+    expect(cell(0).querySelector('[title]')).toHaveAttribute('title', '维修组');
     expect(cell(1)).toHaveTextContent('Support Intake');
     // A queue with no label is named by its name, which is all it has.
     expect(cell(2)).toHaveTextContent('night_desk');
@@ -491,7 +491,7 @@ describe('objectstack#41947 — the Record cell names an import job and a settin
       { dataSource: { find: vi.fn() } },
     );
     await waitFor(() => expect(cell(0)).toHaveTextContent('Fiscal year start'));
-    expect(cell(0).querySelector('[title]')?.getAttribute('title')).toBe('Fiscal year start (localization.fiscal_year_start)');
+    expect(cell(0).querySelector('[title]')?.getAttribute('title')).toBe('Fiscal year start');
     await waitFor(() => expect(unresolvedMark(1)).not.toBeNull());
     expect(cell(1)).toHaveTextContent('retired_key');
     expect(cell(2), 'a row without its namespace draws the stored key').toHaveTextContent('fiscal_year_start');

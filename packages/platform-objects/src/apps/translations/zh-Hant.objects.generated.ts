@@ -4077,7 +4077,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "單據與明細",
-        help: "連同明細匯入單據的工作結束後填寫:單據有多少,明細有多少。上面的各項計數是檔案的列數"
+        help: "連同明細匯入單據的工作結束後填寫:單據有多少,明細有多少。中途中斷的匯入可能不填。上面的各項計數是檔案的列數"
       },
       write_mode: {
         label: "寫入模式",
@@ -5353,6 +5353,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "知識來源",
         help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
+      },
+      source_label: {
+        label: "知識來源名稱",
+        help: "知識來源本身的標籤,依作者所寫保存。知識來源以新標籤註冊時會重新寫入。"
       },
       package_id: {
         label: "套件",

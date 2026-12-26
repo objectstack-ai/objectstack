@@ -108,18 +108,26 @@ with a fraction or an exponent that no JavaScript number holds (`"90071992547409
 unless `id` is declared as text.
 
 **A text `id` over an integer key takes digits only.** On SQLite, a remote Turso database
-included, MySQL and PostgreSQL the
+included, MySQL, PostgreSQL and SQL Server the
 remote column's own type is read. When it is an integer, a key written with a fraction or an
-exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothing is read or
-written, because the database could round it to a neighbouring row. The same goes for a
+exponent (`"1.0"`, `"1e3"`) is refused with a `400` and nothing is read or
+written, because the database could round it to a neighbouring row. So is one past 64 bits,
+except on SQL Server, which answers its own error. The same goes for a
 lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`, `"1abc"`) is
 refused the same way over any number column, decimals included, because MySQL reads it as
 the number it starts with, or as 0. SQL Server reads an empty key as 0 too, so over any
 number column there a key with no letter and no digit (`""`, `" "`, `"-"`) is refused the same
-way. Over a `bit` key `"true"` and `"false"` name 1 and 0; any other text that is no number
-answers the database's own error. A fraction is not refused on SQL Server, and over a decimal
-key the database rounds it. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""`
-are ordinary keys.
+way. SQL Server also rounds a key to the digits a `decimal`, `numeric` or `money` column keeps
+after the point. A key with more of them is refused: `"1.4"` over a `decimal(20,0)`, or
+`"1.504"` over a `decimal(10,2)`, where `"1.50"` is still found. An exponent
+(`"1e0"`), which these columns cannot read, is refused too. Over a `float` or `real` key on SQL Server, MySQL and
+PostgreSQL, a fraction or an exponent is refused when no JavaScript number holds it exactly, a
+whole number past 2^53 included, so send `"1e+21"` as its digits. On SQL Server
+one too small for the type is refused as well. Over a SQL Server `real` key, one with more than six digits is taken only as the record answers it. Over a SQL Server
+`decimal`, `numeric`, `money`, `float` or `real` key, a text of digits and signs that is not a
+plain number is refused too. Over a SQL Server `bit` key `"true"` and `"false"` name 1 and 0,
+and every whole number but 0 names 1. Any other text that is no number answers the database's own
+error. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""` are ordinary keys.
 
 **A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
 keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.

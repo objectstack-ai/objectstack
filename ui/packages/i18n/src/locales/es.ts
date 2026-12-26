@@ -753,6 +753,8 @@ const es = {
     clearCell: "Borrar",
     pasteNotValue: "El texto copiado no puede ir en esta celda.",
     pasteUnavailable: "El navegador no permitió leer el portapapeles. Selecciona la celda y pulsa Ctrl+V (⌘V) para pegar.",
+    cellHasNoEmpty: 'Esta celda solo puede estar activada o desactivada, así que no puede quedar vacía.',
+    rangeSelected: '{{rows}} filas y {{columns}} columnas seleccionadas',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Guardando…",
     cellSaved: "Guardado",
@@ -4586,7 +4588,7 @@ const es = {
     requiredError: "{{label}} es obligatorio",
     placementIncomplete: "Elija también {{label}}: los puestos necesitan una unidad de negocio. Para invitar sin ubicación, deje los puestos vacíos.",
     unresolvedParam: 'No se puede mostrar este parámetro: el campo en el que se basa no está en los metadatos del objeto, por lo que no se puede construir el control necesario. Pide a un administrador que corrija la definición de la acción.',
-    carryOverHint: 'Se conserva sin cambios (solo lectura)',
+    carryOverHint: 'Solo lectura',
     preflight: {
       heading: 'Antes de confirmar',
       waiting: 'Completa {{fields}} para ver qué hará esta acción.',
@@ -6091,6 +6093,7 @@ const es = {
   filterBuilder: {
     currency: 'Moneda',
     currencyNeedsAnd: 'Un importe en moneda solo se compara en la moneda elegida cuando deben cumplirse todas las condiciones (Y).',
+    compareWithValue: 'Comparar con un valor',
     and: "Y",
     or: "O",
     clearAll: "Borrar todo",

@@ -254,6 +254,7 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
+import { skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
@@ -394,10 +395,10 @@ export class SqlDriver implements IDataDriver {
       // collation's, as for this datasource's `where` (the latitude the bit's
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
-      // `find()` honours `DriverOptions.lockRows` inside a transaction (`lockRowsIfAsked`), and `incrementById()` is one
-      // atomic change: measured on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass whose transport
-      // takes no transaction handle (TursoDriver's remote mode) is never sent the key: the engine sends it only inside one.
-      lockRows: true,
+      // `find()` honours `DriverOptions.lockRows` inside a transaction (`lockRowsIfAsked`), and `incrementById()` is one atomic change:
+      // measured on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. Those two, SQLite through node-sqlite3 and CockroachDB
+      // refuse `skipLockedRows` (`sql-driver-skip-locked.ts`). A transport with no transaction handle (TursoDriver's remote mode) is never sent it.
+      lockRows: true, skipLockedRows: skipsLockedRows(this.knex),
       atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
       // non-UTC reference zone in the database (`AT TIME ZONE` over the

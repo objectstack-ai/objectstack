@@ -49,10 +49,10 @@
 //         "registry entries with a description" would sweep it in — the BARE
 //         predicate is what leaves it out, and it is authored, so a walk that
 //         wrongly included it would not even go red. Asserted by name.
-//     (2) INWARD: some bare types — `datasource`, `external_catalog`,
-//         `translation` — are IN the population and come back NON-ECHOING. A
-//         hand-list of six cannot produce a negative result; this derivation
-//         does, on its own members, in the same
+//     (2) INWARD: some bare types — `datasource`, `external_catalog` —
+//         are IN the population and come back NON-ECHOING. A hand-list of six
+//         cannot produce a negative result; this derivation does, on its own
+//         members, in the same
 //         run. That is the control the refusal said this family could not have.
 //
 //   ⭐ AND THE SUBSTITUTE IS STRICTLY STRONGER THAN A PANEL WALK IN ONE
@@ -460,7 +460,7 @@ const BARE_LEAVES: readonly BareLeaf[] = BARE_TYPES.flatMap((type) => {
 });
 
 /** Bare types whose display pair was already authored — the INWARD dark control. */
-const AUTHORED_BARE_TYPES = ['datasource', 'external_catalog', 'translation'] as const;
+const AUTHORED_BARE_TYPES = ['datasource', 'external_catalog'] as const;
 
 const S = (type: string): any => getMetadataTypeSchema(type);
 

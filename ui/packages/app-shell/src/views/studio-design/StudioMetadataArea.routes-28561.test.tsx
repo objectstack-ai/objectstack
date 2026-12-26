@@ -14,7 +14,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import * as React from 'react';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost';
 import { registerMetadataResource } from '../metadata-admin/registry';
@@ -79,13 +79,32 @@ vi.mock('./AutomationsPillar.js', () => ({
   ),
 }));
 
-/** objectstack#36905 — the permission set's full-screen page, a stub printing what the area handed it. */
-vi.mock('./StudioPermissionSetPage.js', () => ({
-  StudioPermissionSetPage: ({ packageId, name, readOnly }: { packageId: string; name: string; readOnly?: boolean }) => (
-    <div data-testid="permission-page" data-item={JSON.stringify({ packageId, name, readOnly: !!readOnly })}>
-      <PageStub page="permission-page" />
-    </div>
-  ),
+/**
+ * objectstack#45242 — the cross-package leg reads who holds a permission set or
+ * a position: `held` is the every-package list, or `null` for a failed read.
+ */
+let held: Record<string, Array<{ name: string; _packageId?: string }>> | null = {};
+let draftsHeld: Array<{ type: string; name: string; packageId: string }> = [];
+/** The status the drafts read fails with, or `null` for one that answers. */
+let draftsFail: number | null = null;
+const holderClient = {
+  list: vi.fn(async (type: string) => {
+    if (held === null) throw new Error('HTTP 503');
+    return held[type] ?? [];
+  }),
+  listDrafts: vi.fn(async ({ type }: { type?: string } = {}) => {
+    if (draftsFail !== null) throw Object.assign(new Error(`HTTP ${draftsFail}`), { status: draftsFail });
+    return draftsHeld.filter((d) => d.type === type);
+  }),
+};
+let canAuthor = true;
+vi.mock('../../hooks/useCanAuthorMetadata.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCanAuthorMetadata: () => canAuthor,
+}));
+vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => holderClient,
 }));
 
 /** `GET /api/v1/packages/summary` as the listed manifests read it: one writable, one read-only, one kernel. */
@@ -102,6 +121,7 @@ vi.mock('./packageSummaryRead.js', () => ({
     if (listFails) throw new Error('HTTP 503');
     return listed;
   }),
+  fetchPackageSummaries: vi.fn(async () => [...listed.values()].map((p) => ({ ...p, kernel: p.id === KERNEL }))),
 }));
 
 import { StudioMetadataArea } from './StudioMetadataArea';
@@ -119,6 +139,10 @@ const KERNEL = 'com.objectstack.plugin-security';
 
 beforeEach(() => {
   listFails = false;
+  held = {};
+  draftsHeld = [];
+  draftsFail = null;
+  canAuthor = true;
   listed = new Map([
     [WRITABLE, { id: WRITABLE, name: 'CRM', writable: true, manifest: {} }],
     [READ_ONLY, { id: READ_ONLY, name: 'HR', writable: false, manifest: { scope: 'installed' } }],
@@ -438,50 +462,131 @@ describe('a designer type opened from the area opens its designer page, no pilla
   });
 });
 
-describe('a permission set opens its matrix full-screen at its metadata address (objectstack#36905)', () => {
-  const item = () => JSON.parse(screen.getByTestId('permission-page').getAttribute('data-item') ?? 'null');
+describe.each([
+  ['permission', 'access-sets', 'set'],
+  ['position', 'access-positions', 'position'],
+] as const)("a %s's addresses in the area open the Access group (objectstack#45242)", (type, section, param) => {
+  const accessAt = (packageId: string, query: string) => `/studio/${packageId}/${section}?${query}`;
+  const at = (packageId: string, rest: string) => `/studio/${packageId}/metadata/${type}/${rest}`;
+  const lands = async (to: string) => {
+    await waitFor(() => expect(where()).toBe(to));
+    expect(screen.getByTestId('pillar')).toBeInTheDocument();
+    expect(screen.queryByTestId('area-page')).toBeNull();
+  };
 
-  it('on a writable package, in place: no pillar', async () => {
-    mount(`/studio/${WRITABLE}/metadata/permission/sales_rep?package=${WRITABLE}`);
-    expect((await page()).page).toBe('permission-page');
-    expect(item()).toEqual({ packageId: WRITABLE, name: 'sales_rep', readOnly: false });
-    expect(where()).toBe(`/studio/${WRITABLE}/metadata/permission/sales_rep?package=${WRITABLE}`);
-    expect(screen.queryByTestId('pillar')).toBeNull();
+  it.each([WRITABLE, READ_ONLY])('the item of %s: its Access page', async (packageId) => {
+    mount(`${at(packageId, 'sales_rep')}?package=${packageId}`);
+    await lands(accessAt(packageId, `${param}=sales_rep`));
   });
 
-  it('on a read-only package, under its gate', async () => {
-    mount(`/studio/${READ_ONLY}/metadata/permission/hr_viewer?package=${READ_ONLY}`);
-    expect((await page()).page).toBe('permission-page');
-    expect(item()).toEqual({ packageId: READ_ONLY, name: 'hr_viewer', readOnly: true });
-  });
-
-  // objectstack#36903 — a review link asks the generic page's draft review; a
-  // type whose item page is its own editor has none there, so the set keeps
-  // its matrix page (the flow's review opens the generic page, above).
-  it('`?review=1` keeps the matrix page: the set\'s item page is its own editor, with no generic review', async () => {
-    // As `builtinComponents` registers it: the matrix is the type's own editor.
-    registerMetadataResource({ type: 'permission', EditPage: () => null });
-    mount(`/studio/${WRITABLE}/metadata/permission/sales_rep?package=${WRITABLE}&review=1`);
-    expect((await page()).page).toBe('permission-page');
-    expect(item()).toEqual({ packageId: WRITABLE, name: 'sales_rep', readOnly: false });
-  });
-
-  it('CONTROL: the cross-package leg keeps the generic page (the matrix\'s environment presentation)', async () => {
-    mount('/studio/~all/metadata/permission/admin_full_access?scope=environment');
-    expect((await page()).page).toBe('item');
-    expect(screen.queryByTestId('permission-page')).toBeNull();
-  });
-
-  it('its old history address opens the page\'s History tab; the cross-package leg keeps the standalone page', async () => {
-    // As `builtinComponents` registers it: the matrix is the type's own editor.
-    registerMetadataResource({ type: 'permission', EditPage: () => null });
-    mount(`/studio/${WRITABLE}/metadata/permission/sales_rep/history?package=${WRITABLE}`);
-    expect((await page()).page).toBe('permission-page');
-    expect(where()).toBe(`/studio/${WRITABLE}/metadata/permission/sales_rep?package=${WRITABLE}&tab=history`);
+  it('a review link, a tool tab and an old history address keep what they ask for', async () => {
+    mount(`${at(WRITABLE, 'sales_rep')}?package=${WRITABLE}&review=1`);
+    await lands(accessAt(WRITABLE, `review=1&${param}=sales_rep`));
     cleanup();
-    mount('/studio/~all/metadata/permission/admin_full_access/history?scope=environment');
-    expect((await page()).page).toBe('history');
+    mount(`${at(WRITABLE, 'sales_rep')}?package=${WRITABLE}&tab=source`);
+    await lands(accessAt(WRITABLE, `tab=source&${param}=sales_rep`));
+    cleanup();
+    mount(`${at(WRITABLE, 'sales_rep/history')}?package=${WRITABLE}`);
+    await lands(accessAt(WRITABLE, `tab=history&${param}=sales_rep`));
   });
+
+  it('`/new` on a writable package: the Access list with its create dialog asked for', async () => {
+    mount(`${at(WRITABLE, 'new')}?package=${WRITABLE}`);
+    await lands(accessAt(WRITABLE, 'new=1'));
+  });
+
+  describe('on the cross-package leg', () => {
+    it('one package holds it: that package\'s Access page', async () => {
+      held = { [type]: [{ name: 'sales_rep', _packageId: WRITABLE }, { name: 'other', _packageId: READ_ONLY }] };
+      mount(at('~all', 'sales_rep'));
+      await lands(accessAt(WRITABLE, `${param}=sales_rep`));
+    });
+
+    it('never published: the package its draft is in', async () => {
+      draftsHeld = [{ type, name: 'sales_rep', packageId: WRITABLE }];
+      mount(at('~all', 'sales_rep'));
+      await lands(accessAt(WRITABLE, `${param}=sales_rep`));
+    });
+
+    it('several packages hold it: asks which one, and opens the one picked', async () => {
+      held = { [type]: [{ name: 'sales_rep', _packageId: WRITABLE }, { name: 'sales_rep', _packageId: READ_ONLY }] };
+      mount(at('~all', 'sales_rep'));
+      const pick = await screen.findByTestId('studio-access-holder-pick');
+      expect(screen.queryByTestId('area-page')).toBeNull();
+      const buttons = within(pick).getAllByRole('button');
+      expect(buttons).toHaveLength(2);
+      fireEvent.click(buttons.find((b) => b.textContent?.includes(READ_ONLY))!);
+      await lands(accessAt(READ_ONLY, `${param}=sales_rep`));
+    });
+
+    it('no package holds it: today\'s editor, and the page says a save takes effect now', async () => {
+      held = { [type]: [{ name: 'sales_rep', _packageId: 'sys_metadata' }] };
+      mount(at('~all', 'sales_rep'));
+      expect((await page()).page).toBe('item');
+      expect(screen.getByTestId('studio-access-no-package')).toHaveTextContent('Saving it takes effect now.');
+      expect(where()).toBe(at('~all', 'sales_rep'));
+    });
+
+    it('its create asks for a package, and opens that package\'s create dialog', async () => {
+      mount(`${at('~all', 'new')}?scope=environment`);
+      const ask = await screen.findByTestId('package-create-ask');
+      expect(screen.queryByTestId('area-page')).toBeNull();
+      expect(screen.queryByTestId('studio-access-no-package')).toBeNull();
+      fireEvent.click(await within(ask).findByRole('radio'));
+      fireEvent.click(within(ask).getByTestId('package-create-ask-continue'));
+      await lands(accessAt(WRITABLE, 'new=1'));
+    });
+
+    it('its create goes back to the list on Cancel', async () => {
+      mount(at('~all', 'new'));
+      fireEvent.click(await screen.findByTestId('package-create-ask-cancel'));
+      await waitFor(() => expect(where()).toBe(`/studio/~all/metadata/${type}`));
+      expect((await page()).page).toBe('list');
+    });
+
+    it('a person who may not write reads no sentence about saving', async () => {
+      canAuthor = false;
+      held = { [type]: [{ name: 'sales_rep', _packageId: 'sys_metadata' }] };
+      mount(at('~all', 'sales_rep'));
+      expect((await page()).page).toBe('item');
+      expect(screen.queryByTestId('studio-access-no-package')).toBeNull();
+    });
+
+    it('drafts this person may not read are none; drafts that could not be read leave the holder unknown', async () => {
+      held = { [type]: [{ name: 'sales_rep', _packageId: 'sys_metadata' }] };
+      draftsFail = 403;
+      mount(at('~all', 'sales_rep'));
+      expect((await page()).page).toBe('item');
+      cleanup();
+      draftsFail = 503;
+      mount(at('~all', 'sales_rep'));
+      const failed = await screen.findByTestId('studio-access-holder-error');
+      expect(screen.queryByTestId('area-page')).toBeNull();
+      draftsFail = null;
+      draftsHeld = [{ type, name: 'sales_rep', packageId: WRITABLE }];
+      held = {};
+      fireEvent.click(within(failed).getByRole('button'));
+      await lands(accessAt(WRITABLE, `${param}=sales_rep`));
+    });
+
+    it('a failed read says so, opens no editor, and is read again on Retry', async () => {
+      held = null;
+      mount(at('~all', 'sales_rep'));
+      const failed = await screen.findByTestId('studio-access-holder-error');
+      expect(failed).toHaveTextContent('HTTP 503');
+      expect(screen.queryByTestId('area-page')).toBeNull();
+      held = { [type]: [{ name: 'sales_rep', _packageId: WRITABLE }] };
+      fireEvent.click(within(failed).getByRole('button'));
+      await lands(accessAt(WRITABLE, `${param}=sales_rep`));
+    });
+  });
+});
+
+it('CONTROL (objectstack#45242): a history address on the cross-package leg keeps the standalone page', async () => {
+  // As `builtinComponents` registers it: the matrix is the type's own editor.
+  registerMetadataResource({ type: 'permission', EditPage: () => null });
+  mount('/studio/~all/metadata/permission/admin_full_access/history?scope=environment');
+  expect((await page()).page).toBe('history');
 });
 
 describe('an email template or a translation opens the form editor (objectstack#28569)', () => {

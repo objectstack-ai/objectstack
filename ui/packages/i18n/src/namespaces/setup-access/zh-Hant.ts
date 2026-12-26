@@ -995,6 +995,7 @@ const zhHant = {
       boundObjectSeparator: "、", title: "資料來源", subtitle: "連線外部資料庫，並將其中的表同步為物件。", refresh: "重新整理",
       new: "新建資料來源", loading: "載入中…", empty: "還沒有資料來源。點選{{action}}連線一個。", test: "測試", sync: "同步物件",
       edit: "編輯", statusOk: "已連線", statusError: "連線失敗", statusBlocked: "被策略阻止", statusUnvalidated: "未連線",
+      defaultLabel: "預設資料庫", originCode: "由程式碼定義", originRuntime: "在此新增",
       editTitle: "編輯“{{name}}”", editDescription: "更新連線。憑據留空則保留當前憑據。",
       newDescription: "連線外部資料庫。憑據會加密儲存，絕不寫入中繼資料。", name: "名稱", nameInvalid: "僅限小寫字母、數字和下劃線，且不能以數字開頭。",
       label: "顯示名", labelPlaceholder: "便於識別的名稱", package: "所屬軟體包",

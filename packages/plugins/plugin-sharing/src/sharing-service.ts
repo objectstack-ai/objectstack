@@ -15,7 +15,7 @@ import type {
   IOwnershipQueueService,
   EngineFixedReadLeafClass,
 } from '@objectstack/spec/contracts';
-import { SharedRecordIds, isPlatformObjectSchema, resolveInjectedColumnProvenance } from '@objectstack/spec/data';
+import { SharedRecordIds, isPlatformObjectSchema, resolveInjectedColumnProvenance, type FixedReadLeaf } from '@objectstack/spec/data';
 import {
   normalizeTenancyPosture,
   postureEnforcesWall,
@@ -49,6 +49,8 @@ import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
 import { keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant-row.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
+import { CallerUnits } from './caller-units.js';
+import { recordsSharedWithUnits, unitShareArms, withRuleNames } from './unit-share-arms.js';
 import { depthSupportOf, HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth, type HierarchyDepthSupport } from './record-depth-stamp.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
 import {
@@ -117,7 +119,7 @@ export interface SharingEngine extends PrimaryRecordArmEngine {
    * Read for the object on another datasource (R2) and for the host class at
    * boot (R1). Optional: an engine without it cannot say.
    */
-  fixedReadLeafClassOf?(leaf: SharedRecordIds): EngineFixedReadLeafClass | null;
+  fixedReadLeafClassOf?(leaf: FixedReadLeaf): EngineFixedReadLeafClass | null;
 }
 
 /**
@@ -987,6 +989,12 @@ export class SharingService implements ISharingService {
     // {@link shareGrantsInertReason}).
     if (this.shareGrantsInertReason(object) === null) {
       disjuncts.push({ id: { $in: SharedRecordIds.read(object, context.userId) } });
+      // [ADR-0170 D3] …and the records a rule shared with one of the caller's
+      // business units, matched on units read for this one operation: absent
+      // for a caller in no unit, whose scope is then the one above, unchanged.
+      disjuncts.push(...(await unitShareArms(this.engine, new CallerUnits(this.engine, this.logger), {
+        object, userId: context.userId,
+      })));
     }
     // [#26180] …and the records a pending approval step waits on the caller
     // for: READ only (no write gate reads this), only while the step is
@@ -1062,7 +1070,8 @@ export class SharingService implements ISharingService {
    * external member with no row rule edits no row of an object without one).
    *
    * Editable-set = owner-match (widened by write DEPTH) OR records shared to
-   * the caller at a {@link WRITE_ACCESS_LEVELS} level. Unlike reads, this
+   * the caller, or by a rule to one of the caller's business units, at a
+   * {@link WRITE_ACCESS_LEVELS} level. Unlike reads, this
    * applies to BOTH `private` and `read` (public_read) models — public_read is
    * read-open but write-owned; only a fully `public` object is write-open,
    * and a DELETE on an owned `public_read_write` object is owner-scoped like
@@ -1126,6 +1135,10 @@ export class SharingService implements ISharingService {
     // not count on the object (② ruled R2).
     if (this.shareGrantsInertReason(object) === null) {
       disjuncts.push({ id: { $in: SharedRecordIds.write(object, context.userId, WRITE_ACCESS_LEVELS) } });
+      // [ADR-0170 D4] The unit rows at the same levels, as in the read scope.
+      disjuncts.push(...(await unitShareArms(this.engine, new CallerUnits(this.engine, this.logger), {
+        object, userId: context.userId, accessLevels: WRITE_ACCESS_LEVELS,
+      })));
     }
     return disjuncts.length === 1 ? ownerMatch : { $or: disjuncts };
   }
@@ -1501,7 +1514,8 @@ export class SharingService implements ISharingService {
    *    no owner field `abstain`; a principal-less context `deny`;
    * 5. ownership, widened by write DEPTH, `allow` ({@link matchesOwnerScope});
    * 6. UPDATE only — an explicit write-level share (`edit`, plus
-   *    not-yet-normalised `full`) `allow`, [ADR-0155 ② ruled R2] on an object
+   *    not-yet-normalised `full`), to the caller or, [ADR-0170 D4] by a rule,
+   *    to one of the caller's business units, `allow`, [ADR-0155 ② ruled R2] on an object
    *    where share grants count: where they do not, the read and bulk-write
    *    scopes carry no share arm, so this gate reads no grant row either, and
    *    the three cannot disagree. DELETE has no share branch (ADR-0111 D3:
@@ -1513,11 +1527,13 @@ export class SharingService implements ISharingService {
    * the record, so they are decided once. The records are read in chunks of
    * {@link WRITE_VERDICT_CHUNK}: one read of the chunk's rows (owner, and the
    * queue columns where step 3 can apply) and, for UPDATE, one read of the
-   * caller's write-level shares on the chunk's undecided records. The caller's
+   * caller's write-level shares on the chunk's undecided records, then, for a
+   * caller in a business unit, one of the write-level shares to those units on
+   * what is left. The units are read at most once per call. The caller's
    * owner set (step 5) is resolved at most once per call, a queue membership
    * (step 3) once per queue and organization, and the bypass probe (step 7)
-   * at most once per call. A list of one record reads exactly what the by-id
-   * gate always read, by the same `where`.
+   * at most once per call. A list of one record reads what the by-id gate
+   * always read, by the same `where`, and then the caller's units.
    *
    * **Fail-closed per chunk** (`ISharingService.checkEditMany`): a chunk whose
    * lookup throws answers `deny` for each of its records, never `abstain`, and
@@ -1589,6 +1605,8 @@ export class SharingService implements ISharingService {
     let sharesCount: boolean | undefined;
     const shareGrantsCount = (): boolean =>
       (sharesCount ??= this.shareGrantsInertReason(object) === null);
+    // [ADR-0170 D2] Read at the first record that asks, once for the call.
+    const units = new CallerUnits(this.engine, this.logger);
 
     const fields = queues ? ['id', OWNER_FIELD, QUEUE_FIELD, 'organization_id'] : ['id', OWNER_FIELD];
     const verdicts: SharingWriteVerdict[] = new Array(count);
@@ -1624,6 +1642,15 @@ export class SharingService implements ISharingService {
           for (const k of undecided) {
             if (shared(chunkIds[k])) chunkVerdicts[k] = 'allow';
             else afterShares.push(k);
+          }
+          // [ADR-0170 D4] The same question of the rows that name one of the
+          // caller's business units, for the records no person row admitted.
+          if (afterShares.length > 0) {
+            const viaUnit = await recordsSharedWithUnits(this.engine, units, {
+              object, userId: String(context.userId), accessLevels: WRITE_ACCESS_LEVELS,
+            }, afterShares.map((k) => chunkIds[k]));
+            for (const k of afterShares) if (viaUnit.has(String(chunkIds[k]))) chunkVerdicts[k] = 'allow';
+            afterShares = afterShares.filter((k) => chunkVerdicts[k] === undefined);
           }
         }
         chunkVerdicts.forEach((verdict, k) => {
@@ -3051,6 +3078,10 @@ export class SharingService implements ISharingService {
    * Salesforce's Sharing Detail page is likewise owner/hierarchy/admin-only.
    * "What is shared with me / by me" is served by the self-scoped
    * `sys_record_share` read surface instead.
+   *
+   * [ADR-0170 D4] A share with a business unit is one line, for the unit and
+   * its width. ⛔ The people in the unit are not listed. Every line a rule wrote
+   * carries that rule's name (`rule_name`).
    */
   async listShares(
     object: string,
@@ -3066,7 +3097,7 @@ export class SharingService implements ISharingService {
       limit: 500,
       context: SYSTEM_CTX,
     });
-    return Array.isArray(rows) ? (rows as RecordShare[]) : [];
+    return withRuleNames(this.engine, Array.isArray(rows) ? (rows as RecordShare[]) : [], this.logger);
   }
 
   /**

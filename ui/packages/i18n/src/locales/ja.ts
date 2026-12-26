@@ -740,6 +740,8 @@ const ja = {
     clearCell: "クリア",
     pasteNotValue: "コピーしたテキストはこのセルに入力できません。",
     pasteUnavailable: "ブラウザーがクリップボードの読み取りを許可しませんでした。セルを選択して Ctrl+V（⌘V）で貼り付けてください。",
+    cellHasNoEmpty: 'このセルはオンかオフのどちらかなので、空にできません。',
+    rangeSelected: '{{rows}} 行 {{columns}} 列を選択しました',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "保存中…",
     cellSaved: "保存しました",
@@ -4501,7 +4503,7 @@ const ja = {
     requiredError: "{{label}} は必須です",
     placementIncomplete: "{{label}}も選択してください。役職には事業部門が必要です。配置しない場合は役職を空にしてください。",
     unresolvedParam: 'このパラメーターは表示できません。参照元のフィールドがオブジェクトのメタデータに存在しないため、必要なコントロールを生成できません。管理者にアクション定義の修正を依頼してください。',
-    carryOverHint: 'そのまま引き継ぎ（読み取り専用）',
+    carryOverHint: '読み取り専用',
     preflight: {
       heading: '確定する前に',
       waiting: '{{fields}} を入力すると、この操作で行われる内容が表示されます。',
@@ -5939,6 +5941,7 @@ const ja = {
   filterBuilder: {
     currency: '通貨',
     currencyNeedsAnd: '通貨金額は、すべての条件を満たす必要がある場合（AND）にのみ、選択した通貨で比較されます。',
+    compareWithValue: '値と比較する',
     and: "かつ",
     or: "または",
     clearAll: "すべてクリア",

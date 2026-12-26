@@ -6,6 +6,37 @@
 
 ---
 
+## GetMetaDiagnosticsResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **entries** | `{ type: string; name: string; diagnostics: object }[]` | ✅ | One entry per item that failed validation (after filters). |
+| **total** | `number` | ✅ | Number of entries in this answer. |
+| **scannedTypes** | `number` | ✅ | How many metadata types the sweep visited. |
+| **scannedItems** | `number` | ✅ | How many items the sweep visited. |
+| **stats** | `Record<string, { count: number; locked: number; packages: string[] }>` | ✅ | Per-type aggregate stats, keyed by metadata type — computed in the same sweep so a directory page renders tile counts and a package filter in one round-trip. |
+
+### Nested Shape: `GetMetaDiagnosticsResponse.entries[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the failing item. |
+| **name** | `string` | ✅ | Name of the failing item. |
+| **diagnostics** | `{ valid: boolean; errors?: object[]; warnings?: object[] }` | ✅ | The spec-validation verdict for the item — the same `MetadataValidationResult` the write path answers. |
+
+### Nested Shape: `GetMetaDiagnosticsResponse.stats[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **count** | `number` | ✅ | Items of this type present. |
+| **locked** | `number` | ✅ | Items of this type currently lock-protected. |
+| **packages** | `string[]` | ✅ | Packages contributing items of this type. |
+
+
+---
+
 ## GetMetaItemCachedRequest
 
 ### Properties
@@ -567,7 +598,7 @@ The published metadata item body, opaque by ruling (1C). Shape is the item's own
 | :--- | :--- | :--- | :--- |
 | **name** | `string` | optional | Item name — supplied by the metadata door; for an object-scoped container it is the object name. |
 | **label** | `string \| Record<string, string>` | optional | Human-readable label shown in metadata lists. |
-| **object** | `string` | optional | Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`. |
+| **object** | `string` | optional | Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`. Left out, the container binds to `list.data.object`, else its `name`, else the one object every `listViews` entry reads (`data.object`); with none of these the server registers none of its views. |
 | **list** | `{ name?: string; label?: string \| Record<string, string>; type?: Enum<'grid' \| 'kanban' \| 'gallery' \| 'calendar' \| 'timeline' \| 'gantt' \| 'map' \| …>; data?: object \| object \| object; … }` | optional |  |
 | **form** | `never` | optional | [REMOVED] `view.form` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7) — a form is its own metadata type, and a `view` holds lists only. Move the form to the stack's `forms:` as a `form` item named `OBJECT.form` (`defineForm({ name, object, sections, … })`, the body at the top level and bound with `object`); a record's New and Edit dialogs lay out by the object's `fieldGroups` and read no form, so a create or edit form that nothing else opens is deleted, not moved. Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **listViews** | `Record<string, { name?: string; label?: string \| Record<string, string>; type?: Enum<'grid' \| 'kanban' \| 'gallery' \| 'calendar' \| 'timeline' \| 'gantt' \| 'map' \| …>; data?: object \| object \| object; … }>` | optional | Additional named list views (views mode — dropdown userFilters allowed, no tabs; ADR-0047) |

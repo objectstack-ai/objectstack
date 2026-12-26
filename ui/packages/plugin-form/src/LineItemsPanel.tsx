@@ -50,6 +50,7 @@ import {
   filterRefusalSubject,
   toFilterNodeSafely,
   convertSortToQueryParams,
+  relatedCreateVisible,
   resolveAffordance,
   readWithheldFieldNames,
   refersToWithheldField,
@@ -144,6 +145,11 @@ export interface LineItemsPanelSchema {
    */
   title?: I18nLabel;
   readonly?: boolean;
+  /**
+   * Draw nothing, the title included, once the lines were read and there is
+   * none (objectstack#45681). Read only beside `readonly: true`.
+   */
+  hideEmpty?: boolean;
   minRows?: number;
   maxRows?: number;
   /**
@@ -506,6 +512,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         .filter((n): n is string => typeof n === 'string'),
     }),
     [withheld, scopeFilter, schema.columns],
+  );
+  // objectstack#45681 — of those, whether the FILTER lost one. A withheld
+  // column never goes on the wire, so without this the lines were read as asked.
+  const filterLostAField = useMemo(
+    () => withheldNamesLeftOut(withheld, { filter: scopeFilter }).length > 0,
+    [withheld, scopeFilter],
   );
   const orderBy = useMemo(
     () => convertSortToQueryParams(schema.sort),
@@ -953,10 +965,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // same two rows; until it arrives it reads the default bucket. With no
   // permission provider mounted the grant and the operation set read open, as
   // before.
-  const lineAddGranted = useMemo(
-    () => resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms }).allowed,
-    [childSchema, schema.childObject, perms],
-  );
   const lineRemoveGranted = useMemo(
     () => resolveAffordance('relatedRowDelete', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms }).allowed,
     [childSchema, schema.childObject, perms],
@@ -1002,6 +1010,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     () => parentHandLockHolds(parentSchema, parentLockRow, { scope: predicateScope, parentObjectName: parentObject }),
     [parentSchema, parentLockRow, predicateScope, parentObject],
   );
+  // objectstack#45599 — a new line's `create.visibleWhen` reads the parent, by
+  // New's own function, when the page's record is that parent. A panel whose
+  // parent the page does not hold is not judged.
+  const lineAddGranted = useMemo(() => {
+    const verdict = resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms });
+    return verdict.allowed && (!recordIsParent || relatedCreateVisible(verdict.predicates, {
+      record: parentLockRow,
+      fields: parentSchema?.fields,
+      scope: predicateScope,
+    }));
+  }, [childSchema, schema.childObject, perms, recordIsParent, parentLockRow, parentSchema, predicateScope]);
   const lineLookupAutofill = useMemo(
     () => lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
@@ -1102,6 +1121,22 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const [noChildObjectBefore, noChildObjectAfter] = t('form.lineItems.noChildObject', {
     property: '{{property}}',
   }).split('{{property}}');
+
+  // objectstack#45681 — an empty table is left out only on an answer: this
+  // record's lines were read and there is none. A refused filter, a withheld
+  // relationship, a missing parent, a load in flight and a failed read each
+  // keep the block, with their own words, so none of them reads as "no lines".
+  // So does a read whose filter lost a withheld field: it is no answer to the
+  // filter as written, and its notice is drawn in the block.
+  if (
+    schema.hideEmpty === true && schema.readonly === true
+    && linesRead && rows.length === 0
+    && !loading && !error && !filterRefusal && !relationshipFieldWithheld
+    && !filterLostAField
+    && schema.childObject && parentId && !heldForAnotherParent
+  ) {
+    return null;
+  }
 
   return (
     <UploadGateProvider gate={uploadGate}>

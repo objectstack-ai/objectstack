@@ -71,7 +71,6 @@ const OBJECTS: Array<Record<string, unknown>> = [
  */
 const DEFAULT_DATASOURCE_ROW = {
   name: 'default',
-  label: 'Default',
   driver: 'sqlite',
   config: {},
   origin: 'code',

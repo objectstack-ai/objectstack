@@ -357,7 +357,7 @@ const zhHant = {
     },
     signature: {
       clear: '清除',
-      none: '無簽名',
+      none: '尚未簽名',
       hint: '請在上方簽名',
       alt: '簽名',
       captured: '已簽名',
@@ -753,6 +753,8 @@ const zhHant = {
     clearCell: '清空',
     pasteNotValue: '複製的內容不能放進這個格子。',
     pasteUnavailable: '瀏覽器不允許列表讀取剪貼簿。請選中這個格子，按 Ctrl+V（⌘V）貼上。',
+    cellHasNoEmpty: '這個格子只有開和關，不能清空。',
+    rangeSelected: '已選中 {{rows}} 行、{{columns}} 列',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: '儲存中…',
     cellSaved: '已儲存',
@@ -4873,7 +4875,7 @@ const zhHant = {
     lookupPlaceholder: '{{label}}的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
-    carryOverHint: '原樣帶入（只讀）',
+    carryOverHint: '只讀',
     preflight: {
       heading: '確認前請檢視',
       waiting: '填寫{{fields}}後即可檢視此操作將執行的內容。',
@@ -5975,6 +5977,7 @@ const zhHant = {
   filterBuilder: {
     currency: '幣種',
     currencyNeedsAnd: '只有在「全部條件都滿足（AND）」時，幣種金額才按所選幣種比較。',
+    compareWithValue: '改為與具體的值比較',
     and: '且',
     or: '或',
     clearAll: '清除全部',

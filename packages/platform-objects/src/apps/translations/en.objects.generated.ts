@@ -4077,7 +4077,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "Documents and Lines",
-        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. The counts above are rows of the file"
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file"
       },
       write_mode: {
         label: "Write Mode",
@@ -5353,6 +5353,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+      },
+      source_label: {
+        label: "Source Name",
+        help: "The source's own label, as its author wrote it. Written again whenever the source is registered with another one."
       },
       package_id: {
         label: "Package",

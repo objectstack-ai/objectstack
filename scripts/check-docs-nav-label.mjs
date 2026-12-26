@@ -462,7 +462,7 @@ export async function main(argv = []) {
   } catch (err) {
     console.error(
       `✗ check-docs-nav-label REFUSES: cannot load ${RESOLVER} (${err.code ?? err.message}). ` +
-        `Node ${process.version} must be able to strip TypeScript types (>= 22.18); the repo pins Node 22 in .nvmrc. ` +
+        `Node ${process.version} must be able to strip TypeScript types (>= 22.18); the repo pins its Node major in .nvmrc. ` +
         'The fallback every one of 405 pages depends on is measured by EXECUTING this module, so a skipped leg is not an option.',
     );
     return 1;

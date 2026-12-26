@@ -1012,7 +1012,42 @@ export const CEILINGS = new Map([
   // 6903 block gives. 10810 bytes (10783 priced) -> 8991 (8964 priced) -> 2241 tokens, pinned
   // AT the measurement; the 9 KB budget is pinned again from here on.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(8964 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2241],
+  // 2241 -> 2244 (card #45288, the list form of `create_record`): RAISED. The `create_record`
+  // row of `#### Data Operations` says that `create_record` with a list in `collection` (a CEL
+  // envelope or an inline array, at most 10,000 items) creates one record per item, instead of
+  // a `loop`, that `fields` read the item as `item`, and that `iteratorVariable` renames it and
+  // is refused without `collection`. The `get_record` row under it says that the node fetches
+  // one record, and with `limit` above 1 a list, which such a `collection` can read. Item 2 of
+  // `## Valid-but-silently-wrong` no longer says `outputVariable` always holds the record: with
+  // `collection` it holds `{ total, created, refused, ids, refusals }`, and the step can
+  // succeed with records refused, so the flow checks `refused`. Raise path: the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  // PAID DOWN FIRST, each cut keeping its other home: the second half of the title (the
+  // frontmatter `name`); first check 3's sentence on the shape a running environment serves,
+  // `GET /api/v1/meta/types`, where a defaulted key reads as required (first check 3 of
+  // `skills/objectstack-data/SKILL.md` and of `skills/objectstack-ui/SKILL.md`); the clause
+  // "there is no top-level `trigger`, `event` or `schedule` key" (the lead of its sentence
+  // says a trigger is the start node's `config`, the paragraph above puts the cadence on that
+  // node's `config.schedule`, and `FlowSchema` refuses each of the three keys at parse); the
+  // `requires` tokens `automation` and `triggers` (§ Prerequisite of
+  // `references/examples-flows.md`); the row's "Insert / modify / remove records" (the three
+  // node names in its first cell); "record create/update trigger only" in the `save_notice`
+  // row, which keeps "not after a pause" (§ Save Notice of
+  // `skills/objectstack-data/rules/lifecycle.md`, which the row names and the hosted door
+  // serves as well; `FlowSchema` refuses the node in any other flow); the long name in
+  // `objectstack validate` (first check 4 writes `os validate`); and item 3's separate
+  // sentence on the `update_record` that persists the value, now a clause of the item's lead
+  // (its `outputVariable` is in the JSON node below it and in item 2 of § Value slots of
+  // `references/examples-flows.md`). Arithmetic in priced bytes (the release-stamp line, 20
+  // bytes on this tree, is not priced), against `main`'s 8964 (headroom 0): the
+  // `create_record` sentence adds 236, the `get_record` row 33 and item 2 120; the cuts and
+  // the rewrapped lines beside them remove 379 (36, 118, 60, 63, 32, 35, 12 and 23, in the
+  // order above), net +10, so the LANDED file is 8994 bytes (8974 priced) ->
+  // ceil(8974 / 4) = 2244; the row moves +3, the measured remainder only, pinned AT the
+  // measurement. The file is inside the 9 KB router target (decision record 6943107981,
+  // S3 = A), measured at 8994 bytes.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8974 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2244],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -3829,7 +3864,36 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(8158 / 4)
   // = 2040 (+167), the measured remainder only. Pinned AT the measurement, zero
   // headroom; no other row moves.
-  ['skills/objectstack-ask/SKILL.md', 2040],
+  // 2040 -> 2153, the card that gives metric queries the stored-value rule
+  // and names the `notAnOption` note of `query_dataset`, `query_records` and
+  // `aggregate_records`, together with one row of a scenario-round list: an
+  // answer taken from another place. Step 3 gains one bullet (the rule for
+  // both steps, and the note); step 4 says that a `sys_` object which
+  // records another thing answers for no app record, sends a field the question names and the object
+  // does not list to step 5, names `aggregate_records` beside the two reads
+  // that carry `withheldFields`, and forbids another field in its place;
+  // step 5 says the missing thing may be hidden. Raise path the standing
+  // ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  // PAID DOWN FIRST: step 4 said the stored-value rule for object queries
+  // only ("Read its fields before you filter: a field with `options` is
+  // filtered by the option's `value`, never its label.", -114 bytes with
+  // its leading space and line wrap); it
+  // keeps one home, the step 3 bullet, which both steps read. The missing
+  // field is sent to step 5 instead of being taught a second time. No other
+  // restatement is left outside step 2, which this card does not touch.
+  // Re-measured on the same PR before it landed, after its review asked that
+  // the missing-field sentence judge a field by what it records, not by its
+  // label: a fallback sums a field whose label is not the user's word. Net
+  // Re-measured once more after its contract review (record 8077374485): tasks
+  // and notes are answered from `sys_task`/`sys_note` unless the app lists a
+  // task or note object of its own, since an app built by the book names
+  // those two instead of declaring its own; and no other field is put "in
+  // their place", the condition the hidden-field sentence had dropped. Net
+  // +452: 8180 -> 8632 bytes, less the 20-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 20) / 4) == ceil(8612 / 4)
+  // = 2153 (+113), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-ask/SKILL.md', 2153],
 
   // ── the objectstack-mcp-build skill joins the catalog — ruling #34691 S3 = A ──
   // (decision record: comment 6943107981 on #34691, "one copy of the shape

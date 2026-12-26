@@ -494,7 +494,7 @@ const importDocumentCounts = () => ({
     updated: z.number().int().describe('Stored documents changed'),
     skipped: z.number().int().describe('Documents skipped whole: in `update` mode, one that is not stored'),
     failed: z.number().int().describe('Documents refused whole: neither the document nor any line of it was written'),
-  }).optional().describe('What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither'),
+  }).optional().describe('What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither, unless its own server ended it because it could no longer store the progress'),
   lines: z.object({
     created: z.number().int().describe('Lines created'),
     deleted: z.number().int().describe('Stored lines removed, because the lines of the file take their place (`absentLines`)'),

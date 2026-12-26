@@ -35,7 +35,8 @@
  *    (`StudioAccessItemTools.tsx`), and a set's own: Explain access, "New
  *    similar", the suggested audiences, the rules as expressions and the
  *    fields' row conditions
- *    (`StudioAccessSetTools.tsx`). Every one that edits edits the page's one
+ *    (`StudioAccessSetTools.tsx`). The assistant is told which set is open.
+ *    Every one that edits edits the page's one
  *    buffer, so its save is a draft too; an unfinished record rule holds the
  *    save and says why.
  */
@@ -62,12 +63,15 @@ import {
   TableRow,
 } from '@object-ui/components';
 import { toast } from 'sonner';
+import { useRegisterAssistantEditor } from '../../../assistant/assistantBus.js';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
+import { t } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import type { ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
 import type { DraftChange } from '@object-ui/data-objectstack';
+import { permissionObjectScopePackages } from '../../metadata-admin/permission-slice.js';
 import { usePackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import type { PackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
@@ -81,7 +85,13 @@ import {
 } from '../../setup/permission-sets/PermissionSetEditorTabs.js';
 import { usePermissionSetsCopy } from '../../setup/permission-sets/permissionSetsCopy.js';
 import { definitionsDiffer, isHighPrivilege, type SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
-import { HighPrivilegeTag, bitWords, useObjectLabels } from '../../setup/permission-sets/permissionSetsUi.js';
+import {
+  HighPrivilegeTag,
+  ObjectDraftsContext,
+  bitWords,
+  useObjectLabels,
+  useObjectRows,
+} from '../../setup/permission-sets/permissionSetsUi.js';
 import { ConfirmWriteDialog } from '../../setup/positions/ConfirmWriteDialog.js';
 import { isWriteConflict, refusalSentence } from '../../setup/positions/positionWrites.js';
 import type { PositionSource } from '../../setup/positions/positionsModel.js';
@@ -94,6 +104,7 @@ import {
   type StudioAccessSetTab,
   type StudioAccessToolAddress,
 } from './studioAccessAddress.js';
+import { sharingModelOf, type StudioOverviewSharingModel } from './studioAccessOverviewModel.js';
 import { useStudioAccessCopy, type StudioAccessC } from './studioAccessCopy.js';
 import {
   accessDescriptionOf,
@@ -120,7 +131,8 @@ import {
   useAccessDraftReview,
   useAccessToolTabs,
 } from './StudioAccessItemTools.js';
-import { STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
+import { StudioAccessEnvironmentTools, keepingAccessScope } from './StudioAccessEnvironmentTools.js';
+import { ObjectSharingNote, STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
 import {
   AccessFieldCondition,
   AccessRuleExpressions,
@@ -151,7 +163,7 @@ type Loaded =
   | { kind: 'failed'; reason: string };
 
 /** An object row as the closure reads it: its name, `isSystem` and `_packageId` as served. */
-type ServedObject = { name: string; isSystem: boolean; packageId?: string };
+type ServedObject = { name: string; isSystem: boolean; packageId?: string; sharingModel: StudioOverviewSharingModel };
 
 function servedObjectsOf(items: unknown): ServedObject[] {
   const out: ServedObject[] = [];
@@ -160,6 +172,7 @@ function servedObjectsOf(items: unknown): ServedObject[] {
     out.push({
       name: o.name,
       isSystem: o.isSystem === true,
+      sharingModel: sharingModelOf(o),
       ...(typeof o._packageId === 'string' && o._packageId ? { packageId: o._packageId } : {}),
     });
   }
@@ -216,9 +229,50 @@ export interface StudioAccessSetPageProps {
   /** This deployment customized the set (an override in the base's pair). */
   customized: boolean;
   onDraftSaved?: () => void;
+  /** Changes when the package is published. */
+  publishNonce?: number;
 }
 
-export function StudioAccessSetPage({
+/**
+ * The pending object drafts a set of `packageId` may grant, the page's own reads laid over the object
+ * registry: a new package is secured before its first publish, and a field added in a draft is listed.
+ * Read again on a publish and when the registry's objects change. A read that fails lays nothing over.
+ */
+function usePackageObjectDrafts(packageId: string, publishNonce: number): readonly Record<string, any>[] {
+  const client = useMetadataClient();
+  const { items } = useMetadataType('object');
+  const served = (Array.isArray(items) ? items : []).map((o) => o?.name).join();
+  const [drafts, setDrafts] = React.useState<readonly Record<string, any>[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    const read = async () => {
+      const lists = await Promise.all(
+        permissionObjectScopePackages(packageId).map((scope) =>
+          client.withPreviewDrafts(true).list<Record<string, any>>('object', { packageId: scope }),
+        ),
+      );
+      return lists.flat().filter((o) => o?._draft === true && typeof o.name === 'string');
+    };
+    read().then(
+      (rows) => !cancelled && setDrafts(rows),
+      () => !cancelled && setDrafts([]),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, packageId, served, publishNonce]);
+  return drafts;
+}
+
+export function StudioAccessSetPage(props: StudioAccessSetPageProps): React.ReactElement {
+  return (
+    <ObjectDraftsContext.Provider value={usePackageObjectDrafts(props.packageId, props.publishNonce ?? 0)}>
+      <AccessSetPage {...props} />
+    </ObjectDraftsContext.Provider>
+  );
+}
+
+function AccessSetPage({
   packageId,
   name,
   data,
@@ -235,9 +289,9 @@ export function StudioAccessSetPage({
   const tab = studioAccessSetTabOf(searchParams);
   const { label: objectLabel } = useObjectLabels();
   const { items: appItems } = useMetadataType('app');
-  // The served object rows: `useObjectLabels` keeps no owning package, and the closure reads
+  // The object rows: `useObjectLabels` keeps no owning package, and the closure reads
   // `_packageId` / `isSystem` (objectstack#42691: read off the labels, every object was unpackaged).
-  const { items: objectItems } = useMetadataType('object');
+  const { rows: objectRows } = useObjectRows();
   const closure = usePackageObjectClosure(packageId);
 
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
@@ -308,6 +362,9 @@ export function StudioAccessSetPage({
 
   const canWrite = readOnlyReason === null;
 
+  const openLabel = typeof current?.label === 'string' ? current.label : undefined;
+  useRegisterAssistantEditor(current ? { type: 'permission', name, label: openLabel } : null);
+
   // Leaving the set drops the edit; its own tabs keep it.
   React.useEffect(() => {
     if (!dirty) return undefined;
@@ -371,7 +428,7 @@ export function StudioAccessSetPage({
       .filter((a) => a && typeof a.name === 'string' && a._packageId === packageId)
       .map((a) => a.name as string),
   );
-  const servedObjects = servedObjectsOf(objectItems);
+  const servedObjects = servedObjectsOf(objectRows);
   const admitted = closure ? closure.admittedNames(servedObjects) : null;
   const groupObject = closure ? objectGroupsOf(packageId, servedObjects, closure, c) : undefined;
 
@@ -437,7 +494,8 @@ export function StudioAccessSetPage({
     await data.refresh();
   }
 
-  const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) => studioAccessSetPath(packageId, name, t);
+  const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) =>
+    keepingAccessScope(studioAccessSetPath(packageId, name, t), searchParams);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-set-page" data-set={name}>
@@ -458,7 +516,7 @@ export function StudioAccessSetPage({
             <AccessItemPager
               names={orderAccessItems(data.sets).map((s) => s.name)}
               current={name}
-              hrefOf={(to) => studioAccessSetPath(packageId, to)}
+              hrefOf={(to) => keepingAccessScope(studioAccessSetPath(packageId, to), searchParams)}
             />
             {canWrite && (
               <Button size="sm" variant="outline" disabled={reading} onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
@@ -536,8 +594,12 @@ export function StudioAccessSetPage({
               offerObject={admitted ? (o) => admitted.has(o) : undefined}
               groupObject={groupObject}
               addObjectHint={closure ? c('obj.addHint') : undefined}
+              unpublishedHint={c('draft')}
               tools={{
                 ...STUDIO_OBJECT_TOOLS,
+                rowNote: (object) => (
+                  <ObjectSharingNote packageId={packageId} object={object} served={servedObjects.find((o) => o.name === object)} />
+                ),
                 conditionEditor: (target) => (
                   <AccessFieldCondition
                     key={`${target.object}.${target.field}`}
@@ -575,6 +637,7 @@ export function StudioAccessSetPage({
           />
         )}
         {!tools.open && tab === 'usage' && <UsageTab packageId={packageId} used={used} />}
+        {!tools.open && <StudioAccessEnvironmentTools type="permission" name={name} packageId={packageId} label={label} />}
       </div>
       {canWrite && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-set-save-bar" role="region">
@@ -693,7 +756,7 @@ function DelegatedAdminTab({
   onEdit: () => void;
   onRemove: () => void;
 }): React.ReactElement {
-  const { c } = useStudioAccessCopy();
+  const { c, locale } = useStudioAccessCopy();
   if (!scope) {
     return (
       <div className="space-y-2" data-testid="studio-access-admin">
@@ -719,6 +782,10 @@ function DelegatedAdminTab({
           : c('admin.assign', { sets: scope.assignablePermissionSets.map(setLabel).join('、') })}
       </p>
       <p className="text-xs text-muted-foreground">{c('admin.hint')}</p>
+      <div className="max-w-2xl rounded-md border p-3" data-testid="studio-access-admin-also-needs">
+        <p className="text-xs font-medium">{t('perm.admin.companions.title', locale)}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t('perm.admin.companions.help', locale)}</p>
+      </div>
       {canWrite && (
         <div className="flex gap-2 pt-1">
           <Button size="sm" variant="outline" onClick={onEdit} data-testid="studio-access-admin-change">

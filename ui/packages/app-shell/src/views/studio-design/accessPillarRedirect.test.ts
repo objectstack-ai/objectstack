@@ -2,7 +2,7 @@
 
 /**
  * objectstack#36905 — every Access pillar address lands on the page that
- * replaced it: a set on its metadata address, the sharing overview on its own
+ * replaced it: a set on its Access page, the sharing overview on its own
  * route, anything else on the list of sets; other parameters ride along.
  */
 
@@ -10,13 +10,13 @@ import { describe, expect, it } from 'vitest';
 import { accessPillarRedirect, accessPillarSetHolder, accessPillarSetName } from './accessPillarRedirect.js';
 
 describe('accessPillarRedirect (objectstack#36905)', () => {
-  it('a set opens its metadata address, bound to the package', () => {
+  it('a set opens its Access page in the package', () => {
     expect(accessPillarRedirect('crm', '?surface=permission%3Asales_rep')).toBe(
-      '/studio/crm/metadata/permission/sales_rep?package=crm',
+      '/studio/crm/access-sets?set=sales_rep',
     );
     // The `name` spelling of the deep link (colon as written) reads the same.
     expect(accessPillarRedirect('crm', 'surface=permission:sales%20rep')).toBe(
-      '/studio/crm/metadata/permission/sales%20rep?package=crm',
+      '/studio/crm/access-sets?set=sales+rep',
     );
   });
 
@@ -25,19 +25,19 @@ describe('accessPillarRedirect (objectstack#36905)', () => {
   });
 
   it('a bare pillar, or a surface it never opened, lands on the list of sets', () => {
-    expect(accessPillarRedirect('crm', '')).toBe('/studio/crm/metadata/permission?package=crm');
-    expect(accessPillarRedirect('crm', '?surface=object%3Aaccount')).toBe('/studio/crm/metadata/permission?package=crm');
-    expect(accessPillarRedirect('crm', '?surface=permission%3A')).toBe('/studio/crm/metadata/permission?package=crm');
+    expect(accessPillarRedirect('crm', '')).toBe('/studio/crm/access-sets');
+    expect(accessPillarRedirect('crm', '?surface=object%3Aaccount')).toBe('/studio/crm/access-sets');
+    expect(accessPillarRedirect('crm', '?surface=permission%3A')).toBe('/studio/crm/access-sets');
   });
 
   it('carries every other parameter, and drops `?surface=`', () => {
     expect(accessPillarRedirect('crm', '?surface=owd%3Aoverview&changes=review')).toBe('/studio/crm/owd?changes=review');
     expect(accessPillarRedirect('crm', '?changes=review&surface=permission%3Aa')).toBe(
-      '/studio/crm/metadata/permission/a?changes=review&package=crm',
+      '/studio/crm/access-sets?changes=review&set=a',
     );
-    // A `?package=` naming another package is overwritten: the route's package is the set's.
+    // A `?package=` naming another package is dropped: the route's package is the set's.
     expect(accessPillarRedirect('crm', '?package=other&surface=permission%3Aa')).toBe(
-      '/studio/crm/metadata/permission/a?package=crm',
+      '/studio/crm/access-sets?set=a',
     );
   });
 });
@@ -47,13 +47,13 @@ describe('accessPillarRedirect (objectstack#36905)', () => {
  * base's pillar and opened at the pair: its old address opens at the pair's.
  */
 describe('a set the base’s pair adds (objectstack#36905)', () => {
-  it('opens at the package holding it, bound to that package', () => {
+  it('opens at the package holding it', () => {
     expect(accessPillarRedirect('crm', '?surface=permission%3Acopy&changes=review', { setHeldIn: 'crm.custom' })).toBe(
-      '/studio/crm.custom/metadata/permission/copy?changes=review&package=crm.custom',
+      '/studio/crm.custom/access-sets?changes=review&set=copy',
     );
     // Only a set moves: the overview and the list stay on the base.
     expect(accessPillarRedirect('crm', '?surface=owd%3Aoverview', { setHeldIn: 'crm.custom' })).toBe('/studio/crm/owd');
-    expect(accessPillarRedirect('crm', '', { setHeldIn: 'crm.custom' })).toBe('/studio/crm/metadata/permission?package=crm');
+    expect(accessPillarRedirect('crm', '', { setHeldIn: 'crm.custom' })).toBe('/studio/crm/access-sets');
   });
 
   it('names the set the address opens', () => {

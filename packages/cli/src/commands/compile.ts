@@ -21,7 +21,7 @@ import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import { writeBodyMaps } from '../utils/body-maps.js';
-import type { HandlerRefusal } from '../utils/bundle-handlers.js';
+import type { HandlerRemark } from '../utils/bundle-handlers.js';
 import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
@@ -84,7 +84,7 @@ import {
 import type { PermissionSetNameCollisionDiagnostic } from '@objectstack/plugin-security';
 // [#20393] The boot registrar's divergent view-container `name` refusal — the
 // walk `os validate` step 2c runs, over `@objectstack/objectql`'s one judge.
-import { findViewContainerNameRefusals } from '../utils/view-container-names.js';
+import { findUnboundViewContainers, findViewContainerNameRefusals } from '../utils/view-container-names.js';
 // [ADR-0150 D2, child N] The package door's namespace name refusal — the same
 // call `os validate` makes at its step 2c-bis.
 import { findNamespaceNameRefusals } from '../utils/namespace-co-owner-names.js';
@@ -270,7 +270,7 @@ export default class Compile extends Command {
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
     // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
     // export it did not bundle for want of `capabilities`.
-    let handlerBundlingWarnings: HandlerRefusal[] = [];
+    let handlerBundlingWarnings: HandlerRemark[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -399,7 +399,7 @@ export default class Compile extends Command {
       handlerBundlingWarnings = [...handlerWarnings];
       if (handlerWarnings.length > 0 && !flags.json) {
         console.log('');
-        for (const w of handlerWarnings) printWarning(w.message);
+        for (const w of handlerWarnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
       }
       if (handlerRefusals.length > 0) {
         if (flags.json) {
@@ -750,7 +750,7 @@ export default class Compile extends Command {
       //     Which rules run, on which stack tier, and why any of them is scoped
       //     is declared in `lint/authoring-rules.ts`. Do not add a call site here.
       const registered = authoringRulesFor('build');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      if (!flags.json) printStep('Running author-time rules...');
       //     [ADR-0130 D4 / option B, #15006] The UNION run judges the flattened
       //     top level. Under option B that top level is gone — `packages[]`
       //     carries every definition once — so this run's input would be an
@@ -759,8 +759,9 @@ export default class Compile extends Command {
       //     back in from `packages[]`, in `resolveArtifactPackageOrder`'s
       //     dependency order. It changes what the rules JUDGE and nothing this
       //     command EMITS: the artifact is written from `lowering.lowered` /
-      //     `result.data`, which this does not touch, and a stack that still
-      //     carries its collections is returned by identity.
+      //     `result.data`, which this does not touch. A stack that still
+      //     carries its collections keeps them; only a view container bound
+      //     through its `listViews` gets its object stated.
       //
       //     The per-package run below needs no such fold — it already reads
       //     `packages[]`. The union run is the only one of the two that can see
@@ -796,7 +797,9 @@ export default class Compile extends Command {
         loweredHookRefs: lowering.loweredHookRefs,
       });
       const { errors: ruleErrors, advisories } = splitBySeverity(findings);
-      ruleAdvisories = advisories;
+      // The same call `os validate` makes: a view container that binds to no
+      // object is built, then dropped at boot with every view in it.
+      ruleAdvisories = [...findUnboundViewContainers(result.data as Record<string, unknown>), ...advisories];
 
       if (ruleErrors.length > 0) {
         // Every failing rule reports at once — see the note in `validate.ts`.

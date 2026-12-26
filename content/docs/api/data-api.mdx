@@ -354,6 +354,9 @@ the update added. A mention the comment already carried is not judged again.
 
 It answers `notice` the same way as a create, when a hook on the update set one.
 
+A create or an update sent as one operation of `POST /api/v1/batch` answers its notice
+in that answer's [`notices`](/docs/protocol/kernel/http-protocol#batch-operations).
+
 ### `DELETE /data/:object/:id`
 
 Delete a record.
@@ -517,16 +520,16 @@ caps how many records one request may carry. The limit is
 `batch.maxBatchSize`, and it is **embedder-only**: it is written only
 by a host that constructs the `RestServerConfig` itself, never by `os serve` or
 the dev plugin. A CLI-started deployment therefore always gets the default of
-**200**, and no flag, config file or CLI option moves it; only the embedding
-host can set it, anywhere in 1–1000. Over the cap the request is rejected with
+**501** (one record and 500 lines), and no flag, config file or CLI option moves
+it; only the embedding host can set it, anywhere in 1–1000. Over the cap the request is rejected with
 `400 BATCH_TOO_LARGE` before anything is written:
 
 ```json
 {
-  "error": "Batch too large: 500 records (max 200)",
+  "error": "Batch too large: 800 records (max 501)",
   "code": "BATCH_TOO_LARGE",
-  "count": 500,
-  "max": 200,
+  "count": 800,
+  "max": 501,
   "object": "account"
 }
 ```
@@ -749,6 +752,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `template` | `true` answers an `xlsx` import template instead of the data |
+| `mappingName` | With `template=true`: the template of that [import mapping](/docs/data-modeling/import-mappings#a-template-for-the-people-who-fill-the-file), with the columns its file has |
 
 A parameter outside this list is refused with `400 VALIDATION_ERROR`.
 

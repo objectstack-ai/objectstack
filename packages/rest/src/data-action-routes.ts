@@ -910,13 +910,20 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Background worker. Fire-and-forget: it owns its own error
                 // handling and persists terminal state to the job row.
+                // It reads its own row as the system: the caller may lack the right to read the job.
+                const ownJob = () => loadImportJob(p, jobId, environmentId, { ...(context as any), isSystem: true });
+                let cancelledBeforeStart = false;
                 const writeJob = async (data: Record<string, any>, again: boolean): Promise<boolean> => {
                     try {
-                        // A status that is written again meets the row as it is now: a cancel
-                        // another server stored since the first try stands.
-                        if (again && data.status !== undefined) {
-                            const row = await loadImportJob(p, jobId, environmentId, context);
-                            if (!row) return false;
+                        // The first `running`, and a status that is written again, meet the row
+                        // as it is now: a cancel another server stored in the meantime stands.
+                        const row = data.status === 'running' || (again && data.status !== undefined) ? await ownJob() : undefined;
+                        if (again && data.status !== undefined && !row) return false;
+                        if (data.status === 'running' && row?.status === 'cancelled') {
+                            cancelledBeforeStart = true;
+                            return true;
+                        }
+                        if (row) {
                             // The first try was stored after all, and an undo has run since: the row is its own.
                             if (isUndoStarted(row)) return true;
                             await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);
@@ -945,7 +952,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const finish = async (data: Record<string, any>): Promise<void> => {
                     if (await patch(data)) return;
                     try {
-                        const row = await loadImportJob(p, jobId, environmentId, context);
+                        const row = await ownJob();
                         if (!row || isUndoStarted(row)) return;
                         await updateJobAt(p, jobId, { ...keepingCancel(row, data), ...job.storedUndoLog() }, versionOf(row), environmentId, context);
                     } catch (err) {
@@ -954,13 +961,13 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 };
                 void (async () => {
                     // Cancelled while still pending? Don't start (and don't let
-                    // the 'running' patch below overwrite the durable 'cancelled').
-                    if (this.cancelledImportJobs.has(jobId)) {
+                    // the 'running' patch overwrite the durable 'cancelled').
+                    if (!this.cancelledImportJobs.has(jobId)) await patch({ status: 'running', started_at: new Date().toISOString() });
+                    if (cancelledBeforeStart || this.cancelledImportJobs.has(jobId)) {
                         this.cancelledImportJobs.delete(jobId);
                         await patch({ status: 'cancelled', completed_at: new Date().toISOString() });
                         return;
                     }
-                    await patch({ status: 'running', started_at: new Date().toISOString() });
                     job.start();
                     try {
                         const summary = await run({
@@ -990,7 +997,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                                 // [#44861] So does any other ending: a reader that
                                 // saw this row stand still too long ended the job.
                                 try {
-                                    const row = await loadImportJob(p, jobId, environmentId, context);
+                                    const row = await ownJob();
                                     return !!row && !['pending', 'running'].includes(String(row.status ?? ''));
                                 } catch { return false; }
                             },
@@ -1009,7 +1016,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         let interrupted = job.lost;
                         if (!cancelledByCaller) {
                             try {
-                                const row = await loadImportJob(p, jobId, environmentId, context);
+                                const row = await ownJob();
                                 cancelledByCaller = String(row?.status ?? '') === 'cancelled';
                                 interrupted ||= row?.error_code === IMPORT_JOB_INTERRUPTED;
                             } catch { /* keep what the run itself knows */ }
@@ -1479,7 +1486,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     return;
                 }
                 if (refuseRepeatedQueryParams(req, res,
-                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
+                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName'])) return;
                 const q = req.query ?? {};
                 // [#18386] `?template=true` answers the import template and
                 // returns before a single export header is set, so without it
