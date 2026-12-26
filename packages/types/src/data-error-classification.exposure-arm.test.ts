@@ -12,10 +12,14 @@
  * (the analytics dataset route's `classifiedRefusalAnswer`), keep the
  * passthrough's body byte for byte, `allowed` absent as before. Both REST doors
  * asking this arm are pinned in `@objectstack/rest`'s door-parity suite.
+ *
+ * [#44992] The same rule for a condition's target of a disabled package, and,
+ * at a door given no object, for a refusal that states the condition's position
+ * (`param`), which is what tells that the caller named the object.
  */
 
 import { describe, it, expect } from 'vitest';
-import { mapDataError } from './data-error-classification.js';
+import { mapDataError, structuredCodeAnswer } from './data-error-classification.js';
 
 function exposureRefusal(code: 'OBJECT_API_DISABLED' | 'OBJECT_API_METHOD_NOT_ALLOWED', object: string): any {
     const disabled = code === 'OBJECT_API_DISABLED';
@@ -63,5 +67,53 @@ describe('[#22737] the exposure arm names the refused object, not the route obje
             status: 405,
             body: { error: "API operation 'list' is not allowed on object 'xa_target'", code: 'OBJECT_API_METHOD_NOT_ALLOWED' },
         });
+    });
+});
+
+function disabledPackageRefusal(object: string, param?: string): any {
+    return Object.assign(
+        new Error(`Object '${object}' belongs to a disabled package and is not being served.`),
+        { code: 'OBJECT_PACKAGE_DISABLED', status: 404, object, ...(param ? { param } : {}) },
+    );
+}
+
+describe('[#44992] a condition\'s target of a disabled package, and a door given no object', () => {
+    it('404 OBJECT_PACKAGE_DISABLED: the target is the envelope object', () => {
+        const wire = mapDataError(disabledPackageRefusal('xa_target', 'filter.target'), 'xa_source');
+        expect(wire).toEqual({
+            status: 404,
+            body: {
+                error: "Object 'xa_target' belongs to a disabled package and is not being served.",
+                code: 'OBJECT_PACKAGE_DISABLED',
+                object: 'xa_target',
+            },
+        });
+    });
+
+    it('CONTROL: the route object of a disabled package is the one named', () => {
+        expect(structuredCodeAnswer(disabledPackageRefusal('xa_source'), 'xa_source')).toBeUndefined();
+        expect(mapDataError(disabledPackageRefusal('xa_source'), 'xa_source').body.object).toBe('xa_source');
+    });
+
+    it('a door given no object: a refusal stating the condition\'s position names its target', () => {
+        for (const refusal of [
+            Object.assign(exposureRefusal('OBJECT_API_DISABLED', 'xa_target'), { param: 'filter.target' }),
+            Object.assign(exposureRefusal('OBJECT_API_METHOD_NOT_ALLOWED', 'xa_target'), { param: 'filter.target' }),
+            disabledPackageRefusal('xa_target', 'filter.target'),
+        ]) {
+            for (const object of [undefined, '']) {
+                const wire = structuredCodeAnswer(refusal, object);
+                expect({ status: wire?.status, code: wire?.body.code, object: wire?.body.object, allowed: wire?.body.allowed })
+                    .toEqual({ status: refusal.status, code: refusal.code, object: 'xa_target', allowed: refusal.allowed });
+            }
+        }
+    });
+
+    it('CONTROL: a door given no object names none for a refusal that states no position', () => {
+        for (const refusal of [
+            exposureRefusal('OBJECT_API_DISABLED', 'xa_target'),
+            exposureRefusal('OBJECT_API_METHOD_NOT_ALLOWED', 'xa_target'),
+            disabledPackageRefusal('xa_target'),
+        ]) expect(mapDataError(refusal).body).not.toHaveProperty('object');
     });
 });
