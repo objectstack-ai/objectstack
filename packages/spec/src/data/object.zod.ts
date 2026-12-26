@@ -5264,14 +5264,14 @@ const ObjectSchemaBase = strictObject(
    * [ADR-0085] Semantic role: the object's most important fields, in priority
    * order (the first entry wins wherever only one field fits, e.g. child-record
    * previews). Cross-surface by definition — drives default list/grid columns,
-   * cards, hover/lookup previews, a related list's default columns and the
-   * record picker's columns. The default record page draws no key-field strip
+   * the cards of a list or board that names no fields of its own, hover/lookup
+   * previews, a related list's default columns and the record picker's columns. The default record page draws no key-field strip
    * from it and leaves these fields in their groups; a page that places a
    * `record:highlights` block draws them there. Renamed from `compactLayout`
    * (the value is an ordered field list, not a layout); Salesforce
    * compact-layout semantics.
    */
-  highlightFields: z.array(z.string()).optional().describe('[ADR-0085] Ordered most-important fields; first entry wins where only one fits. Drives default list and related-list columns, cards, hover cards, previews and the record picker; the default record page draws no strip from it. Renamed from compactLayout.'),
+  highlightFields: z.array(z.string()).optional().describe('[ADR-0085] Ordered most-important fields; first entry wins where only one fits. Drives default list and related-list columns, the phone cards of a list that declares no columns (a list that declares columns draws its card from those) and of a related list whose relationship names none, the cards of a board with no card fields of its own, hover cards, previews and the record picker; the default record page draws no strip from it. Renamed from compactLayout.'),
   // `compactLayout` (the pre-ADR-0085 spelling of `highlightFields`) was an
   // accepted parse-time alias for one deprecation window and is now RETIRED
   // (framework#2536): authoring it is rejected by `create()` like any unknown
