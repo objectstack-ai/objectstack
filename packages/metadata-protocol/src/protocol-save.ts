@@ -107,7 +107,7 @@ import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protoco
 import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
-import { ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, servedHolderAddressOf } from './protocol-meta-item-face.js';
+import { ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
 import type { StoredOverlayRow } from './item-lock.js';
@@ -3600,20 +3600,6 @@ export class ProtocolSaveFacet {
 }
 
 /**
- * [#44158] Whether `holder`, the enabled package the stored rows alone name
- * ({@link servedRowHolderOf}, for a type the registry does not read by
- * package), also stores a row in its own customization pair. A save naming no
- * package cannot say which of the two it edits, and is refused `409` naming
- * both, as it is with no disabled package's row stored. The pair of a
- * disabled package is hidden with that package and refuses nothing.
- */
-function ownPairStoredBeside(engine: ProtocolHost['engine'], type: string, name: string, holder: string, candidates: readonly string[]): boolean {
-    const registry = engine?.registry as { readsByPackage?: (type: string) => boolean } | undefined;
-    return registry?.readsByPackage?.(type) === false && servedHolderAddressOf(registry, type, name) === undefined
-        && candidates.some((id) => pairsOf(holder, installedManifestsOfEngine(engine)).includes(id));
-}
-
-/**
  * [#32605, epic ruling 6781691009 on #32354, ADR-0150 D3/D4/D5] THE WRITE
  * ADDRESS of a publish-mode save naming no package, for a name a DISABLED
  * package also holds: in the cells below, the address the read naming no
@@ -3668,7 +3654,7 @@ async function servedPackagelessSaveAddress(
     if (typeof registry?.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
-    if (judged?.kind === 'served' && !ownPairStoredBeside(host.engine, type, name, judged.packageId, address.candidates)) {
+    if (judged?.kind === 'served') {
         // [#44110] An own `dashboard`, `report` or `email_template` of a
         // disabled package is a holder the registry counts. Beside it the
         // served holder may store no row of its own, and the read then serves

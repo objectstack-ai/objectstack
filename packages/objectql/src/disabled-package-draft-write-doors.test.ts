@@ -1086,16 +1086,30 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
             }
         });
 
-        it('an action the enabled package ships in code: its own draft is shown, and a draft of no package is not', async () => {
-            for (const live of [[LIVE_OFF], ...orders([LIVE_ENV, LIVE_OFF])]) {
-                const own = await arrange('action', [...live, DRAFT_ON], ON);
-                expect((await own.readDraft()).item).toMatchObject({ label: 'draftOn' });
-                expect((await own.preview()).item).toMatchObject({ label: 'draftOn' });
-                const d = await arrange('action', [...live, DRAFT_ENV], ON);
-                expect(await refused(d.readDraft)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
-                expect((await d.preview()).item).toMatchObject({ label: 'shipped' });
+        it('an action the enabled package ships in code: the draft read and the preview show the draft they show with no disabled package\'s row, and never the disabled package\'s pair\'s', async () => {
+            const shown = async (seeds: readonly Seed[]) => {
+                const d = await arrange('action', seeds, ON);
+                const at = (r: any) => ({ label: r?.item?.label, packageId: r?.item?._packageId === 'sys_metadata' ? null : r?.item?._packageId ?? null });
+                const answer = (run: () => Promise<any>) => run().then(at, (e: any) => ({ status: e?.status, code: e?.code }));
+                return { draft: await answer(d.readDraft), preview: await answer(d.preview) };
+            };
+            const none = { draft: { status: 404, code: 'NO_DRAFT' }, preview: { label: 'shipped', packageId: ON } };
+            const both = (label: string, packageId: string | null) => ({ draft: { label, packageId }, preview: { label, packageId } });
+            for (const [drafts, expected] of [
+                [[DRAFT_ON], both('draftOn', ON)],
+                [[DRAFT_ENV], both('draftEnv', null)],
+                [[DRAFT_ENV, DRAFT_ON], both('draftEnv', null)],
+                [[DRAFT_ENV, DRAFT_PAIR], both('draftEnv', null)],
+                [[DRAFT_ON, DRAFT_PAIR], both('draftOn', ON)],
+                [[DRAFT_PAIR], none],
+            ] as const) {
+                const label = drafts.map(([l]) => l).join();
+                expect(await shown(drafts.filter((seed) => seed !== DRAFT_PAIR)), label).toEqual(expected);
+                for (const live of [...orders([LIVE_OFF, PAIR_ROW]), ...orders([LIVE_ENV, LIVE_OFF, PAIR_ROW])]) {
+                    expect(await shown([...live, ...drafts]), `${live.map(([l]) => l).join()} + ${label}`).toEqual(expected);
+                }
             }
-        });
+        }, 30_000);
 
         it.each(DRAFTED)('CONTROL: %s, a draft of no package alone: the draft read and the preview show it as before, with no enabled holder too', async (type) => {
             for (const live of [[LIVE_OFF], ...orders([LIVE_ENV, LIVE_OFF]), ...orders([LIVE_OFF, LIVE_ON])]) {
@@ -1125,7 +1139,7 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
         }, 60_000);
 
         // The save cannot say which of the enabled package's two rows it edits, a disabled package's row stored or not.
-        it.each(['view', 'translation', 'doc', 'action', 'position'])('%s, a row of the enabled package\'s own pair beside them: the save is refused naming both, exactly as with no disabled package\'s row, and nothing changes', async (type) => {
+        it.each(['view', 'translation', 'doc', 'action', 'position'])('%s, a row of the enabled package\'s own pair beside them: the save is refused naming both, exactly as with no disabled package\'s row, and nothing changes; the read is left as it was', async (type) => {
             const ON_PAIR = `${ON}.custom`;
             const ON_PAIR_ROW: Seed = ['onPairRow', 'active', ON_PAIR];
             const refusal = async (seeds: readonly Seed[]) => {
@@ -1144,7 +1158,11 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
                     const { d, answer } = await refusal(seeds);
                     const order = seeds.map(([label]) => label).join();
                     expect(answer, order).toEqual(without);
-                    expect((await d.read()).item, order).toMatchObject({ label: 'liveOn', _packageId: ON });
+                    // The read is no door this rule decides: it answers what it answers with the disabled package's
+                    // row absent, except where that row was loaded first of all, where it answers no item (#44158).
+                    const served = async (from: Arranged) => from.read().then((r: any) => r?.item?.label ?? null, (e: any) => { if (e?.status === 404) return null; throw e; });
+                    const absent = await refusal(seeds.filter((seed) => seed !== LIVE_OFF));
+                    expect(await served(d), order).toBe(seeds[0] === LIVE_OFF ? null : await served(absent.d));
                 }
             }
         }, 60_000);

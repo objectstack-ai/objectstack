@@ -285,7 +285,7 @@ const SERVED_HOLDER_JUDGED_ELSEWHERE: ReadonlySet<string> = new Set(['object', '
 export async function servedRowHolderOf(
     host: ServedRowHost,
     type: string, name: string, member?: string,
-    options: { readonly refuseWithoutDisabled?: boolean } = {},
+    options: { readonly refuseWithoutDisabled?: boolean; readonly draft?: boolean } = {},
 ): Promise<{ kind: 'served'; packageId: string } | { kind: 'refused'; error: PackageScopedNameRefusedError } | undefined> {
     const registry: any = host.engine?.registry;
     if (typeof registry?.readsByPackage !== 'function') return undefined;
@@ -293,7 +293,7 @@ export async function servedRowHolderOf(
     // enabled holder beside a disabled package's stored row is served, and
     // every other arrangement is left as it was.
     if (registry.readsByPackage(type) !== true) {
-        const enabled = await enabledRowHolderBesideDisabled(host, type, name, member);
+        const enabled = await enabledRowHolderBesideDisabled(host, type, name, member, options.draft);
         return enabled === undefined ? undefined : { kind: 'served', packageId: enabled };
     }
     if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;

@@ -101,8 +101,9 @@ function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: 
  * package's stored row, for a type the registry does not read by package:
  * the package whose address the read naming no package takes. `undefined`
  * leaves the read as it was: no disabled package's row is stored, no enabled
- * package or two or more hold the name, or a package ships it in code (the
- * code layers are judged by the reads themselves).
+ * package or two or more hold the name, that package's own customization pair
+ * stores a row too (no door can say which of the two is meant), or a package
+ * ships it in code (the code layers are judged by the reads themselves).
  *
  * An `action` is judged at its key, `(object, name)` (ADR-0150 D4). The
  * environment's own action, on an object no package binds the name to,
@@ -110,10 +111,15 @@ function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: 
  * counted on every object, those that ship the action in code included: a row
  * of no package on the disabled package's object is hidden with that package,
  * and the name is then the enabled package's.
+ *
+ * `draft`: the read is a draft read or a preview. An action the holder ships
+ * in code has no stored row of the holder's to bind a draft to, so a draft of
+ * no package, or of the holder's own customization pair, is read at no
+ * package's address, as it is with no disabled package's row stored.
  */
 export async function enabledRowHolderBesideDisabled(
-    host: DisabledRowsHost,
-    type: string, name: string, member: string | undefined,
+    host: DisabledRowsHost & Pick<MetaItemFaceHost, 'packagelessAddress'>,
+    type: string, name: string, member: string | undefined, draft = false,
 ): Promise<string | undefined> {
     const registry: any = host.engine?.registry;
     if (type === 'object' || type === 'package' || !anyPackageDisabled(registry)) return undefined;
@@ -130,7 +136,15 @@ export async function enabledRowHolderBesideDisabled(
     })) return undefined;
     const registered: readonly string[] = isAction ? registry.packageScopedHoldersOf(type, name, null) ?? [] : [];
     const enabled = new Set([...holders.enabled, ...registered.filter((id) => !holders.pairs.includes(id))]);
-    return enabled.size === 1 ? [...enabled][0] : undefined;
+    if (enabled.size !== 1) return undefined;
+    const [holder] = enabled;
+    const ownPairs = pairsOf(holder, installedManifestsOfEngine(host.engine));
+    if (holders.pairs.some((id) => ownPairs.includes(id))) return undefined;
+    if (draft && isAction && shippingPackageIds(host.shippedArtifactsOf(type, name)).has(holder)) {
+        const drafts = await host.packagelessAddress(type, name, member, 'draft');
+        if (drafts.unbound || drafts.candidates.some((id) => ownPairs.includes(id))) return undefined;
+    }
+    return holder;
 }
 
 /**

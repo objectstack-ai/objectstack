@@ -339,7 +339,8 @@ requests it covers:
   Where a disabled package stores a row of the name, the by-name read does not
   depend on which row was loaded first in these cases, and answers as the type's
   list does: one enabled package holds the name too (its item, and its draft on
-  a draft read or a preview), or no enabled package does (no item). An `object`
+  a draft read or a preview, where for an `action` it ships in code a draft
+  stored under no package comes first), or no enabled package does (no item). An `object`
   the environment itself defines, and an `action` of the environment's own on an
   object no package's action of that name uses, stay the environment's item.
   Where two or more enabled packages store the name, a paired `.custom` package
