@@ -87,7 +87,7 @@ import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-rep
 import { RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
 import { bindUnitRuleWriteOrder, UnitRuleRows } from './unit-rule-rows.js';
-import type { UnitRuleEngine } from './unit-rule-pass.js';
+import { UNIT_WORDS, type UnitRuleEngine } from './unit-rule-pass.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -763,6 +763,7 @@ export class SharingRuleService implements ISharingRuleService {
       passes: () => this.rulePasses!,
       shouldStop: () => this.stopRequested?.() === true,
       now: async (rules) => (isDeclaredSharingRule(rules[0]!) ? this.projectionsNow(rules) : [await this.ruleNow(rules[0]!)]),
+      rulesOn: (object) => this.unitRulesOn(object),
       isDeclared: isDeclaredSharingRule,
       isDeploymentWide: isDeploymentWideSharingRule,
       versionOf: (rule) => rulePassVersion(rule, true),
@@ -777,6 +778,22 @@ export class SharingRuleService implements ISharingRuleService {
     });
     bindUnitRuleWriteOrder(engine, this.unitRules);
     bindSharingRuleActivationReconcile(engine, this, { requireTransaction: true });
+  }
+
+  /**
+   * [ADR-0170 D5] Is what `rule` gives stored as rows that name its unit? Then who is
+   * in the unit decides no row, and a change of a membership or of the unit tree
+   * leaves the rule alone.
+   */
+  storesUnitRows(rule: Pick<SharingRuleRow, 'recipient_type'>): boolean {
+    return this.unitRules?.covers(rule) === true;
+  }
+
+  /** The rules on `object` that name a unit, as they are now; a read that fails rejects. */
+  private async unitRulesOn(object: string): Promise<SharingRuleRow[]> {
+    const stored = await this.readEveryRow('sys_sharing_rule', { object_name: object, recipient_type: { $in: [...UNIT_WORDS] } }, RULE_ROW_FIELDS);
+    const declared = await this.declaredRules(SYSTEM_CTX, { object }, 'refuse');
+    return [...stored.map(rowFromRule), ...declared.filter((rule) => this.storesUnitRows(rule))];
   }
 
   /**
@@ -2290,16 +2307,23 @@ export class SharingRuleService implements ISharingRuleService {
    * (`rule-pass-second-reading.ts`). `options.owed` gathers what the rules
    * owe on the record ({@link recordGrantKey}), for the write hook's check
    * after the commit (`record-pass-after-commit.ts`).
+   *
+   * [ADR-0170 D4] A rule whose rows name a unit is settled apart
+   * (`unit-rule-record-write.ts`), after the commit too. `options.write` is the
+   * hook context of the write, when a hook asks.
    */
   async evaluateAllForRecord(
     object: string,
     recordId: string,
     context: ExecutionContext,
-    options: { owed?: Set<string> } = {},
+    options: { owed?: Set<string>; write?: unknown } = {},
   ): Promise<SharingRuleReconcilePassResult[]> {
-    const rules = await this.listEveryRule({ object }, context);
-    if (rules.length === 0) return [];
-    const results: SharingRuleReconcilePassResult[] = [];
+    const every = await this.listEveryRule({ object }, context);
+    if (every.length === 0) return [];
+    const rules = every.filter((rule) => !this.storesUnitRows(rule));
+    const results: SharingRuleReconcilePassResult[] = this.unitRules
+      ? await this.unitRules.records.follow(object, recordId, every.filter((rule) => this.storesUnitRows(rule)), options.write)
+      : [];
     // [commit 04d03c3a0] ONE pass, so N rules naming the same position pay ONE catalogue
     // read — and the memo dies with this call, so the next pass re-reads and a
     // deactivation is honoured immediately.
@@ -2355,14 +2379,20 @@ export class SharingRuleService implements ISharingRuleService {
     return this.reconcileForRecord(rule, recordId, existing, matched !== null, users, run);
   }
 
-  /** The rule-made grants standing on `recordIds`, for the write hook's check after the commit. */
+  /**
+   * The rule-made grants standing on `recordIds`, for the write hook's check after the
+   * commit. Rows that name a unit are left out: `unit-rule-record-write.ts` checks them.
+   */
   async readRuleGrantsOnRecords(object: string, recordIds: readonly string[]): Promise<Record<string, unknown>[]> {
     const out: Record<string, unknown>[] = [];
     const CHUNK = 200;
     for (let i = 0; i < recordIds.length; i += CHUNK) {
       out.push(...await this.readEveryRow(
         'sys_record_share',
-        { source: 'rule', object_name: object, record_id: { $in: recordIds.slice(i, i + CHUNK) } },
+        {
+          source: 'rule', object_name: object, record_id: { $in: recordIds.slice(i, i + CHUNK) },
+          ...(this.unitRules ? { recipient_type: { $nin: [...UNIT_WORDS] } } : {}),
+        },
         ['id', 'source_id', 'record_id', 'recipient_id', 'access_level'],
       ));
     }
@@ -2439,10 +2469,12 @@ export class SharingRuleService implements ISharingRuleService {
    */
   async revokeRuleGrantsForObject(object: string): Promise<void> {
     if (!object) return;
+    let unitRules: SharingRuleRow[] = [];
     if (this.rulePasses) {
       try {
         const rules = await this.listEveryRule({ object, activeOnly: true }, SYSTEM_CTX);
         await this.oweWholePass(rules.map((rule) => rule.id));
+        unitRules = rules.filter((rule) => this.storesUnitRows(rule));
       } catch (err: any) {
         this.logger?.warn?.(
           '[sharing-rule] the rules of an object whose grants are about to be re-granted could not be listed — if this '
@@ -2451,6 +2483,8 @@ export class SharingRuleService implements ISharingRuleService {
         );
       }
     }
+    // [ADR-0170 D5] A unit rule may have a row for each record of the object, more than one engine delete takes.
+    if (unitRules.length > 0) await this.unitRules!.withdrawFrom(object, unitRules);
     await this.engine.delete('sys_record_share', {
       where: { source: 'rule', object_name: object },
       multi: true,
@@ -2548,7 +2582,8 @@ export class SharingRuleService implements ISharingRuleService {
     // (`bu-tree-recompute.ts`) filters on `BU_TREE_RECIPIENT_TYPES` and never
     // hands a `field` rule in; this guard is what makes that a contract rather
     // than a coincidence, and `field-recipient.test.ts` pins both halves.
-    if (rule.recipient_type === 'field') return 0;
+    // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
+    if (rule.recipient_type === 'field' || this.storesUnitRows(rule)) return 0;
     const granted = new Set<string>();
     for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', ruleGrantScope(rule), ['id', 'recipient_id'])) {
       for (const { recipient_id: rid } of page) if (rid != null && rid !== '') granted.add(String(rid));
@@ -2692,6 +2727,10 @@ export class SharingRuleService implements ISharingRuleService {
    * {@link revokeRuleGrantsForRetiredRecipients}' door.
    */
   async reconcileRuleForUser(rule: SharingRuleRow, userId: string): Promise<SharingRuleReconcilePassResult> {
+    // [ADR-0170 D5] Nor has a rule whose rows name a unit: who is in it is asked when a record is read.
+    if (this.storesUnitRows(rule)) {
+      return { ruleId: rule.id, matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0 };
+    }
     const pass = await runRulePass({ engine: this.engine, logger: this.logger }, rule, async (run) => {
       if (run.first) return this.evaluateRuleForUser(rule, userId, {}, run);
       const now = await this.ruleNow(rule);

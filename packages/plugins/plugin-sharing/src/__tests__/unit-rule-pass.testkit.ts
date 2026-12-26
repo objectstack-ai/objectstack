@@ -7,7 +7,8 @@
  *
  * Each server is `bootServer` (`rule-pass.testkit.ts`): its own engine, its own
  * connections and its own copy of the plugin's modules. The hooks that follow a
- * record's own write are left off, because they still store person rows (#45550).
+ * record's own write are off unless `recordHooks` asks for them, so that a test of
+ * a pass sees what the pass did.
  *
  * `.testkit.ts`, not `.test.ts`: it holds no assertions and is not collected as
  * a suite. Only tests import it, so it is never bundled into `dist`.
@@ -95,6 +96,8 @@ export interface UnitDatabaseOptions {
   readonly patienceMs?: number;
   /** `false`: the servers store person rows, as every deployment does today. */
   readonly unitRows?: boolean;
+  /** `true`: the write of a record is followed by its rules, as in the product. */
+  readonly recordHooks?: boolean;
 }
 
 export async function bootUnitDatabase(database: Database, options: UnitDatabaseOptions = {}) {
@@ -106,10 +109,12 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     const server = await bootServer(config, modules, { declared: wanted.declared, organizations: wanted.organizations });
     server.ql.registerObject(SysSharingRulePass as never);
     await server.ql.syncObjectSchema(SysSharingRulePass.name);
-    server.ql.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
-    // Rebinding, which every rule write does, would bring them back.
-    (server.ql as any).registerHook = ((register) => (event: string, handler: unknown, opts: any) =>
-      (opts?.packageId === SHARING_RULE_HOOK_PACKAGE ? undefined : register(event, handler, opts)))(server.ql.registerHook.bind(server.ql) as any);
+    if (wanted.recordHooks !== true) {
+      server.ql.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
+      // Rebinding, which every rule write does, would bring them back.
+      (server.ql as any).registerHook = ((register) => (event: string, handler: unknown, opts: any) =>
+        (opts?.packageId === SHARING_RULE_HOOK_PACKAGE ? undefined : register(event, handler, opts)))(server.ql.registerHook.bind(server.ql) as any);
+    }
     server.rules.keepRulePasses(new RulePassProgress(server.ql as never));
     if (wanted.unitRows !== false) server.rules.storeUnitRows({ patienceMs: wanted.patienceMs ?? 10_000 });
 
