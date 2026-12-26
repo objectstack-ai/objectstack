@@ -12,8 +12,9 @@
  * - §2 WHAT THE PRESCRIPTION NAMES: each replacement parses on its own block,
  *   so the sentence never sends an author to a refusal.
  * - §3 THE PROPS LAYER: `properties.events` is no longer told to move up to the
- *   node, where it would be refused again, and a widget registered under a type
- *   of its own takes it there.
+ *   node, where it would be refused again, nor is any other retired node key
+ *   (`responsive`, #45094), and a widget registered under a type of its own
+ *   takes `events` there.
  * - §4 DATA AT REST: a stored page with the key loads without it, a nested
  *   `events` that is no handler map stays, and the ADR-0087 registration the
  *   upgrade path reads.
@@ -145,6 +146,29 @@ describe('§3 `events` inside `properties` is answered with the retirement', () 
     const page = pageWith({ type: 'acme:heatmap', id: 'h1', properties: { events: { onCellClick: 'open_cell' } } });
     expect(PageSchema.safeParse(page).success).toBe(true);
     expect(applyConversionsToStoredItem('page', page)).toEqual(page);
+  });
+
+  it('no retired node key is told to move to the node (#45094)', () => {
+    const accepts = (key: string) => {
+      const def = (PageComponentSchema.shape as Record<string, { _zod: { def: { type: string; innerType?: { _zod: { def: { type: string } } } } } }>)[key]!._zod.def;
+      return def.innerType?._zod.def.type ?? def.type;
+    };
+    const retired = Object.keys(PageComponentSchema.shape).filter((key) => accepts(key) === 'never');
+    expect(retired).toEqual(expect.arrayContaining(['events', 'responsive', 'visibility']));
+    for (const key of retired) {
+      for (const [type, bag] of [['element:text', { content: 'x' }], ['record:alert', { title: 'x' }]] as const) {
+        const r = ComponentPropsMap[type].safeParse({ ...bag, [key]: { a: 1 } });
+        expect(r.success, `${type} ${key}`).toBe(false);
+        expect(r.error!.issues.map((i) => i.message).join('\n'), `${type} ${key}`).not.toMatch(/belongs on the component NODE/);
+      }
+    }
+  });
+
+  it('`responsive` inside `properties` is answered with what to write instead, and that parses on the node', () => {
+    const r = ComponentPropsMap['element:text'].safeParse({ content: 'x', responsive: { hiddenOn: ['xs'] } });
+    expect(r.error!.issues[0]!.message).toMatch(/No renderer ever read `responsive`.*Delete it and.*`responsiveStyles`/s);
+    const node = { type: 'element:text', id: 't1', responsiveStyles: { xsmall: { display: 'none' } } };
+    expect(PageComponentSchema.safeParse(node).success).toBe(true);
   });
 
   it('CONTROL — a node key that is still live is sent to the node', () => {

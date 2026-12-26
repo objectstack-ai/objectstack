@@ -396,7 +396,7 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
 import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
-import { writePermissionSetAdjustment, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
+import { judgePermissionSetAdjustment, writePermissionSetAdjustment, type PermissionSetAdjustmentJudgeRequest, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
 import { writePositionAdjustment, type PositionAdjustmentWriteOutcome, type PositionAdjustmentWriteRequest } from './protocol-position-adjustment-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
@@ -11502,9 +11502,9 @@ export class ObjectStackProtocolImplementation implements
         return writeObjectDefaultVisibility.call(protocolHost(this), request);
     }
     /** [ADR-0168 D3.3] The Setup door's audited write of an app permission set's adjustment: `protocol-permission-set-adjustment-write.ts`. */
-    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> {
-        return writePermissionSetAdjustment.call(protocolHost(this), request);
-    }
+    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> { return writePermissionSetAdjustment.call(protocolHost(this), request); }
+    /** [ADR-0151 D3, ADR-0168 D3.3] The same row judged by the type's authoring gate, never written: throws its refusal (`protocol-permission-set-adjustment-write.ts`). */
+    judgePermissionSetAdjustment(request: PermissionSetAdjustmentJudgeRequest): Promise<void> { return judgePermissionSetAdjustment.call(protocolHost(this), request); }
     /** [ADR-0168 D3.2] The Setup door's audited write of an app position's adjustment: `protocol-position-adjustment-write.ts`. */
     writePositionAdjustment(request: PositionAdjustmentWriteRequest): Promise<PositionAdjustmentWriteOutcome> {
         return writePositionAdjustment.call(protocolHost(this), request);

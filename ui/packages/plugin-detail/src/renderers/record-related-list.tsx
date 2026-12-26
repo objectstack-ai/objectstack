@@ -35,6 +35,7 @@ import {
   elementDataSourceBlock,
   isElementDataSourceConfig,
   actionRecordPair,
+  ownRowDeleteOf,
   resolveAffordance,
   servedObjectPluralLabel,
   toPredicateRecord,
@@ -431,7 +432,9 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   const removeFallbackGranted =
     removeFallbackCandidate &&
     !relatedObjectMetaLoading &&
-    resolveAffordance('relatedRowDelete', { objectSchema: relatedObjectMeta, objectName, perms }).allowed;
+    (resolveAffordance('relatedRowDelete', { objectSchema: relatedObjectMeta, objectName, perms }).allowed
+      // ADR-0148 D2 — or on the rows the caller owns, which the list narrows it to.
+      || ownRowDeleteOf('relatedRowDelete', { objectSchema: relatedObjectMeta, objectName, perms, userId: perms.userId }) !== null);
   const localizeActionTexts = useActionTextLocalizer();
   const placedActions = React.useMemo((): PlacedRelatedListActions<RelatedRowActionDef> | null => {
     if (!actionsAuthored) return null;
