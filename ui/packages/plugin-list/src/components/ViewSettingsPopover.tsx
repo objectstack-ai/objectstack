@@ -350,12 +350,16 @@ export interface ViewSettingsPopoverProps {
   onFieldsOpen?: () => void;
   fieldCreation?: ViewSettingsFieldCreation;
   /**
-   * objectstack#45521 — open the panel on 「Add column」 against this element
+   * objectstack#45521 — open the panel on 「Add column」 against this button
    * (the table's own 「+」) instead of against the trigger; `null` or absent,
-   * the trigger opens it. `onAddColumnFromClose` says it closed.
+   * the trigger opens it. A new object for each press: one while the panel is
+   * open turns it to 「Add column」, unless a field is being created in it.
+   * `onAddColumnFromClose` says it closed.
    */
-  addColumnFrom?: HTMLElement | null;
+  addColumnFrom?: { readonly button: HTMLElement } | null;
   onAddColumnFromClose?: () => void;
+  /** The list whose table ends with that 「+」: a press of it is not one outside the open panel. */
+  addColumnWithin?: React.RefObject<HTMLElement | null>;
 
   /**
    * How many of the settings above differ from the view's own. Drawn as the
@@ -668,7 +672,7 @@ function FieldsPage({
  * be another. It reads every value from its props and hands every change back
  * through them; it writes nothing itself.
  */
-export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMenu: () => void; startOnFields?: boolean }) {
+export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMenu: () => void }) {
   const {
     t,
     closeMenu,
@@ -707,12 +711,15 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     exportGrantLink,
     kanban,
     fieldCreation,
-    startOnFields,
+    addColumnFrom,
   } = props;
 
   // The panel opens on its first level every time: the content unmounts
   // with the panel that holds it.
-  const [page, setPage] = React.useState<MenuPage>(startOnFields ? 'fields' : 'root');
+  const [page, setPage] = React.useState<MenuPage>(addColumnFrom ? 'fields' : 'root');
+  React.useEffect(() => {
+    if (addColumnFrom) setPage((open) => (open === 'newField' ? open : 'fields'));
+  }, [addColumnFrom]);
   const back = () => setPage('root');
 
   const hasExport = !!onExport && !!exportFormats && exportFormats.length > 0;
@@ -1336,13 +1343,13 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
   );
 }
 
-/** Whether `target` is in a table's own 「+」 (`GridFieldAuthoring`). */
-function isAddColumnButton(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[data-grid-add-column]') !== null;
+/** Whether `target` is in the 「+」 of the table inside `list` (`GridFieldAuthoring`). */
+function isAddColumnButton(target: EventTarget | null, list: HTMLElement | null | undefined): boolean {
+  return target instanceof Element && !!list?.contains(target) && target.closest('[data-grid-add-column]') !== null;
 }
 
 export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
-  const { t, changedCount = 0, addColumnFrom, onAddColumnFromClose } = props;
+  const { t, changedCount = 0, addColumnFrom, onAddColumnFromClose, addColumnWithin } = props;
   const [openedHere, setOpenedHere] = React.useState(false);
   const open = openedHere || !!addColumnFrom;
   const belowSm = useBelowSm();
@@ -1356,10 +1363,15 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
   // The button the panel was last opened from, held while it closes: its
   // closing frames stay where it was, and the focus goes back to it.
   const anchor = React.useRef<HTMLElement | null>(null);
-  if (addColumnFrom) anchor.current = addColumnFrom;
+  if (addColumnFrom) anchor.current = addColumnFrom.button;
   else if (openedHere) anchor.current = null;
   // Closed by a click or a focus elsewhere: the focus stays there.
   const leftOutside = React.useRef(false);
+  // 「+」 pressed while the panel is open: the focus it took goes on into the panel.
+  const content = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (addColumnFrom) content.current?.focus();
+  }, [addColumnFrom]);
   // 「视图设置」, beside the view's name (objectstack#35878).
   const triggerLabel = t('list.viewSettings', { defaultValue: 'View settings' });
 
@@ -1397,6 +1409,7 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
       {anchor.current && <PopoverAnchor virtualRef={anchor as React.RefObject<HTMLElement>} />}
       {/* Below `sm` the panel takes the phone's width, as Filter and Sort do. */}
       <PopoverContent
+        ref={content}
         align={anchor.current ? 'end' : 'start'}
         collisionPadding={belowSm ? PHONE_POPOVER_GUTTER : undefined}
         className="w-[calc(100vw-2rem)] sm:w-72 p-0"
@@ -1410,7 +1423,7 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
         }}
         onInteractOutside={(event) => {
           // The table's 「+」 turns the open panel to its columns; it does not close it.
-          if (onAddColumnFromClose && isAddColumnButton(event.detail.originalEvent.target)) event.preventDefault();
+          if (isAddColumnButton(event.detail.originalEvent.target, addColumnWithin?.current)) event.preventDefault();
           else leftOutside.current = true;
         }}
         onCloseAutoFocus={(event) => {
@@ -1421,8 +1434,7 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
           from.focus();
         }}
       >
-        {/* Keyed by where it was opened from: 「+」 pressed while it is open starts it over on its columns. */}
-        <ViewSettingsContent key={anchor.current ? 'add-column' : 'settings'} {...props} closeMenu={closeMenu} startOnFields={!!addColumnFrom} />
+        <ViewSettingsContent {...props} closeMenu={closeMenu} />
       </PopoverContent>
     </Popover>
   );

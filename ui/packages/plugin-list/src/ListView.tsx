@@ -3009,7 +3009,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // bottom sheets (`./phone/PhoneListPanels.tsx`); which one is open.
   const belowSm = useBelowSm();
   // objectstack#45521 — the table's 「+」 the view settings' 「Add column」 is open from.
-  const [addColumnFrom, setAddColumnFrom] = React.useState<HTMLElement | null>(null);
+  const [addColumnFrom, setAddColumnFrom] = React.useState<{ readonly button: HTMLElement } | null>(null);
   const [phonePanel, setPhonePanel] = React.useState<'sort' | 'filter' | 'settings' | null>(null);
 
   // Sort State
@@ -8062,7 +8062,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const gridAuthoring = React.useMemo(
     () => hostAuthoring ?? (createsFieldAtEnd || fieldCreationMarks
       ? {
-          ...(createsFieldAtEnd ? { onAddColumnFrom: setAddColumnFrom, addColumnLabel } : {}),
+          ...(createsFieldAtEnd ? { onAddColumnFrom: (button: HTMLElement) => setAddColumnFrom({ button }), addColumnLabel } : {}),
           columnMarks: fieldCreationMarks,
           // An image, so the header keeps its opaque ground over the rows scrolling under it.
           markedColumnClassName: 'bg-linear-to-b from-primary/10 to-primary/10',
@@ -8528,7 +8528,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onFieldsOpen={() => setRelatedFieldsAskedOf(schema.objectName)}
       fieldCreation={belowSm ? undefined : fieldCreation}
       addColumnFrom={addColumnFrom}
-      onAddColumnFromClose={createsFieldAtEnd ? () => setAddColumnFrom(null) : undefined}
+      onAddColumnFromClose={() => setAddColumnFrom(null)}
+      addColumnWithin={createsFieldAtEnd ? pullRef : undefined}
       changedCount={displayChangedCount}
       // objectstack#35551 — the view's name and its rename head the
       // menu; the field order is the grid's column order, the state

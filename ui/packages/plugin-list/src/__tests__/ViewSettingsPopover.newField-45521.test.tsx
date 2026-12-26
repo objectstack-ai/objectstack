@@ -21,10 +21,10 @@ afterEach(cleanup);
 
 function Harness({ fieldCreation }: { fieldCreation?: ViewSettingsFieldCreation }) {
   const { t } = useObjectTranslation();
-  const [from, setFrom] = React.useState<HTMLElement | null>(null);
+  const [from, setFrom] = React.useState<{ button: HTMLElement } | null>(null);
   return (
     <>
-      <button type="button" data-testid="table-end" onClick={(event) => setFrom(event.currentTarget)}>+</button>
+      <button type="button" data-testid="table-end" onClick={(event) => setFrom({ button: event.currentTarget })}>+</button>
       <ViewSettingsPopover
         t={t as (key: string, opts?: any) => string}
         allFields={[{ name: 'name', label: 'Name' }]}

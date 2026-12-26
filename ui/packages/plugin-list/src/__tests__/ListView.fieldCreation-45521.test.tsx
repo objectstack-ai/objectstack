@@ -58,13 +58,15 @@ async function mount(fieldCreation?: ListFieldCreation, props: Partial<ListViewP
       fields: { name: { type: 'text', label: 'Name' }, stage: { type: 'text', label: 'Stage' } },
     }),
   };
-  render(
+  const page = (offered?: ListFieldCreation) => (
     <SchemaRendererProvider dataSource={dataSource as never}>
       <input data-testid="elsewhere" />
-      <ListView schema={SCHEMA} dataSource={dataSource as never} fieldCreation={fieldCreation} {...props} />
-    </SchemaRendererProvider>,
+      <ListView schema={SCHEMA} dataSource={dataSource as never} fieldCreation={offered} {...props} />
+    </SchemaRendererProvider>
   );
+  const { rerender } = render(page(fieldCreation));
   await screen.findByRole('table');
+  return { redraw: (offered?: ListFieldCreation) => rerender(page(offered)) };
 }
 
 beforeEach(() => {
@@ -128,6 +130,44 @@ describe('objectstack#45521 — creating a field on a list', () => {
     await waitFor(() => expect(screen.queryByTestId('view-settings-content')).toBeNull());
     await user.click(screen.getByTestId('toolbar-display-trigger'));
     expect(await screen.findByTestId('options-menu')).toBeInTheDocument();
+  });
+});
+
+describe('objectstack#45521 — the "+" pressed or taken away while its panel is open', () => {
+  const back = () => screen.getByTestId('options-back');
+
+  it('pressed again after the back control, it shows the columns again', async () => {
+    const user = userEvent.setup();
+    await mount(creation());
+    await user.click(screen.getByTestId('grid-add-column'));
+    await screen.findByTestId('options-new-field');
+    await user.click(back());
+    expect(screen.getByTestId('options-menu')).toBeInTheDocument();
+    await user.click(screen.getByTestId('grid-add-column'));
+    expect(await screen.findByTestId('options-new-field')).toBeInTheDocument();
+    // The keyboard goes on inside the panel.
+    await waitFor(() => expect(screen.getByTestId('view-settings-content').contains(document.activeElement)).toBe(true));
+  });
+
+  it('pressed again over the form, it keeps what is filled in', async () => {
+    const user = userEvent.setup();
+    await mount(creation({ renderForm: () => <input data-testid="host-form" /> }));
+    await user.click(screen.getByTestId('grid-add-column'));
+    await user.click(await screen.findByTestId('options-new-field'));
+    await user.type(screen.getByTestId('host-form'), 'Grade');
+    await user.click(screen.getByTestId('grid-add-column'));
+    expect(screen.getByTestId('host-form')).toHaveValue('Grade');
+  });
+
+  it('taken away by the host, the panel still closes', async () => {
+    const user = userEvent.setup();
+    const drawn = await mount(creation());
+    await user.click(screen.getByTestId('grid-add-column'));
+    await screen.findByTestId('options-new-field');
+    drawn.redraw(creation({ atTableEnd: false }));
+    await waitFor(() => expect(screen.queryByTestId('grid-add-column')).toBeNull());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('view-settings-content')).toBeNull());
   });
 });
 
