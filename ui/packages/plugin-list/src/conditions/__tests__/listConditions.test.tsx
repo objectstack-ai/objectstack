@@ -30,7 +30,7 @@ import {
 } from '../conditionModel';
 import { LIST_CONDITION_DEFAULT_TRANSLATIONS } from '../conditionTranslations';
 
-import { defaultQuickOperator, quickFilterOperators } from '../conditionModel';
+import { defaultQuickOperator, quickFilterOperators, quickOperatorsForRow } from '../conditionModel';
 import type { FilterBuilderRow } from '@object-ui/components';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
