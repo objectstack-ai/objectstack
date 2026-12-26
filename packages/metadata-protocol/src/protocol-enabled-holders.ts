@@ -6,18 +6,12 @@
  * environment, `_env`) judges are the ENABLED ones, so each door answers as
  * it answers without the disabled package.
  *
- * Two judgments live here, each asked by the door that used to count the
- * disabled package:
- *
- *  - {@link environmentReadRefusalOf}: the `_env` admission of a name the
- *    registry knows only through disabled packages. The admission cannot see
- *    a package that holds the name through a stored row the registry has not
- *    read, so its doors ask the read naming no package; this restates what
- *    that read answers as `_env`'s own answer, naming only enabled packages.
- *  - {@link soleEnabledRowHolder}: the bare delete and draft discard of an
- *    item whose rows are bound to a disabled package and to the one enabled
- *    holder the read naming no package serves: they act at that holder's
- *    address, as the read and the bare publish save already do.
+ * Here: {@link environmentReadRefusalOf}, the `_env` admission of a name the
+ * registry knows only through disabled packages. The admission cannot see a
+ * package that holds the name through a stored row the registry has not read,
+ * so its doors ask the read naming no package; this restates what that read
+ * answers as `_env`'s own answer, naming only enabled packages. The rows a
+ * write naming no package counts are `protocol-hidden-rows.ts`'s judgment.
  *
  * And the delete receipt's two claims about what is left
  * ({@link countedRowHolders}, {@link shippedByCountedPackage}): a disabled
@@ -38,7 +32,6 @@ import type { ProtocolHost } from './protocol-host.js';
 /** The registry reads the judgments here ask, each optional-called. */
 interface EnabledHolderRegistry {
     readsByPackage?(type: string): boolean;
-    getEnvironmentScopedItem?(type: string, name: string, member?: string): unknown;
     packageScopedHoldersOf?(type: string, name: string, callerPackageId?: string | null, options?: { includeDisabledPackages?: boolean }): readonly string[] | undefined;
     isPackageDisabled?(id: string): boolean;
     getArtifactItem?(type: string, name: string, currentPackageId?: string): unknown;
@@ -192,45 +185,6 @@ export function withEveryEnabledHolderNamed(
     Object.defineProperty(refusal, marker, { value: true });
     Object.defineProperty(refusal, ENVIRONMENT_READ_REFUSAL, { value: judge });
     return refusal;
-}
-
-/**
- * [#38753 (folded #38769), ADR-0150 D3/D5, #32354] The one ENABLED package a
- * write naming no package acts at where the item's rows are bound to two or
- * more packages, a disabled one among them: the holders the read naming no
- * package counts (the registry's served holders and the enabled packages the
- * rows are bound to), when they are exactly one. The read serves that
- * package's item and the bare publish save writes its row, so the bare
- * delete and the bare draft discard remove its row or draft, as the request
- * naming it does, and the disabled package's rows stay where they are.
- *
- * `undefined` otherwise, and the door answers as before: no row bound to a
- * package that counts for nothing, a type the registry does not read by
- * package, the environment's own item, or two or more enabled holders (the
- * refusal naming them, `disabledRowHoldersRefusal`) or none.
- *
- * FROM (`main` 8338d070): both doors refused `409 RESOURCE_CONFLICT` naming
- * the disabled package and the enabled one.
- */
-export function soleEnabledRowHolder(
-    host: Pick<ProtocolHost, 'engine'>,
-    type: string,
-    name: string,
-    member: string | undefined,
-    candidates: readonly string[],
-): string | undefined {
-    const registry = host.engine?.registry as EnabledHolderRegistry | undefined;
-    if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return undefined;
-    if (typeof registry.isPackageDisabled !== 'function' || typeof registry.packageScopedHoldersOf !== 'function') return undefined;
-    if (typeof registry.getEnvironmentScopedItem === 'function' && registry.getEnvironmentScopedItem(type, name, member) !== undefined) {
-        return undefined;
-    }
-    const every = registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? [];
-    const countsNothing = countsForNothing(host, registry, every.filter((id) => registry.isPackageDisabled?.(id) === true));
-    if (!candidates.some(countsNothing)) return undefined;
-    const enabled = [...new Set([...(registry.packageScopedHoldersOf(type, name, null) ?? []), ...candidates])]
-        .filter((id) => !countsNothing(id));
-    return enabled.length === 1 ? enabled[0] : undefined;
 }
 
 /**

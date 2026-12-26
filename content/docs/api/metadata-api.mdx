@@ -335,7 +335,9 @@ requests it covers:
   NO_DRAFT`; an object read by name, `404 OBJECT_PACKAGE_DISABLED`). Naming the
   disabled package does not bring its item back. A row stored under no package
   at such a name is that package's customization and is hidden with it, however
-  many disabled packages hold the name, as is a draft stored under no package.
+  many disabled packages hold the name. So is a draft stored under no package
+  where a disabled package ships the item in code; where they only store rows of
+  the name, a draft read and a preview can still show that draft.
   Where a disabled package stores a row of the name, the by-name read does not
   depend on which row was loaded first in these cases, and answers as the type's
   list does: one enabled package holds the name too (its item, and its draft on
@@ -360,9 +362,28 @@ requests it covers:
   packages is not enough. The environment's own `object` is an exception: the
   read serves it, but while only disabled packages store the name beside it, a
   delete that names no package is refused `409 RESOURCE_CONFLICT` too.
-- **Saves and other writes that name no package.** A save, draft save, draft
-  discard, per-item publish, rollback or delete is refused `409
-  RESOURCE_CONFLICT`, and changes nothing, where it would reach a disabled
+- **Saves and other writes that name no package, while an enabled package holds
+  the name too.** A save, draft save, draft discard, per-item publish or delete
+  answers as if the rows and drafts of the disabled package, and of its paired
+  `.custom` package, were not stored. It acts on the enabled package's row or
+  draft, or on one stored under no package, and never changes the ones it leaves
+  out. Where only those hold a draft, a publish answers `404 NO_DRAFT` and a
+  discard finds nothing to remove, and a draft save stores a draft of its own.
+  Where two or more enabled packages hold the name, a refusal names those alone.
+  In four cases another rule decides:
+  - An `action` is judged on the object its body names. A save on an object only
+    disabled packages use the name on is refused as in the next bullet, though an
+    enabled package uses the name on another object.
+  - An enabled package that has only a draft of the name does not count where a
+    disabled package stores a published row: the next bullet applies.
+  - A `position` and a `capability` have one definition per name, and two packages
+    of one namespace share one `permission` set. A disabled package keeps its own,
+    so a save or a publish beside it can be refused `422 NAMESPACE_CONFLICT`.
+  - An `object` name belongs to one package: a disabled package's object is
+    refused as in the next bullet.
+- **The same writes otherwise, and every rollback.** A save, draft save, draft
+  discard, per-item publish, rollback or delete that names no package is refused
+  `409 RESOURCE_CONFLICT`, and changes nothing, where it would reach a disabled
   package's row or draft, or one hidden with it: in its paired `.custom`
   package, or stored under no package. So is a write that would store a new row
   or draft no read shows. This covers every type that can be written at runtime,
@@ -379,9 +400,6 @@ requests it covers:
     package does not reach it. A rollback of a type whose rollback takes no
     `?package=` (`object` and `capability` among them) asks for this too, for
     the package's own row.
-  - **Save the content as a draft of the package it is for**, then publish
-    naming that package. Only a per-item publish asks for this, where its draft
-    is stored under no package and an enabled package holds the name too.
 
   Where the same write is refused `403 NOT_OVERRIDABLE` with the package enabled
   too (the base is customized in its paired `.custom` package, or the type takes
@@ -391,10 +409,11 @@ requests it covers:
   enabled, the same request is still refused `403`, and the message then names
   the paired `.custom` package the stored row moves into.
 
-  One request that names no package is not refused this way, so check that the
-  package is enabled before you send it: a write that reaches a row or draft in
-  the disabled package's paired `.custom` package, while an enabled package
-  holds the name too.
+  One write is not refused this way, so check that the package is enabled before
+  you send it: where the disabled package and its paired `.custom` package both
+  store a published row and no enabled package holds the name, a save can change
+  the `.custom` package's row (for an `app`, a `page` and a `dashboard`, so can a
+  delete, and a draft save can store a draft there).
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.

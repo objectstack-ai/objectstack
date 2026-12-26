@@ -40,10 +40,11 @@
  * address they take the row-held base's draft where there is one
  * (`packagelessRowHeldBaseAddress`), then judge the address's own
  * candidates, which are the active rows' bindings where those are two or
- * more packages. For a type the registry reads by package, all three act at
- * the one enabled holder beside a disabled package, counting the registry's
- * holders of the name too (`soleEnabledRowHolder`). All three refuse two or
- * more enabled draft holders of an item with no active row, as this does.
+ * more packages. All three refuse two or more enabled draft holders of an
+ * item with no active row, as this does.
+ *
+ * [#43184] Every door, this one too, first leaves out the rows and drafts a
+ * disabled package's hold on the name hides (`withoutHiddenRows`).
  *
  * [#42708] A name whose draft address is not ambiguous never asks this: its
  * one draft is judged by `withheldByDisable` (`protocol-meta-item-face.ts`),
@@ -57,6 +58,7 @@
 import { PackageScopedNameRefusedError, type PackageScopedRefusal } from '@objectstack/core';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { countedRowHolders } from './protocol-enabled-holders.js';
+import { withoutHiddenRows } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 
 /** What {@link judgeAmbiguousDraftHolders} answers a draft door. */
@@ -67,25 +69,18 @@ export type DraftHolderJudgment =
 
 /** The judgment above, for `(type, name, member)`; `type` in either spelling. */
 export async function judgeAmbiguousDraftHolders(
-    host: Pick<ProtocolHost, 'engine' | 'packagelessAddress'>,
+    host: Pick<ProtocolHost, 'engine' | 'packagelessAddress' | 'readItemActiveRows'>,
     type: string,
     name: string,
     member: string | undefined,
 ): Promise<DraftHolderJudgment> {
     const singularType = pluralToSingular(type);
-    const bound = (await host.packagelessAddress(singularType, name, member, 'draft')).candidates;
+    const counted = await withoutHiddenRows(host, singularType, name, member);
+    const bound = (await counted.packagelessAddress(singularType, name, member, 'draft')).candidates;
     const holders = draftHoldersOf(host, singularType, name, bound);
     if (holders.length > 1) return { kind: 'refused', error: draftHoldersRefusal(singularType, name, holders) };
     if (holders.length === 1) return { kind: 'served', packageId: holders[0] };
     return { kind: 'none' };
-}
-
-/**
- * [#43283] Whether `packageId` counts as a holder of `(type, name)` for the
- * draft reads, by the rule above: a disabled package does not.
- */
-export function holdsDraft(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, packageId: string): boolean {
-    return draftHoldersOf(host, type, name, [packageId]).length > 0;
 }
 
 /** The packages among `bound` that hold a draft of `(type, name)`; the module docblock has the rule. */

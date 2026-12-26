@@ -1,0 +1,268 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#43184, #44156, ADR-0150 D3/D4, rulings 6893582352 and #37499] Which stored
+ * rows and drafts of a name count for a request that names no package: the ONE
+ * judgment, taken by the address of every door that writes there (the save, the
+ * draft save, the per-item publish, the draft discard, the delete) and by the
+ * draft address the draft read, the preview and `/layers` share with them.
+ *
+ * A disabled package holds no name. So while at least one ENABLED package holds
+ * the name, the request is answered as if these were not stored
+ * ({@link hiddenRowsOf}):
+ *
+ *  - the disabled package's rows and drafts;
+ *  - those of its customization pair (`<base>.custom`), where it holds the name:
+ *    by a published row or by what it ships;
+ *  - of an `action`, a row or draft of no package on an object only such
+ *    packages use: it customizes the disabled package's action (D4).
+ *
+ * They stay stored, and a request that names their package reaches them as
+ * before. Nothing is hidden here, and the doors' own refusals answer, where:
+ *
+ *  - no installed package is disabled: no row is read for this judgment;
+ *  - every package holding the name is disabled. For the save of an `action`,
+ *    the name is held at its key `(object, name)`: every package using the
+ *    object the saved body names is disabled, though an enabled one uses the
+ *    name on another object;
+ *  - the item is an `object`, whose registered name belongs to one package, or
+ *    a `package`, which a disable never hides.
+ *
+ * A package that stores only a draft does not hold the name. Beside a disabled
+ * package that stores no published row its draft is still the one the draft
+ * doors reach; beside one that does, today's refusals stay.
+ *
+ * FROM (`main` b3d02b5c): each door read the raw bindings and corrected them
+ * with a refusal of its own, so beside an enabled package's item most of these
+ * requests answered `409`, and some acted on a draft no read shows.
+ *
+ * The repository asks the same judgment of the rows it reads inside its write
+ * (`resolveWriteHead`), so a draft lands where the door judged it.
+ */
+
+import { pairsOf } from '@objectstack/metadata-core';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { installedManifestsOfEngine } from './installed-manifests.js';
+import { overlayMemberWhere } from './migrations/overlay-index.js';
+import type { ProtocolHost } from './protocol-host.js';
+import { shippingPackageIds } from './protocol-environment-rows.js';
+import { rowMatchesOverlayWhere } from './protocol-overlay-merge.js';
+import { actionKeyHoldersOf } from './protocol-withheld-row-holder.js';
+import { actionRowsBindingObjectOf, isPackageBoundRow } from './sys-metadata-repository.js';
+
+/** A stored row, as far as the judgments here read it. */
+interface StoredRow {
+    readonly package_id?: unknown;
+    readonly metadata?: unknown;
+}
+
+/** Whether any installed package is disabled; with none, no judgment reads a row for it. */
+export function anyPackageDisabled(registry: any): boolean {
+    if (typeof registry?.isPackageDisabled !== 'function' || typeof registry.packageScopedHoldersOf !== 'function') return false;
+    return typeof registry.getAllPackages !== 'function'
+        || (registry.getAllPackages() as ReadonlyArray<{ enabled?: unknown; status?: unknown } | undefined>)
+            .some((pkg) => pkg?.enabled === false || pkg?.status === 'disabled');
+}
+
+/** Whether `packageId` is the customization pair (`<base>.custom`) of a disabled installed package. */
+export function isPairOfDisabledPackage(engine: unknown, packageId: string): boolean {
+    const registry: any = (engine as { registry?: unknown } | null | undefined)?.registry;
+    if (!anyPackageDisabled(registry)) return false;
+    const installed = installedManifestsOfEngine(engine);
+    return ((registry.getAllPackages?.() ?? []) as ReadonlyArray<{ manifest?: { id?: unknown } } | undefined>)
+        .some((pkg) => typeof pkg?.manifest?.id === 'string' && registry.isPackageDisabled(pkg.manifest.id) === true
+            && pairsOf(pkg.manifest.id, installed).includes(packageId));
+}
+
+/**
+ * The packages the published `rows` make a holder of the name: each package a
+ * row is bound to, less a customization pair of another holder (its rows are
+ * that holder's, #32354) and, among the enabled ones, a row the reads decline
+ * (`declines`). `pairs`: the customization pairs set aside, which the registry
+ * may count.
+ */
+export function rowHoldersOf<R extends StoredRow>(
+    engine: unknown, type: string, name: string, rows: readonly R[], declines?: (row: R) => boolean,
+): { enabled: string[]; disabled: string[]; pairs: string[] } {
+    const registry: any = (engine as { registry?: unknown } | null | undefined)?.registry;
+    const off = (id: string): boolean => registry.isPackageDisabled(id) === true;
+    const bound = rows.filter(isPackageBoundRow);
+    const known: string[] = [
+        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+        ...bound.map((row) => String(row.package_id)),
+    ];
+    const installed = installedManifestsOfEngine(engine);
+    const holding = bound.filter((row) => !known.some((id) => id !== row.package_id && pairsOf(id, installed).includes(String(row.package_id))));
+    return {
+        pairs: bound.filter((row) => !holding.includes(row)).map((row) => String(row.package_id)),
+        enabled: [...new Set(holding.filter((row) => !off(String(row.package_id)) && declines?.(row) !== true).map((row) => String(row.package_id)))],
+        disabled: [...new Set(holding.filter((row) => off(String(row.package_id))).map((row) => String(row.package_id)))],
+    };
+}
+
+/** The rows and drafts of one name a request naming no package does not count ({@link hiddenRowsOf}). */
+export interface HiddenRows {
+    /** Whether a row or draft bound to `packageId` is one. */
+    hidesPackage(packageId: string): boolean;
+    /** Whether `row`, a stored row or draft of the name, is one. */
+    hidesRow(row: StoredRow): boolean;
+}
+
+/** What {@link hiddenRowsOf} judges: one name, its stored rows and the request. */
+export interface NameRows<R extends StoredRow> {
+    readonly type: string;
+    readonly name: string;
+    /** The published rows, at the bundle member the request addresses. */
+    readonly published: readonly R[];
+    /** The packages the drafts there are bound to. */
+    readonly draftPackages: readonly string[];
+    /** The body a save writes: an `action` is judged at the object it names. */
+    readonly body?: unknown;
+}
+
+/** The judgment in the module docblock; `undefined` when every row counts. */
+export function hiddenRowsOf<R extends StoredRow>(engine: unknown, at: NameRows<R>): HiddenRows | undefined {
+    const registry: any = (engine as { registry?: unknown } | null | undefined)?.registry;
+    const type = pluralToSingular(at.type);
+    if (type === 'object' || type === 'package' || !anyPackageDisabled(registry)) return undefined;
+    const off = (id: string): boolean => registry.isPackageDisabled(id) === true;
+    const rows = rowHoldersOf(engine, type, at.name, at.published);
+    const registered: readonly string[] = registry.packageScopedHoldersOf(type, at.name, null, { includeDisabledPackages: true }) ?? [];
+    const disabled = [...new Set([...registered.filter(off), ...rows.disabled])];
+    if (disabled.length === 0 && !at.draftPackages.some(off)) return undefined;
+    const installed = installedManifestsOfEngine(engine);
+    const pairsOfAny = (ids: readonly string[]): Set<string> => new Set(ids.flatMap((id) => pairsOf(id, installed)));
+    const disabledPairs = pairsOfAny(disabled);
+    const holding = [...new Set([...registered.filter((id) => !off(id)), ...rows.enabled])];
+    const besidePairs = holding.filter((id) => !disabledPairs.has(id));
+    // Of a type read by package, the registry may name the disabled package's
+    // pair as the one holder, by load order: the reads then serve the pair's
+    // row, so it counts, and the doors act on what the reads show.
+    const enabled = besidePairs.length === 0 && registry.readsByPackage?.(type) === true ? holding : besidePairs;
+    // No enabled package holds the name: one that only drafts it is counted
+    // beside a disabled package that stores no row of it, as ADR-0048's note
+    // of 2026-12-22 counts it (the disabled package's pair with it, of a type
+    // not read by package).
+    if (enabled.length === 0 && rows.disabled.length > 0) return undefined;
+    const enabledPairs = pairsOfAny(enabled);
+    const ofDisabled = (id: string): boolean => off(id) || (disabledPairs.has(id) && !enabledPairs.has(id) && !enabled.includes(id));
+    if (enabled.length === 0 && at.draftPackages.every(ofDisabled)) return undefined;
+    const pairCounts = enabled.length === 0 && registry.readsByPackage?.(type) !== true;
+    const hidesPackage = (id: string): boolean => (pairCounts ? off(id) : ofDisabled(id));
+    /** Whether an enabled holder uses the action's name on the object `item` binds; `undefined` where no package does. */
+    const usedByEnabled = (item: unknown): boolean | undefined => {
+        const here = [
+            ...actionKeyHoldersOf(registry, at.name, item),
+            ...actionRowsBindingObjectOf(item, at.published.filter(isPackageBoundRow)).map((row) => String(row.package_id)),
+        ];
+        return here.length === 0 ? undefined : here.some((id) => enabled.includes(id) || (enabledPairs.has(id) && !off(id)));
+    };
+    if (type === 'action' && at.body !== undefined
+        && (usedByEnabled(at.body) ?? (enabled.length === 0 && disabled.length === 0)) === false) return undefined;
+    return {
+        hidesPackage,
+        hidesRow: (row) => (isPackageBoundRow(row)
+            ? hidesPackage(String(row.package_id))
+            : type === 'action' && usedByEnabled(bodyOf(row)) === false),
+    };
+}
+
+/** The body of a stored row; `undefined` when it does not parse. */
+export function bodyOf(row: { metadata?: unknown }): unknown {
+    try {
+        return typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    } catch {
+        return undefined;
+    }
+}
+
+/** The protocol reads the address of a request naming no package is taken from; the repository, where the door has one, reads the draft of no package. */
+type AddressHost = Pick<ProtocolHost, 'engine' | 'packagelessAddress' | 'readItemActiveRows'> & Partial<Pick<ProtocolHost, 'getOverlayRepo'>>;
+
+/** {@link hiddenRowsOf} of the name's stored rows, as `host` reads them. */
+async function hiddenRowsAt(host: AddressHost, type: string, name: string, member: string | undefined, body?: unknown): Promise<HiddenRows | undefined> {
+    if (type === 'object' || type === 'package' || !anyPackageDisabled(host.engine?.registry)) return undefined;
+    // Asked first: it answers for a store that is not provisioned, which holds no row.
+    const drafts = await host.packagelessAddress(type, name, member, 'draft');
+    const published = await host.packagelessAddress(type, name, member, 'active');
+    if (published.candidates.length === 0 && drafts.candidates.length === 0) return undefined;
+    const where = { type, name, state: 'active', ...overlayMemberWhere(type, member) };
+    return hiddenRowsOf(host.engine, {
+        type, name, body,
+        published: (await host.readItemActiveRows(type, name)).filter((row) => rowMatchesOverlayWhere(row, where)),
+        draftPackages: drafts.candidates,
+    });
+}
+
+/**
+ * `host`, its two reads of the item's stored rows without the rows
+ * {@link hiddenRowsOf} hides: what a door that names no package takes its
+ * address from. `host` itself when every row counts.
+ *
+ * ⛔ For the address alone. What counts every stored row keeps the raw `host`:
+ * the table drop, the registry heal after a removal, and the receipts.
+ */
+export async function withoutHiddenRows<H extends AddressHost>(
+    host: H, requestType: string, name: string, member: string | undefined, body?: unknown,
+): Promise<H> {
+    const hidden = await hiddenRowsAt(host, pluralToSingular(requestType), name, member, body);
+    return hidden === undefined ? host : hiding(host, hidden);
+}
+
+/** `host`, its two reads of the item's stored rows without the rows `hidden` hides. */
+function hiding<H extends AddressHost>(host: H, hidden: HiddenRows): H {
+    const readItemActiveRows: AddressHost['readItemActiveRows'] = async (...at) => (await host.readItemActiveRows(...at)).filter((row) => !hidden.hidesRow(row));
+    const packagelessAddress: AddressHost['packagelessAddress'] = async (type, itemName, itemMember, state = 'active', activeRows) => {
+        if (state === 'active') {
+            const rows = (activeRows ?? await host.readItemActiveRows(type, itemName)).filter((row) => !hidden.hidesRow(row));
+            return host.packagelessAddress(type, itemName, itemMember, state, rows);
+        }
+        const all = await host.packagelessAddress(type, itemName, itemMember, state);
+        const candidates = all.candidates.filter((id) => !hidden.hidesPackage(id));
+        let unbound = all.unbound;
+        if (unbound && pluralToSingular(type) === 'action' && host.getOverlayRepo !== undefined) {
+            const repo = host.getOverlayRepo();
+            const draft = await repo.get(
+                { type: 'action', name: itemName, org: 'env' } as Parameters<typeof repo.get>[0],
+                { state: 'draft', packageId: null, ...(itemMember !== undefined ? { member: itemMember } : {}) },
+            );
+            unbound = draft === null || !hidden.hidesRow({ metadata: draft.body });
+        }
+        return { packageId: candidates.length === 1 ? candidates[0] ?? null : null, candidates, unbound };
+    };
+    return Object.create(host, { readItemActiveRows: { value: readItemActiveRows }, packagelessAddress: { value: packagelessAddress } }) as H;
+}
+
+/** Whether `draft`, the action draft of no package a read reached, is one {@link hiddenRowsOf} hides. */
+export async function hidesActionDraft(host: AddressHost, name: string, member: string | undefined, draft: unknown): Promise<boolean> {
+    return (await hiddenRowsAt(host, 'action', name, member))?.hidesRow({ metadata: draft }) === true;
+}
+
+/**
+ * Where the draft read naming no package, beside rows {@link hiddenRowsOf}
+ * hides, reads its draft: at the address the draft doors take, as without
+ * those rows, never at the enabled holder's address, where a draft of no
+ * package or of another one is not the holder's. `packageId` is the package
+ * the draft is bound to, `null` where none or several are, and `hidden` what
+ * is left out; `undefined` where nothing is hidden or no draft is at that
+ * address.
+ */
+export async function draftBesideHidden(
+    host: AddressHost, requestType: string, name: string, member: string | undefined,
+): Promise<{ packageId: string | null; hidden: HiddenRows } | undefined> {
+    const type = pluralToSingular(requestType);
+    const hidden = await hiddenRowsAt(host, type, name, member);
+    if (hidden === undefined) return undefined;
+    const counted = hiding(host, hidden);
+    const drafts = await counted.packagelessAddress(type, name, member, 'draft');
+    const { packageId: own, candidates } = await counted.packagelessAddress(type, name, member, 'active');
+    if (own !== null && drafts.candidates.includes(own)) return { packageId: own, hidden };
+    if (drafts.unbound) return { packageId: null, hidden };
+    return candidates.length !== 1 && drafts.candidates.length > 0 ? { packageId: drafts.packageId, hidden } : undefined;
+}
+
+/** Whether a disabled package ships `(type, name)` in code, at any bundle member, so it holds the name whatever rows are stored. */
+export function shippedByDisabledPackage(host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>, type: string, name: string): boolean {
+    const registry = host.engine?.registry as { isPackageDisabled?(id: string): boolean } | undefined;
+    return [...shippingPackageIds(host.shippedArtifactsOf(type, name))].some((id) => registry?.isPackageDisabled?.(id) === true);
+}

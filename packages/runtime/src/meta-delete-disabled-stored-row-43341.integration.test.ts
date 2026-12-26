@@ -24,7 +24,8 @@
  * `409 RESOURCE_CONFLICT` with nothing removed, for every type, in both
  * orders, on a kernel bound to an environment and on one that is not, in the
  * process that disabled hr and in one started after it. Enabled again, hr
- * serves its item.
+ * serves its item. Beside an enabled package that ships X, hr's row counts as
+ * not stored ([#43184]): the delete answers `200` and leaves it.
  *
  * ## The composition
  *
@@ -254,7 +255,8 @@ describe('[#43341] the customization pair of a disabled package', () => {
     // hr ships in code here, and the package doors switch no such package off.
     p.engine.registry.disablePackage(HR);
     expect(await p.read('view')).toBe(labelOf(CRM));
-    expect([envelope(await p.del('view')), await p.rows('view')]).toEqual([REFUSED, [PAIR]]);
+    // [#43184] As with that row not stored: nothing to delete.
+    expect([await p.del('view'), await p.rows('view')]).toEqual([false, [PAIR]]);
   }, 60_000);
 });
 
@@ -311,8 +313,7 @@ describe('[#43341] CONTROL: a delete naming no package whose target is no disabl
       expect([await p.del(type), await p.rows(type)]).toEqual([true, [HR]]);
       // …and with that row gone, hr's is not the next to go.
       expect([await p.rows(type), await p.read(type)]).toEqual([[HR], 'Shipped by crm']);
-      const next = await p.del(type);
-      expect([typeof next === 'object' ? envelope(next) : next, await p.rows(type)]).toEqual([type === 'view' ? REFUSED : false, [HR]]);
+      expect([await p.del(type), await p.rows(type)]).toEqual([false, [HR]]);
     }, 60_000);
   }
 

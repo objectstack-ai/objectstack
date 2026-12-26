@@ -112,6 +112,7 @@ import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftCha
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 import { packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
+import { hiddenRowsOf } from './protocol-hidden-rows.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
 import { lockEventLogAndReadNewestSeq, releaseEventLogBootstrapLock } from './sys-metadata-event-seq-lock.js';
 
@@ -1334,7 +1335,17 @@ export class SysMetadataRepository implements MetadataRepository {
       if (member !== undefined) activeWhere[OVERLAY_MEMBER_COLUMN] = member;
       // [#23297] Every active row, never the first one: see this method's
       // header.
-      const activeRows = pickItemRows(rows, activeWhere);
+      // [#43184] …of the rows that count for a write naming no package: the
+      // door's own judgment ({@link hiddenRowsOf}), asked of the rows this
+      // write read, so the draft lands where the door judged it.
+      const stored = { active: pickItemRows(rows, activeWhere), draft: pickItemRows(rows, { ...activeWhere, state: 'draft' }) };
+      const hidden = hiddenRowsOf(this.engine, {
+        type: ref.type, name: ref.name, body,
+        published: stored.active,
+        draftPackages: stored.draft.filter(isPackageBoundRow).map((row) => String(row.package_id)),
+      });
+      const counts = (row: StoredItemRow): boolean => hidden?.hidesRow(row) !== true;
+      const activeRows = stored.active.filter(counts);
       const bindings = new Set<string>();
       for (const activeRow of activeRows) {
         if (typeof activeRow?.package_id === 'string' && activeRow.package_id !== '') bindings.add(activeRow.package_id);
@@ -1358,7 +1369,7 @@ export class SysMetadataRepository implements MetadataRepository {
         // drafts is refused by {@link put}, as for two packages' active rows.
         const draftBindings = new Set<string>();
         let unbound = false;
-        for (const draftRow of pickItemRows(rows, { ...activeWhere, state: 'draft' })) {
+        for (const draftRow of stored.draft.filter(counts)) {
           if (typeof draftRow?.package_id === 'string' && draftRow.package_id !== '') draftBindings.add(draftRow.package_id);
           else unbound = true;
         }
