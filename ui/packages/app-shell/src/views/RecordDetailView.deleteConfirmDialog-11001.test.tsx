@@ -579,6 +579,95 @@ describe('record page Delete on a task the member owns goes through the owner do
     await mountAs(member({ [OBJECT_NAME]: GRANTS }), withheld.dataSource, OBJECT_NAME, RECORD_ID, OBJECTS);
     expect(await overflowItems()).not.toContain(EN.detail.delete);
   });
+
+  /**
+   * objectstack#40588 (ADR-0148 D2) — `allowDeleteOwn` on a business object:
+   * the record's owner is offered Delete and deletes through the data door,
+   * with the recycle bin and its Undo; nobody else is.
+   */
+  describe('on the allowDeleteOwn grant', () => {
+    const OWNED: any[] = [{ ...OBJECTS[0], fields: { ...OBJECTS[0].fields, owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' } } }];
+    const OWN_GRANTS = { ...GRANTS, allowDeleteOwn: true, allowRestoreOwnDeleted: true };
+    const rowOf = (owner: unknown) => ({ id: RECORD_ID, name: 'Intro call', owner_id: owner });
+    const page = (owner: unknown, dataSource: any = doorDataSource(rowOf(owner)).dataSource, objects = OWNED, grants: object = OWN_GRANTS, recordId = RECORD_ID) =>
+      mountAs(member({ [OBJECT_NAME]: grants as never }), dataSource, OBJECT_NAME, recordId, objects);
+    /** The server's explain verdict on the record's delete. */
+    const explainDelete = (visible: boolean) =>
+      vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+        const { operation } = JSON.parse(String(init?.body ?? '{}')) as { operation?: string };
+        return new Response(JSON.stringify({ data: [], record: { visible: operation !== 'delete' || visible } }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }));
+
+    it('the owner deletes through the data door, and Undo restores the entry it wrote', async () => {
+      const { dataSource, door } = doorDataSource(rowOf({ id: 'u1', name: 'Ada' }));
+      dataSource.delete = vi.fn(async (_r: string, _id: string, o?: { onRecycleBinEntry?: (id: string) => void }) => {
+        o?.onRecycleBinEntry?.('rb1');
+        return true;
+      });
+      dataSource.restoreRecycleBinEntry = vi.fn(async () => ({}));
+      await page('u1', dataSource);
+      expect(await overflowItems()).toContain(EN.detail.delete);
+      const dialog = await confirmDelete();
+      expect(dialog.textContent).toContain(EN.objectActions.deleteConfirmQuestion);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+      expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID, { onRecycleBinEntry: expect.any(Function) });
+      expect(door).not.toHaveBeenCalled();
+      const [message, options] = (toast.success as any).mock.calls[0];
+      expect(message).toBe(fill(EN.objectActions.movedToRecycleBinNamed, { label: 'Call', name: 'Intro call' }));
+      options.action.onClick();
+      await waitFor(() => expect(dataSource.restoreRecycleBinEntry).toHaveBeenCalledTimes(1));
+      expect(dataSource.restoreRecycleBinEntry.mock.calls[0]).toContain('rb1');
+    });
+
+    it('a record someone else owns, or nobody does, offers no Delete', async () => {
+      await page('u2');
+      expect(await overflowItems()).not.toContain(EN.detail.delete);
+      cleanup();
+      await page(null);
+      expect(await overflowItems()).not.toContain(EN.detail.delete);
+    });
+
+    it("the owner's record the server's verdict refuses offers none", async () => {
+      explainDelete(false);
+      // Its own record: a verdict is kept per record.
+      await page('u1', undefined, undefined, undefined, 'rec-refused');
+      expect(await overflowItems()).not.toContain(EN.detail.delete);
+    });
+
+    it('CONTROL: the same verdict admitting it offers Delete', async () => {
+      explainDelete(true);
+      await page('u1', undefined, undefined, undefined, 'rec-admitted');
+      expect(await overflowItems()).toContain(EN.detail.delete);
+    });
+
+    it('a detail its master controls, and an object with no owner field, offer none', async () => {
+      await page('u1', undefined, [{ ...OWNED[0], sharingModel: 'controlled_by_parent' }]);
+      expect(await overflowItems()).not.toContain(EN.detail.delete);
+      cleanup();
+      await page('u1', undefined, OBJECTS as any[]);
+      expect(await overflowItems()).not.toContain(EN.detail.delete);
+    });
+
+    it("CONTROL: with allowDelete beside it another person's record is offered Delete, as before", async () => {
+      await page('u2', undefined, OWNED, { ...OWN_GRANTS, allowDelete: true });
+      expect(await overflowItems()).toContain(EN.detail.delete);
+    });
+
+    it('a delete the server refuses shows its sentence and leaves the record', async () => {
+      const { dataSource } = doorDataSource(rowOf('u1'));
+      dataSource.delete = vi.fn(async () => {
+        throw Object.assign(new Error('OWN_DELETE_DENIED'), { userMessage: 'This call has lines you may not delete' });
+      });
+      await page('u1', dataSource);
+      await overflowItems();
+      await confirmDelete();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This call has lines you may not delete'));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(currentPath()).toBe(START_PATH);
+    });
+  });
 });
 
 /**

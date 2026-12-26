@@ -258,7 +258,7 @@ describe('ListView non-grid bulk Delete through the owner door (objectstack#4099
     };
   }
 
-  function renderAs(objectName: string, perms: MePermissionsAuthenticatedResponse) {
+  function renderAs(objectName: string, perms: MePermissionsAuthenticatedResponse, columns?: string[]) {
     const onBulkAction = vi.fn();
     const dataSource = {
       find: vi.fn().mockResolvedValue([{ ...OWN }, { ...OWN_EXPANDED }, { ...OTHERS }]),
@@ -273,11 +273,11 @@ describe('ListView non-grid bulk Delete through the owner door (objectstack#4099
     render(
       <MePermissionsProvider initialPermissions={perms}>
         <SchemaRendererProvider dataSource={dataSource as any}>
-          <ListView schema={{ ...schema, objectName }} dataSource={dataSource as any} onBulkAction={onBulkAction} />
+          <ListView schema={{ ...schema, objectName, ...(columns ? { columns } : {}) }} dataSource={dataSource as any} onBulkAction={onBulkAction} />
         </SchemaRendererProvider>
       </MePermissionsProvider>,
     );
-    return { onBulkAction };
+    return { onBulkAction, dataSource };
   }
 
   beforeEach(() => {
@@ -294,9 +294,30 @@ describe('ListView non-grid bulk Delete through the owner door (objectstack#4099
   it('draws Delete for the member, acts on their own tasks only, and reports the other one skipped', async () => {
     const { onBulkAction } = renderAs('sys_task', member({ sys_task: GRANTS }));
     await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
-    expect(await screen.findByTestId('bulk-skipped-notice')).toHaveTextContent('1');
+    expect(await screen.findByTestId('bulk-not-owned-notice')).toHaveTextContent('1');
+    expect(screen.queryByTestId('bulk-skipped-notice')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('bulk-action-delete'));
     expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2']);
+  });
+
+  // ADR-0148 D2: the same bar on an object with no door, for a caller who holds
+  // `allowDeleteOwn`. The owner is asked of the server although no column shows it.
+  it('on the allowDeleteOwn grant acts on the caller\'s own records only, and says how many are not theirs', async () => {
+    const { onBulkAction, dataSource } = renderAs('crm_lead', member({ crm_lead: { ...GRANTS, allowDeleteOwn: true } }), ['name']);
+    await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
+    expect(await screen.findByTestId('bulk-not-owned-notice')).toHaveTextContent('1');
+    fireEvent.click(screen.getByTestId('bulk-action-delete'));
+    expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2']);
+    expect((dataSource.find.mock.calls.at(-1) as any)[1].$select).toContain('owner_id');
+  });
+
+  it('CONTROL: allowDelete beside it deletes the whole selection and asks for no owner', async () => {
+    const { onBulkAction, dataSource } = renderAs('crm_lead', member({ crm_lead: { ...GRANTS, allowDelete: true, allowDeleteOwn: true } }), ['name']);
+    await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
+    expect(screen.queryByTestId('bulk-not-owned-notice')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('bulk-action-delete'));
+    expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2', 't3']);
+    expect((dataSource.find.mock.calls.at(-1) as any)[1].$select).not.toContain('owner_id');
   });
 
   it('CONTROL: an object with no owner door draws no Delete for the same member', async () => {

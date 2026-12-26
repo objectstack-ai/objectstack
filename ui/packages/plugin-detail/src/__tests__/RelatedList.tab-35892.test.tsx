@@ -484,7 +484,7 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
 describe("the related tab's bulk delete asks the child's bulk operation (objectstack#40447)", () => {
   const WITHOUT_BULK = ['get', 'list', 'create', 'update', 'delete'];
   const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
-  const answer = (apiOperations?: string[]) => ({
+  const answer = (apiOperations?: string[], bits: Record<string, boolean> = FULL) => ({
     authenticated: true,
     userId: 'u-1',
     tenantId: null,
@@ -492,14 +492,19 @@ describe("the related tab's bulk delete asks the child's bulk operation (objects
     hasAnyQueue: false,
     objectsUsingQueues: [],
     permissionSets: ['member'],
-    objects: { quote: apiOperations ? { ...FULL, apiOperations } : FULL },
+    objects: { quote: apiOperations ? { ...bits, apiOperations } : bits },
     fields: {},
   }) as MePermissionsAuthenticatedResponse;
 
-  async function mountTab(apiOperations?: string[]) {
+  async function mountTab(apiOperations?: string[], bits?: Record<string, boolean>, ownerFields: Record<string, unknown> = {}) {
     const ds = Object.assign(dataSourceFor(), { bulkDelete: vi.fn(async () => 1) });
+    const served = ds.getObjectSchema;
+    ds.getObjectSchema = vi.fn(async (name: string) => {
+      const schema: any = await served(name);
+      return { ...schema, fields: { ...schema.fields, ...ownerFields } };
+    }) as typeof served;
     render(
-      <MePermissionsProvider initialPermissions={answer(apiOperations)}>
+      <MePermissionsProvider initialPermissions={answer(apiOperations, bits)}>
         <Tab dataSource={ds} onRowDelete={vi.fn()} />
       </MePermissionsProvider>,
     );
@@ -519,5 +524,16 @@ describe("the related tab's bulk delete asks the child's bulk operation (objects
   it('CONTROL: no operation set handed down (unrestricted object) keeps the bulk delete offered', async () => {
     await mountTab();
     expect(typeof grid().props.onBulkDelete).toBe('function');
+  });
+
+  // ADR-0148 D2: the grid that draws this tab leaves the rows of others out.
+  it('a reader who may delete only the records they own is offered it on a child whose records have an owner', async () => {
+    const own = { ...FULL, allowDelete: false, allowDeleteOwn: true };
+    await mountTab(undefined, own);
+    expect(grid().props.onBulkDelete).toBeUndefined();
+    cleanup();
+    h.byType = {};
+    await mountTab(undefined, own, { owner_id: { type: 'lookup', reference: 'sys_user' } });
+    await waitFor(() => expect(typeof grid().props.onBulkDelete).toBe('function'));
   });
 });

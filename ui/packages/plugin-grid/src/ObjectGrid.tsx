@@ -77,7 +77,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, refersToWithheldField, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, fieldStaticallyReadOnlyByHand, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, ownRowDeleteOf, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, refersToWithheldField, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, fieldStaticallyReadOnlyByHand, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -1040,13 +1040,6 @@ const NO_HELD_RECORDS: ReadonlySet<string> = new Set();
  */
 const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
 
-/**
- * objectstack#40996 — the object-level Delete verdict where the caller deletes
- * through an owner's delete door: open, with no `userActions` predicates (the
- * door reads none); each row is narrowed to the caller's own.
- */
-const OWN_DOOR_DELETE_VERDICT: AffordanceVerdict = Object.freeze({ allowed: true });
-
 export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   schema,
   dataSource,
@@ -1218,6 +1211,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // Selected records the def's `visible` excluded (#3067) — shown in the
   // dialog so a run over fewer records than the user picked says so.
   const [activeBulkSkipped, setActiveBulkSkipped] = useState(0);
+  // Selected records left out because the caller does not own them (ADR-0148 D2).
+  const [activeBulkNotOwned, setActiveBulkNotOwned] = useState(0);
   const lastFindParamsRef = React.useRef<Record<string, unknown> | null>(null);
   // Grouped view paginates whole groups (groups stay intact, never split across
   // pages). Defaults to the schema page size, falling back to the display
@@ -1379,17 +1374,23 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // in for it as open, `deleteRowsOwned` below narrows it to the caller's own
   // rows, and the record-level explain verdict (which answers the DATA door's
   // delete, refused to this caller) is not asked for delete at all.
-  const deletesThroughOwnDoor = resolveOwnRowDelete('rowDeleteOwn', { objectName, perms, userId: perms.userId });
-  const rowDeleteVerdict = deletesThroughOwnDoor ? OWN_DOOR_DELETE_VERDICT : resolveAffordance('rowDelete', affordanceSource);
+  //
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn` is offered it on
+  // the rows they own too, through the data door: there the record-level
+  // verdict answers for this caller, and is asked as for any other Delete.
+  const ownDelete = ownRowDeleteOf('rowDeleteOwn', { ...affordanceSource, userId: perms.userId });
+  const deletesThroughOwnDoor = ownDelete?.through === 'door';
+  const rowDeleteVerdict = ownDelete?.verdict ?? resolveAffordance('rowDelete', affordanceSource);
   // …and the narrowing to the caller's own rows rides the host's per-row
   // channel (`rowOperations`, objectui#8674), an intersection with it: a row
   // someone else owns offers no Delete. The bulk Delete runs every selected
   // row through the door, which refuses any row the caller does not own and
-  // the summary names it.
-  const rowOperations = deletesThroughOwnDoor
+  // the summary names it; on the grant it leaves those rows out before it asks
+  // (`dispatchBulkAction` below).
+  const rowOperations = ownDelete
     ? (row: any): ObjectGridRowOperations | null | undefined => {
         const host = hostRowOperations?.(row);
-        return ownsOwnRowDoorRow(objectName, row, perms.userId) ? host : { ...host, delete: false };
+        return ownDelete.owns(row) ? host : { ...host, delete: false };
       }
     : hostRowOperations;
   // [#5148] …and the same verdict for `create`, the third face of the shape.
@@ -2063,8 +2064,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `custom` operations are untouched: they route through the action runner
   // and carry their own gates. (An `update` operation is the edit verdict's —
   // see `bulkActionDefs` below.)
+  //
+  // ADR-0148 D2 — "select all N matching" names a filter, not records, and the
+  // caller's own among them cannot be told from here, so a Delete that covers
+  // the caller's own rows alone is not offered over it.
+  const deletesOwnRowsByGrant = ownDelete?.through === 'data';
+  const bulkCanDelete = objectCanDelete && !(deletesOwnRowsByGrant && selectAllMatching);
   const declaredBulkActions = schema.batchActions ?? schema.bulkActions;
-  const explicitBulkActions = objectCanDelete
+  const explicitBulkActions = bulkCanDelete
     ? declaredBulkActions
     : declaredBulkActions?.filter((a: unknown) => String(a).toLowerCase() !== 'delete');
   // [objectstack#36496] The object's actions placed at `selection` are the
@@ -2106,7 +2113,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `custom` defs are untouched, as above.
   const bulkActionDefs: BulkActionDef[] = resolvedBulkDefs.filter(
     (def: BulkActionDef) =>
-      (objectCanDelete || def?.operation !== 'delete')
+      (bulkCanDelete || def?.operation !== 'delete')
       && (rowEditVerdict.allowed || def?.operation !== 'update'),
   );
   // The one name still dispatched by string: `'delete'` when the author asked
@@ -2127,13 +2134,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // verdict) is not drawn, so it does not switch the built-in Delete off.
   const authoredBulkDefCount = (Array.isArray(schema.bulkActionDefs) ? schema.bulkActionDefs : []).filter(
     (def: BulkActionDef) =>
-      (objectCanDelete || def?.operation !== 'delete')
+      (bulkCanDelete || def?.operation !== 'delete')
       && (rowEditVerdict.allowed || def?.operation !== 'update'),
   ).length;
   const effectiveBulkActions: string[] = [
     ...(explicitBulkActions && explicitBulkActions.length > 0
       ? keptDeleteAction
-      : canDelete && onBulkDelete && authoredBulkDefCount === 0
+      : canDelete && bulkCanDelete && onBulkDelete && authoredBulkDefCount === 0
         ? ['delete']
         : []),
     // objectstack#35403 — the built-in bulk Change Owner, offered wherever its
@@ -3057,7 +3064,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // ONE condition, consumed by the selection bar below. Do NOT re-spell
   // it at a consumption site — a second copy is how one of them gets missed
   // (objectui#4138, #4464).
-  const canOfferSelectAllMatching = !singleSelection && bulkFanoutParams !== null;
+  //
+  // Nor where the bar's whole offer is a Delete of the caller's own rows, which
+  // "all matching" would take away (`bulkCanDelete` above).
+  const canOfferSelectAllMatching = !singleSelection && bulkFanoutParams !== null
+    && !(deletesOwnRowsByGrant
+      && effectiveBulkActions.every((action) => action === 'delete')
+      && bulkActionDefs.every((def) => def.operation === 'delete'));
 
   // Resolve the rows the bulk action should actually operate on. When
   // "select all N matching" is active, fan out a paged find against the
@@ -3159,6 +3172,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     if (objectName) notifyDataChanged({ objectName });
   };
 
+  /** ADR-0148 D2 — a Delete that covers the caller's own rows alone leaves the others out, counted. */
+  const leaveOutOthersRows = (rows: any[]): { own: any[]; notOwned: number } => {
+    if (!deletesOwnRowsByGrant) return { own: rows, notOwned: 0 };
+    const own = rows.filter((row) => ownDelete.owns(row));
+    return { own, notOwned: rows.length - own.length };
+  };
+
   const dispatchBulkAction = (action: string, rows: any[]) => {
     void (async () => {
       const expanded = await resolveBulkRows(rows);
@@ -3189,12 +3209,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // ROW wiring (`onDelete`), and bulk delete rides `onBulkDelete`. A
         // consumer wiring only the bulk handler would otherwise have the
         // author's predicate silently dropped.
+        const { own, notOwned } = leaveOutOthersRows(expanded);
         const { eligible, skipped } = partitionRowsByPredicate(
           objectDeletePredicates?.visibleWhen as never,
-          expanded,
+          own,
           { scope: predicateScope, fields: objectSchema?.fields, label: 'delete' },
         );
-        if (skipped === 0) {
+        if (skipped === 0 && notOwned === 0) {
           // Nothing was excluded, so there is nothing to report and no reason
           // to change surfaces: the consumer's own delete flow — which owns the
           // confirmation, the toast and the refresh — runs exactly as before.
@@ -3219,6 +3240,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         setActiveBulkDef(builtInDeleteDef());
         setActiveBulkRows(eligible);
         setActiveBulkSkipped(skipped);
+        setActiveBulkNotOwned(notOwned);
         return;
       }
       // A string bulk action (e.g. a consumer-registered runner handler)
@@ -3274,7 +3296,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // may not edit; an answer still on the wire is waited for, so a press
       // that outruns it does not write to them.
       if (def.operation === 'update') await recordVerdict.settling();
-      const { eligible, skipped } = partitionBulkRows(def, expanded, {
+      const { own, notOwned } = def.operation === 'delete' ? leaveOutOthersRows(expanded) : { own: expanded, notOwned: 0 };
+      const { eligible, skipped } = partitionBulkRows(def, own, {
         scope: predicateScope,
         fields: objectSchema?.fields,
         recordVerdict: recordVerdict.current,
@@ -3282,6 +3305,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       setActiveBulkDef(await resolveDialogParams(def));
       setActiveBulkRows(eligible);
       setActiveBulkSkipped(skipped);
+      setActiveBulkNotOwned(notOwned);
     })();
   };
 
@@ -3412,6 +3436,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     setActiveBulkDef(null);
     setActiveBulkRows([]);
     setActiveBulkSkipped(0);
+    setActiveBulkNotOwned(0);
     // Only reset selection when the run actually changed something. A total
     // failure (0 succeeded — e.g. a "推计划" precondition error) leaves the data
     // untouched, so we keep the selection *and* the toolbar so the user can fix
@@ -5285,6 +5310,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       def={activeBulkDef}
       rows={activeBulkRows}
       skippedCount={activeBulkSkipped}
+      notOwnedCount={activeBulkNotOwned}
       open={!!activeBulkDef}
       onClose={handleBulkDialogClose}
       dataSource={dataSource!}

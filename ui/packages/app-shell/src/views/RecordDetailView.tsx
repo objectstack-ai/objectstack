@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -2758,11 +2758,17 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // record-level verdict answers the DATA door's delete, which refuses this
   // caller, so it is not asked: the owner column decides the offer, and the
   // door decides the write.
-  const deletesThroughOwnDoor = resolveOwnRowDelete('recordDeleteOwn', {
+  //
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn` is offered it
+  // on a record they own too, through the data door: there the record-level
+  // verdict answers for this caller, so it is asked and both have to agree.
+  const ownDelete = ownRowDeleteOf('recordDeleteOwn', {
+    objectSchema: objectDef,
     objectName: objectDef?.name,
     perms,
     userId: perms.userId,
   });
+  const deletesThroughOwnDoor = ownDelete?.through === 'door';
   //
   // objectstack#41788 — the verdicts are parts of the open's follow-up request,
   // which the page sends after the record has painted. While a verdict is on
@@ -4668,9 +4674,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // line held by its MASTER's approval, offer no Delete — the server
       // refuses it — as the grid's row menu does.
       // objectstack#40996: through the owner's delete door, on the caller's own record.
-      delete: (deletesThroughOwnDoor
-        ? ownsOwnRowDoorRow(objectName, pageRecord as Record<string, unknown> | null, perms.userId)
-        : objectAffordances.delete && recordDeleteAllowed)
+      // ADR-0148 D2: on the `allowDeleteOwn` grant, on the caller's own record.
+      delete: (ownDelete ? ownDelete.owns(pageRecord as Record<string, unknown> | null) : objectAffordances.delete)
+        && (deletesThroughOwnDoor || recordDeleteAllowed)
         && deleteVisible && !recordDeleteRefusedByLock(approvals),
     };
     const items: ActionDef[] = [];

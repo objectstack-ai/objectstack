@@ -130,6 +130,12 @@ export interface BulkActionDialogProps {
    * shrinking the selection.
    */
   skippedCount?: number;
+  /**
+   * Selected records left out of a Delete because the caller may delete only
+   * the records they own (ADR-0148 D2). Said apart
+   * from {@link skippedCount}: the reason is the person, not the record.
+   */
+  notOwnedCount?: number;
 }
 
 type Step = 'params' | 'confirm' | 'running' | 'result';
@@ -156,6 +162,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   runAction,
   runAggregate,
   skippedCount = 0,
+  notOwnedCount = 0,
 }) => {
   const { t } = useObjectTranslation();
   // The viewer's display locale, the one every date, number and currency
@@ -531,6 +538,14 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 {t('grid.bulk.skippedIneligible', {
                   count: skippedCount,
                   defaultValue: `${skippedCount} selected record(s) are not eligible for this action and will be skipped.`,
+                })}
+              </div>
+            )}
+            {notOwnedCount > 0 && (
+              <div className="text-muted-foreground text-xs" data-testid="bulk-not-owned-notice">
+                {t('grid.bulk.skippedNotOwned', {
+                  count: notOwnedCount,
+                  defaultValue: `${notOwnedCount} selected record(s) are not owned by you and will be skipped.`,
                 })}
               </div>
             )}
