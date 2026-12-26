@@ -1165,6 +1165,14 @@ from like any other:
   [When a job keeps failing](#when-a-job-keeps-failing)).
 
 An administrator opens the runs under **Setup → Audit & Data → Job Runs**.
+There and on the Background Jobs page, a job reads by the `label` it declares, or by its `name`
+when it declares none, and a job that a flow schedules reads by the label of the flow. The rows
+still store the name a job is scheduled under, and filters take that name. To give the label in
+another language, add the message `jobName_` followed by the stored name to the app's translations:
+
+```ts
+messages: { jobName_nightly_health_sweep: '每晚检查项目健康度' },
+```
 
 `status` and `last_status` are enforced select vocabularies — `running`,
 `success`, `failed`, `timeout`, `degraded`.

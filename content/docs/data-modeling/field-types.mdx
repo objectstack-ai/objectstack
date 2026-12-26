@@ -1359,17 +1359,25 @@ namespace, or a list that cannot be read, draws the stored key.
 `sys_setting.key` and `sys_platform_setting.key` declare both. The face only reads. The field stays
 a text field, and nothing else is stored.
 
-### Naming a platform job (`job-ref`)
+### Naming a background job (`job-ref`)
 
 A `text` field that stores the name a background job is scheduled under can declare
-`widget: 'job-ref'`. A list cell and the record page then draw a platform job by its name in the
-reader's language: "Update access after dates pass" where the row stores
-`sharing_passed_dates_recompute`. The tooltip is the same name.
+`widget: 'job-ref'`. A list cell and the record page then draw the job by a name in the reader's
+language: "Update access after dates pass" where the row stores
+`sharing_passed_dates_recompute`. The tooltip is the same name. The name is the first of these that
+the job has:
 
-The package that schedules the job gives the name, as the message `jobName_` followed by the stored
-name in its translations (`messages`). A job without that message, such as an app's own job or a
-scheduled flow, is drawn as stored. Nothing is read for the face: it looks in the translations the
-console has already loaded.
+1. The message `jobName_` followed by the stored name, in the translations (`messages`) of the
+   package that schedules the job. The platform's own jobs are named this way, and an app can
+   translate its jobs the same way.
+2. For a job that a flow schedules, the label of the flow, translated as `flows.<flow_name>.label`.
+   That covers a scheduled flow, a flow that goes through records by date, and the timer of a run
+   that waits.
+3. For an app's own job, the `label` of the job, or its name when it has none.
+
+A job that has none of these is drawn as stored: its flow or its app is gone, or two packages use
+one name for different things and the stored name does not say which. The list of flows or jobs is
+read once, when a cell first needs it.
 
 `sys_job_run.job_name` and `sys_job.name` declare it. The face only reads. The field stays a text
 field, and a filter or a search still takes the stored name.
