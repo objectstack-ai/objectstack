@@ -119,7 +119,9 @@
  * `PermissionSetAdjustmentAnswerSchema`: the composed set, every cell with its
  * source, the widened cells, and the holders — the audiences it is bound to,
  * the positions external members hold it through, the delegated-admin scopes
- * that list it (`describePermissionSetHolders`).
+ * that list it (`describePermissionSetHolders`). A save also answers the
+ * write's `advisories` when it has any: the approval flows, of any package,
+ * whose person may no longer make a step's write. A dry run judges no flow.
  *
  * ## Authority
  *
@@ -216,7 +218,7 @@ interface AdjustmentProtocol {
     writePermissionSetAdjustment?(request: {
         name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
         userTextLocales?: readonly string[]; judgeOnly?: boolean;
-    }): Promise<unknown>;
+    }): Promise<{ advisories?: PermissionSetAdjustmentAnswerParsed['advisories'] } | undefined>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
     /** Is a hierarchy resolver mounted? The publish gate's predicate, which discovery's `hierarchyScopes` reads too. */
@@ -406,13 +408,13 @@ async function clearOrphanRow(
     if (dryRun || live.item === null) return { handled: true, response: deps.success(answer) };
     const ec: any = context.executionContext;
     const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
-    await protocol.writePermissionSetAdjustment({
+    const written = await protocol.writePermissionSetAdjustment({
         name, packageId: pair, item: null, parentVersion: live.version,
         note: requestNote || `Adjustment of permission set '${name}' removed: the app no longer ships the set.`,
         ...(actorId !== undefined ? { actor: actorId } : {}),
         userTextLocales: userTextLocalesOf(ec),
     });
-    return { handled: true, response: deps.success(answer) };
+    return { handled: true, response: deps.success({ ...answer, ...(written?.advisories ? { advisories: written.advisories } : {}) }) };
 }
 
 /** `PUT /security/permission-sets/:name/adjustment`. */
@@ -735,12 +737,12 @@ export async function handlePermissionSetAdjustmentWrite(
         )}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.3), so this is the only one.
-        await protocol.writePermissionSetAdjustment({
+        const written = await protocol.writePermissionSetAdjustment({
             name, packageId: pair, item: outcome === 'deleted' ? null : row as unknown as AnyRecord, parentVersion: live.version,
             ...(note !== undefined ? { note } : {}), ...(actorId !== undefined ? { actor: actorId } : {}),
             userTextLocales,
         });
-        return { handled: true, response: deps.success(answer) };
+        return { handled: true, response: deps.success({ ...answer, ...(written?.advisories ? { advisories: written.advisories } : {}) }) };
     } catch (err: any) {
         return { handled: true, response: deps.errorFromThrown(err, 500) };
     }
