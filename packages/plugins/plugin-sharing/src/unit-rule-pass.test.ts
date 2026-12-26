@@ -94,6 +94,24 @@ describe('[ADR-0170 D1] what a pass stores', () => {
     expect(await t.rowsOf()).toEqual([]);
   });
 
+  it.each([
+    ['a lock another transaction holds', { code: 'LOCK_CONFLICT' }],
+    ['a row another pass has just written', { code: 'SQLITE_CONSTRAINT_UNIQUE' }],
+  ])('a page the database refused for %s is done again', async (_what, refusal) => {
+    await boot();
+    await t.unit(1);
+    const ids = await t.deals(3);
+    await t.rule();
+    let refused = 0;
+    t.one.atFirstGrant(async () => {
+      refused += 1;
+      throw Object.assign(new Error('UNIQUE constraint failed or lock held'), refusal);
+    });
+    expect(await t.evaluate()).toMatchObject({ grantsCreated: 3 });
+    expect(refused).toBe(1);
+    expect(await recordsOf()).toEqual(ids);
+  });
+
   it('a read that fails removes nothing and leaves the rule owed', async () => {
     await boot();
     await t.unit(1);
@@ -189,6 +207,8 @@ describe('a declared rule', () => {
     const admin = { userId: 'u_admin', tenantId: ORG_B, positions: [], permissions: [], systemPermissions: ['manage_sharing'] };
     await t.one.rules.evaluateRule(DECLARED, admin as never);
     expect((await t.rowsOf(DECLARED)).map((row) => [row.record_id, row.organization_id])).toEqual(b.map((id) => [id, ORG_B]));
+    // The row that orders the rule is there, also for a pass that keeps no place in it.
+    expect((await t.read('sys_sharing_rule_pass')).map((row) => row.rule)).toEqual([DECLARED]);
     await t.evaluate(t.one, DECLARED);
     expect((await t.rowsOf(DECLARED)).map((row) => [row.record_id, row.organization_id])).toEqual([
       ...a.map((id) => [id, ORG]), ...b.map((id) => [id, ORG_B]),
@@ -206,6 +226,17 @@ describe('a declared rule', () => {
     expect(await t.one.rules.reconcileDeclaredRule(DECLARED, { half: 'revoke' })).toMatchObject({ grantsRevoked: 1, grantsCreated: 0 });
     expect(await t.one.rules.reconcileDeclaredRule(DECLARED, { half: 'grant' })).toMatchObject({ grantsRevoked: 0, grantsCreated: 2 });
     expect(await t.rowsOf(DECLARED)).toHaveLength(4);
+  });
+
+  it('a half that fails leaves the rule owed', async () => {
+    await boot({ declared: [declaredRule()] });
+    await t.unit(1);
+    await t.deals(3);
+    await t.evaluate(t.one, DECLARED);
+    expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeFalsy();
+    t.one.faults.read = (object) => object === DEAL;
+    await expect(t.one.rules.reconcileDeclaredRule(DECLARED, { half: 'revoke' })).rejects.toThrow(/unreadable/);
+    expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeTruthy();
   });
 
   it('a check of its recipients at start leaves its rows alone', async () => {
@@ -278,7 +309,8 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     const ids = (await t.rowsOf()).map((row) => row.id);
 
     expect(await statements(save({ label: 'Another label' }))).toEqual([]);
-    await save({ access_level: 'edit' })();
+    const keyedByTheRule = `updateMany {"source":"rule"`;
+    expect((await statements(save({ access_level: 'edit' }))).filter((s) => s.startsWith(keyedByTheRule))).toEqual([]);
     const raised = await t.rowsOf();
     expect(new Set(raised.map((row) => row.access_level))).toEqual(new Set(['edit']));
     expect(raised.map((row) => row.id)).toEqual(ids);
@@ -312,18 +344,54 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect((await t.rowsOf()).map((row) => row.access_level)).toEqual(['edit', 'edit', 'edit']);
   });
 
-  it('one audit entry says which rule lost its rows, how many, and who did it', async () => {
+  it('that changes what the rule gives owes it a pass, and one that does not keeps the place of an unfinished pass', async () => {
     await boot();
     await t.unit(1);
-    await t.deals(300);
+    const ids = await t.deals(3);
     await t.rule();
     await t.evaluate();
+    // The server stops after the commit, before the pass begins.
+    t.one.rules.evaluateRule = async () => { throw new Error('the process stops here'); };
+    const save = (data: Record<string, unknown>) => t.one.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never);
+    const pass = async () => (await t.read('sys_sharing_rule_pass'))[0]!;
+    expect((await pass()).owed).toBeFalsy();
+    await save({ access_level: 'edit' });
+    expect((await pass()).owed).toBeTruthy();
+
+    await t.one.driver.updateMany('sys_sharing_rule_pass', { object: 'sys_sharing_rule_pass', where: { rule: RULE } } as never, { settled_through: ids[1] });
+    await save({ label: 'Another label' });
+    expect((await pass()).settled_through).toBe(ids[1]);
+  });
+
+  it('a pass of a rule that is off removes nothing once the rule is on again', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(3);
+    await t.rule();
+    await t.evaluate();
+    await t.one.driver.update('sys_sharing_rule', RULE, { active: false });
+    const other = await t.boot();
+    t.one.atRecordLock('before', () => other.driver.update('sys_sharing_rule', RULE, { active: true }));
+    expect(await t.evaluate()).toMatchObject({ grantsRevoked: 0 });
+    expect(await t.rowsOf()).toHaveLength(3);
+  });
+
+  const keepAnAuditTrail = async () => {
     const text = (name: string) => ({ name, type: 'text', label: name });
     t.one.ql.registerObject({
       name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
       fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
     } as never);
     await t.one.ql.syncObjectSchema('sys_audit_log');
+  };
+
+  it('one audit entry says which rule lost its rows, how many, and who did it', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(300);
+    await t.rule();
+    await t.evaluate();
+    await keepAnAuditTrail();
     await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: { isSystem: true, userId: 'u_admin', positions: [], permissions: [] } } as never);
     const entries = await t.read('sys_audit_log');
     expect(entries).toHaveLength(1);
@@ -375,10 +443,14 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.unit(1);
     const ids = await t.deals(3);
     await t.evaluate(t.one, DECLARED);
+    await keepAnAuditTrail();
     const seen = await statements(() => t.one.ql.insert('sys_metadata_activation',
       { id: 'act_1', metadata_type: 'sharing_rule', name: DECLARED, active: false }, { context: SYSTEM } as never));
     expect(seen[0]).toBe(`deleteMany ${JSON.stringify({ source: 'rule', source_id: DECLARED })}`);
     expect(await t.rowsOf(DECLARED)).toEqual([]);
+    expect((await t.read('sys_audit_log')).map((entry) => JSON.parse(entry.metadata))).toEqual([
+      expect.objectContaining({ rule: DECLARED, reason: 'switched off', removed: 3 }),
+    ]);
     expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeFalsy();
     await t.one.ql.update('sys_metadata_activation', { id: 'act_1', active: true }, { context: SYSTEM } as never);
     expect(await recordsOf(DECLARED)).toEqual(ids);
