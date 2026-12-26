@@ -20,6 +20,8 @@ import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugi
 import {
   installedPackagesOf,
   printInstalledPackages,
+  flushBeforeWriting,
+  rewritingBoot,
   verifiedRunIncomplete,
   verifiedRunRefusal,
 } from '../../utils/installed-packages-reading.js';
@@ -168,7 +170,7 @@ export default class MigrateValueShapes extends Command {
 
     // The flag vouches for every table, the installed apps' included. Asked
     // twice: before the writing boot, when nothing was written, and after it,
-    // when its schema sync may have created missing tables and columns.
+    // when its schema flush may have created missing tables and columns.
     type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
     const refusal = (composition: Composition, beforeWriting: boolean) =>
       apply && !narrowed
@@ -211,12 +213,15 @@ export default class MigrateValueShapes extends Command {
       // [#21391] The scan boots READ-ONLY, the boot `os migrate plan`
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
-      // `--apply` keeps the plain boot: the tables must exist before it writes.
-      stack = await bootSchemaStack({
+      // `--apply` holds its DDL back too and runs it before it reads or writes
+      // (`rewritingBoot`, `flushBeforeWriting`): the tables must exist then, and
+      // only a boot that holds DDL back binds an installed app's objects to the
+      // driver, so their JSON columns read back as JSON, not as the stored text.
+      stack = await flushBeforeWriting(await bootSchemaStack({
         ...composed,
         extraPlugins: await buildDataMigrationPlugins(),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -263,7 +268,7 @@ export default class MigrateValueShapes extends Command {
       // scan reads through this view, which answers such a table with its true
       // contents (no rows) without issuing the read. Read anyway, every covered
       // object on a fresh project was "unreadable", the gate closed, and the
-      // scan exited 1 over data that does not exist. `--apply` booted plain, so
+      // scan exited 1 over data that does not exist. `--apply` flushed the held-back DDL, so
       // there every table exists and every read is real.
       // ⛔ Only a table the boot measured absent: any other refused read still
       // lands in `unreadableObjects` and still closes the gate.
