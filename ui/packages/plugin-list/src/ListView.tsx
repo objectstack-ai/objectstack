@@ -83,10 +83,10 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -4506,6 +4506,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     quietRereadRef.current = true;
     setQuietNonce((n) => n + 1);
   };
+  // What the rows on screen asked of each related record, and whether that was
+  // part of it.
+  const askedOfRelatedRef = React.useRef<QueryParams['$expandFields']>(undefined);
+  const [relatedInPart, setRelatedInPart] = React.useState(false);
+  // Another view that draws these same rows needs the whole of each related
+  // record, so they are read again. Said while rendering, so that a view that
+  // reads its rows again anyway makes one read of it.
+  if (relatedInPart && currentView !== 'grid' && surfaceDrawsFetchedRows) {
+    setRelatedInPart(false);
+    setRefreshKey((k) => k + 1);
+  }
   const rowEdits = React.useMemo(createOpenRowEdits, []);
   // What waits for an edit to be over, its save included: the rows a quiet read
   // kept as they were, or a surface that takes its rows whole and so is told
@@ -5341,6 +5352,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // Every row this run asks for, across its windows.
         const windowSize = rereadWindows * effectivePageSize;
 
+        // Of each related record, only what the table draws of it. The other
+        // views draw a related record in ways of their own and ask for it whole.
+        const drawnOfRelated = currentView === 'grid' && expandFields.length > 0
+          ? relatedReadFields({
+              objectDef, expand: expandFields, columns: schema.columns, definitionOf: definitionsInHand(dataSource),
+            })
+          : undefined;
+        // A quiet read is compared with the rows on screen, and one more window
+        // joins them, so both ask for what those rows were asked for.
+        const besideRowsOnScreen = quiet || appendWindow;
+        const expandedFields = besideRowsOnScreen && carriesRelatedFields(askedOfRelatedRef.current, drawnOfRelated)
+          ? askedOfRelatedRef.current
+          : drawnOfRelated;
+
         // Hoisted out of the `find` call so the exact params that produced this
         // window can be handed down with it (objectui#4501). One object, one
         // query — a second literal reconstructed for the consumer would be a
@@ -5357,6 +5382,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            ...(totalDeclined ? { $count: false } : {}),
            ...(selectFields ? { $select: selectFields } : {}),
            ...(expandFields.length > 0 ? { $expand: expandFields } : {}),
+           ...(expandedFields ? { $expandFields: expandedFields } : {}),
            ...(searchTerm ? {
              $search: searchTerm,
              ...(searchFieldsSent && searchFieldsSent.length > 0
@@ -5462,6 +5488,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         else if (!shown || !sameRows(shown, items)) setData(items);
         heldRequestRef.current = undefined;
         quietOutRef.current = false;
+        askedOfRelatedRef.current = expandedFields;
+        setRelatedInPart((held) => expandedFields !== undefined || (appendWindow && held));
         setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
