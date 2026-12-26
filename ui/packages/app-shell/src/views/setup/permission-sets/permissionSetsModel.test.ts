@@ -179,7 +179,35 @@ describe('record rules the dropdowns express', () => {
   });
 });
 
+describe('a grant the table draws no box for', () => {
+  it('`allowDeleteOwn` survives every edit of its row and of the set around it', () => {
+    const own = { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true };
+    const start = base({ objects: { a: own, b: { allowRead: true } } });
+    const edits: Array<(def: SetDefinition) => SetDefinition> = [
+      (def) => withObjectFlag(def, 'a', 'allowEdit', true),
+      (def) => withObjectFlag(def, 'a', 'allowDelete', true),
+      (def) => withObjectFlag(def, 'a', 'allowDelete', false),
+      (def) => withObjectFlag(def, 'b', 'allowDelete', true),
+      (def) => withObjectBulk(def, 'a', 'crud'),
+      (def) => withObjectScope(def, 'a', 'writeScope', 'unit'),
+      (def) => withAppVisibility(def, 'sales', 'hidden'),
+    ];
+    const end = edits.reduce((def, edit) => {
+      const next = edit(def);
+      expect(next.objects!.a).toMatchObject({ allowDeleteOwn: true, allowRestoreOwnDeleted: true });
+      return next;
+    }, start);
+    expect(end.objects!.b).not.toHaveProperty('allowDeleteOwn');
+  });
+});
+
 describe('the anchor guard asks the spec predicate', () => {
+  it('全体成员 may be given the delete of one\'s own records; 访客 may not', () => {
+    const own = base({ objects: { a: { allowRead: true, allowDeleteOwn: true } } });
+    expect(anchorGuardOf(own, ['everyone'], [])).toBeNull();
+    expect(anchorGuardOf(own, ['guest'], [])).toEqual({ anchor: 'guest', bit: { kind: 'guest_delete_own', object: 'a' } });
+  });
+
   it('全体成员 refuses delete; 访客 refuses edit; a plain read passes', () => {
     const del = withObjectFlag(base(), 'a', 'allowDelete', true);
     expect(anchorGuardOf(del, ['everyone'], [])).toEqual({ anchor: 'everyone', bit: { kind: 'delete_transfer', object: 'a' } });

@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { isExitSignal } from '../src/utils/format.js';
 import { childEnv } from './helpers/serve-process.js';
 import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 
@@ -59,18 +60,41 @@ function hash(s: string): number {
   return h;
 }
 
-/** Run a harness with stdout on a pipe; return stdout even when the exit code is non-zero. */
-async function runPiped(file: string): Promise<{ stdout: string; code: number }> {
-  try {
-    // Every spawned child under this directory declares its environment at the
-    // call site (#11595). An omitted `env` is the leak in its purest form: the
-    // child gets the vitest worker's environment verbatim, with nothing on the
-    // page to read.
-    const { stdout } = await execFileP(TSX, [file], { maxBuffer: 64 * 1024 * 1024, env: childEnv() });
-    return { stdout, code: 0 };
-  } catch (err: any) {
-    return { stdout: String(err.stdout ?? ''), code: err.code ?? 1 };
-  }
+/**
+ * A little under each case's own 60 s. A child took 60 s once, in a file whose
+ * other children took under 2 s; the test's own limit says nothing about why.
+ */
+const CHILD_LIMIT_MS = 50_000;
+
+/**
+ * Run a harness with stdout on a pipe; return stdout even when the exit code is
+ * non-zero. A child that does not end is killed, and the error says how far it
+ * came: whether it had exited, how much it wrote, and what it said on stderr.
+ */
+function runPiped(file: string): Promise<{ stdout: string; code: number }> {
+  // Every spawned child under this directory declares its environment at the
+  // call site (#11595). An omitted `env` is the leak in its purest form: the
+  // child gets the vitest worker's environment verbatim, with nothing on the
+  // page to read.
+  //
+  // `detached` gives it a process group of its own: `tsx` runs the file in a
+  // second process, and killing only the first would leave that one behind.
+  const child = spawn(TSX, [file], { env: childEnv(), detached: true });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  return new Promise((done, fail) => {
+    const limit = setTimeout(() => {
+      const state = child.exitCode === null && child.signalCode === null
+        ? 'it was still running'
+        : `it had exited (code ${child.exitCode}, signal ${child.signalCode}), but its output pipes were still open`;
+      try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* group already gone */ }
+      fail(new Error(`the child did not end within ${CHILD_LIMIT_MS} ms: ${state}. stdout: ${stdout.length} characters. stderr: ${stderr || '(empty)'}`));
+    }, CHILD_LIMIT_MS);
+    child.on('error', (err) => { clearTimeout(limit); fail(err); });
+    child.on('close', (code) => { clearTimeout(limit); done({ stdout, code: code ?? 1 }); });
+  });
 }
 
 beforeAll(() => {
@@ -224,8 +248,7 @@ describe('os validate --json over a pipe', () => {
 });
 
 describe('isExitSignal', () => {
-  it('recognises what this.exit() throws, and nothing else', async () => {
-    const { isExitSignal } = await import('../src/utils/format.js');
+  it('recognises what this.exit() throws, and nothing else', () => {
     expect(isExitSignal({ code: 'EEXIT', oclif: { exit: 1 } })).toBe(true);
     expect(isExitSignal({ oclif: { exit: 0 } })).toBe(true);
     expect(isExitSignal(new Error('a real failure'))).toBe(false);
