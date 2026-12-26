@@ -223,4 +223,4 @@ Starting the Console against a backend (ports :5180 / :3000, `DEV_PROXY_TARGET`,
 
 ### Registry change: regenerate the committed manifest
 
-A component-registry change has a second half: run `node scripts/gen-sdui-manifest-node.mjs` from the repository root (no arguments, never an npm install) and commit what it writes ([what CI does with it](../docs/agents/build-and-test.md#the-sdui-manifest-in-ci)). Full procedure: `docs/releases-maintenance.md` at the repository root.
+A component-registry change has a second half: run `node scripts/gen-sdui-manifest-node.mjs` from the repository root (no arguments, never an npm install) and commit what it writes. Full procedure: `docs/releases-maintenance.md`; what CI does with it: `docs/agents/build-and-test.md` § The SDUI manifest in CI (both at the repository root).
