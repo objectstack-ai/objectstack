@@ -1914,7 +1914,9 @@ export class ObjectQLPlugin implements Plugin {
 
       // Phase 3: Sync any new schemas that were just hydrated from the DB
       // (e.g. CRM objects seeded via template — they must have tables before use).
-      await this.installRegisteredSchemas(ctx);
+      // What Phase 1 covered is not asked again: only an object that is new,
+      // changed since, or was refused. See `schema-sync-coverage.ts`.
+      await this.installRegisteredSchemas(ctx, { onlyUncovered: true });
     } finally {
       await migrationLock?.release();
     }
@@ -2992,9 +2994,9 @@ export class ObjectQLPlugin implements Plugin {
    * that flag is about DDL, and a binding that is DDL-free must not ride on it
    * — applied to the managed ones.
    */
-  private async installRegisteredSchemas(ctx: PluginContext): Promise<void> {
+  private async installRegisteredSchemas(ctx: PluginContext, options: { onlyUncovered?: boolean } = {}): Promise<void> {
     if (!this.skipSchemaSync) {
-      await this.syncRegisteredSchemas(ctx);
+      await this.syncRegisteredSchemas(ctx, options);
       return;
     }
     await this.registerSchemasWithoutDdl(ctx);
@@ -3097,8 +3099,12 @@ export class ObjectQLPlugin implements Plugin {
    * duplicating tables or erroring out.
    *
    * Drivers that do not implement `syncSchema` are silently skipped.
+   *
+   * With `onlyUncovered`, an object an earlier pass of this boot already synced,
+   * unchanged since, is left out. On a remote driver a repeated pass reads every
+   * table's columns again while the first visitor waits.
    */
-  private async syncRegisteredSchemas(ctx: PluginContext) {
+  private async syncRegisteredSchemas(ctx: PluginContext, { onlyUncovered = false }: { onlyUncovered?: boolean } = {}) {
     if (!this.ql) return;
 
     // [#9285] The read PROPAGATES — no `?.`, no `?? []`. The next line turns
@@ -3232,6 +3238,8 @@ export class ObjectQLPlugin implements Plugin {
         continue;
       }
 
+      if (onlyUncovered && this.schemaSyncCoverage.covers(this.ql, obj.name)) continue;
+
       const tableName = StorageNameMapping.resolveTableName(obj);
 
       let group = driverGroups.get(driver);
@@ -3307,6 +3315,9 @@ export class ObjectQLPlugin implements Plugin {
     } else if (synced > 0 || skipped > 0) {
       ctx.logger.info('Schema sync complete', { synced, skipped, total: allObjects.length });
     }
+
+    // This pass had no DDL to do, so no table is without its index because of it.
+    if (onlyUncovered && driverGroups.size === 0) return;
 
     // [#32164] This pass's DDL is done: the indexes a table must not stand
     // without are built now, before any later plugin's `start()` writes. See
