@@ -132,12 +132,17 @@ export function hiddenRowsOf<R extends StoredRow>(engine: unknown, at: NameRows<
     const installed = installedManifestsOfEngine(engine);
     const pairsOfAny = (ids: readonly string[]): Set<string> => new Set(ids.flatMap((id) => pairsOf(id, installed)));
     const disabledPairs = pairsOfAny(disabled);
-    const enabled = [...new Set([...registered.filter((id) => !off(id)), ...rows.enabled])].filter((id) => !disabledPairs.has(id));
+    const holding = [...new Set([...registered.filter((id) => !off(id)), ...rows.enabled])];
+    const besidePairs = holding.filter((id) => !disabledPairs.has(id));
+    // Of a type read by package, the registry may name the disabled package's
+    // pair as the one holder, by load order: the reads then serve the pair's
+    // row, so it counts, and the doors act on what the reads show.
+    const enabled = besidePairs.length === 0 && registry.readsByPackage?.(type) === true ? holding : besidePairs;
     // No enabled package publishes the name: its drafts say who holds it,
     // unless a disabled package stores a row of it.
     if (enabled.length === 0 && rows.disabled.length > 0) return undefined;
     const enabledPairs = pairsOfAny(enabled);
-    const hidesPackage = (id: string): boolean => off(id) || (disabledPairs.has(id) && !enabledPairs.has(id));
+    const hidesPackage = (id: string): boolean => off(id) || (disabledPairs.has(id) && !enabledPairs.has(id) && !enabled.includes(id));
     if (enabled.length === 0 && at.draftPackages.every(hidesPackage)) return undefined;
     /** Whether an enabled holder uses the action's name on the object `item` binds; `undefined` where no package does. */
     const usedByEnabled = (item: unknown): boolean | undefined => {
@@ -225,20 +230,24 @@ export async function hidesActionDraft(host: AddressHost, name: string, member: 
 }
 
 /**
- * Whether the draft read naming no package, beside rows {@link hiddenRowsOf}
- * hides, finds a draft at the address the draft doors take: it is then read
- * there, as without those rows, never at the enabled holder's address, where
- * a draft of no package or of another one is not the holder's.
+ * Where the draft read naming no package, beside rows {@link hiddenRowsOf}
+ * hides, reads its draft: at the address the draft doors take, as without
+ * those rows, never at the enabled holder's address, where a draft of no
+ * package or of another one is not the holder's. `packageId` is the package
+ * the draft is bound to, `null` where none or several are; `undefined` where
+ * nothing is hidden or no draft is at that address.
  */
-export async function readsDraftBesideHidden(
+export async function draftBesideHidden(
     host: AddressHost, requestType: string, name: string, member: string | undefined,
-): Promise<boolean> {
+): Promise<{ packageId: string | null } | undefined> {
     const type = pluralToSingular(requestType);
     const counted = await withoutHiddenRows(host, type, name, member);
-    if (counted === host) return false;
+    if (counted === host) return undefined;
     const drafts = await counted.packagelessAddress(type, name, member, 'draft');
-    const { packageId, candidates } = await counted.packagelessAddress(type, name, member, 'active');
-    return drafts.unbound || (candidates.length === 1 ? drafts.candidates.includes(packageId ?? '') : drafts.candidates.length > 0);
+    const { packageId: own, candidates } = await counted.packagelessAddress(type, name, member, 'active');
+    if (own !== null && drafts.candidates.includes(own)) return { packageId: own };
+    if (drafts.unbound) return { packageId: null };
+    return candidates.length !== 1 && drafts.candidates.length > 0 ? { packageId: drafts.packageId } : undefined;
 }
 
 /** Whether a disabled package ships `(type, name)` in code, at any bundle member, so it holds the name whatever rows are stored. */

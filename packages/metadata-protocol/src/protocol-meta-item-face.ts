@@ -53,7 +53,7 @@ import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-ind
 import { disabledOnlyHolderOf, packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
-import { hidesActionDraft, readsDraftBesideHidden, shippedByDisabledPackage } from './protocol-hidden-rows.js';
+import { draftBesideHidden, hidesActionDraft, shippedByDisabledPackage } from './protocol-hidden-rows.js';
 import { disabledRowHolderOf, rowReadBesideDisabled } from './protocol-read-beside-disabled-rows.js';
 import { isNameHolderRow, isNameHolderType, ownItemShippersOf } from './protocol-own-package-item.js';
 import {
@@ -597,10 +597,10 @@ export async function servedAddressJudgment(
     options: { readonly refuseWithoutDisabled?: boolean; readonly draft?: boolean; readonly layers?: boolean } = {},
 ): Promise<{ kind: 'served'; packageId: string } | { kind: 'environment'; holder: string } | { kind: 'refused'; error: PackageScopedNameRefusedError } | undefined> {
     // [#43184] Beside a disabled package that holds the name by its stored rows
-    // alone, a draft is read at the address the draft doors take
-    // ({@link readsDraftBesideHidden}).
-    const atDraftAddress = async (): Promise<boolean> => options.draft === true
-        && !shippedByDisabledPackage(host, type, name) && await readsDraftBesideHidden(host, type, name, member);
+    // alone, a draft is read at the address the draft doors take.
+    const drafted = options.draft === true && !shippedByDisabledPackage(host, type, name)
+        ? await draftBesideHidden(host, type, name, member) : undefined;
+    const atDraft = drafted?.packageId ? { kind: 'served' as const, packageId: drafted.packageId } : undefined;
     const registryAddress = servedHolderAddressOf(host.engine?.registry, type, name);
     if (registryAddress !== undefined) {
         return options.draft !== true && await customizedByPackagelessRow(host, type, name, member, registryAddress)
@@ -610,9 +610,9 @@ export async function servedAddressJudgment(
             // loaded: the rows name both, and refuse as they do with no
             // package disabled.
             : await storedRowHoldersBeside(host, type, name, member, options, registryAddress)
-                ?? (await atDraftAddress() ? undefined : { kind: 'served', packageId: registryAddress });
+                ?? (drafted !== undefined ? atDraft : { kind: 'served', packageId: registryAddress });
     }
-    if (await atDraftAddress()) return undefined;
+    if (drafted !== undefined) return atDraft;
     return servedRowHolderOf(host, type, name, member, options);
 }
 

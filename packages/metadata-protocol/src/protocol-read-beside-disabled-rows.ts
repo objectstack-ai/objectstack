@@ -30,7 +30,7 @@ import { pluralToSingular } from '@objectstack/spec/shared';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
-import { anyPackageDisabled, bodyOf, readsDraftBesideHidden, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
+import { anyPackageDisabled, bodyOf, draftBesideHidden, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { actionKeyHoldersOf } from './protocol-withheld-row-holder.js';
 import { rowMatchesOverlayWhere } from './protocol.js';
@@ -107,8 +107,8 @@ export interface RowReadBesideDisabled {
  *
  * `draft`: the read is a draft read or a preview. Where the draft doors
  * naming no package have a draft to act on, it is read at their address
- * ({@link readsDraftBesideHidden}): `undefined`. With none, the preview is the
- * published read, and is judged as one.
+ * ({@link draftBesideHidden}): the package it is bound to, else `undefined`.
+ * With none, the preview is the published read, and is judged as one.
  */
 export async function rowReadBesideDisabled(
     host: DisabledRowsHost & Pick<MetaItemFaceHost, 'packagelessAddress'>,
@@ -131,7 +131,8 @@ export async function rowReadBesideDisabled(
     const packageIds = [...new Set([...holders.enabled, ...registered.filter((id) => !holders.pairs.includes(id))])].sort();
     if (packageIds.length === 0) return undefined;
     // [#43184] A draft is read at the address the draft doors take.
-    if (draft && await readsDraftBesideHidden(host, type, name, member)) return undefined;
+    const drafted = draft ? await draftBesideHidden(host, type, name, member) : undefined;
+    if (drafted !== undefined) return drafted.packageId === null ? undefined : { packageIds: [drafted.packageId] };
     if (packageIds.length === 1) {
         const [holder] = packageIds;
         const ownPairs = pairsOf(holder, installedManifestsOfEngine(host.engine));
