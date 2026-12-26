@@ -314,6 +314,25 @@ describe('what a reload costs is said in the bar (objectstack#39369)', () => {
     fireEvent.click(screen.getByTestId('design-mode-save'));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Everyone has Grade.'));
   });
+
+  it('and says it once the rest is saved too, when the first save stopped after it', async () => {
+    const view = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    render(
+      <Shell>
+        <Stager name="field" commit={async () => {}} options={{ savedNote: 'Everyone has Grade.' }} />
+        <Stager name="view" commit={view} />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText('enter'));
+    fireEvent.click(screen.getByText('stage field'));
+    fireEvent.click(screen.getByText('stage view'));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await waitFor(() => expect(staged('field')).toBe(''));
+    expect(toastSuccess).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('design-mode-save')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Everyone has Grade.'));
+  });
 });
 
 describe('the menu references the items its entries open (objectstack#39369)', () => {

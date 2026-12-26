@@ -1,0 +1,328 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Creating a field of an object on its own list (objectstack#45521): the light
+ * half, which the list page carries. It decides who is offered it, names what
+ * is staged, and adds the new column to the open view. The form
+ * (`./ListNewFieldForm.tsx`) and what it writes with are fetched when the form
+ * is opened.
+ *
+ * A field is the object's: everyone gets it. So the entry (the last row of
+ * 「Add column」) enters the design mode, where every change everyone sees is
+ * made, and 「Add」 stages two things for the mode's one 「Save」:
+ *
+ * - the field, as a part of the object's one change (`ObjectNewFieldsPart`);
+ * - its column, at the end of the open view: a shared view's own change
+ *   (`useSharedViewStaging`), or one of the reader's own views (the field is
+ *   still everyone's, the column is theirs, and the bar says so). The view is
+ *   sent after the object, so a refused field never leaves a column over
+ *   nothing.
+ *
+ * Offered on a grid only, where a column is what a field is, and never on a
+ * list the object did not save (its built-in 「All records」), whose columns
+ * nothing stores.
+ */
+
+import { Suspense, createContext, lazy, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Badge } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
+import { useListFieldsNamespace } from '@object-ui/i18n/namespaces/list-fields';
+import type { ListFieldCreation } from '@object-ui/plugin-list';
+import type { DataSource } from '@object-ui/types';
+import { designModeItemKey, useDesignMode, useDesignModeChange } from '../layout/designMode.js';
+import { objectChangeKey, type ObjectChange, type ObjectNewFieldsPart } from '../layout/designModeObjectChange.js';
+import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
+import { studioPackageId } from '../utils/appRoute.js';
+import { createPreviewFormDataSource } from '../utils/previewFormDataSource.js';
+import { studioItemPath } from './studio-design/studioAddress.js';
+import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+
+const ListNewFieldForm = lazy(() => import('./ListNewFieldForm.js'));
+
+type ViewBody = Record<string, any>;
+
+/** The name a column entry is under: a bare name, or `{ field }`. */
+function columnName(column: unknown): string | undefined {
+    if (typeof column === 'string') return column;
+    const field = (column as { field?: unknown } | null)?.field;
+    return typeof field === 'string' ? field : undefined;
+}
+
+/**
+ * `view` with `name` shown: taken off its hidden fields, and added after its
+ * columns, in the shape they have, when it is none of them.
+ */
+export function viewWithColumn(view: ViewBody, name: string): ViewBody {
+    const columns: unknown[] = Array.isArray(view.columns) ? view.columns : [];
+    const out: ViewBody = { ...view };
+    if (!columns.some((column) => columnName(column) === name)) {
+        out.columns = [...columns, columns.some((column) => typeof column !== 'string') ? { field: name } : name];
+    }
+    if (Array.isArray(view.hiddenFields) && view.hiddenFields.includes(name)) {
+        const hidden = view.hiddenFields.filter((field: unknown) => field !== name);
+        if (hidden.length > 0) out.hiddenFields = hidden;
+        else delete out.hiddenFields;
+    }
+    return out;
+}
+
+/**
+ * `view` as it may be stored now: without the columns of `staged`, the fields
+ * created and not saved yet. A view of the reader's own is saved apart from
+ * the design mode, and a cancelled field must leave no column in it.
+ */
+export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, staged: ObjectNewFieldsPart['added'] | undefined): T {
+    if (!staged || !Array.isArray(view?.columns)) return view;
+    const kept = view.columns.filter((column: unknown) => !Object.prototype.hasOwnProperty.call(staged, columnName(column) ?? ''));
+    return kept.length === view.columns.length ? view : { ...view, columns: kept };
+}
+
+/**
+ * `ds` as the list reads it while `staged` fields are created and not saved
+ * yet: the object is answered with them, as read-only fields only a draft has
+ * (there is no value to write until the field is saved), and no read asks the
+ * server for one. The list learns the fields from the object it
+ * reads again, a render after their columns, so its first read would name them.
+ */
+export function stagedFieldsDataSource(
+    ds: DataSource,
+    objectName: string,
+    staged: NonNullable<ObjectNewFieldsPart['added']>,
+): DataSource {
+    const fields = Object.fromEntries(Object.entries(staged).map(([name, def]) => [name, { ...def, readonly: true }]));
+    const find: DataSource['find'] = (resource, params) => ds.find(
+        resource,
+        resource === objectName && Array.isArray(params?.$select)
+            ? { ...params, $select: params.$select.filter((field) => !Object.prototype.hasOwnProperty.call(staged, field)) }
+            : params,
+    );
+    const reads = new Proxy(ds, {
+        get(target, prop) {
+            if (prop === 'find') return find;
+            const value: unknown = Reflect.get(target, prop, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    });
+    return createPreviewFormDataSource(reads, async (name) => (name === objectName ? { fields } : null));
+}
+
+/** The detail blocks anywhere in `node`, a record page's or a slot's content. */
+function detailBlocks(node: unknown): ViewBody[] {
+    if (Array.isArray(node)) return node.flatMap(detailBlocks);
+    if (!node || typeof node !== 'object') return [];
+    const block = node as ViewBody;
+    if (block.type === 'record:details') return [block.properties ?? block];
+    return Object.values(block).flatMap(detailBlocks);
+}
+
+/**
+ * Whether the object's record page draws a field nobody placed on it. The
+ * page the platform builds does, and so does a designed one whose detail
+ * block takes the object's own field layout, or its remaining groups; one
+ * that lists its fields does not.
+ */
+export function recordPageTakesNewFields({ page, slots }: { page: unknown; slots: unknown }): boolean {
+    const designed = page ?? slots;
+    if (!designed || typeof designed !== 'object') return true;
+    if (!page && !('details' in designed) && !('tabs' in designed)) return true;
+    return detailBlocks(designed).some(({ sections, fields }) =>
+        (sections === undefined && fields === undefined)
+        || (Array.isArray(sections) && sections.some((section) => section?.group === '*')));
+}
+
+/** What is staged for one of the reader's own views: the columns it gets once the fields are saved. */
+interface PersonalColumns {
+    readonly columns: readonly string[];
+}
+
+/** The key one of the reader's own views is staged under. */
+function personalViewKey(viewId: string): string {
+    return designModeItemKey('personal_view', viewId);
+}
+
+/** What is staged for the reader's own view `viewId`, laid over it; `view` itself when nothing is. */
+export function useStagedPersonalColumns(viewId: string | null): readonly string[] | undefined {
+    return useDesignModeChange<PersonalColumns>(viewId ? personalViewKey(viewId) : '').value?.columns;
+}
+
+/** What the form reads: the object, the open view, and what adding a column does. */
+export interface NewFieldTarget {
+    readonly objectName: string;
+    readonly packageId: string;
+    /** The object is an installed app's: the field goes to its customization, under a suffixed name. */
+    readonly installed: boolean;
+    /** The object's fields as served, by name. */
+    readonly fields: Readonly<Record<string, { label?: string } | undefined>>;
+    /** The app's segment in the address. */
+    readonly appSegment: string | undefined;
+    /** The open view is one of the reader's own. */
+    readonly ownView: boolean;
+    /** Whether the open view may be changed: still being read, or refused with a reason. */
+    readonly view: { readonly checking: boolean; readonly reason: string | null };
+    readonly isShown: (name: string) => boolean;
+    /** Adds the column to the open view, staged; `created` when its field is new. */
+    readonly showColumn: (name: string) => void;
+}
+
+const NewFieldTargetContext = createContext<NewFieldTarget | null>(null);
+
+/** The list the form creates a field on. */
+export function useNewFieldTarget(): NewFieldTarget | null {
+    return useContext(NewFieldTargetContext);
+}
+
+export interface ObjectViewNewField {
+    /** `ListView`'s `fieldCreation`: absent for a reader, or a list, it is not offered on. */
+    readonly fieldCreation: ListFieldCreation | undefined;
+    /** The fields created and not saved yet, by name: the list draws them empty. */
+    readonly stagedFields: ObjectNewFieldsPart['added'] | undefined;
+    /** Wraps the list, so the form inside it reads the list's current state. */
+    readonly provide: (list: ReactNode) => ReactNode;
+}
+
+/**
+ * Fetches the words of creating a field, and answers whether they are there:
+ * mounted only for a reader who is offered it, so nobody else fetches them.
+ */
+function NewFieldWords({ onReady }: { onReady: (ready: boolean) => void }) {
+    const ready = useListFieldsNamespace().status === 'ready';
+    useLayoutEffect(() => {
+        onReady(ready);
+    }, [ready, onReady]);
+    return null;
+}
+
+export function useObjectViewNewField({
+    objectDef,
+    appSegment,
+    offered,
+    layout,
+    view,
+    columnsShown,
+    shared,
+    personal,
+    revealHidden,
+}: {
+    objectDef: Record<string, any>;
+    appSegment: string | undefined;
+    /** The reader may change what everyone sees, on an organization's published list. */
+    offered: boolean;
+    /** The layout the list is drawn in. */
+    layout: string;
+    /** The open view, with what is staged for it. */
+    view: ViewBody | undefined;
+    /** The columns on screen, the reader's unsaved picks included. */
+    columnsShown: { readonly added?: readonly string[]; readonly hidden?: readonly string[] };
+    /** The open shared view's staging, or `null` when the open view is no shared view this reader may change. */
+    shared: { readonly stageable: boolean; readonly reason: string | null; readonly stage: (view: ViewBody) => void } | null;
+    /** One of the reader's own views, which they may save, or `null`. */
+    personal: { readonly id: string; readonly label: string; readonly save: (columns: readonly string[]) => Promise<void> } | null;
+    /** Takes a field off the columns this reader hid. */
+    revealHidden: (name: string) => void;
+}): ObjectViewNewField {
+    const { t } = useObjectTranslation();
+    const mode = useDesignMode();
+    const active = mode?.active ?? false;
+    const objectName = typeof objectDef.name === 'string' ? objectDef.name : '';
+    const packageId = studioPackageId(objectDef);
+    // The gate the object's other in-page editors have (its record tabs): a
+    // package Studio lists writable is written itself, a read-only one through
+    // its customization, unless the door that makes one refuses this caller.
+    const asks = offered && !!mode?.available && !!objectName && !!packageId && !objectDef.external
+        && layout === 'grid' && (shared !== null || personal !== null);
+    const entry = useStudioEntryGate(asks && packageId ? studioItemPath(packageId, 'object', objectName) : null);
+    const walled = useCustomizeDoorWalled();
+    const allowed = asks && (entry?.posture === 'edit' || (entry?.posture === 'view' && !walled));
+
+    const stagedFields = useDesignModeChange<ObjectChange>(objectChangeKey(objectName)).value?.newFields?.added;
+    const personalChange = useDesignModeChange<PersonalColumns>(personal ? personalViewKey(personal.id) : '');
+    const stagedPersonal = personalChange.value?.columns;
+
+    const isShown = (name: string): boolean => {
+        const columns = Array.isArray(view?.columns) ? view.columns.map(columnName) : [];
+        const hidden = columnsShown.hidden ?? (Array.isArray(view?.hiddenFields) ? view.hiddenFields : []);
+        return (columns.includes(name) || !!columnsShown.added?.includes(name)) && !hidden.includes(name);
+    };
+    const showColumn = (name: string) => {
+        if (columnsShown.hidden?.includes(name)) revealHidden(name);
+        if (!view) return;
+        const next = viewWithColumn(view, name);
+        if (next.columns === view.columns && next.hiddenFields === view.hiddenFields) return;
+        if (shared) {
+            shared.stage(next);
+        } else if (personal) {
+            const save = personal.save;
+            personalChange.stage(
+                { columns: [...(stagedPersonal ?? []).filter((column) => column !== name), name] },
+                (staged) => save(staged.columns),
+                {
+                    label: personal.label,
+                    references: [objectChangeKey(objectName)],
+                    note: t('list.newField.unsavedOwn', { view: personal.label, defaultValue: 'Its column goes into your own view, {{view}}.' }),
+                },
+            );
+        }
+    };
+
+    const target: NewFieldTarget | null = allowed && packageId
+        ? {
+            objectName,
+            packageId,
+            installed: entry?.posture === 'view',
+            fields: (objectDef.fields ?? {}) as NewFieldTarget['fields'],
+            appSegment,
+            ownView: shared === null,
+            view: {
+                checking: active && shared !== null && !shared.stageable && shared.reason === null,
+                reason: shared?.reason ?? null,
+            },
+            isShown,
+            showColumn,
+        }
+        : null;
+
+    // The entry is drawn in the reader's language or not yet.
+    const [worded, setWorded] = useState(false);
+    const ready = allowed && worded;
+    const enter = mode?.enter;
+    const enterRef = useRef(enter);
+    enterRef.current = enter;
+    const onStart = useCallback(() => enterRef.current?.() ?? false, []);
+    const label = ready ? t('list.newField.entry') : '';
+    const note = ready ? t('list.newField.forEveryone') : '';
+    const mark = stagedFields ? t('list.newField.mark') : '';
+    const columnMarks = useMemo(
+        () => (stagedFields
+            ? Object.fromEntries(Object.keys(stagedFields).map((name) => [
+                name,
+                <Badge key={name} variant="outline" className="ms-1.5 border-primary/40 px-1.5 py-0 text-xs font-normal text-primary" data-testid="new-field-unsaved">{mark}</Badge>,
+            ]))
+            : undefined),
+        [stagedFields, mark],
+    );
+    // One identity while nothing it says changes: the list re-renders on a new one.
+    const fieldCreation = useMemo<ListFieldCreation | undefined>(
+        () => (ready
+            ? {
+                label,
+                note,
+                onStart,
+                renderForm: ({ close }) => (
+                    <Suspense fallback={<div className="h-64" aria-busy="true" />}>
+                        <ListNewFieldForm close={close} />
+                    </Suspense>
+                ),
+                atTableEnd: active,
+                columnMarks,
+            }
+            : undefined),
+        [ready, label, note, onStart, active, columnMarks],
+    );
+    const provide = (list: ReactNode) => (
+        <NewFieldTargetContext.Provider value={target}>
+            {allowed && <NewFieldWords onReady={setWorded} />}
+            {list}
+        </NewFieldTargetContext.Provider>
+    );
+    return { fieldCreation, stagedFields, provide };
+}

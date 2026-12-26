@@ -26,10 +26,11 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { buildAddViewSpec } from './objectViewTabs.js';
+import { ALL_RECORDS_VIEW_ID, buildAddViewSpec } from './objectViewTabs.js';
 import { saveAndPublishRuntimeMetadata, unwrapDraftBody, viewEnvelope } from './runtime-metadata-persistence.js';
 import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
 import { designModeItemKey, useDesignMode, useDesignModeActive, useDesignModeChange, useDesignModeRefusal } from '../layout/designMode.js';
+import { objectChangeKey } from '../layout/designModeObjectChange.js';
 import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
@@ -331,7 +332,55 @@ export function useSharedViewStaging({
         changeStage(view, async (value) => {
             await commit(value, source);
             setGeneration((n) => n + 1);
-        }, { label });
+        }, {
+            label,
+            // objectstack#45521 — a view may show a field created with it: the
+            // object is sent first, so a field that is refused leaves no column.
+            references: [objectChangeKey(objectName)],
+        });
     }, [stageable, changeStage, unstage, saving, commit, staged, read, objectName, shown]);
     return { selected, stageable, reason, stage };
+}
+
+/**
+ * objectstack#45521 — the generated 「All records」 list, changed under the
+ * design mode. Nothing stores it, so its first change creates it: a shared
+ * view under the list's own key ({@link builtInListName}), with the columns
+ * it draws and the change, which takes the generated list's place for
+ * everyone. A view of that name made meanwhile is refused, never written over.
+ */
+export function useBuiltInListStaging({ itemKey, objectDef, persist, refresh, t }: {
+    /** The key it is staged under; `null` when the open list is stored, or this reader may not keep it. */
+    itemKey: string | null;
+    objectDef: Record<string, any>;
+    persist: Omit<RuntimePersistCtx, 'metadataClient'> & { metadataClient: RuntimePersistCtx['metadataClient'] | null | undefined };
+    /** Read the saved views again. */
+    refresh: () => void;
+    t: TFn;
+}): SharedViewStaging {
+    const { language } = useObjectTranslation();
+    const { stage: changeStage } = useDesignModeChange<Record<string, any>>(itemKey ?? '');
+    const selected = useDesignModeActive() && itemKey !== null && !!persist.metadataClient;
+    const commit = async (view: Record<string, any>) => {
+        const { metadataClient } = persist;
+        if (!metadataClient) throw new Error(t('form.saveError'));
+        const { id: _id, isDefault: _isDefault, ...config } = view;
+        const env = viewEnvelope(objectDef.name, buildAddViewSpec(config, objectDef), { name: ALL_RECORDS_VIEW_ID, label: view.label });
+        try {
+            const outcome = await saveAndPublishRuntimeMetadata('view', env.name, env, { ...persist, metadataClient, createOnly: true });
+            if (outcome !== 'published') throw new Error(t('console.objectView.designMode.viewPendingDraft'));
+        } catch (err) {
+            if (isRuntimeCreateTaken(err)) throw Object.assign(new Error(await runtimeCreateTakenText(err, metadataClient, language)), { cause: err });
+            throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
+        }
+        refresh();
+    };
+    return {
+        selected,
+        stageable: selected,
+        reason: null,
+        stage: (view, label) => {
+            if (selected) changeStage(view, commit, { label, references: [objectChangeKey(objectDef.name)] });
+        },
+    };
 }

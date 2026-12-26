@@ -32,7 +32,7 @@ import { saveSharedView, type SharedViewSource } from './sharedViewInPlaceEdit.j
 import { designModeChangedElsewhere } from '../layout/designMode.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
+import { ALL_RECORDS_VIEW_ID, buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
 import { dispatchViewPatches } from './objectViewOptions.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 import type { InPlaceViewRequest } from './CreateViewDialog.js';
@@ -142,9 +142,6 @@ export function reportViewNotSaved(err: unknown, locale: string): boolean {
     });
     return true;
 }
-
-/** The generated tab of an object with no view of its own, by the id `ObjectView` gives it. */
-const ALL_RECORDS_VIEW_ID = 'all';
 
 /**
  * The view an object's list opens on for a reader who pinned none and whose

@@ -89,6 +89,7 @@ import {
     FALLBACK_USER,
 } from './objectViewHelpers.js';
 import {
+    ALL_RECORDS_VIEW_ID,
     defaultListColumnsFromObject,
     loadViewOverrides,
     buildViewTabs,
@@ -118,9 +119,10 @@ import { ListDraftActions, useToolbarFocusAfterReset } from './ListDraftActions.
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
-import { mayManageViews, sharedViewItemKey, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
+import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
+import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged } from './objectViewNewField.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
     PERSONAL_VIEW_OBJECT,
@@ -227,6 +229,9 @@ export function ObjectView({ dataSource, objects, onEdit, externalRefreshKey }: 
       />
     );
 }
+
+/** The saved views until they are read, and after a read that failed: another empty list says there are none. */
+const VIEWS_NOT_READ: any[] = [];
 
 /**
  * Inner ObjectView body. Only mounted by {@link ObjectView} once the object
@@ -506,7 +511,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // metadata overlay (`/meta/view`). We fetch them via `listViews` and merge
     // into `views` so the ViewTabBar renders them alongside metadata-defined
     // listViews.
-    const [savedViews, setSavedViews] = useState<any[]>([]);
+    const [savedViews, setSavedViews] = useState<any[]>(VIEWS_NOT_READ);
 
     // objectstack#29635 — the reader's own views of this object, My views
     // (`sys_personal_view` rows, `./personalViews.ts`). They join the list's
@@ -529,7 +534,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     useEffect(() => {
         let cancelled = false;
         if (!objectName) {
-            setSavedViews([]);
+            setSavedViews(VIEWS_NOT_READ);
             return;
         }
         // Read saved views from the metadata overlay (`/meta/view`) via the
@@ -564,13 +569,13 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 })
                 .catch((err: any) => {
                     console.error('[ObjectView] Failed to load overlay views:', err);
-                    if (!cancelled) setSavedViews([]);
+                    if (!cancelled) setSavedViews(VIEWS_NOT_READ);
                 });
             return () => { cancelled = true; };
         }
         // No overlay API available (e.g. a minimal adapter / test mock) → no
         // saved views. The retired `sys_view` table is no longer read.
-        setSavedViews([]);
+        setSavedViews(VIEWS_NOT_READ);
         return () => { cancelled = true; };
     }, [dataSource, objectName, refreshKey, previewDrafts]);
 
@@ -632,7 +637,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             // No `columns` here: the fill below derives them, and records
             // the tab as one whose columns the author never declared.
             fallbackTab: () => ({
-                id: 'all',
+                id: ALL_RECORDS_VIEW_ID,
                 label: t('console.objectView.allRecords'),
                 type: 'grid',
             }),
@@ -778,8 +783,23 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const sharedViewKey = baseView?.id && !personalViewIds.has(baseView.id) && isSavedViewId(savedViews, String(baseView.id))
         ? sharedViewItemKey(objectDef.name, String(baseView.id))
         : null;
-    const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? '').value;
-    const stagedView = designModeActive && sharedViewKey && stagedSharedView ? stagedSharedView : undefined;
+    // objectstack#45521 — the generated list of an object nobody made a view of,
+    // once the views are read: a failed read is no answer that there are none.
+    const builtInListKey = baseView?.id === ALL_RECORDS_VIEW_ID && !sharedViewKey && savedViews !== VIEWS_NOT_READ
+        && canManageViews && !previewDrafts && !objectDef.listViews?.[ALL_RECORDS_VIEW_ID]
+        ? sharedViewItemKey(objectDef.name, ALL_RECORDS_VIEW_ID)
+        : null;
+    const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? builtInListKey ?? '').value;
+    // objectstack#45521 — on one of the reader's own views the mode holds only
+    // the columns of fields created on it, not saved yet (`./objectViewNewField.tsx`).
+    const stagedOwnColumns = useStagedPersonalColumns(
+        baseView?.id && personalViewIds.has(baseView.id) ? String(baseView.id) : null,
+    );
+    const stagedView: Record<string, any> | undefined = !designModeActive || !baseView
+        ? undefined
+        : (sharedViewKey || builtInListKey) && stagedSharedView
+            ? stagedSharedView
+            : stagedOwnColumns?.reduce<Record<string, any>>((view, name) => viewWithColumn(view, name), baseView);
     // The view's draft on screen: what is staged for it, over any local copy,
     // read wherever the local copy is (the list's columns, the plugin's views).
     // A staged body is the view as authored: on a tab whose columns the views
@@ -933,7 +953,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
-        const built = buildPersonalViewConfig(objectDef.name, activeView, {
+        const built = buildPersonalViewConfig(objectDef.name, storableView, {
             ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
             display: draftDisplay,
@@ -1076,6 +1096,58 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         sharedViewStaging.stage(laid.view, sharedViewItemLabel());
         handleResetView();
     };
+    // objectstack#36409 — only an administrator holding the shared view's write
+    // capability (`canManageViews`, above) creates a shared view, and it is
+    // published at once (`./objectViewViewSharing.ts`).
+    const sharingApp = useRuntimeCreateApp();
+    // objectstack#45521 — creating a field from 「Add column」: who is offered
+    // it, what is staged, and the column it adds to the open view.
+    const builtInListStaging = useBuiltInListStaging({
+        itemKey: builtInListKey,
+        objectDef,
+        // Beside its object, whichever app the list is open in.
+        persist: { metadataClient, dataSource, objectName: objectDef.name, app: { ...sharingApp, packageId: studioPackageId(objectDef) ?? sharingApp.packageId } },
+        refresh: () => setRefreshKey((k) => k + 1),
+        t,
+    });
+    const openShared = sharedViewKey && !activeIsPersonal ? sharedViewStaging : builtInListKey ? builtInListStaging : null;
+    const personalViewsRef = useRef(personalViews);
+    personalViewsRef.current = personalViews;
+    const newField = useObjectViewNewField({
+        objectDef: objectDef as Record<string, any>,
+        appSegment: appName,
+        offered: canManageViews && !isEnvironmentList && !previewDrafts,
+        layout: listLayoutType,
+        view: activeView,
+        columnsShown: { added: listDraft.draft.addedFields, hidden: listDraft.draft.hiddenFields },
+        shared: openShared
+            ? {
+                stageable: openShared.stageable,
+                reason: openShared.reason,
+                stage: (view) => openShared.stage(view, sharedViewItemLabel()),
+            }
+            : null,
+        personal: canUpdatePersonalView && activeView
+            ? {
+                id: String(activeView.id),
+                label: String((activeView as any).label ?? ''),
+                save: async (columns) => {
+                    const id = String(activeView.id);
+                    const held = personalViewsRef.current.views.find((view) => view.id === id);
+                    if (!held) return;
+                    const drawn = Array.isArray(held.config.columns) && held.config.columns.length > 0
+                        ? held.config
+                        : { ...held.config, columns: baseView?.columns };
+                    await personalViewsRef.current.update(id, columns.reduce<Record<string, unknown>>((view, name) => viewWithColumn(view, name), drawn));
+                },
+            }
+            : null,
+        revealHidden: (name) => {
+            const kept = (listDraft.draft.hiddenFields ?? []).filter((field) => field !== name);
+            listDraft.patch({ hiddenFields: kept.length > 0 || (activeView as any)?.hiddenFields?.length ? kept : undefined });
+        },
+    });
+    const storableView = viewWithoutStaged(activeView, newField.stagedFields);
     // objectstack#35955 — Reset and Update view while the list holds a draft,
     // at the end of the condition row (the phone draws the same slot).
     // 「Save to this view」 writes one of the reader's own views, the design
@@ -1175,7 +1247,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         };
         const built = buildInPlaceViewConfig(
             objectDef.name,
-            activeView,
+            storableView,
             { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
             {
                 ...readSavedListState(),
@@ -1298,10 +1370,6 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         listSeedRef,
     });
 
-    // objectstack#36409 — only an administrator holding the shared view's write
-    // capability (`canManageViews`, above) creates a shared view, and it is
-    // published at once (`./objectViewViewSharing.ts`).
-    const sharingApp = useRuntimeCreateApp();
     const viewSharing = useViewSharing({
         objectName: objectDef.name,
         objectDef,
@@ -1337,7 +1405,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         personalViewIds,
         // objectstack#35553 — the dropdown's 「Add view」 creates in place.
         create: {
-            activeView,
+            activeView: storableView,
             readListState: () => ({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
@@ -1519,6 +1587,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         onBulkChangeOwner: bulkChangeOwnerReachable ? openBulkChangeOwner : undefined,
         bulkChangeOwnerOffered,
         onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
+        fieldCreation: newField.fieldCreation,
+        stagedFields: newField.stagedFields,
     });
 
     // objectstack#25992 slice 9: the merged views and the plugin's `ObjectViewSchema`
@@ -1856,7 +1926,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         {/* objectui#13134 — `listFabClearance`: room at the
                             end of the card list's scroller for the phone FAB. */}
                         <div className={['h-full overflow-auto', listFabClearance].filter(Boolean).join(' ')}>
-                            {listView}
+                            {newField.provide(listView)}
                         </div>
                     </div>
                 </div>

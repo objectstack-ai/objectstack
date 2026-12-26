@@ -101,6 +101,18 @@ export function bulkWiredActionNamesKey(view: unknown): string {
     return JSON.stringify([...names].sort());
 }
 
+/** The generated tab of an object with no view of its own, by the id `ObjectView` gives it. */
+export const ALL_RECORDS_VIEW_ID = 'all';
+
+/**
+ * objectstack#45521 — the name the generated list is stored under once a
+ * change makes it a shared view: its own key, so its address and a reader's
+ * pin on it keep opening it.
+ */
+export function builtInListName(objectName: string): string {
+    return `${objectName}.${ALL_RECORDS_VIEW_ID}`;
+}
+
 /**
  * Assemble the list-view `spec` the add-view door (`handleViewCreate`: the
  * Create View dialog from the view tab bar, and the view-config panel's create
@@ -362,7 +374,9 @@ export async function loadViewOverrides(
  *
  * @param fallbackTab - the auto-generated "all records" tab, built lazily
  *   because it needs the translated label and the object's default columns.
- *   Used only when the object declares no views at all.
+ *   Used only when the object declares no views at all, and until the list it
+ *   draws is itself kept as a shared view ({@link builtInListName},
+ *   objectstack#45521), which then takes its place.
  */
 export function buildViewTabs({
     definedViews,
@@ -414,7 +428,8 @@ export function buildViewTabs({
         }
     }
 
-    if (viewList.length === 0) viewList.push(fallbackTab());
+    const keptBuiltIn = savedViews.some((sv) => sv?.object && viewRowId(sv) === builtInListName(String(sv.object)));
+    if (viewList.length === 0 && !keptBuiltIn) viewList.push(fallbackTab());
 
     // Merge user-defined views (overlay rows) after metadata-defined views.
     // Dedup by id so a saved view that shadows a metadata view wins.
