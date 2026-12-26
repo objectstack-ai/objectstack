@@ -7,8 +7,7 @@ import { AggregationFunction, isVirtualSearchField, referenceCarrierOf, resolveF
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
 import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
+  objectTranslateOptions,
   translateObject,
   type ObjectFieldLike,
   type ObjectLike,
@@ -97,7 +96,7 @@ const AGGREGATE_ORDER_CUT: unique symbol = Symbol.for('objectstack.objectql.aggr
 type DataEngineLike =
   Pick<IDataEngine, 'aggregate'>
   & Partial<Pick<IDataEngine, 'find' | 'execute' | 'resolveEffectiveDatasource' | 'getDriverForObject'>>
-  & Partial<Pick<IObjectQLEngine, 'getObject' | 'judgeFilter' | 'hasObjectMiddleware' | 'fixedReadLeafClassOf'>>;
+  & Partial<Pick<IObjectQLEngine, 'getObject' | 'judgeFilter' | 'hasObjectMiddleware' | 'fixedReadLeafClassOf' | 'registry'>>;
 
 /**
  * The slice of the `IDataDriver` CONTRACT the analytics layer consumes —
@@ -1375,7 +1374,8 @@ export class AnalyticsServicePlugin implements Plugin {
         // (`getObjectFields` above reads `getObject(objectName).fields`). A
         // field with inline `options` carries no `picklist`, so its
         // synthetic field is exactly what it was before.
-        const served = dataEngine()?.getObject?.(objectName);
+        const engine = dataEngine();
+        const served = engine?.getObject?.(objectName);
         const picklist = served?.fields?.[fieldName]?.picklist;
         const fields: Record<string, ObjectFieldLike> = {
           [fieldName]: {
@@ -1385,7 +1385,9 @@ export class AnalyticsServicePlugin implements Plugin {
           },
         };
         const doc: ObjectLike = { name: objectName, fields };
-        const translated = translateObject(doc, bundle, itemTranslateOptions(i18n, locale, itemOwnerPackageId(served)));
+        // [#45687] With the object's packaged base: an option the customer
+        // renamed renders as they wrote it.
+        const translated = translateObject(doc, bundle, objectTranslateOptions(i18n, locale, engine?.registry, objectName, served));
         const translatedField = Array.isArray(translated.fields)
           ? translated.fields.find((f) => f && f.name === fieldName)
           : translated.fields?.[fieldName];

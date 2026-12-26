@@ -20,7 +20,7 @@ export const entry: SemanticMigration = {
     + 'for emailTemplates (one name across several locales is an i18n bundle; an entry with no locale '
     + 'counts as en-US), the extended object (extend) for objectExtensions, and for views the object a '
     + 'container binds to (object, else '
-    + 'list.data.object, else form.data.object, else its name). Rename one of the colliding entries (and '
+    + 'list.data.object, else form.data.object, else its name, else the one object every listViews entry reads). Rename one of the colliding entries (and '
     + 'every reference that meant it), or merge them into a single entry: one container per object for '
     + 'views, one extension per target object for objectExtensions, and a name of its own for each apis '
     + 'endpoint. Distinct identities, an email-template i18n bundle, the map form under distinct keys, '

@@ -65,7 +65,7 @@ const DEFAULT_OUT = join(APP_ROOT, 'public', 'llms-full.txt');
 if (!process.features.typescript) {
   console.error(
     `build-llms-full: this Node (${process.version}) cannot load lib/source.ts: it has no ` +
-      'TypeScript type stripping. Use Node 22.18 or newer (CI and the docs deploy install the latest 22).',
+      'TypeScript type stripping. Use Node 22.18 or newer (CI and the docs deploy install the major in .nvmrc).',
   );
   process.exit(1);
 }

@@ -1044,6 +1044,8 @@ const en = {
     clearCell: 'Clear',
     pasteNotValue: 'The copied text can\'t go in this cell.',
     pasteUnavailable: 'The browser didn\'t let the list read the clipboard. Select the cell and press Ctrl+V (⌘V) to paste.',
+    cellHasNoEmpty: 'This cell is either on or off, so it can\'t be left empty.',
+    rangeSelected: 'Selected {{rows}} rows by {{columns}} columns',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: 'Saving…',
     cellSaved: 'Saved',
@@ -1073,6 +1075,7 @@ const en = {
       confirm: 'Change',
       cancel: 'Cancel',
     },
+    // `grid.range.*` is the lazy `grid-range` namespace, `../namespaces/grid-range/`.
     actions: 'Actions',
     edit: 'Edit',
     delete: 'Delete',

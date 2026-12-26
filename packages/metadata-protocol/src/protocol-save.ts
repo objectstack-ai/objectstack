@@ -113,6 +113,7 @@ import { packagelessContentPackage, shippingPackageIds } from './protocol-enviro
 import type { StoredOverlayRow } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
@@ -869,6 +870,10 @@ export class ProtocolSaveFacet {
         // [#23514] Whether the CALLER named a package, read before the address
         // below may name one for it: the D9.9 refusal's prescription differs.
         const namedNoPackage = request.packageId == null;
+        // [#43855] The refusal of a row or draft hidden in a disabled package's
+        // customization pair: thrown below the override write gate, whose own
+        // refusal of the pair's body comes first, as with the package enabled.
+        let hiddenRefusal: Error | undefined;
         if (
             mode === 'publish'
             && request.packageId == null
@@ -930,10 +935,10 @@ export class ProtocolSaveFacet {
                     // With every holder disabled it is their customization,
                     // hidden with them, and the save is refused, never
                     // written unseen ({@link packagelessHolderRefusal}).
-                    const hiddenRefusal = packagelessHolderRefusal(
+                    const customizationRefusal = packagelessHolderRefusal(
                         host, 'save', request.type, writeType, request.name, member, address,
                     );
-                    if (hiddenRefusal) throw hiddenRefusal;
+                    if (customizationRefusal) throw customizationRefusal;
                 }
             } else if (address.candidates.length > 1) {
                 // [#34681] …where the read naming no package serves the
@@ -973,6 +978,12 @@ export class ProtocolSaveFacet {
                     host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
                 );
                 if (disabledRefusal) throw disabledRefusal;
+                // [#43855] …nor one hidden with its disabled holders, or a new
+                // one no read would show ({@link hiddenWithDisabledHoldersRefusal}).
+                hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, writeType, request.name, {
+                    target: request.packageId ?? null, candidates: address.candidates, unbound: address.unbound,
+                });
+                if (hiddenRefusal && request.packageId == null) throw hiddenRefusal;
             }
         }
 
@@ -1090,15 +1101,22 @@ export class ProtocolSaveFacet {
         if (draftAddress !== undefined && draftAddress.kind !== 'ambiguous') {
             const member = itemDiscriminator(singularType, request.item);
             const active = await host.packagelessAddress(singularType, request.name, member, 'active');
-            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, {
+            const stored = {
                 candidates: [...new Set([...active.candidates, ...draftAddress.drafts.candidates])],
                 unbound: active.unbound || draftAddress.drafts.unbound,
-            });
+            };
+            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, stored);
             if (holderRefusal) throw holderRefusal;
             // [#42826] …and, of every type, a draft that would still land in
             // a disabled package ({@link disabledDraftAddressRefusal}).
             const disabledRefusal = disabledDraftAddressRefusal(host, 'save', request.type, request.name, draftAddress.into);
             if (disabledRefusal) throw disabledRefusal;
+            // [#43855] …or be hidden with its disabled holders
+            // ({@link hiddenWithDisabledHoldersRefusal}).
+            hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, singularType, request.name, {
+                target: draftAddress.into, ...stored,
+            });
+            if (hiddenRefusal && draftAddress.into === null) throw hiddenRefusal;
         }
 
         // [#26921] THE NAMED-BASE RULE for the binding a save naming no
@@ -2369,6 +2387,7 @@ export class ProtocolSaveFacet {
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
+        if (hiddenRefusal) throw hiddenRefusal;
         const singularTypeForRepo = pluralToSingular(request.type);
         const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPackageItem(host.engine, singularTypeForRepo, request.name, request.packageId);
         // [ADR-0146 D2] An admitted declared override writes the pair's own
@@ -4133,7 +4152,7 @@ export async function besideOwnItemHoldersRefusal(
  * pair is that holder's. `false` for a name no package holds, and over a
  * registry without the reads.
  */
-function everyHolderDisabled(
+export function everyHolderDisabled(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
     type: string,
     name: string,

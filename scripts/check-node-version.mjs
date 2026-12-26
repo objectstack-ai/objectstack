@@ -30,9 +30,11 @@
 // `nvm use` AND is what this guard holds every workflow to. Bumping Node is
 // therefore a one-line edit to .nvmrc plus whatever this guard then reports.
 //
-// Deliberately NOT checked: `engines.node` in package.json. That is a promise
-// to users about what the published packages support, which is independent of
-// what CI validates on, and tightening it is a breaking change. See #3825.
+// `engines.node` in package.json is not held to the pin: it is a promise to
+// users about what the published packages support, and tightening it is a
+// breaking change. What IS checked is that the promise is measured. While
+// `engines` accepts an older major than .nvmrc, FLOOR_LEG must exist and run
+// that older major, and it is the only file that may.
 //
 // ## The population is BOTH `.github/workflows/` and `.github/actions/` (#19229)
 //
@@ -65,6 +67,8 @@ const ACTION_DIR = '.github/actions';
 /** The file names GitHub accepts for a local action, in the order it resolves them. */
 const ACTION_FILES = ['action.yml', 'action.yaml'];
 const PIN_FILE = '.nvmrc';
+/** The one workflow that runs the oldest major `engines.node` accepts, not the pin. */
+const FLOOR_LEG = '.github/workflows/node-floor-nightly.yml';
 
 // --- Lifecycle: the pin must not be a runtime Node has stopped patching. ------
 //
@@ -203,6 +207,74 @@ function auditSetupNodeSteps(files, pin) {
   return { steps, offenders };
 }
 
+/** The lowest major an `engines.node` range of the form `>=X[.Y[.Z]]` accepts, or null. */
+function enginesFloor(range) {
+  const m = /^>=\s*(\d+)(?:\.\d+){0,2}$/.exec(String(range ?? '').trim());
+  return m ? m[1] : null;
+}
+
+/**
+ * The whole census: every file to `pin`, except FLOOR_LEG, which is held to the
+ * `engines` floor while that floor is older than the pin. Once the two are equal
+ * the leg measures nothing the rest does not, so its presence is the offence.
+ */
+function auditTree(files, pin, engines) {
+  const floor = enginesFloor(engines);
+  if (floor === null) {
+    return {
+      steps: 0,
+      offenders: [{
+        kind: 'engines-unreadable',
+        where: 'package.json engines.node',
+        problem: `is "${engines}", which this guard cannot read a lowest major from`,
+        fix: 'write it as ">=MAJOR.MINOR.PATCH", or teach enginesFloor the new form',
+      }],
+    };
+  }
+  const leg = files.filter((f) => f.rel === FLOOR_LEG);
+  const rest = auditSetupNodeSteps(files.filter((f) => f.rel !== FLOOR_LEG), pin);
+  if (Number(floor) >= Number.parseInt(pin.replace(/^v/, ''), 10)) {
+    if (leg.length > 0) {
+      rest.offenders.push({
+        kind: 'floor-leg-obsolete',
+        where: FLOOR_LEG,
+        problem: `runs the engines floor (Node ${floor}), which ${PIN_FILE} already runs`,
+        fix: 'delete it, with its row in scheduled-full-run-card.yml and scripts/ci/scheduled-full-run.mjs',
+      });
+    }
+    return rest;
+  }
+  const own = auditSetupNodeSteps(leg, floor);
+  if (own.steps === 0) {
+    own.offenders.push({
+      kind: 'floor-leg-missing',
+      where: FLOOR_LEG,
+      problem: `sets up no Node, while package.json engines.node (${engines}) still accepts Node ${floor}`,
+      fix: `restore it with "node-version: '${floor}'", or raise engines.node (a breaking change)`,
+    });
+  }
+  for (const o of own.offenders) {
+    if (o.kind !== 'mismatch' && o.kind !== 'other-version-file') continue;
+    o.problem = `does not run Node ${floor}, the oldest major package.json engines.node (${engines}) accepts`;
+    o.fix = `write "node-version: '${floor}'"`;
+  }
+  // `node-version-file: .nvmrc` is the ideal form everywhere else and the wrong Node here.
+  for (const { text } of leg) {
+    text.split('\n').forEach((line, i) => {
+      const m = line.match(NODE_VERSION_FILE);
+      if (m && unquote(m[1]).replace(/^\.\//, '') === PIN_FILE) {
+        own.offenders.push({
+          kind: 'floor-leg-reads-pin',
+          where: `${FLOOR_LEG}:${i + 1}`,
+          problem: `reads ${PIN_FILE}, so it runs Node ${pin} and not the engines floor`,
+          fix: `write "node-version: '${floor}'"`,
+        });
+      }
+    });
+  }
+  return { steps: rest.steps + own.steps, offenders: [...rest.offenders, ...own.offenders], floor };
+}
+
 // ── --self-test ──────────────────────────────────────────────────────────────
 //
 // Shape copied from `scripts/check-agent-model-declared.mjs` (AGENTS.md,
@@ -229,9 +301,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a pin past end-of-life → RED (pin-eol)': 1,
   'a pin inside the warning window → WARN, not RED': 1,
   'a pin far from end-of-life, written v-prefixed → GREEN': 1,
+  'the floor leg on the engines floor, the rest on the pin → GREEN': 1,
+  'engines accepts an older major and no floor leg runs it → RED': 1,
+  'the floor leg on another major, or reading .nvmrc → RED': 1,
+  'the engines floor in any other workflow → RED (mismatch)': 1,
+  'a floor leg left behind after engines reached the pin → RED': 1,
+  'an engines range with no readable lowest major → RED (fails closed)': 1,
 });
 
-const SELF_TEST_BATTERY_FLOOR = 14;
+const SELF_TEST_BATTERY_FLOOR = 20;
 
 function selfTest() {
   const step = (...withLines) => ['      - uses: actions/setup-node@v4', ...(withLines.length ? ['        with:', ...withLines.map((l) => `          ${l}`)] : [])];
@@ -239,6 +317,16 @@ function selfTest() {
   const audit = (text) => auditSetupNodeSteps([{ rel: '.github/workflows/demo.yml', text }], '22');
   const kinds = (text) => audit(text).offenders.map((o) => o.kind);
   const on = (iso) => new Date(`${iso}T00:00:00Z`);
+  // A tree with one ordinary workflow on `main` and, unless null, the floor leg on `leg`.
+  const tree = (main, leg, engines = '>=22.0.0') =>
+    auditTree(
+      [
+        { rel: '.github/workflows/demo.yml', text: workflow(step(main)) },
+        ...(leg === null ? [] : [{ rel: FLOOR_LEG, text: workflow(step(leg)) }]),
+      ],
+      '24',
+      engines,
+    ).offenders.map((o) => o.kind);
 
   const cases = [
     { label: 'a step pinning the .nvmrc major → GREEN', got: () => kinds(workflow(step("node-version: 22"))), expect: [] },
@@ -281,6 +369,20 @@ function selfTest() {
       },
       expect: ['supported', '24', 'false'],
     },
+    { label: 'the floor leg on the engines floor, the rest on the pin → GREEN', got: () => tree("node-version: '24'", "node-version: '22'"), expect: [] },
+    { label: 'engines accepts an older major and no floor leg runs it → RED', got: () => tree("node-version: '24'", null), expect: ['floor-leg-missing'] },
+    {
+      label: 'the floor leg on another major, or reading .nvmrc → RED',
+      got: () => [...tree("node-version: '24'", "node-version: '24'"), ...tree("node-version: '24'", 'node-version-file: .nvmrc')],
+      expect: ['mismatch', 'floor-leg-reads-pin'],
+    },
+    { label: 'the engines floor in any other workflow → RED (mismatch)', got: () => tree("node-version: '22'", "node-version: '22'"), expect: ['mismatch'] },
+    {
+      label: 'a floor leg left behind after engines reached the pin → RED',
+      got: () => [...tree("node-version: '24'", "node-version: '22'", '>=24.0.0'), ...tree("node-version: '24'", null, '>=24.0.0')],
+      expect: ['floor-leg-obsolete'],
+    },
+    { label: 'an engines range with no readable lowest major → RED (fails closed)', got: () => tree("node-version: '24'", "node-version: '22'", '^22 || ^24'), expect: ['engines-unreadable'] },
   ];
 
   const batterySeen = new Map();
@@ -427,16 +529,18 @@ function main() {
     ...actionFiles.map((f) => ({ rel: `${ACTION_DIR}/${f}`, abs: join(root, ACTION_DIR, f) })),
   ];
 
-  const { steps, offenders } = auditSetupNodeSteps(
+  const { steps, offenders, floor } = auditTree(
     files.map(({ rel, abs }) => ({ rel, text: readFileSync(abs, 'utf8') })),
     pin,
+    JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).engines?.node,
   );
 
   if (offenders.length === 0) {
     const phase = inMaintenance ? 'maintenance' : 'active LTS';
     console.log(
       `check-node-version: OK (${steps} setup-node step(s) across ${workflowFiles.length} workflow(s) ` +
-        `and ${actionFiles.length} composite action(s), all on Node ${pin}).\n` +
+        `and ${actionFiles.length} composite action(s), all on Node ${pin}` +
+        `${floor ? `, but ${FLOOR_LEG} on Node ${floor}, the engines floor` : ''}).\n` +
         `  Node ${major} is in ${phase}; supported until ${lifecycle.end} (${daysLeft} days).`,
     );
     process.exit(0);
@@ -456,7 +560,8 @@ newer one can abort the test worker mid-run, which vitest reports as a PASSING
 suite with silently missing cases (#3812).
 
 To move the whole repo to a new Node version, edit ${PIN_FILE} and then update
-every step this guard lists. The census covers ${WORKFLOW_DIR}/ and
+every step this guard lists. ${FLOOR_LEG} alone runs
+the oldest major engines.node accepts instead. The census covers ${WORKFLOW_DIR}/ and
 ${ACTION_DIR}/ alike -- a setup-node step is a Node pin wherever it is written.`);
   process.exit(1);
 }

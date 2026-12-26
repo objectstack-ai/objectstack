@@ -11,6 +11,7 @@ import {
   deploymentTranslateOptions,
   itemOwnerPackageId,
   itemTranslateOptions,
+  objectTranslateOptions,
   readItemTranslation,
   readsOwnLanguageOnly,
   registeredItemOwnerPackageId,
@@ -144,5 +145,62 @@ describe('the owner of an item', () => {
     expect(registeredItemOwnerPackageId(registry, 'object', 'other')).toBeUndefined();
     expect(registeredItemOwnerPackageId(undefined, 'object', 'gd_ticket')).toBeUndefined();
     expect(registeredItemOwnerPackageId({ getItem: () => { throw new Error('closed'); } }, 'object', 'x')).toBeUndefined();
+  });
+});
+
+describe('[#45687] objectTranslateOptions: the packaged base comes with the options', () => {
+  const PACKAGED = { name: 'crm_deal', label: 'Deal', fields: { amount: { label: 'Amount' }, owner: { label: 'Owner' } }, _packageId: DECLARED };
+  const SERVED = { ...PACKAGED, fields: { amount: { label: 'Order value' }, owner: { label: 'Owner' } } };
+  const ZH = { 'zh-CN': { objects: { crm_deal: { label: '商机', fields: { amount: { label: '金额' }, owner: { label: '负责人' } } } } } } as unknown as TranslationBundle;
+  const registry = {
+    getPackagedObjectBase: (name: string) => (name === 'crm_deal' ? PACKAGED : undefined),
+    getItem: (type: string, name: string) => (type === 'object' && name === 'crm_deal' ? SERVED : undefined),
+  };
+
+  it('a renamed field keeps the customer\'s name, and an untouched one reads its translation', () => {
+    const out = translateObject(SERVED as any, ZH, objectTranslateOptions(service(), 'zh-CN', registry, 'crm_deal', SERVED)) as any;
+    expect([out.label, out.fields.amount.label, out.fields.owner.label]).toEqual(['商机', 'Order value', '负责人']);
+  });
+
+  it('adds only the packaged base to the options by the owner, which it asks of the registry when no served object is handed in', () => {
+    for (const served of [SERVED, undefined]) {
+      expect(objectTranslateOptions(service(), 'zh-CN', registry, 'crm_deal', served))
+        .toEqual({ ...itemTranslateOptions(service(), 'zh-CN', DECLARED), packagedBase: PACKAGED });
+    }
+    // A registry without the base still names the owner.
+    expect(objectTranslateOptions(service(), 'zh-CN', { getItem: registry.getItem }, 'crm_deal'))
+      .toEqual(itemTranslateOptions(service(), 'zh-CN', DECLARED));
+  });
+
+  it('a field another installed package renamed reads that package\'s own translation, whatever the merged catalog holds', () => {
+    const EXTENDER = 'com.example.sales';
+    const patched = { ...PACKAGED, fields: { ...PACKAGED.fields, amount: { label: 'Deal value' } } };
+    const amount = (data: object) => ({ objects: { crm_deal: { fields: { amount: data } } } });
+    const withPatch = (translations: unknown) => ({
+      ...registry,
+      getPackagedFieldPatchBases: () => [{ packageId: EXTENDER, base: patched }],
+      getPackage: (id: string) => (id === EXTENDER ? { manifest: { translations } } : undefined),
+    });
+    const labelOf = (served: object, source: object) => {
+      const out = translateObject(served as any, ZH, objectTranslateOptions(service(), 'zh-CN', source, 'crm_deal', served)) as any;
+      return out.fields.amount.label;
+    };
+    // Two bundles of one package are one catalog, the later over the earlier.
+    const shipped = withPatch([{ 'zh-CN': amount({ label: '旧', help: '含税' }) }, { 'zh-CN': amount({ label: '成交额' }) }]);
+    expect(labelOf(patched, shipped)).toBe('成交额');
+    expect(objectTranslateOptions(service(), 'zh-CN', shipped, 'crm_deal', patched).patchBundles)
+      .toEqual([{ patchedBase: patched, bundle: { 'zh-CN': amount({ label: '成交额', help: '含税' }) } }]);
+    // It ships no translation: its text as written. The customer renamed over it: theirs.
+    expect(labelOf(patched, withPatch(undefined))).toBe('Deal value');
+    expect(labelOf(SERVED, shipped)).toBe('Order value');
+  });
+
+  it.each([
+    ['no registry', undefined],
+    ['a registry without the read', {}],
+    ['a read that throws', { getPackagedObjectBase: () => { throw new Error('down'); } }],
+    ['an object no package ships', { getPackagedObjectBase: () => undefined }],
+  ])('%s: the options alone, so the catalog applies', (_label, source) => {
+    expect(objectTranslateOptions(service(), 'zh-CN', source, 'crm_deal', SERVED)).toEqual(itemTranslateOptions(service(), 'zh-CN', DECLARED));
   });
 });

@@ -148,6 +148,11 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // it — deleted there rather than reworded, for the reason the
   // `runPerPackageAuthoringRules` row above gives.
   'findViewContainerNameRefusals',
+  // A `views:` container that binds to no object: a warning, in the words the
+  // boot loop logs when it drops the container's views. Not a registry rule:
+  // the judge is the runtime's and the walk is the load path's, as in the row
+  // above, whose module it shares. `os lint` makes the call too.
+  'findUnboundViewContainers',
   // A field `picklist` that names no picklist the stack declares is refused
   // (an `info` notice when the declaring package depends on packages outside
   // the stack, whose picklists no command can read). Not a registry rule: the

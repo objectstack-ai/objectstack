@@ -1521,13 +1521,14 @@ continued later through a single entry point:
 
 ```
 POST /api/v1/automation/{flow}/runs/{runId}/resume
-{ "inputs": { … }, "output": { … } }
+{ "inputs": { … }, "screenNodeId": "…", "output": { … } }
 ```
 
 The caller supplies **only what the waiting step asks for**: `inputs` are the
-values of the screen the run shows, `output` is data for any other step, kept
-under that step's own id. See
-[A resume supplies what the step asks for](#a-resume-supplies-what-the-step-asks-for).
+values of the screen the run shows, `screenNodeId` names that screen, and
+`output` is data for any other step, kept under that step's own id. See
+[A resume supplies what the step asks for](#a-resume-supplies-what-the-step-asks-for)
+and [An answer names the screen it is for](#an-answer-names-the-screen-it-is-for).
 
 | Pausing node | Suspends until… | Resumed by |
 | :--- | :--- | :--- |
@@ -1743,6 +1744,51 @@ the flow does not read as a record id is taken as it is.
 A run that waits on a flow it called hands the resume down, and the called
 flow's own step is the one that asks. A decision the approvals service makes is
 not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.
+
+### An answer names the screen it is for
+
+One answer can arrive twice: a button pressed again, a retry after the response
+was lost, a second browser tab still on the old step. The first one moves the run
+on. Name the screen you answer, and the second one is refused:
+
+```
+POST /api/v1/automation/{flow}/runs/{runId}/resume
+{ "inputs": { "amount": 120 }, "screenNodeId": "enter_amount" }
+```
+
+`screenNodeId` is the `nodeId` of the `screen` the run was answered with. When the
+run shows another screen, or waits at a step that shows none, the resume answers
+**409** `RESUME_IN_PROGRESS`, nothing is stored, and the run stays where it is.
+Read the pending screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`)
+before you send anything else. For a run that waits on a flow it called, the
+screen is the called flow's. A batch whose item is still paused answers **409**
+`RESUME_CHILD_PENDING` instead, with or without a screen named, and names the
+item's run: answer that one.
+
+One run is not judged by the screen you name: a parent run whose pause was
+[restored](#a-resume-that-fails-downstream-says-whether-the-run-is-stranded) and
+which still keeps the result of the flow it called. It goes on with that result,
+and the answer is stored nowhere. The `resume_run` tool does compare there, with
+the screen the run shows.
+
+**Send it with every answer to a screen.** Without it a resume is taken by
+whichever screen the run shows: a field of the same name gets the first screen's
+value, and a second screen with no fields, such as a confirmation, is confirmed by
+an answer that carries no values. The Console sends it with every step, and the `resume_run` tool asks an
+agent for it. In your own client, pass it to `automation.resume`; the client
+package does not add it by itself. An empty string, `null` or a value that is not
+text answers **400** `VALIDATION_FAILED`. A server older than this key answers
+**400** as well, naming it as unknown, and the run stays parked.
+
+**Give the screens of a flow, and of the flows it calls, different node ids.** The
+answer names a screen by its node id alone, so a late answer is still taken where
+the run next shows a screen with the same id. Studio names the nodes of every flow
+`node_1`, `node_2` and so on: a form in one flow and a form in the flow it calls
+often share an id until you change one, to `enter_amount` for example. Two called
+flows can share one in the same way.
+
+Different ids do not help where the run shows the same screen again: a flow that
+loops back to its form, or the same flow called a second time.
 
 ### A timed wait ends when its time comes
 
@@ -2404,7 +2450,7 @@ exit, terminal. The child's own resume genuinely succeeded, so its resumer
 the parent's run id — the `runId` `resumeFailure` names, not the child's. Then
 resume the parent with nothing in the request: the child's result was kept with
 the parent's pause, and the parent goes on with it. Nothing the resume sends
-(`inputs`, `output`, `branchLabel`) is taken in its place, and none of it is judged:
+(`inputs`, `output`, `branchLabel`, `screenNodeId`) is taken in its place, and none of it is judged:
 only a name reserved to the engine is still refused. A batch is repaired the
 same way when a step after the `map` node fails: the last item's output was kept,
 and the batch records it and goes on.
@@ -3517,7 +3563,7 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
 | `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5**: this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
-| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }`, each [only where the step asks for it](#a-resume-supplies-what-the-step-asks-for) |
+| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }`, each [only where the step asks for it](#a-resume-supplies-what-the-step-asks-for), and `screenNodeId`, [the screen the answer is for](#an-answer-names-the-screen-it-is-for) |
 | `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |

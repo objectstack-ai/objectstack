@@ -2,15 +2,13 @@
 
 /**
  * The delegated-admin companion list reads its package binding from the
- * editor's `packageId`, at both of the editor's facet mounts.
+ * editor's `packageId`.
  *
  * Under a package binding (the package door, ADR-0086 P0) the draft holds only
  * the package's own objects, so the list cannot tell whether the stored set
  * grants a `sys_*` row: it lists the five grants unmarked, with no one-click
  * grant. At environment scope it marks each grant. The binding is the page's
- * `packageId`, not the presentation (`studio` sets the facet's `only`): a
- * Setup page under a package is bound, a Studio presentation without one is
- * not.
+ * `packageId`: a page under a package is bound, one without is not.
  *
  * Driven through the real `PermissionMatrixEditPage` load path against a fake
  * client, with the set's scope already naming a business unit, so the list
@@ -52,6 +50,13 @@ vi.mock('./useMetadata', () => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -69,21 +74,6 @@ async function openSetupPage(packageId?: string) {
   return screen.findByTestId(COMPANION);
 }
 
-async function openStudioAdminTab(packageId?: string) {
-  render(
-    <MemoryRouter>
-      <PermissionMatrixEditPage
-        type="permission"
-        name={SET.name}
-        packageId={packageId}
-        embedded
-        studio={{ tab: 'admin', onTabChange: () => {} }}
-      />
-    </MemoryRouter>,
-  );
-  return screen.findByTestId(COMPANION);
-}
-
 describe('PermissionMatrixEditPage · companion list binding comes from packageId', () => {
   it('Setup mount, environment scope: the grant is marked', async () => {
     const row = await openSetupPage(undefined);
@@ -93,15 +83,5 @@ describe('PermissionMatrixEditPage · companion list binding comes from packageI
   it('Setup mount, under a package: the grant is listed unmarked', async () => {
     const row = await openSetupPage('app.a');
     expect(row.hasAttribute('data-granted')).toBe(false);
-  });
-
-  it('Studio mount, under a package: the grant is listed unmarked', async () => {
-    const row = await openStudioAdminTab('app.a');
-    expect(row.hasAttribute('data-granted')).toBe(false);
-  });
-
-  it('Studio mount, environment scope: the presentation alone does not bind, the grant is marked', async () => {
-    const row = await openStudioAdminTab(undefined);
-    expect(row.getAttribute('data-granted')).toBe('true');
   });
 });

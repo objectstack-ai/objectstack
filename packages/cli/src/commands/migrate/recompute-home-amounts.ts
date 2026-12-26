@@ -58,7 +58,9 @@ async function confirm(question: string): Promise<boolean> {
  * converted (no rate in force on the document date, an amount with no
  * currency code, no document date, no home currency) are listed and skipped,
  * and keep the command's exit code at 1 until a re-run converts them
- * (ADR-0144 Open item 8). Idempotent: a re-run with nothing listed is the
+ * (ADR-0144 Open item 8). So do amounts of another object that take their rate
+ * from these (`homeAmount.rateFrom`) and still store an older one: this run
+ * names that object and does not write it. Idempotent: a re-run with nothing listed is the
  * verification. No `sys_migration` flag is recorded: nothing gates on the run.
  *
  * `--org <id>` limits the run to one organization's rows, the same flag
@@ -248,7 +250,9 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       // the home field silently leaves out, so the run is not done while one
       // remains: exit 1, on a dry run as on an apply run. A walk `--max-records`
       // cut short has not looked at every row, so it is not done either.
-      const gap = report.failures.length > 0 || report.skippedTotal > 0 || report.truncated;
+      // Nor is a run that leaves amounts of another object at the rate these had before it.
+      const behind = report.followers.filter((f) => f.behind > 0);
+      const gap = report.failures.length > 0 || report.skippedTotal > 0 || report.truncated || behind.length > 0;
 
       if (flags.json) {
         await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
@@ -279,6 +283,11 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         printError(
           `The walk stopped at --max-records (${report.scannedRecords} row(s) read): rows past it were not looked at. ` +
             'Re-run with a higher --max-records to cover every row.',
+        );
+      } else if (behind.length > 0) {
+        printError(
+          `Amounts of ${behind.map((f) => f.object).join(', ')} take their rate from ${report.object} and are not brought along by this run. `
+            + 'Recompute each as well, with the command listed above.',
         );
       } else if (apply && report.written > 0) {
         printSuccess(`Recomputed ${report.written} row(s). Re-run any time — it only rewrites rows that still differ.`);
