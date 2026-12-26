@@ -18,7 +18,7 @@ import {
   isPlaceholderEmail,
 } from '@object-ui/components';
 import type { HighlightField } from '@object-ui/types';
-import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
+import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { getCellRenderer, resolveCellRendererType, useBooleanValueLabel } from '@object-ui/fields';
 import { useSafeFieldLabel, useInlineEdit, usePredicateScope } from '@object-ui/react';
@@ -116,10 +116,15 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
   });
 
   // In read mode we hide value-less fields to keep the strip dense; WHILE
-  // EDITING we keep them so the user can fill an empty highlight in place.
+  // EDITING we keep them so the user can fill an empty highlight in place. A
+  // `null` the field's author gave a word ("Unlimited") says something, so its
+  // chip stays (objectstack#45528).
   const hasValue = (f: HighlightField) => {
     const val = data?.[f.name];
-    return val !== null && val !== undefined && val !== '';
+    return (
+      (val !== null && val !== undefined && val !== '') ||
+      nullLabelOf(val, objectSchema?.fields?.[f.name]) !== undefined
+    );
   };
   const visibleFields = editing ? drawnFields : drawnFields.filter(hasValue);
 
@@ -487,7 +492,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                         // typography change — it made the strip's own dash a
                         // different grey from the one a cell renderer draws for
                         // a chip two columns over.
-                        <EmptyValue className="block" />
+                        <EmptyValue className="block" nullLabel={nullLabelOf(value, enrichedField)} />
                       ) : (
                         <span
                           // Hover reveals the full value; for option-backed

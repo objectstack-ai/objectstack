@@ -53,6 +53,16 @@ const read = (locale: string, b: TranslationBundle | undefined = bundle): any =>
 };
 
 describe('[#29673] restoreTranslatedEchoes', () => {
+    it('a translated `nullLabel` is put back to the authored word (#45528)', () => {
+        const source: any = stored();
+        source.fields.amount.nullLabel = 'Unlimited';
+        const b = { 'zh-CN': { objects: { crm_invoice: { fields: { amount: { nullLabel: '不限' } } } } } } as unknown as TranslationBundle;
+        const echo: any = translateObject(JSON.parse(JSON.stringify(source)), b, { locale: 'zh-CN' });
+        expect(echo.fields.amount.nullLabel).toBe('不限');
+        const { item } = restoreTranslatedEchoes(echo, { source, bundle: b });
+        expect(item.fields.amount.nullLabel).toBe('Unlimited');
+    });
+
     it('a zh-CN echo is put back to the source on every slot the read translated', () => {
         const echo = read('zh-CN');
         // The precondition: the read really translated each slot.

@@ -5,7 +5,7 @@ import { toDomProps } from './toDomProps.js';
 import { InCellTextInput } from './InCellTextInput.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { useLocalization, useDisplayLocale, readHomeAmountSource, formatDisplayNumber, type HomeAmountSource } from '@object-ui/i18n';
-import { formatDate } from '@object-ui/core';
+import { formatDate, nullLabelOf } from '@object-ui/core';
 import { resolveFieldCurrency, currencySymbol } from '../currency.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { useBadInputRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
@@ -85,7 +85,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   // and says which rate and document date produced it.
   const homeSource = readHomeAmountSource(field);
   if (readonly || homeSource) {
-    if (value == null) return <EmptyValue />;
+    if (value == null) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
     if (homeSource) {
       return (
         <span className="flex flex-col">

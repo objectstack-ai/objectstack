@@ -151,13 +151,31 @@ function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
  * `getAttribute('title')` is green over a tooltip that can never appear
  * (objectui#8506, where `DetailSection` kept such a `title` and two landed pins
  * navigate by it).
+ *
+ * `nullLabel` is the word the field's author gave its empty value ("Unlimited",
+ * `nullLabelOf` in `@object-ui/core`). It is drawn in place of the glyph as
+ * ordinary muted text: it is information, so it takes the readable muted
+ * colour, it can be selected, and it is its own accessible name.
  */
 function EmptyValue({
   className,
   glyph = "—",
+  nullLabel,
   ...props
-}: React.ComponentProps<"span"> & { glyph?: string }) {
+}: React.ComponentProps<"span"> & { glyph?: string; nullLabel?: string }) {
   const ariaLabel = useEmptyValueLabel()
+  if (nullLabel) {
+    return (
+      <span
+        data-slot="empty-value"
+        data-null-label=""
+        className={cn("text-muted-foreground no-underline", className)}
+        {...props}
+      >
+        {nullLabel}
+      </span>
+    )
+  }
   return (
     <span
       data-slot="empty-value"
