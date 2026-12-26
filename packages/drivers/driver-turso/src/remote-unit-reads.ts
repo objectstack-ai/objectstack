@@ -27,8 +27,9 @@
  * round trip of their own. ({@link UnitReads.behind})
  *
  * An answer that depends on more than the rows it names (the clock, a random
- * number, the pages of the file) is never kept, and neither is a large one. A text with a comment in it is not
- * read any closer: nothing is kept of a read, and everything forgotten by a write.
+ * number, the pages of the file) is never kept, and neither is a large one. A
+ * text with a comment in it is not read any closer: nothing is kept of a read,
+ * and everything forgotten by a write.
  */
 
 import type { InStatement, ResultSet, Row } from '@libsql/client';
@@ -46,7 +47,7 @@ export const MAX_KEPT_ANSWERS = 1_000;
 export const MAX_ASKED_BEHIND = 24;
 /** How many rows their last answers had together, at most. */
 export const MAX_ROWS_BEHIND = 400;
-/** How often a read is asked again while nobody wants its answer: before that has happened once, and since. */
+/** How often a read is asked again without anybody using the answer: one that was asked only once, and one that was asked before. */
 export const MAX_IN_VAIN = { untried: 3, wanted: 8 };
 
 const NOT_OF_THE_ROWS = /\b(?:random|randomblob|\w*uuid\w*|vector_top_k|changes|total_changes|last_insert_rowid|date|time|datetime|julianday|unixepoch|strftime|timediff)["`\]]?\s*\(|\b(?:current_(?:date|time|timestamp)|dbstat|pragma_\w+)\b/i;
@@ -66,9 +67,9 @@ interface Kept {
 /** A read to ask again behind a write. */
 export interface ReadBehind {
   readonly statement: InStatement;
-  /** Somebody has asked it a second time. */
+  /** Somebody has asked it more than once. */
   wanted: boolean;
-  /** How often it was asked again since then, or since it was first asked. */
+  /** How often it was asked again since somebody last asked it. */
   inVain: number;
 }
 
@@ -77,6 +78,8 @@ const textOf = (statement: InStatement): string => (typeof statement === 'string
 
 export class UnitReads {
   private readonly kept = new Map<string, Kept>();
+  /** Every read that somebody asked on its own, also when its answer is forgotten. */
+  private readonly asked = new Set<string>();
   /** Until the database has said otherwise, a write may reach any table. */
   private writesStayInTheirTable = false;
 
@@ -122,10 +125,17 @@ export class UnitReads {
   took(statements: readonly InStatement[], results: readonly ResultSet[], behind: readonly ReadBehind[] = []): void {
     const readsOnly = statements.every(isPlainRead);
     statements.forEach((statement, at) => {
-      if (isPlainRead(statement)) this.keep(statement, results[at]!, readsOnly ? { statement, wanted: false, inVain: 0 } : undefined);
+      if (isPlainRead(statement)) this.keep(statement, results[at]!, readsOnly ? { statement, wanted: this.askedBefore(statement), inVain: 0 } : undefined);
       else this.wrote(textOf(statement));
     });
     behind.forEach((read, at) => this.keep(read.statement, results[statements.length + at]!, { ...read, inVain: read.inVain + 1 }));
+  }
+
+  private askedBefore(statement: InStatement): boolean {
+    const key = keyOf(textOf(statement), argsOf(statement) ?? []);
+    const before = this.asked.has(key);
+    if (this.asked.size < MAX_KEPT_ANSWERS) this.asked.add(key);
+    return before;
   }
 
   forgetAll(): void {

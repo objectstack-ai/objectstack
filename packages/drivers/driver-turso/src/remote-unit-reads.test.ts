@@ -318,6 +318,24 @@ describe('[#45880] a read whose answer a write changes', () => {
     expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 11 }]);
   });
 
+  it('is asked again behind every write for as long as somebody uses its answer', async () => {
+    await run(QUOTE, ['q']);
+    for (let n = 1; n <= 3 * MAX_IN_VAIN.wanted; n += 1) {
+      await run(SET, [n, 'q']);
+      expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: n }]);
+    }
+    expect(sent).toHaveLength(1 + 3 * MAX_IN_VAIN.wanted);
+  });
+
+  it('that comes back after more writes than that is known from then on', async () => {
+    await run(QUOTE, ['q']);
+    for (let round = 0; round < 3; round += 1) {
+      for (let n = 0; n <= MAX_IN_VAIN.untried; n += 1) await run(SET, [n, 'q']);
+      await run(QUOTE, ['q']);
+    }
+    expect(sent.filter(([first]) => first === QUOTE)).toHaveLength(2);
+  });
+
   it('is one of so many at most: the ones asked twice, then the ones asked last', async () => {
     const numbered = (n: number) => `SELECT ${n} AS n FROM "quote" WHERE "id" = ?`;
     for (const n of [0, 0, 1, 2]) await run(numbered(n), ['q']);

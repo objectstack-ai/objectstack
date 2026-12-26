@@ -217,10 +217,12 @@ before its caller was done.
   that time; without it there is no limit.
 - **The same read once.** A read that the same short transaction has already
   made is answered from memory: it holds the write lock, so only its own writes
-  can change the rows, and a write forgets what it may have changed. Most of
-  the reads it forgets are asked again in the request of that write, so a save
-  that reads its parent record around every line does not wait for each read. A read that
-  depends on the clock or on a random number is always sent.
+  can change the rows, and a write forgets what it may have changed. The reads it
+  forgets are asked again in the request of that write, up to a limit, so a save
+  that reads its parent record around every line does not wait for each read. In a
+  database with a trigger, a view, a virtual table, a foreign key or an
+  `AUTOINCREMENT` column a write forgets everything, and nothing is asked again.
+  A read that depends on the clock or on a random number is always sent.
 - **One at a time.** The short transactions of one driver take turns before they
   reach the database. Ten may wait; one more is refused at once with `wait`.
 - **What runs in it.** Every read and write of rows, record numbers included.
