@@ -721,9 +721,9 @@ describe('objectstack#45521 — a field created from 「Add column」 is staged 
     meta.client.save.mockResolvedValue({ version: 'draft-1' });
   });
 
-  async function createStage() {
+  async function createStage(label = 'Stage') {
     fireEvent.click(await screen.findByTestId('stub-new-field'));
-    fireEvent.change(await screen.findByTestId('new-field-name'), { target: { value: 'Stage' } });
+    fireEvent.change(await screen.findByTestId('new-field-name'), { target: { value: label } });
     await waitFor(() => expect(screen.getByTestId('new-field-add')).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(screen.getByTestId('new-field-add'));
     await waitFor(() => expect(barSave()).toBeEnabled());
@@ -818,6 +818,11 @@ describe('objectstack#45521 — a field created from 「Add column」 is staged 
     fireEvent.click(barSave());
     await waitFor(() => expect(screen.getByTestId(`design-mode-result-personal_view/${PERSONAL.id}`)).toHaveAttribute('data-outcome', 'failed'));
     expect(dataSource.update).not.toHaveBeenCalled();
+    // Said once: the next change is not held up by it.
+    dataSource.findOne.mockResolvedValue(PERSONAL);
+    await createStage('Region');
+    fireEvent.click(barSave());
+    await waitFor(() => expect((dataSource.update.mock.calls[0]?.[2] as any)?.config.columns).toEqual(['name', 'amount', 'region']));
   });
 
   it('「Save to this view」 on their own view stores nothing of a field that is not saved', async () => {

@@ -122,9 +122,21 @@ describe('objectstack#45521 — where the new column goes', () => {
     const state = {
       preference: { addedFields: ['phone', 'grade'] },
       url: { grouping: { fields: [{ field: 'grade', order: 'asc' as const, collapsed: false }] } },
-      display: { rowColor: { field: 'grade' } },
+      toolbarFilters: { conditions: [['grade', '=', 'a'], ['or', ['phone', '=', '1'], ['grade', '=', 'b']], ['phone', 'in', ['grade']]], chipsChanged: true },
+      display: {
+        viewType: 'kanban',
+        rowColor: { field: 'grade' },
+        kanban: { groupByField: 'grade', columns: ['name', 'grade'], laneSummary: { field: 'grade' }, lanes: null },
+      },
     };
-    expect(listStateWithoutStaged(state, { grade: {} })).toEqual({ preference: { addedFields: ['phone'] }, url: {}, display: {} });
+    expect(listStateWithoutStaged(state, { grade: {} })).toStrictEqual({
+      preference: { addedFields: ['phone'] },
+      url: { grouping: undefined },
+      toolbarFilters: { conditions: [['phone', 'in', ['grade']]], chipsChanged: true },
+      display: { viewType: 'kanban', kanban: { columns: ['name'], lanes: null } },
+    });
+    const kept = { display: { rowColor: null } };
+    expect(listStateWithoutStaged(kept, { grade: {} })).toStrictEqual(kept);
     expect(listStateWithoutStaged(state, undefined)).toBe(state);
   });
 

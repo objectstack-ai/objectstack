@@ -94,7 +94,27 @@ export function listStateWithoutStaged<T extends Partial<PersonalViewListState>>
         const fields = grouping.fields.filter(({ field }) => !isStaged(field));
         out.url = { ...state.url, grouping: fields.length > 0 ? { ...grouping, fields } : undefined };
     }
-    if (isStaged(state.display?.rowColor?.field)) out.display = { ...state.display, rowColor: undefined };
+    if (state.toolbarFilters) {
+        const names = (node: unknown): boolean => (Array.isArray(node)
+            ? isStaged(node[0]) || ((node[0] === 'and' || node[0] === 'or') && node.slice(1).some(names))
+            : isStaged(columnName(node)));
+        out.toolbarFilters = { ...state.toolbarFilters, conditions: state.toolbarFilters.conditions.filter((node) => !names(node)) };
+    }
+    if (state.display) {
+        // A key left out is the view's own; one left empty would take the view's away.
+        const { rowColor, kanban, ...display } = state.display;
+        out.display = {
+            ...display,
+            ...(rowColor !== undefined && !isStaged(rowColor?.field) ? { rowColor } : {}),
+            ...(kanban
+                ? {
+                    kanban: Object.fromEntries(Object.entries(kanban)
+                        .filter(([, value]) => !isStaged(value) && !isStaged(columnName(value)))
+                        .map(([key, value]) => [key, Array.isArray(value) ? value.filter((entry) => !isStaged(columnName(entry))) : value])),
+                }
+                : {}),
+        };
+    }
     return out;
 }
 
@@ -277,6 +297,8 @@ export function useObjectViewNewField({
                 { columns: [...(stagedPersonal ?? []).filter((column) => column !== name), name] },
                 async (staged) => {
                     if (!await save(staged.columns)) {
+                        // Said once: kept, it would stop every later 「Save」 before what is staged after it.
+                        personalChange.unstage();
                         throw new Error(t('list.newField.ownViewGone', { view: ownView, defaultValue: 'Your view "{{view}}" no longer exists, so the column was not added to it.' }));
                     }
                 },
