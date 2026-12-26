@@ -1185,7 +1185,7 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
       + '`marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1, as its answer says or as page 1 shows, which does not hold the first records. '
       + '`second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. '
       + '`second_page_failed`: the source did not answer the second page, or the first one asked for by the parameter, with a list, or a sync could not go on from it; or the call that compares page 1 with an answer to no page ended in a timeout, no answer, a rate limit or an error on the way, which the next test may not meet. '
-      + '`not_tried`: the first page held no records, or the request asked for no second page.',
+      + '`not_tried`: the test brought no records (any `outcome` but `records`), or the request asked for no second page (`paging` with style `none`, or a `watermark` test).',
     ),
     style: z.enum(['page', 'cursor', 'offset', 'none']).optional().describe('The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block.'),
     param: z.string().optional(),

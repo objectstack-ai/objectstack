@@ -493,6 +493,7 @@ describe('whether every page can be read', () => {
 
         it.each<[string, (n: number) => Rec]>([
             ['a number that starts again on each page', (n) => ({ file_name: `f${n}.pdf`, position: (n - 1) % 100 })],
+            ['the same count as text', (n) => ({ file_name: `f${n}.pdf`, position: String((n - 1) % 100) })],
             ['a link that stays', (n) => ({ url: `https://x.test/f/${n}`, file_name: `f${n}.pdf` })],
         ])('a source that pages is still proven beside %s', async (_what, make) => {
             const s = source((q) => ok(range(Number(q.offset ?? 0) + 1, Number(q.offset ?? 0) + 100, make)));
