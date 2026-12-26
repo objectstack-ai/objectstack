@@ -71,6 +71,7 @@ describe('hasCompareCounterpart', () => {
     ['previousPeriod', 'month', ['2026-04-01', '2026-06-30'], []],
     ['previousYear', 'day', ['2026-02-01', '2026-03-31'], []],
     ['previousYear', 'day', ['2029-02-01', '2029-03-31'], []],
+    ['previousYear', 'day', ['2028-02-01', '2028-02-29'], ['2028-02-29']],
     ['previousYear', 'month', ['2028-02-01', '2028-02-29'], []],
   ] as const)('%s by %s, %j: %j have none', (kind, granularity, current, expected) => {
     const { axis, keys } = uncompared(kind, granularity, [...current]);
@@ -103,6 +104,20 @@ describe('hasCompareCounterpart', () => {
     // Neither side of the agreement was vacuous.
     expect(judged).toBeGreaterThan(10_000);
     expect(without).toBeGreaterThan(100);
+  });
+
+  it.each([
+    [['2024-02-01', '2024-02-29'], ['2023-02-01', '2023-02-28']],
+    [['2024-02-29', '2024-02-29'], ['2023-02-28', '2023-02-28']],
+    [['2025-02-01', '2025-03-01'], ['2024-02-01', '2024-03-01']],
+  ] as const)('the year before %j is %j (#46032)', (current, compared) => {
+    expect(shiftRange([...current], 'previousYear')).toEqual(compared);
+  });
+
+  it('places no two compared buckets on one current bucket (#46032)', () => {
+    const compared = shiftRange(['2025-02-01', '2025-03-31'], 'previousYear');
+    const at = (key: string) => alignedCompareBucketKey(key, 'day', 'previousYear', ['2025-02-01', '2025-03-31'], compared);
+    expect(['2024-02-28', '2024-02-29', '2024-03-01'].map(at)).toEqual(['2025-02-28', NO_CURRENT_COUNTERPART, '2025-03-01']);
   });
 
   it('a bucket outside the current window has none: the alignment places nothing there', () => {
@@ -171,6 +186,9 @@ const DEALS: Deal[] = [
   { owner: 'ann', closed: '2026-03-28', amount: 20 },
   { owner: 'bob', closed: '2026-03-30', amount: 30 },
   { owner: 'bob', closed: '2027-02-28', amount: 5 },
+  { owner: 'ann', closed: '2028-03-01', amount: 4 },
+  { owner: 'bob', closed: '2028-03-01', amount: 6 },
+  // After 1 March: of two rows placed on one bucket, the later one is kept.
   { owner: 'bob', closed: '2028-02-29', amount: 9 },
 ];
 
@@ -208,8 +226,34 @@ describe('a bucket with no counterpart answers a null comparison (#45989)', () =
     expect(rows).toEqual([
       { closed: '2028-02-28', cnt: 0, cnt__compare: 1 },
       { closed: '2028-02-29', cnt: 1, cnt__compare: null },
-      { closed: '2028-03-01', cnt: 0, cnt__compare: 0 },
+      { closed: '2028-03-01', cnt: 2, cnt__compare: 0 },
     ]);
+  });
+
+  it('1 March after a leap year is compared with 1 March, and 29 February is left out by day and counted in the total (#46032)', async () => {
+    const { rows, totals } = await run({
+      measures: ['cnt', 'total', 'mean'],
+      timeDimensions: [{ dimension: 'closed', dateRange: ['2029-02-28', '2029-03-01'] }],
+      compareTo: { kind: 'previousYear' },
+      totals: { groupings: [[]] },
+    });
+    expect(rows).toEqual([
+      { closed: '2029-02-28', cnt: 0, total: 0, cnt__compare: 0, total__compare: 0 },
+      // The two of 1 March 2028; the 9 of 29 February is on neither day.
+      { closed: '2029-03-01', cnt: 0, total: 0, cnt__compare: 2, total__compare: 10, mean__compare: 5 },
+    ]);
+    expect(totals![0].rows[0]).toMatchObject({ cnt__compare: 3, total__compare: 19 });
+  });
+
+  it('a February that ends on the 29th is compared with a whole February, not with 1 March too (#46032)', async () => {
+    const march = { owner: 'ann', closed: '2027-03-01', amount: 100 };
+    const { rows } = await new DatasetExecutor(serviceOver([...DEALS, march])).execute(compileDataset(deals), {
+      dimensions: ['owner'],
+      measures: ['total'],
+      timeDimensions: [{ dimension: 'closed', dateRange: ['2028-02-01', '2028-02-29'] }],
+      compareTo: { kind: 'previousYear' },
+    });
+    expect(rows).toEqual([{ owner: 'bob', total: 9, total__compare: 5 }]);
   });
 
   it('a second dimension: every group of that day, and only of that day', async () => {

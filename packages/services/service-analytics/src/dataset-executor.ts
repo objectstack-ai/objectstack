@@ -671,9 +671,16 @@ function bucketKeyAt(ms: number, granularity: BucketGranularity, timezone?: stri
   return key;
 }
 
+/**
+ * The same day `years` calendar years on. 29 February goes to 28 February in a
+ * year that has none, so a window that ends February still does (#46032):
+ * `setUTCFullYear` alone rolls it over to 1 March, one day too many.
+ */
 function shiftYear(date: string, years: number): string {
   const d = new Date(boundInstantMs(date));
+  const month = d.getUTCMonth();
   d.setUTCFullYear(d.getUTCFullYear() + years);
+  if (d.getUTCMonth() !== month) d.setUTCDate(0); // the last day of the month before
   return calendarDayAt(d.getTime());
 }
 
@@ -992,9 +999,12 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *    calendar year forward, applied to the bucket's own first day and re-bucketed.
  *    `2025-01` → `2026-01`, `2025-Q1` → `2026-Q1`, `2025-W03` → `2026-W03`
  *    (the week one year on, which is how a year-over-year weekly trend reads).
- *    It is deliberately the exact inverse of the {@link shiftRange} arithmetic
- *    that produced the window, `setUTCFullYear` rollover included, so window and
- *    key can never disagree about what "one year" meant.
+ *    It is the inverse of the {@link shiftRange} arithmetic that produced the
+ *    window, through the same {@link shiftYear}, so window and key can never
+ *    disagree about what "one year" meant. By day, 29 February has no day a year
+ *    on: its row is dropped (#46032), as 31 March is against April. It is not
+ *    added to a neighbour, which has a figure of its own, and an average or a
+ *    distinct count cannot be added. A total over the window still counts it.
  *  - **`previousPeriod`** — an arbitrary run of days has no calendar
  *    counterpart, so alignment is by **bucket ordinal**: the n-th bucket of the
  *    previous window is the n-th bucket of this one, with `n` counted from each
@@ -1019,8 +1029,8 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *
  * Returns {@link NO_CURRENT_COUNTERPART} — meaning "drop this row" — when the
  * key IS a bucket of this granularity but its shifted-back bucket falls outside
- * the CURRENT window. The two windows can tile into different bucket counts (a
- * 30-day window straddling a month boundary yields two month buckets, its
+ * the CURRENT window, or would be the 29 February of a year that has none.
+ * The two windows can tile into different bucket counts (a 30-day window straddling a month boundary yields two month buckets, its
  * neighbour one; March has a day 31 and April has none), and the ordinal rule
  * then has a last bucket with no counterpart. Moving it to a bucket the caller did not ask for would be a
  * plausible-looking wrong answer, and keeping its own key is no better: that
@@ -1072,6 +1082,9 @@ export function alignedCompareBucketKey(
   if (typeof key !== 'string' || key.length === 0) return null;
   const span = bucketKeyToCalendarRange(key, granularity);
   if (!span) return null;
+
+  // No year after a leap year has a 29 February.
+  if (kind === 'previousYear' && granularity === 'day' && span.start.endsWith('-02-29')) return NO_CURRENT_COUNTERPART;
 
   const targetOrdinal =
     kind === 'previousYear'
