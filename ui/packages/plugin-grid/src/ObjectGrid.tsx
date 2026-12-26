@@ -1321,6 +1321,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    */
   const objectFields: Record<string, any> | undefined =
     objectSchema?.fields ?? hostObjectFields ?? undefined;
+  // objectstack#45521 — what a column's field is for, said on its header.
+  const describeColumn = useCallback((name: string): string | undefined => {
+    const description = objectFields?.[name]?.description;
+    return typeof description === 'string' && description ? description : undefined;
+  }, [objectFields]);
   /**
    * Are this grid's OBJECT field types still unknown (objectui#10657, which
    * folded objectui#10706)? True while an object definition is expected (an
@@ -5987,7 +5992,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       {groupingDraftOnlyNote}
       {groupsPartialNote}
       {gridToolbar}
-      <GridHeaderMenuProvider value={hostHeaderMenu === true}>
+      <GridHeaderMenuProvider value={hostHeaderMenu === true} describeColumn={describeColumn}>
         <GridCellSelectionProvider value={gridCellSelection}>{renderedGridContent}</GridCellSelectionProvider>
       </GridHeaderMenuProvider>
       {isGrouped && onRowGroupsChange && (

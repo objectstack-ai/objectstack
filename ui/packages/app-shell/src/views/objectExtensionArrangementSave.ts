@@ -104,6 +104,8 @@ export type ExtensionArrangementPatch = { [K in CustomArrangementKey]?: Extensio
    * its fields go through this writer too, with its arrangement.
    */
   fields?: Record<string, unknown>;
+  /** The extension's patches of the app's own fields, whole, when one was edited on a list. */
+  fieldPatches?: Record<string, unknown> | undefined;
 };
 
 /** A document as stored, less what a read adds and what belongs to its package. */

@@ -727,6 +727,8 @@ const ar = {
     rowActions: "إجراءات الصف",
     filterByColumn: "التصفية حسب هذا العمود",
     hideColumn: "إخفاء العمود",
+    moveColumnLeft: 'نقل إلى اليسار',
+    moveColumnRight: 'نقل إلى اليمين',
     pageInfo: "صفحة {{current}} من {{total}}",
     firstPage: "الصفحة الأولى",
     previousPage: "الصفحة السابقة",

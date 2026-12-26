@@ -701,6 +701,8 @@ const de = {
     rowActions: "Zeilenaktionen",
     filterByColumn: "Nach dieser Spalte filtern",
     hideColumn: "Spalte ausblenden",
+    moveColumnLeft: 'Nach links verschieben',
+    moveColumnRight: 'Nach rechts verschieben',
     pageInfo: "Seite {{current}} von {{total}}",
     firstPage: "Erste Seite",
     previousPage: "Vorherige Seite",

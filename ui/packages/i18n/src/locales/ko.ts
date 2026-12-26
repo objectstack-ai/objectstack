@@ -701,6 +701,8 @@ const ko = {
     rowActions: "행 작업",
     filterByColumn: "이 열로 필터링",
     hideColumn: "열 숨기기",
+    moveColumnLeft: '왼쪽으로 이동',
+    moveColumnRight: '오른쪽으로 이동',
     pageInfo: "{{total}} 페이지 중 {{current}} 페이지",
     firstPage: "첫 페이지",
     previousPage: "이전 페이지",

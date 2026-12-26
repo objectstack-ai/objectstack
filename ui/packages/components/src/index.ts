@@ -240,6 +240,7 @@ export {
 export {
   GridHeaderMenuProvider,
   useGridHeaderMenu,
+  useGridColumnDescription,
 } from './context/gridHeaderMenu';
 
 // Export raw Shadcn UI components

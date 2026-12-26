@@ -706,6 +706,8 @@ const fr = {
     rowActions: "Actions de la ligne",
     filterByColumn: "Filtrer par cette colonne",
     hideColumn: "Masquer la colonne",
+    moveColumnLeft: 'Déplacer vers la gauche',
+    moveColumnRight: 'Déplacer vers la droite',
     pageInfo: "Page {{current}} sur {{total}}",
     firstPage: "Première page",
     previousPage: "Page précédente",

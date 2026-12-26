@@ -714,6 +714,8 @@ const zhHant = {
     rowActions: '行操作',
     filterByColumn: '按這一列篩選',
     hideColumn: '隱藏列',
+    moveColumnLeft: '左移',
+    moveColumnRight: '右移',
     pageInfo: '第 {{current}} 頁，共 {{total}} 頁',
     firstPage: '第一頁',
     previousPage: '上一頁',

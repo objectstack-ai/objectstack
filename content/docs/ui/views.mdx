@@ -795,6 +795,32 @@ view, with the columns it showed and the new one. Deleting that view in **Manage
 the generated list back. Lookups and the remaining types are created in Studio, which the form
 links to. On a phone, fields are created in Studio.
 
+### Editing a field from its column
+
+The menu of a column's header moves the column one place, **Move left** and **Move right**. For
+an administrator who may author metadata it ends with **Edit field**, marked "For everyone",
+which turns on design mode and opens a form under the header. **Done** keeps the change on the
+list, marked "Not saved"; **Save** on the bar writes it, and only what changed.
+
+| The field | What the form changes | Written to |
+|:---|:---|:---|
+| of an app you can edit, or added by a customization | name, description, options and, for simple types, the default | the document that declares the field |
+| of an installed app | name, description and the names of its options | the app's customization (`fieldPatches`); an upgrade keeps it |
+
+- A name typed over a translation, or in a language the deployment does not write in, is stored
+  for that language alone, and the form names the language. The description is the same in every
+  language.
+- Each option says how many records use it. One that is removed while records hold it stays on
+  the field under `visibleWhen: 'false'`: those records keep its value, name and color, and
+  nobody can pick it. One no record uses leaves the field. Adding an option back under its
+  name offers it again.
+- A new default applies to records created from then on.
+- Header hover shows the field's description.
+
+The type, shared option lists and everything else are changed in the object's settings, which
+the form links to. A field another package added, and the columns the platform keeps, are not
+edited here. On a phone, fields are edited in Studio.
+
 ### A view the user may not open
 
 The server lists only the views and dashboards a user may open, so one gated by

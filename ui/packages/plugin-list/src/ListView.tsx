@@ -31,6 +31,7 @@ import {
   PHONE_TOUCH_TARGET,
   useBelowSm,
 } from './components/ViewSettingsPopover';
+import { FieldEditPopover, type ListFieldEditing } from './components/FieldEditPopover';
 import { ExportGrantNotice, isExportGrantMissing, type ExportGrantLink } from './exportGrant';
 import type { RelatedFieldGroup } from './conditions/FieldList';
 import {
@@ -371,6 +372,8 @@ export type ListPersonalizationPart =
 export interface ListFieldCreation extends ViewSettingsFieldCreation {
   atTableEnd?: boolean;
   columnMarks?: Readonly<Record<string, React.ReactNode>>;
+  /** The name of a column whose field is renamed and not saved yet, by field. */
+  columnLabels?: Readonly<Record<string, string>>;
 }
 
 export interface ListViewProps {
@@ -612,6 +615,12 @@ export interface ListViewProps {
    * Desktop only: a phone's list has no columns.
    */
   fieldCreation?: ListFieldCreation;
+  /**
+   * objectstack#45521 — editing the field of a column from its header menu,
+   * for a reader who may: the menu ends with the entry, and the host's form
+   * opens under the header. Desktop only, as `fieldCreation` is.
+   */
+  fieldEditing?: ListFieldEditing;
   /**
    * objectstack#35878 — the right end of the condition row under the view
    * bar, drawn by the host: the console's 「Personalized · Reset」. Given, it
@@ -2693,6 +2702,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   toolbarTrailing,
   exportGrantLink,
   fieldCreation,
+  fieldEditing,
   conditionRowEnd,
   rowAdornment,
   recordLinkAdornment,
@@ -8092,17 +8102,31 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // The 「+」 goes (a phone's width, a host that takes it away): nothing stays opened from it.
   if (addColumnFrom && !createsFieldAtEnd) setAddColumnFrom(null);
   const fieldCreationMarks = fieldCreation?.columnMarks;
+  const stagedColumnLabels = fieldCreation?.columnLabels;
+  // The column whose field is being edited, by field.
+  const [editedField, setEditedField] = React.useState<string | null>(null);
   const addColumnLabel = t('list.optionsMenu.addColumn', { defaultValue: 'Add column' });
   const gridAuthoring = React.useMemo(
-    () => hostAuthoring ?? (createsFieldAtEnd || fieldCreationMarks
+    () => hostAuthoring ?? (createsFieldAtEnd || fieldCreationMarks || fieldEditing
       ? {
           ...(createsFieldAtEnd ? { onAddColumnFrom: (button: HTMLElement) => setAddColumnFrom({ button }), addColumnLabel } : {}),
           columnMarks: fieldCreationMarks,
+          columnLabels: stagedColumnLabels,
+          ...(fieldEditing
+            ? {
+                columnMenuEntry: {
+                  label: fieldEditing.label,
+                  note: fieldEditing.note,
+                  offers: fieldEditing.offers,
+                  onSelect: (field: string) => { if (fieldEditing.onStart()) setEditedField(field); },
+                },
+              }
+            : {}),
           // An image, so the header keeps its opaque ground over the rows scrolling under it.
           markedColumnClassName: 'bg-linear-to-b from-primary/10 to-primary/10',
         }
       : null),
-    [hostAuthoring, createsFieldAtEnd, fieldCreationMarks, addColumnLabel],
+    [hostAuthoring, createsFieldAtEnd, fieldCreationMarks, stagedColumnLabels, fieldEditing, addColumnLabel],
   );
   // The condition controls (objectstack#35549, objectstack#35550): the Filter
   // and Sort triggers open the shared field list, and the condition row under
@@ -10135,6 +10159,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             );
           }}
         </NavigationOverlay>
+      )}
+      {editedField !== null && fieldEditing && (
+        <FieldEditPopover key={editedField} field={editedField} editing={fieldEditing} onClose={() => setEditedField(null)} />
       )}
     </div>
     </OpenRowEditsContext.Provider>

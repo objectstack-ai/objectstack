@@ -3,9 +3,11 @@
 /**
  * The options of a single or multiple choice field, as an administrator edits
  * them on a list (objectstack#45521): one row each with its colour, its name,
- * a handle that moves it and a button that removes it. Studio's option editor
- * (`ObjectFieldInspector`) also edits stored values and every other key; here
- * a value is derived when the field is written, and never shown.
+ * a handle that moves it and a button that removes it. The options an
+ * installed app brought are only renamed ({@link FieldOptionNames}). Studio's
+ * option editor (`ObjectFieldInspector`) also edits stored values and every
+ * other key; here a value is derived when the field is written, and never
+ * shown.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -28,6 +30,8 @@ import { Check, GripVertical, Plus, X } from 'lucide-react';
 /** One option as edited: `id` is the row's, never stored. */
 export interface EditedOption {
     readonly id: string;
+    /** The value it is stored by; absent for one just added. */
+    readonly value?: string;
     readonly label: string;
     readonly color: string;
 }
@@ -50,10 +54,17 @@ const NEW_OPTION_ORDER = [0, 2, 3, 4, 6, 1, 7, 5, 8];
 
 let rowCount = 0;
 
-/** A new option after `options`, in the next colour. */
-export function nextOption(options: readonly EditedOption[]): EditedOption {
+/** `option` as a row of the editor. */
+export function optionRow(option: Omit<EditedOption, 'id'>): EditedOption {
     rowCount += 1;
-    return { id: `option-${rowCount}`, label: '', color: Object.values(OPTION_COLORS)[NEW_OPTION_ORDER[options.length % NEW_OPTION_ORDER.length]] };
+    return { id: `option-${rowCount}`, ...option };
+}
+
+/** A new option after `options`, in the first colour none of them has. */
+export function nextOption(options: readonly EditedOption[]): EditedOption {
+    const colors = NEW_OPTION_ORDER.map((at) => Object.values(OPTION_COLORS)[at]);
+    const color = colors.find((hex) => !options.some((option) => option.color.toUpperCase() === hex)) ?? colors[options.length % colors.length];
+    return optionRow({ label: '', color });
 }
 
 function Swatch({ color, className }: { color: string; className?: string }) {
@@ -102,15 +113,28 @@ function OptionColor({ option, onPick }: { option: EditedOption; onPick: (color:
     );
 }
 
+/** How many records use an option, inside the end of its name's box. */
+function InUse({ count }: { count: number | undefined }) {
+    const { t } = useObjectTranslation();
+    if (!count) return null;
+    return (
+        <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-xs text-muted-foreground" data-testid="field-option-uses">
+            {t('list.editField.inUse', { count })}
+        </span>
+    );
+}
+
 function OptionRow({
     option,
     focused,
+    uses,
     onChange,
     onRemove,
     onNext,
 }: {
     option: EditedOption;
     focused: boolean;
+    uses: number | undefined;
     onChange: (next: EditedOption) => void;
     onRemove: () => void;
     onNext: () => void;
@@ -139,21 +163,24 @@ function OptionRow({
                 <GripVertical aria-hidden="true" className="size-3.5" />
             </button>
             <OptionColor option={option} onPick={(color) => onChange({ ...option, color })} />
-            <Input
-                ref={input}
-                value={option.label}
-                onChange={(event) => onChange({ ...option, label: event.target.value })}
-                onKeyDown={(event) => {
-                    // Enter goes on to the next option; the field is added by its button.
-                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                    event.preventDefault();
-                    if (option.label.trim()) onNext();
-                }}
-                aria-label={t('list.newField.optionName')}
-                autoComplete="off"
-                className="h-7 min-w-0 flex-1 text-sm"
-                data-testid="field-option-name"
-            />
+            <div className="relative min-w-0 flex-1">
+                <Input
+                    ref={input}
+                    value={option.label}
+                    onChange={(event) => onChange({ ...option, label: event.target.value })}
+                    onKeyDown={(event) => {
+                        // Enter goes on to the next option; the field is added by its button.
+                        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                        event.preventDefault();
+                        if (option.label.trim()) onNext();
+                    }}
+                    aria-label={t('list.newField.optionName')}
+                    autoComplete="off"
+                    className={cn('h-7 w-full text-sm', uses && 'pe-20')}
+                    data-testid="field-option-name"
+                />
+                <InUse count={uses} />
+            </div>
             <Button
                 type="button"
                 variant="ghost"
@@ -172,9 +199,12 @@ function OptionRow({
 export function FieldOptionsEditor({
     options,
     onChange,
+    uses,
 }: {
     options: readonly EditedOption[];
     onChange: (next: readonly EditedOption[]) => void;
+    /** How many records use each option, by stored value. */
+    uses?: ReadonlyMap<string, number> | null;
 }) {
     const { t } = useObjectTranslation();
     const labelId = useId();
@@ -204,6 +234,7 @@ export function FieldOptionsEditor({
                                 key={option.id}
                                 option={option}
                                 focused={option.id === focusedId}
+                                uses={option.value === undefined ? undefined : uses?.get(option.value)}
                                 onChange={(next) => onChange(options.map((held) => (held.id === next.id ? next : held)))}
                                 onRemove={() => onChange(options.filter((held) => held.id !== option.id))}
                                 onNext={() => {
@@ -220,6 +251,38 @@ export function FieldOptionsEditor({
                 <Plus aria-hidden="true" className="size-3.5" />
                 {t('list.newField.addOption')}
             </Button>
+        </div>
+    );
+}
+
+/** The options of a field an installed app brought: their names alone change. */
+export function FieldOptionNames({
+    options,
+    onChange,
+}: {
+    options: readonly EditedOption[];
+    onChange: (next: readonly EditedOption[]) => void;
+}) {
+    const { t } = useObjectTranslation();
+    const labelId = useId();
+    return (
+        <div className="space-y-1">
+            <p id={labelId} className="text-xs text-muted-foreground">{t('list.editField.optionNames')}</p>
+            <ul aria-labelledby={labelId} className="space-y-1">
+                {options.map((option) => (
+                    <li key={option.id} className="flex items-center gap-2 ps-1" data-testid="field-option">
+                        <Swatch color={option.color} className="size-2.5 shrink-0" />
+                        <Input
+                            value={option.label}
+                            onChange={(event) => onChange(options.map((held) => (held.id === option.id ? { ...held, label: event.target.value } : held)))}
+                            aria-label={t('list.newField.optionName')}
+                            autoComplete="off"
+                            className="h-7 min-w-0 flex-1 text-sm"
+                            data-testid="field-option-name"
+                        />
+                    </li>
+                ))}
+            </ul>
         </div>
     );
 }

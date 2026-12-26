@@ -179,17 +179,56 @@ export function optionDisplayLabel(option: OptionLike): string {
  * Whether a scalar field value is still valid given the currently-visible
  * options — used to decide a cascade clear (parent changed, child's old choice
  * no longer offered). An empty value is always "valid" (nothing to clear).
+ *
+ * With the field's `authoredOptions`, only an option a condition hides counts
+ * as no longer offered (objectstack#45521). One an administrator removed does
+ * not: the records that hold it keep it, and opening one in a form must not
+ * clear it. That is a value the field does not list, or one it lists as
+ * {@link isOptionWithdrawn withdrawn}.
  */
 export function isValueStillOffered(
   value: unknown,
   visibleOptions: readonly OptionLike[],
+  authoredOptions?: readonly OptionLike[],
 ): boolean {
   if (isEmptyValue(value)) return true;
-  if (Array.isArray(value)) {
-    // Multi-select: valid only when every selected value is still offered.
-    return value.every((v) => visibleOptions.some((o) => o.value === v));
-  }
-  return visibleOptions.some((o) => o.value === value);
+  const offered = (v: unknown) =>
+    visibleOptions.some((o) => o.value === v)
+    || (authoredOptions !== undefined && !authoredOptions.some((o) => o.value === v && !isOptionWithdrawn(o)));
+  // Multi-select: valid only when every selected value is still offered.
+  return Array.isArray(value) ? value.every(offered) : offered(value);
+}
+
+/** The condition of an option nobody is offered any more, as it is stored. */
+export const WITHDRAWN_OPTION_CONDITION = { dialect: 'cel', source: 'false' } as const;
+
+/**
+ * Whether `option` was removed while records held it: its condition is the
+ * constant `false` ({@link WITHDRAWN_OPTION_CONDITION}). The field goes on
+ * listing it, so those records keep its name and colour, no list offers it,
+ * and the server refuses a write that picks it.
+ */
+export function isOptionWithdrawn(option: { readonly visibleWhen?: unknown } | null | undefined): boolean {
+  const condition = option?.visibleWhen;
+  const source = condition !== null && typeof condition === 'object' ? (condition as { source?: unknown }).source : condition;
+  return typeof source === 'string' ? source.trim() === 'false' : source === false;
+}
+
+/**
+ * Those of `selected` that were removed while this record held them
+ * (objectstack#45521), as options: under the name the field keeps for a
+ * withdrawn one, and by the value itself where the field lists it no more. A
+ * widget shows them as chosen and never offers them again.
+ */
+export function removedChoices(
+  selected: readonly string[],
+  authoredOptions: readonly OptionLike[],
+): Array<{ value: string; label: string }> {
+  return selected.flatMap((value) => {
+    const option = authoredOptions.find((o) => String(o.value) === value);
+    if (option && !isOptionWithdrawn(option)) return [];
+    return [{ value, label: option ? optionDisplayLabel(option) : value }];
+  });
 }
 
 /** The resolved state of a cascading / role-gated option list. */

@@ -51,7 +51,13 @@
  * - highlight fields: the list as ordered, or the key taken off;
  * - fields created on a list (objectstack#45521): added after the object's
  *   own fields, or to the pair's extension for an installed object. A name the
- *   stored object or extension holds by now is refused, never written over.
+ *   stored object or extension holds by now is refused, never written over;
+ * - fields changed there: only what changed, over the field as stored, in the
+ *   document that declares it (`designModeFieldEdits.ts`); a field the
+ *   installed app declares is patched in the extension (`fieldPatches`). A
+ *   name typed over a translation is that language's: it is written to the
+ *   translation of that package first, so a refusal there leaves the object
+ *   as it was.
  *
  * @module
  */
@@ -76,6 +82,7 @@ import { designModeChangedElsewhere, useDesignModeChange } from './designMode.js
 import { publishedPinAt } from '../views/inPlacePublishPin.js';
 import { OBJECT_EXTENSION_TYPE } from '../views/studio-design/customizeOverride.js';
 import { actionLayoutValue, changedScopes, pinsRefusal } from './designModeHeaderPinsModel.js';
+import { changesDocument, saveFieldTranslations, showTranslatedNames, withFieldEdits, withFieldPatches, type TranslatedNames } from './designModeFieldEdits.js';
 import {
   objectChangeKey,
   objectChangeLabel,
@@ -101,6 +108,8 @@ export interface ObjectChangeSaveDoors {
   };
   /** Announces the object changed, so the console reads it again. */
   readonly refreshed: () => void;
+  /** Takes the names just written as the reader's language's. */
+  readonly translated?: (objectName: string, fields: TranslatedNames) => void;
 }
 
 /** The sentences a refused save is said with, in the viewer's language. */
@@ -113,6 +122,8 @@ export interface ObjectChangeSaveTexts {
   readonly pairNotWritable: string;
   /** objectstack#45521 — a field created here has a name the object holds by now. Absent for a surface that creates none. */
   readonly fieldTaken?: (name: string) => string;
+  /** objectstack#45521 — a field changed here is no longer the object's. Absent for a surface that edits none. */
+  readonly fieldGone?: (name: string) => string;
   /** An installed object's highlight fields: no customization key holds them. */
   readonly highlightsInstalled: string;
   /** `name`, pinned or in 「More」, is no action of the object. */
@@ -195,6 +206,17 @@ export function withNewFields(fields: unknown, added: ObjectNewFieldsPart['added
   return { ...((fields ?? {}) as Record<string, unknown>), ...added };
 }
 
+/** The customization package an installed object's changes are written to; refused when it takes none. */
+async function pairOf(
+  packageId: string,
+  texts: ObjectChangeSaveTexts,
+  doors: ObjectChangeSaveDoors,
+): Promise<Pick<EnsuredCustomizationPackage, 'packageId'>> {
+  const pair = await doors.ensureCustomization(packageId);
+  if (!pair.writable) throw new Error(texts.pairNotWritable);
+  return pair;
+}
+
 /** The authored object as a document to write: less what a read adds and what belongs to its package (`_`-keys). */
 function authoredDocument(layers: AuthoredLayers | null): Record<string, unknown> {
   const body = stripReadDecorations(authoredPublished('object', layers)) as Record<string, unknown>;
@@ -219,13 +241,13 @@ export async function saveObjectChange(
   texts: ObjectChangeSaveTexts,
   doors: ObjectChangeSaveDoors,
 ): Promise<void> {
-  const { objectName, packageId, pins, tabs, fieldGroups, highlights, newFields } = change;
+  const { objectName, packageId, pins, tabs, fieldGroups, highlights, newFields, fieldEdits } = change;
   if (pins) {
     const refusal = pinsRefusal(pins.served, pins.pins, texts);
     if (refusal) throw new Error(refusal);
   }
   const pinScopes = pins ? changedScopes(pins.pins, pins.served) : [];
-  if (pinScopes.length === 0 && !tabs && !fieldGroups && !highlights && !newFields) return;
+  if (pinScopes.length === 0 && !tabs && !fieldGroups && !highlights && !newFields && !fieldEdits) return;
   /** Refuses a created field whose name one of `stored` holds: it was free when the field was created. */
   const refuseTaken = (...stored: unknown[]) => {
     for (const name of Object.keys(newFields?.added ?? {})) {
@@ -237,6 +259,20 @@ export async function saveObjectChange(
   if (!listed) throw new Error(texts.notListed);
   // objectstack#39372 — the published row read when the change was first staged.
   const publishPin = change.publishedRead ? await change.publishedRead : null;
+
+  const edited = fieldEdits?.edited ?? {};
+  const fieldGone = (name: string) => new Error(texts.fieldGone?.(name) ?? name);
+  if (fieldEdits) {
+    await saveFieldTranslations(
+      { objectName, edited, target: async () => (listed.writable ? packageId : (await pairOf(packageId, texts, doors)).packageId) },
+      texts,
+      doors,
+    );
+    if (!changesDocument(change)) {
+      doors.refreshed();
+      return;
+    }
+  }
 
   if (!listed.writable) {
     if (highlights) throw new Error(texts.highlightsInstalled);
@@ -264,6 +300,11 @@ export async function saveObjectChange(
           if (newFields) {
             refuseTaken(object.fields, extension?.fields);
             patch.fields = withNewFields(extension?.fields, newFields.added) as Record<string, unknown>;
+          }
+          if (fieldEdits) {
+            const fields = withFieldEdits(patch.fields ?? extension?.fields, edited, fieldGone);
+            if (fields !== undefined) patch.fields = fields as Record<string, unknown>;
+            patch.fieldPatches = withFieldPatches(extension?.fieldPatches, edited, object.fields, fieldGone);
           }
           return patch;
         },
@@ -297,6 +338,7 @@ export async function saveObjectChange(
     refuseTaken(authored.fields, (layers?.effective as { fields?: unknown } | null | undefined)?.fields);
     body = withKey(body, 'fields', withNewFields(body.fields, newFields.added));
   }
+  if (fieldEdits) body = withKey(body, 'fields', withFieldEdits(body.fields, edited, fieldGone));
   if (highlights) body = withKey(body, 'highlightFields', highlights.highlightFields ? [...highlights.highlightFields] : undefined);
 
   let draftVersion: string | undefined;
@@ -394,7 +436,7 @@ export function useDesignModeObjectChange(objectName: string): {
     client: ObjectChangeSaveDoors['client'],
   ) => void;
 } {
-  const { t } = useObjectTranslation();
+  const { t, i18n } = useObjectTranslation();
   const change = useDesignModeChange<ObjectChange>(objectChangeKey(objectName));
   const texts = React.useMemo<ObjectChangeSaveTexts>(
     () => ({
@@ -409,6 +451,8 @@ export function useDesignModeObjectChange(objectName: string): {
       }),
       fieldTaken: (name: string) =>
         t('list.newField.takenSince', { name, defaultValue: 'The object now has a field named "{{name}}". Nothing was saved over it.' }),
+      fieldGone: (name: string) =>
+        t('list.editField.gone', { name, defaultValue: 'The object no longer has the field "{{name}}". Nothing was saved.' }),
       highlightsInstalled: t('designMode.object.highlightsInstalled', {
         defaultValue: 'This object is installed: its highlight fields are set by its package and cannot be changed here.',
       }),
@@ -428,7 +472,10 @@ export function useDesignModeObjectChange(objectName: string): {
         unstage();
         return;
       }
-      const doors = consoleObjectChangeDoors(client);
+      const doors: ObjectChangeSaveDoors = {
+        ...consoleObjectChangeDoors(client),
+        translated: (name, fields) => showTranslatedNames(i18n, name, fields),
+      };
       // objectstack#39372 — the first stage reads the published row its write
       // will be pinned to; every later part keeps that read.
       const merged: ObjectChange = parts.publishedRead
@@ -439,7 +486,7 @@ export function useDesignModeObjectChange(objectName: string): {
         ...objectChangeNotes(merged, t),
       });
     },
-    [value, objectName, stage, unstage, texts, t],
+    [value, objectName, stage, unstage, texts, t, i18n],
   );
   return { value, stagePart };
 }
