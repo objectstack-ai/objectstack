@@ -30,7 +30,7 @@ import {
 import { Loader2 } from 'lucide-react';
 
 import { SchemaRenderer, useSafeFieldLabel, usePreviewMode } from '@object-ui/react';
-import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
+import { createSafeTranslation, useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { MasterDetailForm } from './MasterDetailForm';
 import { buildSectionFields as buildSectionFieldsShared } from './sectionFields';
 import { buildFlatFields } from './flatFields';
@@ -320,7 +320,12 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const confirmOnDiscard = schema.confirmOnDiscard !== false;
 
   const isOpen = schema.open !== false;
-  const side = schema.drawerSide || 'right';
+  const { direction } = useObjectTranslation();
+  // A sheet's left and right turn with the page. A side the form names is the side its
+  // author asked for, in every language, so it is turned back.
+  const side = direction === 'rtl' && (schema.drawerSide === 'left' || schema.drawerSide === 'right')
+    ? (schema.drawerSide === 'left' ? 'right' : 'left')
+    : schema.drawerSide || 'right';
 
   // Stable form id so the footer's external submit button can target the
   // inner <form> via the `form` attribute (actions live in the footer, not

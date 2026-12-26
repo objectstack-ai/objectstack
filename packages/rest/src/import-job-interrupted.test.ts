@@ -159,6 +159,17 @@ const later = (ms: number) => {
   const now = Date.now();
   vi.useFakeTimers({ toFake: ['Date'], now: now + ms });
 };
+/** The caller of this server may not read import jobs. */
+function hideJobs({ protocol }: { protocol: any }): void {
+  const findData = protocol.findData.bind(protocol);
+  protocol.findData = async (request: any) => {
+    if (request.object === 'sys_import_job' && !request.context?.isSystem) {
+      throw Object.assign(new Error('no access'), { code: 'PERMISSION_DENIED', status: 403 });
+    }
+    return findData(request);
+  };
+}
+
 /** The wall clocks of two servers differ; no time passes. */
 const clocksApart = (ms: number) => { const now = Date.now(); vi.useFakeTimers({ toFake: ['Date'], now: now + ms }); };
 
@@ -336,9 +347,9 @@ describe('an import cut off by a restart', () => {
 
 describe('an import another server is still running', () => {
   it.each([
-    ['its first', 'running', { created: 200, processed: 200 }],
-    ['its last', 'succeeded', { created: 400, processed: 400 }],
-  ])('⭐ keeps a cancel that another server stored while the worker was repeating %s write', async (_which, status, counts) => {
+    ['repeating its first', 'running', { created: 0, processed: 0, undoable: false }],
+    ['repeating its last', 'succeeded', { created: 400, processed: 400, undoable: true }],
+  ])('⭐ keeps a cancel that another server stored while the worker was %s write', async (_which, status, ended) => {
     const runs = await serve();
     const other = await serve();
     let cancelled: Promise<any> | undefined;
@@ -354,8 +365,57 @@ describe('an import another server is still running', () => {
     const jobId = await runs.start({ format: 'json', rows: newRows(400) });
     await until('the end of the job', async () => !!(await other.progress(jobId)).completedAt);
     expect((await cancelled)._json).toMatchObject({ success: true });
-    expect(await other.progress(jobId)).toMatchObject({ status: 'cancelled', undoable: true, ...counts });
-    expect(await runs.tasks()).toHaveLength(counts.created);
+    expect(await other.progress(jobId)).toMatchObject({ status: 'cancelled', ...ended });
+    expect(await runs.tasks()).toHaveLength(ended.created);
+  });
+
+  it.each([['the caller may read jobs', false], ['the caller may not read jobs', true]])(
+    '⭐ does not start a job that another server cancelled before the first write: %s', async (_who, hidden) => {
+      const runs = await serve();
+      const other = await serve();
+      if (hidden) hideJobs(runs);
+      const findData = runs.protocol.findData.bind(runs.protocol);
+      let cancelled = false;
+      runs.protocol.findData = async (request: any) => {
+        if (request.object === 'sys_import_job' && !cancelled) {
+          cancelled = true;
+          await other.cancel(request.query.where.id);
+        }
+        return findData(request);
+      };
+      const jobId = await runs.start({ format: 'json', rows: newRows(3) });
+      await until('the end of the job', async () => !!(await other.row(jobId)).completed_at);
+      const row = await other.row(jobId);
+      expect(row).toMatchObject({ status: 'cancelled', processed_rows: 0 });
+      expect(row.started_at ?? null).toBeNull();
+      expect(await runs.tasks()).toHaveLength(0);
+    });
+
+  it.each([['at its next checkpoint', 200, 200], ['in its last write', 400, 400]])(
+    '⭐ keeps the cancel another server stored while it ran, for a caller who may not read jobs: %s', async (_when, after, processed) => {
+      const runs = await serve();
+      const other = await serve();
+      hideJobs(runs);
+      let written = 0;
+      const insertMany = runs.protocol.insertManyData.bind(runs.protocol);
+      runs.protocol.insertManyData = async (request: any) => {
+        const answer = await insertMany(request);
+        written += request.records.length;
+        if (written === after) await other.cancel((await other.list())[0].jobId);
+        return answer;
+      };
+      const jobId = await runs.start({ format: 'json', rows: newRows(400) });
+      await until('the end of the job', async () => !!(await other.row(jobId)).completed_at);
+      expect(await other.row(jobId)).toMatchObject({ status: 'cancelled', processed_rows: processed });
+      expect(await runs.tasks()).toHaveLength(processed);
+    });
+
+  it('runs the job of a caller who may not read jobs', async () => {
+    const runs = await serve();
+    hideJobs(runs);
+    const jobId = await runs.start({ format: 'json', rows: newRows(3) });
+    await until('the end of the job', async () => !!(await runs.row(jobId)).completed_at);
+    expect(await runs.row(jobId)).toMatchObject({ status: 'succeeded', processed_rows: 3 });
   });
 
   it('⭐ leaves the job to an undo that ran while the worker was repeating a last write that had been stored', async () => {

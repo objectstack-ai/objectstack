@@ -87,7 +87,8 @@
  * An empty unit list is refused by the factory: a person with no unit has no
  * such arm in their scope at all, and the producer writes none.
  *
- * Nothing writes this leaf yet. `driver-sql` lists it in
+ * `@objectstack/plugin-sharing` writes it, in the read and update scopes of a
+ * person who has a unit (`unit-share-arms.ts`). `driver-sql` lists it in
  * `DriverCapabilities.fixedReadLeaves`, and so do the drivers built on it
  * (`driver-sqlite-wasm`, and `driver-turso` in every mode); the engine refuses
  * it for every other driver.

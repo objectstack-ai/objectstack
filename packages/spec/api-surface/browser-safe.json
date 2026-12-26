@@ -281,6 +281,7 @@
     "resolveCrudAffordances (function)",
     "resolveFieldHistory (function)",
     "resolveFieldScale (function)",
+    "resolveFlowApprovalGroupLabel (function)",
     "resolveFlowApprovalStepLabel (function)",
     "resolveFlowScreenFieldOptions (function)",
     "resolveI18nLabel (function)",

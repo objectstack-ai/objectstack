@@ -60,7 +60,7 @@ import {
   type ImportAction, type ImportProtocolLike, type ImportProtocolRequest, type ImportRowResult, type ImportRunSummary,
   type ImportUndoLog, type RunImportOptions,
 } from './import-runner.js';
-import { findExisting, inexactKeyRefusal, keySetOf, type MatchVerdict } from './match-key.js';
+import { findExisting, inexactKeyRefusal, keySetOf, withoutHeldKey, type MatchVerdict } from './match-key.js';
 
 /**
  * The most lines one import writes for one document. One transaction holds them
@@ -337,7 +337,10 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     keySets, data: read.data, inexactFields: read.inexactNumbers, blankKeyFields,
     scope: await (scope ??= loadMatchScope(p, objectName, context)),
     read: async (where, limit) =>
-      findRows(await p.findData(importReadRequest({ object: objectName, query: { object: objectName, where, limit } }, opts))),
+      findRows(await p.findData(importReadRequest({
+        object: objectName,
+        query: { object: objectName, where, limit },
+      }, opts))),
   });
 
   /** The ids of the lines a stored document has, as far as `ctx` sees them. */
@@ -382,7 +385,10 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
           const found = await find(head);
           const fault = matchFault(first, found);
           if (fault) faults.push(fault);
-          else if (typeof found.match === 'object') existing = found.match as Exclude<MatchVerdict, string>;
+          else if (typeof found.match === 'object') {
+            existing = found.match as Exclude<MatchVerdict, string>;
+            head = { ...head, data: withoutHeldKey(head.data, found.keySet, existing, (f) => metaMap.get(f)?.type) };
+          }
           else if (writeMode === 'update' && faults.length === 0) return 'no_match';
         }
       }

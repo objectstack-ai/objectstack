@@ -60,6 +60,7 @@ import {
 import { runRepositoryContractTests } from '@objectstack/metadata-core/testing';
 import type { MetadataEvent, WatchFilter } from '@objectstack/metadata-core';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 interface Row {
   [k: string]: unknown;
@@ -103,9 +104,10 @@ function makeFakeEngine() {
 
     async find(
       table: string,
-      opts: { where: Record<string, unknown>; limit?: number },
+      opts: { where: Record<string, unknown>; orderBy?: EngineOrder; limit?: number },
     ): Promise<Row[]> {
       const hits = tableOf(table).filter((r) => matches(r, opts.where));
+      sortAsAsked(hits, opts.orderBy);
       return typeof opts.limit === 'number' ? hits.slice(0, opts.limit) : hits;
     },
     async findOne(table: string, opts: { where: Record<string, unknown> }): Promise<Row | null> {

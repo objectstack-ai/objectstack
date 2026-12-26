@@ -851,5 +851,20 @@ export const DEFAULT_CHANGES_BY_MAJOR: Readonly<Record<number, readonly Declared
         + 'written, so no stored page changes. To keep a text on the left in every language, write '
         + '`align: \'left\'`.',
     },
+    {
+      key: 'api/BatchEndpointsConfig:maxBatchSize',
+      from: '200',
+      to: '501',
+      reason:
+        'One bulk request may carry 501 records or operations where it carried 200: a record and the '
+        + '500 lines the console\'s line table loads and lets a person change (#45419). It holds for '
+        + 'every bulk route (`POST /batch`, and `batch`, `createMany`, `updateMany` and `deleteMany` of '
+        + 'an object). Only a host that constructs the REST server can write this key, so no stored '
+        + 'metadata changes; a server started by the CLI takes the new value. A save in a short '
+        + 'transaction (remote Turso) still takes at most 50. What moves for a consumer: a request of '
+        + '201 to 501 records is stored where it was refused with `BATCH_TOO_LARGE`, and on SQLite, '
+        + 'which has one connection, everybody else waits until it is done. A host that wants the old '
+        + 'limit writes `batch: { maxBatchSize: 200 }`.',
+    },
   ],
 };

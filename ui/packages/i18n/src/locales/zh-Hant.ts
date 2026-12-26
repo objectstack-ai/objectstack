@@ -357,7 +357,7 @@ const zhHant = {
     },
     signature: {
       clear: '清除',
-      none: '無簽名',
+      none: '尚未簽名',
       hint: '請在上方簽名',
       alt: '簽名',
       captured: '已簽名',
@@ -753,6 +753,8 @@ const zhHant = {
     clearCell: '清空',
     pasteNotValue: '複製的內容不能放進這個格子。',
     pasteUnavailable: '瀏覽器不允許列表讀取剪貼簿。請選中這個格子，按 Ctrl+V（⌘V）貼上。',
+    cellHasNoEmpty: '這個格子只有開和關，不能清空。',
+    rangeSelected: '已選中 {{rows}} 行、{{columns}} 列',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: '儲存中…',
     cellSaved: '已儲存',

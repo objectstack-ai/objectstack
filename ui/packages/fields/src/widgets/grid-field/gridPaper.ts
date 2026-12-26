@@ -32,19 +32,32 @@
 
 import type { GridColumn } from '../GridField.js';
 
-/** The table's own sizes (`text-sm`, `text-xs`, `px-3` in `GridFieldWidget`), in px. */
-const CELL_FONT = 14;
-const HEAD_FONT = 12;
-const CELL_PADDING = 12;
+/** The sizes the widths are counted with, in px. */
+export interface PaperSizes {
+  readonly cellFont: number;
+  readonly headFont: number;
+  /** The space on each side of a cell. */
+  readonly padding: number;
+  /** The width of the column of line numbers. */
+  readonly rowNumber: number;
+  /** The height of what closes the boxes around the table, below its last line. */
+  readonly closing: number;
+}
+
+/**
+ * The table's own sizes: `text-sm`, `text-xs`, `px-3` and `w-10` in
+ * `GridFieldWidget`, in a card. They hold until the table on the page is read
+ * (`paperFace.ts`), where an author may have set smaller type.
+ */
+const OWN_SIZES: PaperSizes = { cellFont: 14, headFont: 12, padding: 12, rowNumber: 40, closing: 26 };
 /** The padding of a cell in a table that does not fit with the one above. */
 const CLOSE_PADDING = 5;
-const ROW_NUMBER_COLUMN = 40;
 
 /** What a text column keeps, in em, before the short values take the rest. */
 const TEXT_FLOOR = 5;
 /** The most a text column asks for, in em, so that one long text leaves room for the next column. */
 const TEXT_MOST = 40;
-/** The width given to a cell whose text is not known here (a record's name, a unit's). */
+/** The width given to a cell whose text is not known yet (a record's name, a unit's, before it is on the page). */
 const UNKNOWN_TEXT = 5;
 
 const WHOLE_TYPES: ReadonlySet<string> = new Set(['number', 'currency', 'date', 'datetime', 'time', 'select', 'boolean', 'rating']);
@@ -71,7 +84,7 @@ const widthOf = (text: string): number => [...text].reduce((sum, ch) => sum + em
 const PIECE = /[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+|[（「『《〈【〔]*[^\s][）」』》〉】〕、。，．：；！？]*/g;
 const widestPiece = (text: string): number => Math.max(0, ...(text.match(PIECE) ?? []).map(widthOf));
 
-/** One column of the printed table: its heading and its cells' text, `null` for a text not known here. */
+/** One column of the printed table: its heading and its cells' text, `null` for a text not known yet. */
 export interface PaperColumn {
   readonly whole: boolean;
   readonly heading: string;
@@ -89,31 +102,46 @@ export interface PaperStep {
 }
 
 /** The three steps, from the one that needs the widest frame: all in one piece, the same with the cells closer together, the values alone. */
-export function paperSteps(columns: readonly PaperColumn[]): readonly PaperStep[] {
+export function paperSteps(columns: readonly PaperColumn[], sizes: PaperSizes = OWN_SIZES): readonly PaperStep[] {
   const step = (padding: number, headingOf: (text: string) => number): PaperStep => {
     const sized = columns.map(({ whole, heading, cells }) => {
       const widest = Math.max(0, ...cells.map((text) => (text === null ? UNKNOWN_TEXT : widthOf(text))));
       const least = whole
         ? widest
         : Math.max(Math.min(widest, TEXT_FLOOR), ...cells.map((text) => (text === null ? 0 : widestPiece(text))));
-      const px = (cell: number) => Math.ceil(Math.max(cell * CELL_FONT, headingOf(heading) * HEAD_FONT)) + 2 * padding;
+      const px = (cell: number) => Math.ceil(Math.max(cell * sizes.cellFont, headingOf(heading) * sizes.headFont) + 2 * padding);
       return { width: px(least), most: px(Math.max(least, Math.min(widest, TEXT_MOST))) };
     });
-    return { padding, need: sized.reduce((sum, c) => sum + c.width, ROW_NUMBER_COLUMN), columns: sized };
+    return { padding, need: sized.reduce((sum, c) => sum + c.width, sizes.rowNumber), columns: sized };
   };
-  return [step(CELL_PADDING, widthOf), step(CLOSE_PADDING, widthOf), step(CLOSE_PADDING, widestPiece)];
+  const close = Math.min(sizes.padding, CLOSE_PADDING);
+  return [step(sizes.padding, widthOf), step(close, widthOf), step(close, widestPiece)];
 }
 
 /** The attribute that names one table's frame. */
 export const PAPER_FRAME_ATTRIBUTE = 'data-print-fit';
 
 /**
+ * The last line stays on one sheet with the end of the boxes around the table
+ * (objectstack#45786). A browser does not go back to an earlier line when the
+ * last one fits and the end below it does not: the end went over alone, and the
+ * document closed with an empty sheet. So the last line is as much taller as
+ * the end is high, under it, and the table gives that height back.
+ */
+const endRules = (frame: string, closing: number): readonly string[] => [
+  `${frame} > table { margin-bottom: -${closing}px; }`,
+  `${frame} > table > :last-child > tr:last-child > td::after { content: ''; display: block; height: ${closing}px; }`,
+  // The tint of the row of totals ends where the row did.
+  `${frame} > table > tfoot { clip-path: inset(0 0 ${closing + 1}px 0); }`,
+];
+
+/**
  * The rules of one table, for paper alone. `data-print-page` is the print
  * page's mark (`PRINT_PAGE_ATTRIBUTE` in `@object-ui/components`).
  */
-export function paperSheet(id: string, columns: readonly PaperColumn[]): string {
+export function paperSheet(id: string, columns: readonly PaperColumn[], sizes: PaperSizes = OWN_SIZES): string {
   const frame = `[data-print-page] [${PAPER_FRAME_ATTRIBUTE}="${id}"]`;
-  const steps = paperSteps(columns);
+  const steps = paperSteps(columns, sizes);
   const rules = steps.map(({ need, columns: sized }, i) => {
     const wanted = sized.reduce((sum, c) => sum + c.most - c.width, 0);
     const widths = sized.map(({ width, most }, c) => {
@@ -129,8 +157,9 @@ export function paperSheet(id: string, columns: readonly PaperColumn[]): string 
   return [
     '@media print {',
     `${frame} { container-type: inline-size; }`,
-    `@container (width < ${steps[0].need}px) { ${frame} :is(th, td):not(:first-child) { padding-inline: ${CLOSE_PADDING}px !important; } }`,
+    `@container (width < ${steps[0].need}px) { ${frame} :is(th, td):not(:first-child) { padding-inline: ${steps[1].padding}px !important; } }`,
     ...rules,
+    ...endRules(frame, sizes.closing),
     '}',
   ].join(' ');
 }

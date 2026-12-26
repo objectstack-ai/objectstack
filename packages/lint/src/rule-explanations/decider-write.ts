@@ -38,8 +38,10 @@ export const FLOW_DECIDER_WRITE_UNGRANTED_EXPLANATION: RuleExplanation = {
     'In Studio it appears when the flow is saved, and when a permission set is saved, for the flows of the set\'s ' +
       'own package that the change breaks. Saving a position with other `permissionSets` judges no flow: save the ' +
       'flow again, or run `os validate`.',
-    'A change made in Setup to an installed app\'s permission set or position is not read. After one, the warning can ' +
-      'name a right the person already has, or stay silent about one that was taken away; and making the change ' +
-      'judges no flow.',
+    'In Studio a permission set or position of an installed app is read with the changes made to it in Setup, as a ' +
+      'run reads it: a right added there clears the warning and a right taken away there draws it. Making the change ' +
+      'in Setup judges no flow yet, so save the flow again after one. `os validate` reads the app as it ships, ' +
+      'without those changes. An app of several packages is judged once, as a whole, with the first set marked ' +
+      '`isDefault` as everybody\'s.',
   ],
 };

@@ -128,7 +128,7 @@ type Row = Record<string, unknown>;
 // `@objectstack/spec/api`'s `DatasetTotals`, which since 17.5.0 is the REQUEST side
 // (`{ groupings }`, what to compute) — objectui#11073.
 interface DatasetResultTotals { dimensions: string[]; rows: Row[] }
-interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
+interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
 interface DatasetCapableSource {
   queryDataset?: (dataset: string, selection: unknown, options?: { callerPackage?: string }) => Promise<DatasetResult>;
 }
@@ -1105,7 +1105,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
 
   // `signature` is the query an `ok` answer was read for, and `refreshing` marks
   // a re-read of that same query in flight (objectui#10815, see the effect).
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
+  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
   // The dataset's display label, which the empty state names it by. Read only
   // once an answer came back empty: no other branch draws it.
   const datasetLabel = useDatasetLabel(
@@ -1200,7 +1200,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (cancelled) return;
-        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
+        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, compareDrillRanges: Array.isArray(res?.compareDrillRanges) ? res.compareDrillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
         if (typeof res?.object === 'string' && res.object) setDatasetObject(res.object);
       })
       .catch((e) => {
@@ -1559,7 +1559,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // Available when the server returned the dataset's base object + at least one
   // drillable dimension this widget groups by. Tables/pivots drill by row index;
   // charts map a clicked segment back to its dataset row (see handleChartDrill).
-  const { object: drillObject, dimensionFields, drillRawRows, drillRanges } = state;
+  const { object: drillObject, dimensionFields, drillRawRows, drillRanges, compareDrillRanges } = state;
   const drillDims = dimensionFields ? dimensions.filter((d) => d in dimensionFields) : [];
   // objectstack-ai/objectstack#1752: a date-only widget has no equality drill dim but still drills by the
   // server's per-row date RANGE, so the presence of ranges makes it drillable too.
@@ -1574,14 +1574,24 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // that cannot be written so opens the localized notice instead of a list
   // that refuses its own query (`nestWidgetFilterPaths`).
   const drillWidgetFilter = nestWidgetFilterPaths(runtimeFilter);
+  // objectstack#45463 — the same filter without the date windows the query sent
+  // as `timeDimensions`: a comparison counted an earlier window, which
+  // `compareDrillRanges` states in place of the current one.
+  const comparedWidgetFilter = nestWidgetFilterPaths(selectionFilter);
   // objectstack-ai/objectstack#30615 — a drill stands for the MEASURES the
   // clicked mark or cell shows: a chart mark its series' measure, a cross-tab
   // cell its column's, a table row every measure it holds. It opens only when
   // the answer's `drillScopes` states one record list for them (`./measureDrill`).
-  const openDrill = (index: number, title: string, measures: readonly string[]) => {
+  // `compared` stands for the `<measure>__compare` number of the row: the same
+  // measures over the ranges its comparison counted. A row the answer states
+  // none for opens nothing, never the current period's records.
+  const openDrill = (index: number, title: string, measures: readonly string[], compared = false) => {
     if (!drillObject) return;
     const scope = sharedMeasureDrillScope(state, measures);
     if (!scope) return;
+    const ranges = (compared ? compareDrillRanges : drillRanges)?.[index];
+    if (compared && Object.keys(ranges ?? {}).length === 0) return;
+    const widgetFilter = compared ? comparedWidgetFilter : drillWidgetFilter;
     const drillTitle = title || String(widget?.title ?? '');
     // objectstack-ai/objectstack#36256 item 4 — the fields this bucket is
     // grouped by and the fields the measure aggregates: the list shows them
@@ -1590,16 +1600,16 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // list draws no dotted column.
     const columns = Array.from(new Set([
       ...drillDims.map((d) => dimensionFields?.[d]).filter((f): f is string => !!f).map((f) => f.split('.')[0]),
-      ...Object.values(drillRanges?.[index] ?? {}).map((range) => range.field.split('.')[0]),
+      ...Object.values(ranges ?? {}).map((range) => range.field.split('.')[0]),
       ...measuredFieldsOf(scope),
     ]));
     const request = ++drillRequest.current;
-    if (drillWidgetFilter.status === 'unavailable') {
+    if (widgetFilter.status === 'unavailable') {
       setDrill({ title: drillTitle, notice: 'unavailable' });
       return;
     }
     // A window the answer's range already states is listed once, as on a tile.
-    const scopedFilter = scopeDrillFilter(withoutRangeWindows(drillWidgetFilter.filter, drillRanges?.[index]), scope);
+    const scopedFilter = scopeDrillFilter(withoutRangeWindows(widgetFilter.filter, ranges), scope);
     // A dimension whose field is a `relationship.field` path drills as one
     // nested-relation condition (`{ account: { owner: VALUE } }`), which the
     // server matches in the database; no related id is read here. Each hop's
@@ -1615,7 +1625,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
         drillDims,
         dimensionFields: dimensionFields ?? {},
         runtimeFilter: scopedFilter,
-        rawRanges: drillRanges?.[index],
+        rawRanges: ranges,
         dataSource,
       }).then(
         (resolution) => {
@@ -1642,7 +1652,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     let merged: Record<string, unknown>;
     try {
       // The clicked bucket AND the widget filter AND the measure's scope.
-      merged = buildDrillFilter(drillRawRows?.[index], drillDims, dimensionFields ?? {}, scopedFilter, drillRanges?.[index]);
+      merged = buildDrillFilter(drillRawRows?.[index], drillDims, dimensionFields ?? {}, scopedFilter, ranges);
     } catch (error) {
       if (!(error instanceof FilterOperatorError)) throw error;
       console.warn(`[DatasetWidget] drill-down refused — the drilled list cannot be scoped: ${error.message}`);
@@ -2541,10 +2551,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // objectstack-ai/objectstack#30615 — the measure a clicked mark stands for.
   // A pivoted chart carries one measure, its series being the second
   // dimension's groups. Otherwise the series key IS the measure: a key that
-  // names no declared measure (a `<measure>__compare` series, the earlier
-  // window, which `drillScopes` gives no entry) stands for no record list. A
-  // mark with no series key belongs to the one measure a single-series chart
-  // draws.
+  // names no declared measure stands for no record list. A mark with no series
+  // key belongs to the one measure a single-series chart draws. A comparison
+  // series is asked for by its base measure (objectstack#45463).
   const chartDrillMeasure = (seriesKey: unknown): string | undefined => {
     if (pivotedSeries) return values[0];
     if (typeof seriesKey === 'string' && seriesKey !== '') return values.includes(seriesKey) ? seriesKey : undefined;
@@ -2590,10 +2599,15 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     const categoryTitle = ev?.category == null
       ? undefined
       : formatMonthBucketLabel(ev.category, displayLocale) ?? ev.category;
-    const title = [categoryTitle, pivoted ? seriesTitle : undefined].filter(Boolean).map(String).join(' / ');
-    const measure = chartDrillMeasure(ev?.series);
+    // objectstack#45463 — a bar of the comparison period: its base measure over
+    // the ranges the comparison counted. The title says which period is listed,
+    // in the words its legend entry adds.
+    const comparedMeasure = pivotedSeries ? undefined : comparedValues.find((m) => compareColumn(m) === ev?.series);
+    const compared = comparedMeasure !== undefined;
+    const title = [categoryTitle, pivoted ? seriesTitle : undefined, compared ? compareLabel : undefined].filter(Boolean).map(String).join(' / ');
+    const measure = comparedMeasure ?? chartDrillMeasure(ev?.series);
     if (measure === undefined) return;
-    openDrill(idx, title, [measure]);
+    openDrill(idx, title, [measure], compared);
   };
 
   // The `chart` schema renders through either ChartRenderer (reads `onChartClick`)

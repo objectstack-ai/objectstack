@@ -97,10 +97,11 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
  * an AI service account acting for no person is refused (ADR-0151 D3 rule 3;
  * 39,271 bytes before it, 39,503 with it), and to 39,830 when `query_dataset`'s
  * selection gained `hideZeroRowsBy` (#44467; 39,503 bytes before it, 39,817
- * with it). It leaves no room for another tool:
+ * with it), and to 40,120 when `resume_run` gained `screenNodeId` (#45278;
+ * 39,817 bytes before it, 40,109 with it). It leaves no room for another tool:
  * a PR that needs more raises it beside its own before/after table.
  */
-const TOOLS_LIST_BYTE_CEILING = 39_830;
+const TOOLS_LIST_BYTE_CEILING = 40_120;
 
 describe('[#34689] the open door tools/list weight', () => {
   it('prints the per-tool table and stays under the ceiling', async () => {

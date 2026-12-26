@@ -142,6 +142,7 @@ import {
 } from '@objectstack/spec/api';
 import { z } from 'zod';
 import { DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
+import type { ErrorCode } from '@objectstack/spec/api';
 // [#20061 / #20062 / #20139] The DECLARED request schemas the three
 // query-reading doors parse their numeric parameters through — see
 // `readDeclaredQueryNumber` below — all moved with their doors: the change log's
@@ -430,8 +431,11 @@ import {
     templateCodeColumns,
     templateColumns,
     templateText,
+    type BuildTemplateOptions,
+    type TemplateColumn,
     type TemplateProjectionSource,
 } from './import-template.js';
+import { describeMappingTemplate, resolveTemplateMapping, type TemplateObject } from './import-template-mapping.js';
 // `enrichOpenApiWithEndpoints` (#5040 E6), `buildBuiltinPaths` (#5588) and
 // `selectServedEndpoints` (#5224), read only by the OpenAPI document's handler, moved with
 // `registerOpenApiEndpoints`' body to `discovery-routes.ts` (#23050 slice 7).
@@ -744,6 +748,7 @@ export const DATA_EXPORT_PARAMS: readonly string[] = [
     'fields',
     'locale',
     'template',
+    'mappingName',
 ];
 
 /**
@@ -2969,7 +2974,7 @@ export class RestServer {
      * own result), which turns a 10k-id body into 10k sequential engine
      * round-trips inside one request instead of one statement.
      *
-     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 200),
+     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 501),
      * so it lives here and the schemas carry shape only: one place decides it,
      * and it is the place that holds the constructed config.
      *
@@ -2985,7 +2990,7 @@ export class RestServer {
      * (`api.enableProjectScoping`, `api.projectResolution`), and the dev plugin
      * (`packages/plugins/plugin-dev/src/dev-plugin.ts`) calls
      * `createRestApiPlugin()` with no config at all. ⇒ A CLI-started
-     * deployment always gets the schema default of 200, and no flag, config
+     * deployment always gets the schema default of 501, and no flag, config
      * file or CLI option moves it.
      *
      * This is the recorded posture, not a gap awaiting a fix, and it is written
@@ -6369,6 +6374,10 @@ export class RestServer {
      * and a note on the instructions sheet then state. A security service that
      * is present but answers neither fails the request rather than answering an
      * unnarrowed header.
+     *
+     * [#44963] With `?mappingName=` the columns are those a file for that
+     * mapping has ({@link describeMappingTemplate}). Where the mapping brings
+     * lines, the object of the lines passes the same gates first.
      */
     private async answerImportTemplate(
         req: any,
@@ -6385,7 +6394,61 @@ export class RestServer {
         } else if (Array.isArray(q.fields)) {
             explicitFields = q.fields.filter((s: any) => typeof s === 'string' && s.length > 0);
         }
+        const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
+        const locale = this.extractLocale(req, i18n);
+        const describe = (name: string, choose?: (schema: any) => string[]) =>
+            this.describeTemplateObject(req, p, environmentId, name, context, locale, choose ?? explicitFields);
 
+        let columns: TemplateColumn[];
+        let options: BuildTemplateOptions;
+        let label: string;
+        if (q.mappingName === undefined) {
+            const described = await describe(objectName);
+            ({ columns, label } = described);
+            options = { projection: described.projection };
+        } else {
+            const named = await resolveTemplateMapping(p as any, q.mappingName, objectName);
+            if (!named.ok) return void sendEnvelopeError(res, named.status, named.code as ErrorCode, named.error);
+            const lines = named.artifact.children?.[0]?.targetObject;
+            if (lines && await this.enforceImportTemplateGates(Object.create(req, { params: { value: { ...req.params, object: lines } } }), res, p, environmentId, lines, context)) return;
+            const described = await describeMappingTemplate(named.artifact, describe, locale);
+            if (!described.ok) return void sendEnvelopeError(res, described.status, described.code as ErrorCode, described.error);
+            ({ columns, options } = described);
+            const translated: any = await this.translateMetaItem(req, 'mapping', environmentId, named.artifact);
+            label = translated?.label || named.artifact.name;
+        }
+        const workbook = await buildImportTemplateWorkbook(columns, { ...options, locale });
+        const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+
+        const timezone = typeof context?.timezone === 'string' && context.timezone ? String(context.timezone) : undefined;
+        res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.header('Content-Disposition', exportContentDisposition(
+            `${objectName}-template`, `${label}-${templateText(locale).filenameSuffix}`, 'xlsx', timezone,
+        ));
+        res.header('X-Export-Format', 'xlsx');
+        res.header('X-Export-Template', 'true');
+        res.header('X-Export-Template-Projection', options.projection ?? 'none');
+        res.header('Cache-Control', 'no-store');
+        res.write(bytes);
+        res.end();
+    }
+
+    /**
+     * One object as a template describes it to this caller: see
+     * {@link answerImportTemplate}. `columnsOf` is an explicit `?fields=` list,
+     * honoured as asked, or chooses the fields of a mapping, narrowed to those
+     * the caller may write.
+     */
+    private async describeTemplateObject(
+        req: any,
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+        locale: string | undefined,
+        columnsOf: string[] | ((schema: any) => string[]) | undefined,
+    ): Promise<TemplateObject> {
+        const explicitFields = Array.isArray(columnsOf) ? columnsOf : undefined;
         // The object as the export reads it (registry first, `getObjectSchema`
         // as the last resort), localized to the request — but NOT best-effort:
         // a template without the schema has no columns to offer.
@@ -6422,7 +6485,9 @@ export class RestServer {
             if (answer.source !== 'none') permitted = answer.permitted;
             projection = answer.source;
         }
-        const fields = templateColumns(schema, { explicitFields, permitted });
+        const fields = typeof columnsOf === 'function'
+            ? columnsOf(schema).filter((f) => !permitted || permitted.has(f))
+            : templateColumns(schema, { explicitFields, permitted });
 
         // A reference column names the object it points at by that object's
         // label, when it can be read; otherwise by its name.
@@ -6444,8 +6509,6 @@ export class RestServer {
             referenceLabels.set(target, label);
         }
 
-        const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
-        const locale = this.extractLocale(req, i18n);
         // [#44370] The sheet offers a unit's name only where this caller's import
         // reads names, and as that import reads it: by the same translator, in
         // the execution context's locale.
@@ -6456,22 +6519,8 @@ export class RestServer {
             ? await this.resolveMessageTranslator(environmentId, req).catch(() => undefined)
             : undefined;
         const unitName = readsUnitNames ? (code: string) => importUnitName(code, context?.locale, translate) : undefined;
-        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName });
-        const workbook = await buildImportTemplateWorkbook(columns, { locale, projection });
-        const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
-
-        const timezone = typeof context?.timezone === 'string' && context.timezone ? String(context.timezone) : undefined;
-        const objectLabel = typeof schema.label === 'string' && schema.label.length > 0 ? schema.label : objectName;
-        res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.header('Content-Disposition', exportContentDisposition(
-            `${objectName}-template`, `${objectLabel}-${templateText(locale).filenameSuffix}`, 'xlsx', timezone,
-        ));
-        res.header('X-Export-Format', 'xlsx');
-        res.header('X-Export-Template', 'true');
-        res.header('X-Export-Template-Projection', projection);
-        res.header('Cache-Control', 'no-store');
-        res.write(bytes);
-        res.end();
+        const label = typeof schema.label === 'string' && schema.label.length > 0 ? schema.label : objectName;
+        return { schema, label, projection, columns: describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName }) };
     }
 
     /**

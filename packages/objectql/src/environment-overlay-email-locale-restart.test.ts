@@ -131,6 +131,9 @@ function makeMemoryDriver(stores: Map<string, Map<string, Record<string, unknown
         async execute() { return null; },
         async find(object: string, ast: any) {
             const rows = Array.from(storeFor(object).values()).filter((r) => matchesWhere(r, ast?.where));
+            // [#44844] Newest first when the caller asks: the history counters read one row.
+            const [by] = ast?.orderBy ?? [];
+            if (by) rows.sort((a, b) => (Number(a[by.field]) - Number(b[by.field])) * (by.order === 'desc' ? -1 : 1));
             // The caller's bound, after the filter, by presence (`check:objectql-double-limit`).
             return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
         },

@@ -37,6 +37,7 @@ import { refuseDishonestClosedStates } from './closed-states';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
 import { refuseDishonestBaseQuantity } from './base-quantity';
 import { resultNotAdded } from './extension-result';
+import { homeAmountRateFromAmountError, homeAmountRateFromLookupError, homeAmountRateFromOf } from './record-currency-path';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -2911,9 +2912,14 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  *    currency), or is already another amount's home field (one column, two
  *    writers);
  *  - `rateDate` is not a declared `date` / `datetime` field;
+ *  - `rateFrom`, when written, does not start at a single-value `lookup`
+ *    declaring `deleteBehavior: 'restrict'`, or, where that lookup references
+ *    this object, names no amount with its own `homeAmount`. An amount on
+ *    another object is judged where both are held (`defineStack` and the
+ *    engine registry), in the same words (`record-currency-path.ts`);
  *  - `rateField` is not a declared `number` field, or is shared with an amount
- *    that names another code field or another document date (the two would
- *    store two different rates into one column), or declares a `scale` below
+ *    that names another code field, another document date or another `rateFrom`
+ *    lookup (the two would store two different rates into one column), or declares a `scale` below
  *    the rate's twelve decimals ({@link HOME_AMOUNT_RATE_SCALE}; an undeclared
  *    `scale` is accepted, since it shows every stored digit);
  *  - the home field or the rate field is not marked platform-written. The
@@ -2927,7 +2933,8 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  * with `extension`: `field` and `rateField` are results, which the extension
  * adds itself (one column, one writer), so both are judged in full there.
  * `rateDate` is only read and may name a field of the extended object, which
- * the extension does not hold: one it does not add is left to the engine.
+ * the extension does not hold: one it does not add is left to the engine. So
+ * is the lookup of `rateFrom`, to the engine registry.
  */
 function refuseDishonestHomeAmount(
   ownName: unknown,
@@ -2937,7 +2944,7 @@ function refuseDishonestHomeAmount(
 ): void {
   if (fields === null || typeof fields !== 'object') return;
   const objectName = typeof ownName === 'string' ? ownName : '<unnamed>';
-  type HomeAmount = { field?: unknown; rateDate?: unknown; rateField?: unknown };
+  type HomeAmount = { field?: unknown; rateDate?: unknown; rateField?: unknown; rateFrom?: unknown };
   type CurrencyConfigView = { currencyMode?: unknown; currencyField?: unknown; homeAmount?: HomeAmount };
   type FieldView = { type?: unknown; readonly?: unknown; expression?: unknown; scale?: unknown; currencyConfig?: CurrencyConfigView } | null;
   const map = fields as Record<string, FieldView>;
@@ -2953,7 +2960,7 @@ function refuseDishonestHomeAmount(
     return config?.currencyMode === 'record' && config.homeAmount !== null && typeof config.homeAmount === 'object';
   });
   const homeOwner = new Map<string, string>();
-  const rateOwner = new Map<string, { amount: string; currencyField: unknown; rateDate: unknown }>();
+  const rateOwner = new Map<string, { amount: string; currencyField: unknown; rateDate: unknown; rateFromVia: unknown }>();
 
   for (const [name, f] of declaring) {
     const config = f!.currencyConfig!;
@@ -3069,6 +3076,17 @@ function refuseDishonestHomeAmount(
       }
     }
 
+    // `rateFrom` — optional; its spelling is the schema's, so an unreadable one is refused already.
+    const rateFrom = homeAmountRateFromOf(f);
+    if (rateFrom !== undefined && (!extension || has(rateFrom.via))) {
+      const pointer = { object: objectName, field: name, ...rateFrom };
+      const refusal = homeAmountRateFromLookupError(pointer, map)
+        ?? (!extension && (map[rateFrom.via] as { reference?: unknown }).reference === ownName
+          ? homeAmountRateFromAmountError(pointer, map, objectName, map)
+          : undefined);
+      if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: [...base, 'rateFrom'], message: refusal });
+    }
+
     // `rateField` — a declared `number` sibling, shared only by amounts that store the same rate.
     // Two amounts store the same rate when they convert from the same code on the same date, and a
     // `currencyField` names its code by its spelling: a path `PARENT_FIELD.CODE_FIELD` (ADR-0144 D2,
@@ -3092,19 +3110,21 @@ function refuseDishonestHomeAmount(
             + ' `homeAmount.rateField` must name the field that stores the exchange rate the conversion used — '
             + list(candidates, `declare one, conventionally \`${name}_rate: Field.number({ readonly: true })\``),
         });
-      } else if (holder !== undefined && (holder.currencyField !== config.currencyField || holder.rateDate !== home.rateDate)) {
+      } else if (holder !== undefined && (
+        holder.currencyField !== config.currencyField || holder.rateDate !== home.rateDate || holder.rateFromVia !== rateFrom?.via
+      )) {
         ctx.addIssue({
           code: 'custom',
           path: [...base, 'rateField'],
           message: `${at}.rateField\` names \`${target}\`, which already stores the rate of \`${holder.amount}\`, an `
-            + 'amount with another code field or another document date, so the two rates can differ and one column '
-            + `cannot store both. Give \`${name}\` its own \`number\` rate field, or the same \`currencyField\` and `
-            + '`rateDate` as the amount it shares with.',
+            + 'amount with another code field, another document date or another `rateFrom` lookup, so the two rates can '
+            + `differ and one column cannot store both. Give \`${name}\` its own \`number\` rate field, or the same `
+            + '`currencyField`, `rateDate` and `rateFrom` lookup as the amount it shares with.',
         });
       } else if (holder === undefined) {
         // The first holder is judged for the platform-written mark; a consistent
         // sharer stores the same rate into the same, already judged, column.
-        rateOwner.set(target, { amount: name, currencyField: config.currencyField, rateDate: home.rateDate });
+        rateOwner.set(target, { amount: name, currencyField: config.currencyField, rateDate: home.rateDate, rateFromVia: rateFrom?.via });
         refuseUnlessPlatformWritten('rateField', target, 'the rate field');
         // The rate is stored at twelve decimals whatever the field declares, so
         // a narrower `scale` only rounds the rate a reader is shown (ruling

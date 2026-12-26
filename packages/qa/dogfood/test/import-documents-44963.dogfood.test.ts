@@ -364,6 +364,21 @@ for (const cell of CELLS) {
       }
     });
 
+    it('answers a template by mapping name, and the template as it is served imports: one order with two lines', async () => {
+      const template = (who: Person, name: string, object = ORDER) => stack.apiAs(token[who], 'GET', `/data/${object}/export?template=true&mappingName=${name}`);
+      const res = await template('clerk', 'idc_orders');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-disposition')).toContain('idc_orders');
+      const xlsxBase64 = Buffer.from(await res.arrayBuffer()).toString('base64');
+      const done = await call(token.clerk, 'POST', `/data/${ORDER}/import`, { format: 'xlsx', xlsxBase64, mappingName: 'idc_orders' });
+      expect(done.answer, done.text).toMatchObject({ total: 2, errors: 0, documents: { total: 1, created: 1 }, lines: { created: 2 } });
+      expect(await linesOf('Sample')).toEqual(['Sample×1', 'Sample×1']);
+
+      // A person who may not create the lines gets no template, and neither does a mapping nobody declared.
+      expect((await template('header', 'idc_orders')).status).toBe(403);
+      expect((await template('clerk', 'idc_nothing')).status).toBe(404);
+    });
+
     describe('as a job', () => {
       const job = async (file: string) => {
         const made = await call(token.clerk, 'POST', `/data/${ORDER}/import/jobs`, { csv: file, mappingName: 'idc_orders' });
