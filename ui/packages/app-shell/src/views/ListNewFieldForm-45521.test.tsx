@@ -90,6 +90,14 @@ describe('objectstack#45521 — 「Add」 stages the field and its column', () =
     expect(close).toHaveBeenCalled();
   });
 
+  it.each(['Prototype', 'Constructor'])('never under a name no object may give a field: %s', async (label) => {
+    mount();
+    type('new-field-name', label);
+    await ready();
+    fireEvent.click(add());
+    expect(Object.keys(seen.change!.newFields!.added)).toEqual([`${label.toLowerCase()}_2`]);
+  });
+
   it('with its options, each stored under a value of its own', async () => {
     mount();
     pickType('select');

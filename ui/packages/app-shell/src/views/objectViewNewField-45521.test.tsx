@@ -22,6 +22,7 @@ vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
 }));
 
 import {
+  listStateWithoutStaged,
   recordPageTakesNewFields,
   stagedFieldsDataSource,
   useNewFieldTarget,
@@ -106,7 +107,7 @@ describe('objectstack#45521 — where the new column goes', () => {
   });
 
   it('into the reader\'s own view when that is open, saved with the mode\'s 「Save」 and not before', async () => {
-    const save = vi.fn(async () => {});
+    const save = vi.fn(async () => true);
     render(<Shell shared={null} personal={{ id: 'p1', label: 'Mine', save }} />);
     expect(seen.target?.ownView).toBe(true);
     act(() => { seen.mode.enter(); });
@@ -115,6 +116,16 @@ describe('objectstack#45521 — where the new column goes', () => {
     expect(save).not.toHaveBeenCalled();
     await act(async () => { await seen.mode.save(); });
     expect(save).toHaveBeenCalledWith(['grade']);
+  });
+
+  it('what the reader\'s list holds of a field that is not saved stays out of the view they save', () => {
+    const state = {
+      preference: { addedFields: ['phone', 'grade'] },
+      url: { grouping: { fields: [{ field: 'grade', order: 'asc' as const, collapsed: false }] } },
+      display: { rowColor: { field: 'grade' } },
+    };
+    expect(listStateWithoutStaged(state, { grade: {} })).toEqual({ preference: { addedFields: ['phone'] }, url: {}, display: {} });
+    expect(listStateWithoutStaged(state, undefined)).toBe(state);
   });
 
   it('a hidden column is shown again; the column objects of a view stay objects', () => {

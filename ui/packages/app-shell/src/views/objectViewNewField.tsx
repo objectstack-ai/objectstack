@@ -18,9 +18,9 @@
  *   sent after the object, so a refused field never leaves a column over
  *   nothing.
  *
- * Offered on a grid only, where a column is what a field is, and never on a
- * list the object did not save (its built-in 「All records」), whose columns
- * nothing stores.
+ * Offered on a grid only, where a column is what a field is. A column added on
+ * the built-in 「All records」, which nothing stores yet, keeps that list as a
+ * shared view (`useBuiltInListStaging`).
  */
 
 import { Suspense, createContext, lazy, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -36,6 +36,7 @@ import { studioPackageId } from '../utils/appRoute.js';
 import { createPreviewFormDataSource } from '../utils/previewFormDataSource.js';
 import { studioItemPath } from './studio-design/studioAddress.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+import type { PersonalViewListState } from './personalViews.js';
 
 const ListNewFieldForm = lazy(() => import('./ListNewFieldForm.js'));
 
@@ -75,6 +76,26 @@ export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, stage
     if (!staged || !Array.isArray(view?.columns)) return view;
     const kept = view.columns.filter((column: unknown) => !Object.prototype.hasOwnProperty.call(staged, columnName(column) ?? ''));
     return kept.length === view.columns.length ? view : { ...view, columns: kept };
+}
+
+/**
+ * The reader's unsaved list `state` as it may be stored now: without what it
+ * says of `staged` fields, for the reason {@link viewWithoutStaged} gives.
+ */
+export function listStateWithoutStaged<T extends Partial<PersonalViewListState>>(state: T, staged: ObjectNewFieldsPart['added'] | undefined): T {
+    if (!staged) return state;
+    const isStaged = (name: unknown) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(staged, name);
+    const out: T = { ...state };
+    if (state.preference?.addedFields) {
+        out.preference = { ...state.preference, addedFields: state.preference.addedFields.filter((name) => !isStaged(name)) };
+    }
+    const grouping = state.url?.grouping;
+    if (grouping?.fields.some(({ field }) => isStaged(field))) {
+        const fields = grouping.fields.filter(({ field }) => !isStaged(field));
+        out.url = { ...state.url, grouping: fields.length > 0 ? { ...grouping, fields } : undefined };
+    }
+    if (isStaged(state.display?.rowColor?.field)) out.display = { ...state.display, rowColor: undefined };
+    return out;
 }
 
 /**
@@ -215,8 +236,8 @@ export function useObjectViewNewField({
     columnsShown: { readonly added?: readonly string[]; readonly hidden?: readonly string[] };
     /** The open shared view's staging, or `null` when the open view is no shared view this reader may change. */
     shared: { readonly stageable: boolean; readonly reason: string | null; readonly stage: (view: ViewBody) => void } | null;
-    /** One of the reader's own views, which they may save, or `null`. */
-    personal: { readonly id: string; readonly label: string; readonly save: (columns: readonly string[]) => Promise<void> } | null;
+    /** One of the reader's own views, which they may save, or `null`; `save` answers `false` when the view is gone. */
+    personal: { readonly id: string; readonly label: string; readonly save: (columns: readonly string[]) => Promise<boolean> } | null;
     /** Takes a field off the columns this reader hid. */
     revealHidden: (name: string) => void;
 }): ObjectViewNewField {
@@ -251,14 +272,18 @@ export function useObjectViewNewField({
         if (shared) {
             shared.stage(next);
         } else if (personal) {
-            const save = personal.save;
+            const { save, label: ownView } = personal;
             personalChange.stage(
                 { columns: [...(stagedPersonal ?? []).filter((column) => column !== name), name] },
-                (staged) => save(staged.columns),
+                async (staged) => {
+                    if (!await save(staged.columns)) {
+                        throw new Error(t('list.newField.ownViewGone', { view: ownView, defaultValue: 'Your view "{{view}}" no longer exists, so the column was not added to it.' }));
+                    }
+                },
                 {
-                    label: personal.label,
+                    label: ownView,
                     references: [objectChangeKey(objectName)],
-                    note: t('list.newField.unsavedOwn', { view: personal.label, defaultValue: 'Its column goes into your own view, {{view}}.' }),
+                    note: t('list.newField.unsavedOwn', { view: ownView, defaultValue: 'Its column goes into your own view, {{view}}.' }),
                 },
             );
         }

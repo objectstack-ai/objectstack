@@ -23,6 +23,7 @@ const es = {
       saved: 'Guardado. Todos tienen ahora el campo {{fields}}.',
       savedOffRecordPage: 'Guardado. Todos tienen ahora el campo {{fields}}. La página del registro tiene su propio diseño: añada allí el campo por separado.',
       takenSince: 'El objeto ya tiene un campo llamado «{{name}}». No se ha sobrescrito.',
+      ownViewGone: 'Su vista «{{view}}» ya no existe, así que no se le añadió la columna.',
       name: 'Nombre',
       description: 'Descripción (opcional)',
       descriptionPlaceholder: 'Qué se escribe en este campo',

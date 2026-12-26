@@ -122,12 +122,13 @@ import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud
 import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
-import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged } from './objectViewNewField.js';
+import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged, listStateWithoutStaged } from './objectViewNewField.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
     PERSONAL_VIEW_OBJECT,
     buildInPlaceViewConfig,
     buildPersonalViewConfig,
+    changeStoredPersonalView,
     layListStateOverView,
     personalViewEntry,
     personalViewPanelFilters,
@@ -953,11 +954,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
-        const built = buildPersonalViewConfig(objectDef.name, storableView, {
+        const built = buildPersonalViewConfig(objectDef.name, storableView, listStateWithoutStaged({
             ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
             display: draftDisplay,
-        });
+        }, newField.stagedFields));
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
             return;
@@ -1111,8 +1112,6 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         t,
     });
     const openShared = sharedViewKey && !activeIsPersonal ? sharedViewStaging : builtInListKey ? builtInListStaging : null;
-    const personalViewsRef = useRef(personalViews);
-    personalViewsRef.current = personalViews;
     const newField = useObjectViewNewField({
         objectDef: objectDef as Record<string, any>,
         appSegment: appName,
@@ -1131,15 +1130,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             ? {
                 id: String(activeView.id),
                 label: String((activeView as any).label ?? ''),
-                save: async (columns) => {
-                    const id = String(activeView.id);
-                    const held = personalViewsRef.current.views.find((view) => view.id === id);
-                    if (!held) return;
-                    const drawn = Array.isArray(held.config.columns) && held.config.columns.length > 0
-                        ? held.config
-                        : { ...held.config, columns: baseView?.columns };
-                    await personalViewsRef.current.update(id, columns.reduce<Record<string, unknown>>((view, name) => viewWithColumn(view, name), drawn));
-                },
+                // Asked by the bar's 「Save」, wherever the reader is by then.
+                save: (columns) => changeStoredPersonalView(dataSource, String(activeView.id), (config) => columns.reduce<Record<string, unknown>>(
+                    (view, name) => viewWithColumn(view, name),
+                    Array.isArray(config.columns) && config.columns.length > 0 ? config : { ...config, columns: baseView?.columns },
+                )),
             }
             : null,
         revealHidden: (name) => {
@@ -1249,11 +1244,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             objectDef.name,
             storableView,
             { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
-            {
+            listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),
                 ...(Object.keys(saveAsDisplay).length > 0 ? { display: saveAsDisplay } : {}),
-            },
+            }, newField.stagedFields),
         );
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
@@ -1406,10 +1401,10 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // objectstack#35553 — the dropdown's 「Add view」 creates in place.
         create: {
             activeView: storableView,
-            readListState: () => ({
+            readListState: () => listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
-            }),
+            }, newField.stagedFields),
             savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
             openPersonal: openPersonalView,
             createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),

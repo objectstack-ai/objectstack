@@ -134,7 +134,8 @@ function NewFieldForm({ target, close }: { target: NewFieldTarget; close: () => 
         }
         return labels;
     }, [fields, added]);
-    const taken = (name: string) => name === 'id' || name in fields || (!!added && name in added);
+    // The two last ones no object may name a field.
+    const taken = (name: string) => ['id', 'constructor', 'prototype'].includes(name) || name in fields || (!!added && name in added);
     const spell = (name: string) => (installed ? extensionFieldName(name) : name);
     const derived = toFieldNameLoose(romanizeHan(trimmed)).replace(/_+$/, '');
     const asksName = !!trimmed && !pending && !derived;

@@ -23,6 +23,7 @@ const ja = {
       saved: '保存しました。全員が項目「{{fields}}」を使えます。',
       savedOffRecordPage: '保存しました。全員が項目「{{fields}}」を使えます。レコードページは個別に設計されているため、別途追加してください。',
       takenSince: 'このオブジェクトには「{{name}}」という名前の項目がすでに追加されています。上書きしていません。',
+      ownViewGone: '自分のビュー「{{view}}」はもう存在しないため、列は追加されませんでした。',
       name: '名前',
       description: '説明（任意）',
       descriptionPlaceholder: 'この項目に入力する内容',
