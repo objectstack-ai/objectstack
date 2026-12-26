@@ -834,3 +834,64 @@ export function actionTextsWithoutRunnableCode(type: string, language: string | 
     + 'demanded its translations. Give the action a `js` body that writes the texts, or drop `texts`.'
   );
 }
+
+/**
+ * ## A batch hook reads its records in `ctx.records` (#46004)
+ *
+ * A hook with `batch: true` runs once for all records of one insert, so the
+ * members of `ctx` that are about ONE record are not there. Reading one is
+ * refused with a sentence that names the place to read instead, in process and
+ * in the sandbox alike, because `undefined` would let the hook go on over
+ * nothing. A source that names one literally is refused at save.
+ */
+
+/** What a batch hook writes instead of each member of `ctx` that is about one record. */
+const BATCH_HOOK_INSTEAD = {
+  input: 'Go through `ctx.records`: each record has its own `input`',
+  result: 'Go through `ctx.records`: on `afterInsert` each record has its own `result`',
+  previous: 'An insert has no record before it; the records it creates are in `ctx.records`',
+  dispatch: 'Go through `ctx.records`: `index` is the place of a record in the insert',
+  title: 'Go through `ctx.records`: `record.title(field)` answers for one record',
+  notice: 'Go through `ctx.records`: `record.notice(message)` answers for one record',
+} as const;
+
+/** A member of `ctx` that a hook with `batch: true` does not have. */
+export type BatchHookAbsentMember = keyof typeof BATCH_HOOK_INSTEAD;
+
+/** The members of `ctx` that a hook with `batch: true` does not have. */
+export const BATCH_HOOK_ABSENT_MEMBERS = Object.keys(BATCH_HOOK_INSTEAD) as readonly BatchHookAbsentMember[];
+
+/** The refusal for `ctx.<member>` in a batch hook, at save and when the hook runs. */
+export function batchHookMemberRefused(member: BatchHookAbsentMember): string {
+  return (
+    `\`ctx.${member}\` is not there in a hook with \`batch: true\`, which runs once for all records of an insert. `
+    + `${BATCH_HOOK_INSTEAD[member]}.`
+  );
+}
+
+const ABSENT_MEMBER = `(?<member>${BATCH_HOOK_ABSENT_MEMBERS.join('|')})`;
+
+/** `ctx.input`, `ctx?.input` and `ctx['input']`. */
+const ABSENT_MEMBER_READ = new RegExp(
+  String.raw`(?<![\w$.])ctx\s*(?:(?:\?\.|\.)\s*${ABSENT_MEMBER}(?![\w$])|(?:\?\.\s*)?\[\s*(['"\x60])${ABSENT_MEMBER.replace('member', 'key')}\2\s*\])`,
+  'g',
+);
+
+/** `{ input, … } = ctx`: the names taken off the context, before any `:` or default. */
+const TAKEN_OFF_CONTEXT = /\{(?<names>[^{}]*)\}\s*=\s*ctx(?![\w$])(?!\s*[.?[(])/g;
+
+/**
+ * The members of {@link BATCH_HOOK_ABSENT_MEMBERS} a hook's source names
+ * literally on `ctx`, in the order of that list. Read as the refusal codes are:
+ * a name in a comment or a longer string is not one, and what the reading cannot
+ * see (another name for `ctx`) is refused when the hook runs.
+ */
+export function batchHookAbsentMembersReadIn(source: string): BatchHookAbsentMember[] {
+  const masked = maskedSource(source);
+  const read = new Set<string | undefined>();
+  for (const { groups } of masked.matchAll(ABSENT_MEMBER_READ)) read.add(groups!.member ?? groups!.key);
+  for (const { groups } of masked.matchAll(TAKEN_OFF_CONTEXT)) {
+    for (const name of groups!.names!.split(',')) read.add(/^\s*([\w$]+)/.exec(name)?.[1]);
+  }
+  return BATCH_HOOK_ABSENT_MEMBERS.filter((member) => read.has(member));
+}

@@ -128,6 +128,146 @@ MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
 and the memory driver, and on an external object, `after*` hooks then run for
 every record that matched. Write one record per call there when it matters.
 
+## All records of one insert in one run — `batch: true`
+
+An insert can create many records at once: a quote saved with its lines, an
+import, `createMany`, a list handed to `ctx.api.object('x').insert([...])`. A
+hook runs once for each of them, so a hook that reads a price for its line asks
+the database once per line.
+
+A hook with `batch: true` runs **once** for all the records of the insert. They
+are in `ctx.records`, in order:
+
+```typescript
+import type { BatchHookContext } from '@objectstack/spec/data';
+
+export async function priceLines(ctx: BatchHookContext<'quote_line', 'beforeInsert'>) {
+  // One read for all lines, before the loop.
+  const ids = [...new Set(ctx.records.map((record) => record.input.product))];
+  const products = await ctx.api.object('product').find({ where: { id: { $in: ids } } });
+
+  for (const record of ctx.records) {
+    const product = products.find((each) => each.id === record.input.product);
+    record.input.unit_price ??= product?.list_price;
+  }
+}
+```
+
+```typescript
+export default defineHook({
+  name: 'quote_line_price',
+  object: 'quote_line',
+  events: ['beforeInsert'],
+  batch: true,
+  capabilities: ['api.read'],
+  handler: priceLines,
+});
+```
+
+One record is a batch of one, so the same code serves a single new line. Without
+`batch` a hook runs as it always did; nothing asks you to move it.
+
+### What the hook is handed
+
+Each entry of `ctx.records` is one record:
+
+| Member | What it is |
+| :--- | :--- |
+| `record.input` | The record's fields, as `ctx.input` of a hook without `batch`. Set them one by one in `beforeInsert`; read-only in `afterInsert` |
+| `record.result` | The stored record, read-only. In `afterInsert` only |
+| `record.index` | Its place in the insert, from 0 |
+| `record.title(field?)` | The record's title, or the title of the record a reference field points at |
+| `record.notice(message)` | Tells the person who saves what the save did with this record |
+
+`ctx.api`, `ctx.user`, `ctx.session`, `ctx.object`, `ctx.event`, `ctx.log`,
+`ctx.text` and the others about the call stay on `ctx`. `ctx.input`,
+`ctx.result`, `ctx.previous`, `ctx.dispatch`, `ctx.title` and `ctx.notice` are
+not there: reading one throws an error that names `ctx.records`, and code that
+names one literally is refused at save.
+
+- **The records are never split up**, but they may belong to **different
+  parents**: an import can bring the lines of ten quotes in one insert. Group
+  them by the parent when the rule is about one.
+- **The [`condition`](#the-condition-gate) is judged for each record.** One it
+  rejects is not in `ctx.records` (`index` then has a gap). When none is left
+  the hook does not run.
+- **`runAs`, `priority` and `timeoutMs` apply to the run**, not to a record. The
+  time limit is the same for one record and for two hundred.
+- **Inserts only.** `batch: true` is refused with any event but `beforeInsert`
+  and `afterInsert`, and with `async: true`, a `retryPolicy`, `onError: 'log'`
+  or an `expression` body.
+
+### Order beside other hooks
+
+`priority` still orders the hooks. The hooks before a batch hook run for every
+record, record by record; then the batch hook runs once; then the hooks after it
+run for every record. An object without a batch hook keeps the order it had:
+all hooks for the first record, then all for the second.
+
+### Rules that count, number or compare
+
+In `beforeInsert` **no record of the batch is stored yet**. A hook without
+`batch` that looks for the line before, by reading the stored lines, may have
+found it; a batch hook never does. Look at both, the stored records and
+`ctx.records`:
+
+```typescript
+export async function numberLines(ctx: BatchHookContext<'quote_line', 'beforeInsert'>) {
+  const quotes = [...new Set(ctx.records.map((record) => record.input.quote))];
+  const stored = await ctx.api.object('quote_line').find({
+    where: { quote: { $in: quotes } },
+    fields: ['quote', 'line_number'],
+  });
+  const last = new Map<unknown, number>();
+  for (const line of stored) last.set(line.quote, Math.max(last.get(line.quote) ?? 0, line.line_number));
+
+  for (const { input } of ctx.records) {
+    const next = (last.get(input.quote) ?? 0) + 1;
+    input.line_number = next;
+    last.set(input.quote, next);
+  }
+}
+```
+
+A check for duplicates is the same: compare with the stored records **and** with
+the other entries of `ctx.records`. Or make it in `afterInsert`, where all of
+them are stored and one read finds both. Two saves at the same moment can still
+both pass; a unique index refuses the second one either way.
+
+**A refusal refuses the whole insert.** Throw as in any hook. A document saved
+with its lines (`POST /batch`) is then not stored at all, even when each line
+would have passed by itself. An import, or a flow step that creates a list,
+tries the records again one by one after a refusal, as it does for every hook:
+each is then a batch of one, so only a check that reads the stored records too
+finds the duplicate there.
+
+### Lines saved with their document
+
+`POST /batch` stores the lines of a document with one insert where no hook can
+tell the difference. A hook that can read other records makes it store them one
+by one, because it may look for the line before. A batch hook does not. Any
+other hook of your app on the object still does, so the gain comes when every
+such hook on it has `batch: true`.
+
+One thing changes for the object with the first batch hook on it: **a rule of
+the parent that reads a total of its lines judges the last total only**. A quote
+whose rule refuses a total above 1,000 is refused when the lines together exceed
+it, not when the first three do and a discount line brings it back. A rule or a
+computed field of the line that reads the parent's total still makes the lines
+go one by one.
+
+### Moving an existing hook
+
+1. Add `batch: true`. When the hook also runs on an update, leave the update in
+   a hook of its own without `batch`, and let both call one shared function.
+2. Collect what the loop needs from `ctx.records`, and read it with **one**
+   `find` before the loop.
+3. Replace `ctx.input` with `record.input` inside `for (const record of ctx.records)`.
+   A `return` that skipped the record becomes `continue`.
+4. When the hook counts, numbers or compares lines, look at `ctx.records` too
+   (above).
+5. Test it with one record and with several.
+
 ## The `condition` gate
 
 A declarative hook can carry a CEL `condition`, evaluated **before** the handler:
@@ -810,7 +950,9 @@ Known limits — the hook does not cover these, so do not assume it does:
 - It reads, then the write happens: two saves at the same moment can both pass.
 - A recycle-bin restore runs no insert hook.
 - An import run with automations off skips hooks.
-- Rows of one bulk insert or bulk update do not see each other.
+- Rows of one bulk insert or bulk update do not see each other. For an insert, a
+  hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
+  is handed all of them and can compare them.
 - A row with no start or no end is neither checked nor counted.
 
 ## Hook Context
@@ -834,6 +976,9 @@ ctx = {
 }
 ```
 
+A hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
+has `records` instead of `input`, `result` and `previous`.
+
 ## Best Practices
 
 ✅ **DO:**
@@ -847,7 +992,8 @@ ctx = {
   [Hook & Action Bodies](/docs/automation/hook-bodies#write-set-checking))
 
 ❌ **DON'T:**
-- Query in loops
+- Query in loops. For records created together, one read serves them all in a
+  hook with [`batch: true`](#all-records-of-one-insert-in-one-run--batch-true)
 - Trigger unbounded cascades of writes
 - Perform heavy/long-running work inline in a hook
 - Mutate `ctx.result` in before hooks (it is only populated for after hooks)

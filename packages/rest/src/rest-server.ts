@@ -317,7 +317,7 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * optional: the cross-object batch asks it for the lines of a document
      * (`batch-create-runs.ts`); without it, each is created by itself.
      */
-    createRowsData?(request: { object: string; records: unknown[]; context?: unknown }): Promise<Array<Pick<CreateDataResponse, 'record' | 'droppedFields' | 'warnings' | 'notice'> & { id: unknown }>>;
+    createRowsData?(request: { object: string; records: unknown[]; context?: unknown; onBatchHookRefusal?: () => void }): Promise<Array<Pick<CreateDataResponse, 'record' | 'droppedFields' | 'warnings' | 'notice'> & { id: unknown }>>;
 };
 
 // [#23050 slice 10] `TransportScopedMetaRequest`, the meta doors' request envelope, moved to

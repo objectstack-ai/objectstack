@@ -31,26 +31,35 @@
  * - **A computed field of the row that reads such a roll-up**: the row the
  *   caller is answered with would show the total without the rows before it.
  *
+ * A hook with `batch: true` (#46004) keeps nothing one by one: it takes the rows
+ * of an insert at once, and a row by itself is a batch of one. An app that has
+ * one on the object says that its rows belong together, so there a rule of an
+ * object that HOLDS the total (the parent, and the parents of that one) does not
+ * keep them one by one either, and judges the last total alone. A rule or a
+ * computed field of the row still does, and so does one of any other object.
+ *
  * What a yes does not cover is the refusal of a save: one row of many can be
  * refused for a reason that names no row. The door that asked runs a refused
  * save again one by one, and answers what that says.
  */
 
 import type { Hook } from '@objectstack/spec/data';
+import { isBatchHook } from './batch-hooks.js';
 import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
 import { computesFromOwnRollUp, pendingRollUps, type RollUpReads } from './summary-batch-current-reads.js';
 import { ruleReadKey } from './summary-rule-reads.js';
 
 /** What {@link rowsSavedTogether} reads of the engine. */
 export interface RowsTogetherReads extends Pick<RollUpReads, 'descriptorsOf' | 'fieldsOf' | 'hooksOn'> {
-  /** The `<object>.<field>` keys a rule of any object reads. */
-  readByRules(): ReadonlySet<string>;
+  /** The `<object>.<field>` keys a rule of any object reads, but for the rules of the objects in `except`. */
+  readByRules(except?: ReadonlySet<string>): ReadonlySet<string>;
   /** Is a middleware registered for `object` by name? */
   hasOwnMiddleware(object: string): boolean;
 }
 
 /** Could this app's hook tell a row stored by itself from one stored with others? */
 function couldTell(hook: Partial<Hook>, event: InsertEvent): boolean {
+  if (hook.batch === true) return false; // it is handed all of them, and one is a batch too
   if (event === 'afterInsert') return hook.async !== true;
   const body = hook.body;
   if (!body || typeof body !== 'object') return true;
@@ -68,6 +77,11 @@ function aHookCouldTell(object: string, hooksOn: RowsTogetherReads['hooksOn']): 
     && (entry.meta ? couldTell(entry.meta as Partial<Hook>, event) : hookNamesObject(entry, object))));
 }
 
+/** Does the app say, with a hook that takes all of them at once, that the rows of `object` belong together? */
+function hasBatchHook(object: string, hooksOn: RowsTogetherReads['hooksOn']): boolean {
+  return INSERT_EVENTS.some((event) => hooksOn(event).some((entry: HookEntry) => isBatchHook(entry) && hookMatchesObject(entry, object)));
+}
+
 /**
  * The fields that must hold the same value in every row stored together: the
  * parents the rows belong to (`master_detail`), so that a hook which numbers
@@ -77,8 +91,10 @@ function aHookCouldTell(object: string, hooksOn: RowsTogetherReads['hooksOn']): 
 export function rowsSavedTogether(object: string, reads: RowsTogetherReads): readonly string[] | undefined {
   const fields = reads.fieldsOf(object);
   if (!fields || reads.hasOwnMiddleware(object) || aHookCouldTell(object, reads.hooksOn) || computesFromOwnRollUp(object, reads)) return undefined;
-  const read = reads.readByRules();
-  for (const [holder, names] of pendingRollUps([object], reads)) {
+  const holders = pendingRollUps([object], reads);
+  const judgedOnce = hasBatchHook(object, reads.hooksOn) ? new Set([...holders.keys()].filter((holder) => holder !== object)) : undefined;
+  const read = reads.readByRules(judgedOnce);
+  for (const [holder, names] of holders) {
     for (const name of names) if (read.has(ruleReadKey(holder, name))) return undefined;
   }
   return Object.keys(fields).filter((name) => fields[name]?.type === 'master_detail');

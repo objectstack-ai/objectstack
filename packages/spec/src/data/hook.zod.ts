@@ -34,6 +34,8 @@ import type { HookBodyContext, HookWriteEventType } from './body-context';
 // body's literal throws and the sentence — an import-free leaf the runtime
 // reads too, so this schema's import graph is unchanged.
 import {
+  batchHookAbsentMembersReadIn,
+  batchHookMemberRefused,
   HOOK_REFUSAL_CODE_PATTERN,
   HOOK_TEXT_KEY_PATTERN,
   hookRefusalCodesThrownIn,
@@ -376,6 +378,54 @@ function refuseUndeclaredLiteralTextKey(
   }
 }
 
+/** The events a hook with `batch: true` may list. */
+const BATCH_HOOK_EVENTS: readonly string[] = ['beforeInsert', 'afterInsert'];
+
+/**
+ * [#46004] What a hook with `batch: true` may not say. It covers the records of
+ * an insert and nothing else, and it stands or falls with that insert: a run
+ * in the background, a second try, or an error that is only logged would each
+ * be about all its records at once. A source that names a member of `ctx` which
+ * a batch hook does not have is refused here too.
+ */
+function refuseBatchHookContradictions(
+  hook: {
+    batch?: boolean;
+    events: readonly string[];
+    async?: boolean;
+    retryPolicy?: unknown;
+    onError?: string;
+    body?: { language?: string; source?: unknown };
+    handler?: unknown;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (hook.batch !== true) return;
+  const refuse = (path: (string | number)[], message: string): void => { ctx.addIssue({ code: 'custom', path, message }); };
+  hook.events.forEach((event, index) => {
+    if (BATCH_HOOK_EVENTS.includes(event)) return;
+    refuse(['events', index],
+      `A hook with \`batch: true\` runs on \`beforeInsert\` and \`afterInsert\` only, not on \`${event}\`. `
+      + `Move \`${event}\` to a hook of its own without \`batch\`.`);
+  });
+  if (hook.async === true) {
+    refuse(['async'], 'A hook with `batch: true` cannot be `async: true`: it runs inside the insert. Remove one of the two.');
+  }
+  if (hook.retryPolicy !== undefined) {
+    refuse(['retryPolicy'], 'A hook with `batch: true` takes no `retryPolicy`: a second run would meet the records as the first one left them. Remove one of the two.');
+  }
+  if (hook.onError === 'log') {
+    refuse(['onError'], "A hook with `batch: true` cannot have `onError: 'log'`: its error is about all the records at once, and refuses the insert. Remove one of the two.");
+  }
+  if (hook.body?.language === 'expression') {
+    refuse(['body'], "A hook with `batch: true` needs code that goes through `ctx.records`, and an `expression` body has none. Write a `js` body or a `handler`.");
+  }
+  const read = refusalSourceOf(hook);
+  if (!read) return;
+  const path = read.at === 'body.source' ? ['body', 'source'] : ['handler'];
+  for (const member of batchHookAbsentMembersReadIn(read.source)) refuse(path, batchHookMemberRefused(member));
+}
+
 /**
  * One entry of a hook's refusal catalogue (#26170): the sentence the user
  * reads when the hook throws this entry's code, and the status the refusal is
@@ -523,6 +573,8 @@ export const HookSchema = lazySchema(() => strictObject(
       isasync: 'async',
       when: 'condition',
       predicate: 'condition',
+      bulk: 'batch',
+      isbatch: 'batch',
       retry: 'retryPolicy',
       errorpolicy: 'onError',
       onfailure: 'onError',
@@ -701,6 +753,26 @@ export const HookSchema = lazySchema(() => strictObject(
    * unit it was read in does next.
    */
   async: z.boolean().default(false).describe('Run specifically as fire-and-forget'),
+
+  /**
+   * All records of one insert in one run (#46004).
+   *
+   * Without it a hook runs once per record. With it, it runs once per insert
+   * and finds the records in `ctx.records`, in order: each has `input` (to be
+   * changed on `beforeInsert`), `result` on `afterInsert`, `index`,
+   * `title(field?)` and `notice(message)`. One record is a batch of one. A
+   * `condition` is judged for each record, and one it rejects is not in
+   * `ctx.records`; with none left, the hook does not run. `runAs`, `priority`
+   * and `timeoutMs` are about the run.
+   *
+   * On an object with such a hook, the hooks of one insert run by priority: the
+   * per-record hooks before it for every record, then it, then the ones after.
+   */
+  batch: z.boolean().optional().describe(
+    'Run once with all records of one insert (ctx.records) instead of once per record. beforeInsert and afterInsert only; '
+    + "refused with async, retryPolicy and onError: 'log'. ctx.input, ctx.result, ctx.previous, ctx.dispatch, ctx.title and "
+    + 'ctx.notice are not there: each record carries its own.',
+  ),
 
   /**
    * Declarative Condition
@@ -960,7 +1032,8 @@ export const HookSchema = lazySchema(() => strictObject(
   .superRefine(refuseUndeclaredLiteralRefusalCode).superRefine(refuseHookBodyMailGrant)
   .superRefine(refuseUndeclaredLiteralTextKey)
   // [#13718] The function form of `handler`: what may stand beside it.
-  .superRefine(refuseHandlerFunctionContradictions('hook')));
+  .superRefine(refuseHandlerFunctionContradictions('hook'))
+  .superRefine(refuseBatchHookContradictions));
 
 /**
  * Hook Runtime Context

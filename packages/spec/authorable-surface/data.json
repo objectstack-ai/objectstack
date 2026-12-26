@@ -473,6 +473,7 @@
     "data/Hook:_packageVersion",
     "data/Hook:_provenance",
     "data/Hook:async",
+    "data/Hook:batch",
     "data/Hook:body",
     "data/Hook:capabilities",
     "data/Hook:condition",
