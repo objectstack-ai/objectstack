@@ -969,6 +969,7 @@ const de = {
     loadErrorRejectedMessage: "Der Server konnte den Filter oder die Abfrageoptionen dieser Ansicht nicht verarbeiten. Das Zurücksetzen der Filter behebt das meist; ist die Ansicht so gespeichert, muss ein Administrator sie korrigieren.",
     loadErrorUnknownColumnMessage: "Die Spalte „{{column}}“ zeigt das Feld „{{field}}“, das es in {{object}} nicht gibt. Ein Administrator muss die Spalte in dieser Ansicht korrigieren oder entfernen.",
     loadErrorUnknownFieldMessage: "Die Abfrage dieser Ansicht nennt das Feld „{{field}}“, das es in {{object}} nicht gibt. Das Zurücksetzen der Filter behebt das meist; ist die Ansicht so gespeichert, muss ein Administrator sie korrigieren.",
+    loadErrorConditionRefusedMessage: "Die Bedingung für „{{field}}“ kann in dieser Liste nicht verwendet werden. Entfernen Sie sie, um die Liste zu sehen. Gehört sie zur Ansicht selbst, muss ein Administrator die Ansicht ändern.",
     loadErrorRelatedLimitTitle: "Zu viele verknüpfte Datensätze passen",
     loadErrorRelatedLimitMessage: "Mehr als {{limit}} Datensätze in „{{lookup}}“ erfüllen diesen Filter. Schränken Sie die Bedingung für „{{lookup}}“ ein, um diese Liste zu sehen.",
     loadErrorRelatedUnsupportedTitle: "Diese Liste kann nicht nach Feldern verknüpfter Datensätze gefiltert werden",

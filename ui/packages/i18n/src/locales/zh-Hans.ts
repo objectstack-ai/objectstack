@@ -1040,6 +1040,7 @@ const zh = {
     loadErrorRejectedMessage: '服务器无法处理该视图的筛选条件或查询参数。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
     loadErrorUnknownColumnMessage: '列“{{column}}”显示字段“{{field}}”,但{{object}}没有这个字段。需要管理员修正或移除该视图中的这一列。',
     loadErrorUnknownFieldMessage: '该视图的查询引用了字段“{{field}}”,但{{object}}没有这个字段。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
+    loadErrorConditionRefusedMessage: '“{{field}}”的条件不能用在这个列表上。请移除这个条件，列表就能显示。如果条件是视图自带的，需要管理员修改这个视图。',
     loadErrorRelatedLimitTitle: '符合条件的关联记录太多',
     loadErrorRelatedLimitMessage: '“{{lookup}}”里有超过 {{limit}} 条记录符合这个筛选条件。请把“{{lookup}}”的条件设得更窄一些，列表就能显示。',
     loadErrorRelatedUnsupportedTitle: '这个列表不能按关联记录的字段筛选',

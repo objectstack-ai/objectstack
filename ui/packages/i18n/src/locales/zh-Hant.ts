@@ -1040,6 +1040,7 @@ const zhHant = {
     loadErrorRejectedMessage: '伺服器無法處理該檢視的篩選條件或查詢引數。清除篩選條件通常即可恢復;如果檢視本身就是這樣儲存的,需要管理員修正。',
     loadErrorUnknownColumnMessage: '列“{{column}}”顯示欄位“{{field}}”,但{{object}}沒有這個欄位。需要管理員修正或移除該檢視中的這一列。',
     loadErrorUnknownFieldMessage: '該檢視的查詢引用了欄位“{{field}}”,但{{object}}沒有這個欄位。清除篩選條件通常即可恢復;如果檢視本身就是這樣儲存的,需要管理員修正。',
+    loadErrorConditionRefusedMessage: '“{{field}}”的條件不能用在這個列表上。請移除這個條件，列表就能顯示。如果條件是檢視自帶的，需要管理員修改這個檢視。',
     loadErrorRelatedLimitTitle: '符合條件的關聯記錄太多',
     loadErrorRelatedLimitMessage: '“{{lookup}}”裡有超過 {{limit}} 條記錄符合這個篩選條件。請把“{{lookup}}”的條件設得更窄一些，列表就能顯示。',
     loadErrorRelatedUnsupportedTitle: '這個列表不能按關聯記錄的欄位篩選',

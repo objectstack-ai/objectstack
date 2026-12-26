@@ -26,7 +26,7 @@ registerAllFields();
 afterEach(cleanup);
 
 const DEFS: Record<string, unknown> = {
-  deal: { name: 'deal', nameField: 'name', fields: { name: { type: 'text', label: 'Deal' }, account: { type: 'lookup', label: 'Account', reference: 'account' }, payer: { type: 'lookup', label: 'Payer', reference: 'account' }, parent: { type: 'lookup', label: 'Parent', reference: 'deal' }, score: { type: 'formula', label: 'Score' } } },
+  deal: { name: 'deal', nameField: 'name', fields: { name: { type: 'text', label: 'Deal' }, account: { type: 'lookup', label: 'Account', reference: 'account' }, payer: { type: 'lookup', label: 'Payer', reference: 'account' }, parent: { type: 'lookup', label: 'Parent', reference: 'deal' }, score: { type: 'formula', label: 'Score' }, pin: { type: 'password', label: 'Pin code' } } },
   account: { name: 'account', fields: { name: { type: 'text', label: 'Name' }, industry: { type: 'select', label: 'Industry', options: [{ value: 'retail', label: 'Retail' }] }, score: { type: 'formula', label: 'Score' } } },
 };
 
@@ -34,7 +34,7 @@ const refusal = (details?: unknown) => Object.assign(new Error('find(deal): refu
 
 /** An object closed to the data API, as the client throws the server's flat answer: `object` is the closed one. */
 const closed = (object: string | undefined, code = 'OBJECT_API_DISABLED') => {
-  const status = code === 'OBJECT_API_DISABLED' ? 404 : 405;
+  const status = code === 'OBJECT_API_METHOD_NOT_ALLOWED' ? 405 : 404;
   const error = `Object '${object}' is not exposed via the API`;
   return Object.assign(new Error(error), { code, httpStatus: status, details: { error, code, object } });
 };
@@ -91,7 +91,7 @@ describe('a refused related-record condition', () => {
     }
   });
 
-  it.each(['OBJECT_API_DISABLED', 'OBJECT_API_METHOD_NOT_ALLOWED'])('on a related object closed to the data API (%s): names the lookup, never the object, and the filter opens', async (code) => {
+  it.each(['OBJECT_API_DISABLED', 'OBJECT_API_METHOD_NOT_ALLOWED', 'OBJECT_PACKAGE_DISABLED'])('on a related object closed to the data API or of a disabled package (%s): names the lookup, never the object, and the filter opens', async (code) => {
     const panel = await mountFailing(closed('account', code));
     await waitFor(() => expect(panel).toHaveTextContent('Remove the condition on “Account” to see this list'));
     expect(panel).not.toHaveTextContent(/This object|'account'/);
@@ -138,8 +138,6 @@ describe('a refused related-record condition', () => {
   it.each([
     ['a column the object does not have', 'ghost', ['parent.ghost'], { columns: ['name', 'ghost'] }, 'The column “ghost” shows the field “ghost”'],
     ['another field than the condition\'s', 'payer', ['parent.score'], {}, 'names the field “payer”'],
-    ['the list\'s own condition on the field', 'score', ['parent.score', 'score'], {}, 'names the field “score”'],
-    ['the view\'s own filter on the field', 'score', ['parent.score'], { filter: [{ field: 'score', operator: 'gt', value: 1 }] }, 'names the field “score”'],
     ['the list\'s sort by the field', 'score', ['parent.score'], { sort: [{ field: 'score', order: 'asc' }] }, 'names the field “score”'],
     ['the grouping by the field', 'score', ['parent.score'], { viewType: 'kanban', kanban: { groupByField: 'score', columns: ['name'] } }, 'names the field “score”'],
   ])('CONTROL: with a lookup to the list\'s own object filtered by, %s keeps its own sentence', async (_what, field, held, view, sentence) => {
@@ -147,6 +145,26 @@ describe('a refused related-record condition', () => {
     expect(panel).toHaveTextContent(sentence);
     expect(panel).not.toHaveTextContent('Parent');
     expect(screen.getByTestId('list-error-retry')).toBeInTheDocument();
+  });
+
+  // objectstack#45129
+  it.each([
+    ['the list\'s own condition on its formula field', 'score', ['parent.score', 'score'], {}, 'Score'],
+    ['the view\'s own filter on it', 'score', ['parent.score'], { filter: [{ field: 'score', operator: 'gt', value: 1 }] }, 'Score'],
+    ['a condition on it with the field shown as a column', 'score', ['score'], { columns: ['name', 'score'] }, 'Score'],
+    ['a condition on its password field', 'pin', ['pin'], {}, 'Pin code'],
+  ])('on %s: names that condition and says to remove it, and never that the object lacks the field', async (_what, field, held, view, label) => {
+    const panel = await mountFailing(unfiltered('deal', field), held, view);
+    await waitFor(() => expect(panel).toHaveTextContent(`The condition on “${label}” cannot be used in this list. Remove it to see the list.`));
+    expect(panel).not.toHaveTextContent(/does not have|Parent/);
+    expect(screen.queryByTestId('list-error-retry')).toBeNull();
+    if (held.includes(field)) expect(screen.getByTestId(`filter-chip-open-${field}`)).toBeInTheDocument();
+  });
+
+  it('CONTROL: a condition on a field the object does not have keeps the sentence that says so', async () => {
+    const panel = await mountFailing(unfiltered('deal', 'ghost'), ['ghost']);
+    expect(panel).toHaveTextContent('names the field “ghost”');
+    expect(panel).not.toHaveTextContent('cannot be used');
   });
 
   it('CONTROL: nor is the refused search over the field taken for the condition', async () => {

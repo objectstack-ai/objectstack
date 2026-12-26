@@ -984,6 +984,7 @@ const fr = {
     loadErrorRejectedMessage: "Le serveur n’a pas pu traiter le filtre ou les options de requête de cette vue. Effacer les filtres suffit généralement ; si la vue est enregistrée ainsi, un administrateur doit la corriger.",
     loadErrorUnknownColumnMessage: "La colonne « {{column}} » affiche le champ « {{field}} », qui n’existe pas dans {{object}}. Un administrateur doit corriger ou supprimer la colonne dans cette vue.",
     loadErrorUnknownFieldMessage: "La requête de cette vue nomme le champ « {{field}} », qui n’existe pas dans {{object}}. Effacer les filtres suffit généralement ; si la vue est enregistrée ainsi, un administrateur doit la corriger.",
+    loadErrorConditionRefusedMessage: "La condition sur « {{field}} » ne peut pas être utilisée dans cette liste. Supprimez-la pour afficher la liste. Si la vue elle-même la définit, un administrateur doit modifier la vue.",
     loadErrorRelatedLimitTitle: "Trop d’enregistrements associés correspondent",
     loadErrorRelatedLimitMessage: "Plus de {{limit}} enregistrements de « {{lookup}} » correspondent à ce filtre. Affinez la condition sur « {{lookup}} » pour afficher cette liste.",
     loadErrorRelatedUnsupportedTitle: "Cette liste ne peut pas être filtrée par un champ d’un enregistrement associé",

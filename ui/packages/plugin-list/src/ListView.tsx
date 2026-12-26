@@ -903,7 +903,7 @@ export interface ListViewProps {
   /**
    * The page a paged grid shows, 1-based, for a host that keeps it
    * (objectstack#30850): the console keeps it in the address, so Back from a
-   * record opened as a full page, a reload and a copied link land on it.
+   * record opened as a full page and a copied link land on it.
    * Passing it makes the page CONTROLLED: the list reads this value every
    * render and keeps no page of its own, so the host answers every
    * `onPageChange` by passing the new value back. A whole number from 1 up.
@@ -1666,6 +1666,7 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // objectstack#31893 — a 400 `INVALID_FIELD` that names the refused field.
   'list.loadErrorUnknownColumnMessage': 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
   'list.loadErrorUnknownFieldMessage': 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+  'list.loadErrorConditionRefusedMessage': 'The condition on “{{field}}” cannot be used in this list. Remove it to see the list. If the view itself sets it, an administrator has to change the view.',
   'list.loadErrorRelatedLimitTitle': 'Too many related records match',
   'list.loadErrorRelatedLimitMessage': 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
   'list.loadErrorRelatedUnsupportedTitle': 'This list cannot be filtered by a related record’s field',
@@ -2018,25 +2019,32 @@ type RefusedRelatedCondition =
   /** The data API does not list the records these reference fields lead to. */
   | { reason: 'object_not_listed'; lookups: readonly string[] }
   /** The server does not filter by the related field a condition through these reference fields names, as a formula field. */
-  | { reason: 'field_not_filtered'; lookups: readonly string[] };
+  | { reason: 'field_not_filtered'; lookups: readonly string[] }
+  /** The server does not check the list's own condition on this field, as on a formula field (objectstack#45129). */
+  | { reason: 'own_condition'; field: string };
 
 /** What the refused query asked for, to tell whose refusal it was. */
 interface RefusedListQuery {
   objectName: string | undefined;
   /** The filter's conditions on related records. */
   related: () => ReadonlyArray<NonNullable<ReturnType<typeof parseRelatedColumn>>>;
-  /** Whether a refusal of this field of the listed object may be about the query's own use of it. */
-  asksItself: (field: string) => boolean;
+  /**
+   * What of the query's own a refusal of this field of the listed object may be
+   * about: `condition` when the object has the field and the filter alone names
+   * it, `other` for any other use of it, `null` when the query does not use it.
+   */
+  ownUse: (field: string) => 'condition' | 'other' | null;
 }
 
 /**
- * Why the server refused a condition on a related record's field, or `null`
- * for any other failure (objectstack#43834). Read from the answer's structured
+ * Why the server refused a condition on a related record's field, or one on a
+ * field the listed object has (objectstack#45129), or `null` for any other
+ * failure (objectstack#43834). Read from the answer's structured
  * `details` only, never its sentence, as {@link refusedQueryField} does.
  *
- * An object whose `enable` closes its list, and a field that cannot be filtered
- * by, answer under the same codes whether they are the listed object's or a
- * related one's. The answer's `object` is the one it is about, so another name
+ * An object whose `enable` closes its list, one of a disabled package, and a
+ * field that cannot be filtered by, answer under the same codes whether they
+ * are the listed object's or a related one's. The answer's `object` is the one it is about, so another name
  * than the listed object's says that a condition on a related record was
  * refused. Its `field`, on `INVALID_FIELD`, is the related record's field, and
  * so tells which condition it was among several that reach that object.
@@ -2047,12 +2055,16 @@ interface RefusedListQuery {
  */
 function refusedRelatedCondition(err: unknown, query: RefusedListQuery): RefusedRelatedCondition | null {
   const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown; object?: unknown } } | null | undefined;
-  const closed = isApiAccessDeniedError(err);
+  const closed = isApiAccessDeniedError(err) || e?.code === 'OBJECT_PACKAGE_DISABLED';
   if (closed || e?.code === 'INVALID_FIELD') {
     const { object, field } = e?.details ?? {};
     if (!query.objectName || typeof object !== 'string' || object === '') return null;
     const ofTheList = object === query.objectName;
-    if (ofTheList && (closed || typeof field !== 'string' || query.asksItself(field))) return null;
+    if (ofTheList) {
+      if (closed || typeof field !== 'string') return null;
+      const use = query.ownUse(field);
+      if (use) return use === 'condition' ? { reason: 'own_condition', field } : null;
+    }
     const reaching = query.related().filter((c) => c.target === object);
     const named = closed ? [] : reaching.filter((c) => c.field === field);
     if (ofTheList && named.length === 0) return null;
@@ -4672,7 +4684,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const related = refusedRelatedCondition(err, {
       objectName: schema.objectName,
       related: () => relatedConditionPaths(sentFilter()).flatMap((path) => parseRelatedColumn(path, objectDef?.fields) ?? []),
-      asksItself: (field) => {
+      ownUse: (field) => {
         // Not the columns: one is refused only for a field the object does not
         // have, and no condition on such a field is sent.
         const names = [
@@ -4681,10 +4693,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           ...viewBindingFieldRefs(...activeViewBindingBlocks(currentView, schema)),
           ...(searchTerm ? [...(searchFieldsSent ?? []), ...(objectDef?.searchableFields ?? [])] : []),
         ];
-        if (names.includes(field)) return true;
+        if (names.includes(field)) return 'other';
         const inFilter = new Set<string>();
         omitFilterFieldsNamed(sentFilter(), new Set([field]), inFilter);
-        return inFilter.size > 0;
+        if (inFilter.size === 0) return null;
+        return objectDef?.fields?.[field] ? 'condition' : 'other';
       },
     });
     // Not this list's object: its filter reaches a closed one, so the filter is what was refused.
@@ -7901,6 +7914,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // that no condition of this list crosses (a deeper hop's), or one the reader
   // is not offered, is not named: the general panel stands.
   const relatedRefusalCopy = (() => {
+    if (loadErrorRelated?.reason === 'own_condition') {
+      const refused = loadErrorRelated.field;
+      const field = ownFilterFields.find((f) => f.value === refused)?.label ?? refused;
+      return { title: t('list.loadErrorRejectedTitle'), message: t('list.loadErrorConditionRefusedMessage', { field }) };
+    }
     if (loadErrorRelated && 'lookups' in loadErrorRelated) {
       const refused = ownFilterFields.filter((f) => loadErrorRelated.lookups.includes(f.value));
       if (refused.length === 0) return null;

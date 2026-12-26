@@ -429,7 +429,14 @@ is empty, so the panel says so and offers "Show only records with no Account" as
 a condition of its own. A condition whose related field was deleted, or is
 hidden from this reader, is marked and left out of the query, and the list says
 so. Both cases read the same. When the server refuses a condition because the
-related object is closed, the list names the lookup whose condition to remove.
+related object is closed or its package is disabled, the list names the lookup
+whose condition to remove. When it refuses one on a field of the list's own
+object, a formula field in an old address or a stored view, the list names that
+field.
+
+A password or secret field is offered "Is empty" and "Is not empty" only: the
+server compares its value with nothing. A condition already held with another
+operator keeps its chip and can be removed.
 
 A column header's menu in the grid opens the panel on that column's field with
 "Filter by this column", a related column's included, exactly where the panel
@@ -452,7 +459,7 @@ Only the paged grid reads it; the other views fetch one window and draw no
 pager. These are React props for the host app, not schema keys. Without `page`
 the list keeps its page itself and starts at 1, and `onPageChange` only reports
 the move. The console keeps the page in the address, so Back from a record
-opened as a full page, a reload and a copied link land on it.
+opened as a full page and a copied link land on it. A reload opens page 1.
 
 ```tsx
 import { useState } from 'react';
