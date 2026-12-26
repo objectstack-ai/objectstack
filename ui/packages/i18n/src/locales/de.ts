@@ -688,6 +688,7 @@ const de = {
       removeRow: "Zeile entfernen",
       columnHelp: "Hilfe",
       untouchedHint: "Abgeblendete Zeilen werden erst gezählt und gespeichert, wenn Sie sie bearbeiten.",
+      refusedColumns: "Sie haben keine Berechtigung, Folgendes zu bearbeiten: {{columns}}.",
     },
   },
   table: {
@@ -1806,6 +1807,7 @@ const de = {
     showEmptySections: "Aufklappen",
     hideEmptySections: "Zuklappen",
     owner: "Inhaber",
+    linkExisting: "Vorhandene verknüpfen",
     relatedCardMenu: "Mehr für {{title}}",
     relatedCardEnlarge: "Vergrößern",
     relatedCardAllColumns: "Alle Spalten",

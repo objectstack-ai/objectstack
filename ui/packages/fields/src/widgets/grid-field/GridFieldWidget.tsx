@@ -61,6 +61,7 @@ import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
 import { LineKeys, lineIdOf } from './lineKeys.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
+import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
 // lookup-pick patch and the row marks. They live beside the public face in
@@ -1778,6 +1779,10 @@ function GridFieldBody({
         </table>
       </div>
 
+      {!isList && (
+        <RefusedColumnsNote columns={columns} lines={displayRows} context={{ fieldAccess, columnFields, isStored: rowHasId }} />
+      )}
+
       {hasUntouchedLine && (
         <p className="px-1 text-xs text-muted-foreground" data-testid="line-items-untouched-hint">
           {t('fields.grid.untouchedHint', {
@@ -2378,6 +2383,11 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           !isList &&
           !c.computed &&
           (lacksParts ? !isUntouchedNewRow(row) : !newRowWaits && required && isEmptyCell(row[c.name]));
+        // objectstack#45310 — why the cell is grey. It outranks "is required":
+        // this person cannot fill it either way.
+        const refusedText = !isList && isRefusedCell(c, row, { fieldAccess, columnFields, isStored: rowHasId })
+          ? t('grid.readOnlyReason.noFieldPermission', { defaultValue: 'You don\'t have permission to edit this field.' })
+          : undefined;
         return (
           <td
             key={c.name}
@@ -2388,7 +2398,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             // exists to forbid (objectui#3318 / #5223). The td
             // keeps the VISUAL ring and the test hook; the state
             // travels with `invalid` into `renderCellInput`.
-            title={invalid ? requiredCellText(c, row[c.name]) : undefined}
+            title={refusedText ?? (invalid ? requiredCellText(c, row[c.name]) : undefined)}
             data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
             data-grid-cell={`${rowIdx}:${c.name}`}
             className={cn(
@@ -2399,6 +2409,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             )}
           >
             {renderCellInput(c, colIdx, rowIdx, row, invalid)}
+            {refusedText && <span className="sr-only">{refusedText}</span>}
           </td>
         );
       })}
