@@ -47,11 +47,13 @@ describe('sharedViewBody', () => {
     expect(body).toEqual({ ...BODY, config: { ...BODY.config, columns: ['name', 'amount'], sort: second.sort } });
   });
 
-  it('a view stored flat is written as an envelope, its own name kept', () => {
-    const flat = { name: 'crm_lead.open', object: OBJECT, label: 'Open leads', type: 'grid', columns: ['name'] };
+  it('a view stored flat is written as an envelope; its name, its place and the version it was customized at are kept', () => {
+    const own = { overrides: { package: 'com.example.crm', basedOn: '1.2.0' }, order: 3, scope: 'org' };
+    const flat = { name: 'crm_lead.open', object: OBJECT, label: 'Open leads', type: 'grid', columns: ['name'], ...own };
     expect(sharedViewBody(OBJECT, flat, SHOWN, { ...SHOWN, columns: ['amount'] })).toEqual({
       name: 'crm_lead.open', object: OBJECT, viewKind: 'list', label: 'Open leads',
       config: { type: 'grid', columns: ['amount'], data: { provider: 'object', object: OBJECT } },
+      ...own,
     });
   });
 });

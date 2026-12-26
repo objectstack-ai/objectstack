@@ -112,13 +112,13 @@ vi.mock('@object-ui/plugin-view', async (importOriginal) => ({
   ),
 }));
 
-// The view settings' spec inspector, reduced to one edit: the columns.
+// The view settings' spec inspector, reduced to one edit: the columns, turned round.
 vi.mock('./metadata-admin/inspectors/ViewVariantInspector', () => ({
   ViewVariantInspector: ({ onPatch, draft }: any) => (
     <button
       type="button"
       data-testid="stub-inspector-columns"
-      onClick={() => onPatch({ config: { ...(draft?.config ?? {}), columns: ['amount', 'name'] } })}
+      onClick={() => onPatch({ config: { ...(draft?.config ?? {}), columns: [...draft.config.columns].reverse() } })}
     >
       columns
     </button>
@@ -628,6 +628,34 @@ describe('objectstack#45521 — an installed app\'s shared view is changed for e
     });
     await waitFor(() => expect(meta.client.publish).toHaveBeenCalled());
     expect(meta.client.save.mock.calls[0]?.[2]).toMatchObject({ label: 'Team tasks', config: { ...AUTHORED.config, columns: ['amount', 'name'] } });
+  });
+
+  it('a change taken back before 「Save」 leaves nothing to save: no customization equal to the shipped view is made', async () => {
+    mount(SHARED_NAME, { designMode: true, served: SERVED });
+    await openViewSettings();
+    await waitFor(() => expect(screen.queryByTestId('view-config-notice')).toBeNull());
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['amount', 'name']));
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeDisabled());
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount']));
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the stored view', () => { meta.client.layered.mockRejectedValue(new Error('HTTP 500')); }],
+    ['its draft', () => { meta.client.getDraft.mockRejectedValue(new Error('HTTP 500')); }],
+  ])('a view of the workspace\'s own package is refused too when %s cannot be read: the translation on screen is never stored', async (_what, arrange) => {
+    arrange();
+    mount(SHARED_NAME, { designMode: true, served: { ...SERVED, _packageId: CUSTOM_PACKAGE } });
+    fireEvent.click(await screen.findByTestId('stub-config'));
+    await waitFor(() => expect(screen.getByTestId('view-config-notice')).toHaveTextContent('designMode.viewUnreadable'));
+    await hideAmount();
+    const menu = await openSaveMenu();
+    expect(menu.querySelector('[data-testid="list-draft-save-to-view"]')).toBeNull();
+    expect(barSave()).toBeDisabled();
+    expect(meta.client.save).not.toHaveBeenCalled();
   });
 
   it.each([

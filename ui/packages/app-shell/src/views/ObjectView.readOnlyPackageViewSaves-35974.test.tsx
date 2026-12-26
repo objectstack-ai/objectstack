@@ -112,6 +112,23 @@ vi.mock('./ViewConfigPanel', () => ({
   },
 }));
 
+/** The `/meta` reads the design mode makes of the open view: stored, with no draft pending (objectstack#45521). */
+const meta = vi.hoisted(() => ({
+  client: {
+    list: async () => [],
+    get: async () => null,
+    getDraft: async () => null,
+    layered: async (_type: string, name: string) => {
+      const stored = { name, viewKind: 'list', label: 'Team tasks', config: { type: 'grid', columns: ['name', 'amount'] } };
+      return { code: null, overlay: stored, overlayScope: 'env', effective: stored, draft: null };
+    },
+  },
+}));
+vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => meta.client,
+}));
+
 /** The session-held package list, as `GET /api/v1/packages` answers it (parsed). */
 const packageList = vi.hoisted(() => ({ answer: (): Promise<any[]> => Promise.resolve([]) }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({

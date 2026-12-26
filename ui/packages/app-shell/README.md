@@ -923,7 +923,8 @@ A list's shared view is changed under the mode too (`useSharedViewStaging`):
 for everyone. A view of a read-only package is written into that package's
 customization, as a dashboard and a report are (`openItemInPlace`). What is
 stored is the view as its author wrote it with the parts the edit changed
-(`sharedViewBody`), never the translated view on screen.
+(`sharedViewBody`), never the translated view on screen: a view whose stored
+body cannot be read is not changed, and its settings say so.
 
 The way back is the 「‹ Back to app」 link at the left end of Studio's top bar
 (`StudioBackToApp`), followed by the app's name and the "Studio" mark. Entered

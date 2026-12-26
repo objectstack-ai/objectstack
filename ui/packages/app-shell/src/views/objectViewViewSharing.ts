@@ -36,6 +36,7 @@ import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { publishedPinAt } from './inPlacePublishPin.js';
 import { loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { openItemInPlace, type InPlaceItemReader, type InPlaceItemRefusal } from './inPlaceItemOpening.js';
+import { isSameOptionsValue } from './objectViewOptions.js';
 import { sharedViewBody, type SharedViewSource } from './sharedViewInPlaceEdit.js';
 import { authoredBuffer, type AuthoredLayers } from '@object-ui/data-objectstack';
 
@@ -162,7 +163,8 @@ export interface SharedViewRefusalTexts {
 /** Why an installed app's shared view cannot be changed here, in the sentences above. */
 function installedViewRefusal(refused: InPlaceItemRefusal, texts: SharedViewRefusalTexts): string {
     if (refused.reason === 'pending-draft') return texts.pendingDraft;
-    if (refused.reason === 'load-failed' || refused.reason === 'unserved') return texts.unreadable;
+    // The package list that could not be read says nothing about the package.
+    if (refused.reason === 'load-failed' || refused.reason === 'unserved' || refused.reason === 'no-package') return texts.unreadable;
     return texts.notWritable;
 }
 
@@ -184,9 +186,10 @@ function installedViewRefusal(refused: InPlaceItemRefusal, texts: SharedViewRefu
  * screen.
  *
  * Refused at selection, never at 「Save」 alone: a view of a read-only package
- * whose customization this reader may not write, and a view with a pending
- * draft (that draft is never published on its saver's behalf, ruling record
- * 7058616478). While the package list is
+ * whose customization this reader may not write, a view whose stored body
+ * could not be read (the translated view on screen is never stored in its
+ * place), and a view with a pending draft (that draft is never published on
+ * its saver's behalf, ruling record 7058616478). While the package list is
  * unread, the view is `checking`, and nothing is offered. Outside the mode, or
  * for a view the reader may not change (`mayChange`), nothing is selected.
  *
@@ -266,7 +269,7 @@ export function useSharedViewStaging({
     // nothing is staged over that one.
     const [checkedKey, setCheckedKey] = useState(storedKey);
     if (checkedKey !== storedKey && !staged) setCheckedKey(storedKey);
-    const asked = item && packageSaveRead !== 'unread' ? `${item}#${generation}#${checkedKey}` : null;
+    const asked = item && packageSaveRead !== 'unread' ? `${item}#${packageId}#${walled}#${generation}#${checkedKey}` : null;
     // What the selection read, for the first stage of the view. An answer that
     // lands after another view was selected is dropped.
     const [opened, setOpened] = useState<{ asked: string; source: SharedViewSource } | null>(null);
@@ -284,43 +287,48 @@ export function useSharedViewStaging({
             if (typeof metadataClient.layered !== 'function') return texts.notWritable;
             const answer = await openItemInPlace('view', viewId, packageId, metadataClient as InPlaceItemReader, { walled });
             if (answer.kind === 'refused') return installedViewRefusal(answer, texts);
-            hold({ pin: answer.publishPin, body: answer.body, target: answer.target });
+            hold({ pin: answer.publishPin, stored: answer.body, body: answer.body, target: answer.target });
             return null;
         }
-        const [draft, layers] = await Promise.all([
-            metadataClient.getDraft('view', viewId),
-            typeof metadataClient.layered === 'function' ? metadataClient.layered('view', viewId).catch(() => undefined) : undefined,
-        ]);
+        let draft: unknown;
+        let layers: unknown;
+        try {
+            [draft, layers] = await Promise.all([
+                metadataClient.getDraft('view', viewId),
+                typeof metadataClient.layered === 'function' ? metadataClient.layered('view', viewId) : null,
+            ]);
+        } catch {
+            return texts.unreadable;
+        }
         if (unwrapDraftBody(draft)) return texts.pendingDraft;
-        if (layers === undefined) {
-            hold({ pin: null });
-            return null;
-        }
         const authored = authoredBuffer('view', layers as AuthoredLayers, null);
-        const stored = authored.kind !== 'unserved' && Object.keys(authored.body).length > 0
-            ? { body: authored.body as Record<string, unknown> }
-            : {};
-        hold({ pin: publishedPinAt(await loadDraftPinSchemas(), layers), ...stored });
+        if (authored.kind === 'unserved' || Object.keys(authored.body).length === 0) return texts.unreadable;
+        const stored = authored.body as Record<string, unknown>;
+        hold({ pin: publishedPinAt(await loadDraftPinSchemas(), layers), stored, body: stored });
         return null;
     };
     const refusal = useDesignModeRefusal(asked, check);
-    const changeStage = change.stage;
+    const { stage: changeStage, unstage } = change;
     const selected = useDesignModeActive() && item !== null;
     const reason = selected && asked ? refusal.reason : null;
-    // An installed app's view is written over what the selection read, or not at all.
-    const readable = packageSaveRead === 'takes' || read !== undefined;
-    const stageable = selected && asked !== null && !refusal.checking && reason === null && readable;
+    // A view is written over what the selection read, or not at all.
+    const stageable = selected && asked !== null && !refusal.checking && reason === null && read !== undefined;
     const stage = useCallback((view: Record<string, any>, label: string) => {
         if (!stageable) return;
         // The source of the view's first stage travels with every later one.
-        const over = (staged && STAGED_VIEW_SOURCES.get(staged))
-            ?? read ?? { pin: null };
-        const source = over.body ? { ...over, body: sharedViewBody(objectName, over.body, shown ?? {}, view) } : over;
+        const over = (staged && STAGED_VIEW_SOURCES.get(staged)) ?? read;
+        if (!over) return;
+        const source = { ...over, body: sharedViewBody(objectName, over.body, shown ?? {}, view) };
+        // Changed back to what is stored: there is nothing to save.
+        if (isSameOptionsValue(source.body, over.stored)) {
+            unstage();
+            return;
+        }
         STAGED_VIEW_SOURCES.set(view, source);
         changeStage(view, async (value) => {
             await commit(value, source);
             setGeneration((n) => n + 1);
         }, { label });
-    }, [stageable, changeStage, commit, staged, read, objectName, shown]);
+    }, [stageable, changeStage, unstage, commit, staged, read, objectName, shown]);
     return { selected, stageable, reason, stage };
 }

@@ -1357,10 +1357,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         onDeletePersonalView: personalViewsReady ? (id: string) => { void handleDeletePersonalView(id); } : undefined,
     });
 
-    // objectstack#35974 — the view panel is read-only on a view a read-only
-    // package ships, judged from the SAME answer that drew its Manage views
-    // row (`refusingPackages`), so the row's "View config" never opens an
-    // editable panel. The view it was opened for counts as well as the open
+    // objectstack#35974 — outside the design mode the view panel is read-only
+    // on a view a read-only package ships, judged from the SAME answer that
+    // drew its Manage views row (`refusingPackages`), so the row's "View
+    // config" opens no panel whose save is refused. Under the mode the view is
+    // changed in its customization (objectstack#45521). The view it was opened for counts as well as the open
     // one: a row of another view switches views in a transition, and the
     // panel opens before the switch lands.
     const [configTargetId, setConfigTargetId] = useState<string | null>(null);
@@ -1390,7 +1391,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const viewConfigPanelReadOnly = !viewConfigPanelStaged && (viewConfigPanelRefusesSaves || viewConfigPanelOnShared);
     const viewConfigPanelNotice = viewConfigPanelStaged
         ? null
-        : viewConfigPanelRefusesSaves && customizeWalled
+        : viewConfigPanelRefusesSaves && (customizeWalled || isEnvironmentList)
             ? t('console.objectView.designMode.viewNotWritable')
             : !viewConfigPanelOnShared
                 ? null

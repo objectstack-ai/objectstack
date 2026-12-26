@@ -36,8 +36,10 @@ import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 export interface SharedViewSource {
   /** The published row the commit's publish is pinned to (objectstack#39372); `null`, unpinned. */
   readonly pin: DraftPin | null;
-  /** The view as its author wrote it, with the changes staged so far; absent when it was not read. */
-  readonly body?: Record<string, unknown>;
+  /** The view as its author wrote it, as it was read. */
+  readonly stored: Record<string, unknown>;
+  /** {@link stored} with the changes staged so far. */
+  readonly body: Record<string, unknown>;
   /** Where the commit writes, for a view of a read-only package: its customization. Absent, the view is saved where it lives. */
   readonly target?: WritableInPlaceEditTarget;
 }
@@ -70,7 +72,10 @@ export function sharedViewBody(
     // A view stored flat, from before the envelope (objectui#10210), is written as one.
     const flat: Record<string, unknown> = { ...body, id: edited.id };
     for (const key of changed) flat[key] = edited[key];
-    return buildViewConfigSaveBody(objectName, flat);
+    const envelope: Record<string, unknown> = { ...buildViewConfigSaveBody(objectName, flat) };
+    // What the stored view says of itself, which the envelope of a new view has no place for.
+    for (const key of ['overrides', 'order', 'scope']) if (body[key] !== undefined) envelope[key] = body[key];
+    return envelope;
   }
   const next: Record<string, unknown> = { ...body };
   const config: Record<string, unknown> = { ...body.config };
@@ -95,7 +100,7 @@ export function sharedViewBody(
  */
 export async function saveSharedView(
   viewId: string,
-  source: SharedViewSource & { body: Record<string, unknown> },
+  source: SharedViewSource,
   ctx: RuntimePersistCtx,
   options: { noVersion: string; doors?: InPlaceSaveTargetDoors },
 ): Promise<SaveAndPublishOutcome> {

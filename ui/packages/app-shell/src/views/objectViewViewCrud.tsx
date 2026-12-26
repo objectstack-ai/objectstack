@@ -366,7 +366,7 @@ export function useObjectViewViewCrud({
         if (!metadataClient || !vid) throw new Error(t('form.saveError'));
         let outcome: SaveAndPublishOutcome;
         try {
-            outcome = await saveSharedView(vid, { ...source, body: source.body ?? buildViewConfigSaveBody(objectName, view) }, {
+            outcome = await saveSharedView(vid, source, {
                 metadataClient,
                 dataSource,
                 objectName,

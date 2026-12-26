@@ -728,22 +728,20 @@ also holds Discard on a narrow list or a phone).
 - **Save** names what is unsaved and keeps the sort, filters, columns, hidden fields, footer
   calculations, layout and row color: **Save to this view**, or **Save as my view**, which
   asks a name first (the view's name with "copy") and then opens the new view. Either says
-  "Saved", and the buttons go while the conditions stay. A view the user cannot change in
-  place (one an app package ships, or a shared view they may not edit) offers **Save as my
-  view** alone.
-- **Save to this view** on a view of the user's own saves it at once. On a shared view it is
-  offered to a user who may edit the view (an administrator, on a stored view whose package
-  takes saves; while the Console has not yet read which packages take saves, it is not
-  offered). It asks once ("everyone who uses this view will see these changes"), then
-  saves the view and publishes it in the same step, so every user sees it on their next read,
-  and says "Saved, visible to everyone". It never writes the user's row height or column
-  widths into the view. When the view already has unpublished changes (a draft saved from
-  the view settings, by anyone), nothing is saved: the Console says so and points to the view
-  settings to publish or discard that draft first. Every other change to a shared view still
-  goes to a draft that the view settings publish. A view settings save is pinned to the draft
-  the settings opened, so one that lands while a Save to this view is between its save and its
-  publish is refused, never published with it: the settings say the draft changed and offer
-  to reload it, overwrite it or keep editing.
+  "Saved", and the buttons go while the conditions stay. A shared view offers **Save as my
+  view** alone, except to an administrator in design mode.
+- **Save to this view** on a view of the user's own saves it at once. A shared view is
+  everyone's, so it is changed in [design mode](/docs/build-without-code): there an
+  administrator picks **Apply to this view**, or edits the view settings, and **Save** on the
+  bar at the top saves the view and publishes it in the same step, so every user sees it on
+  their next read. It never writes the user's row height or column widths into the view.
+  A view an app package ships is changed the same way: the change is stored in that package's
+  customization, and the package itself is not written. **Restore** in **Manage views**
+  removes the customization again.
+- A shared view that cannot be changed says why in its view settings: it has unpublished
+  changes in Studio (publish or discard them there first), its package takes no
+  customization from this user, or it could not be read. When somebody else published the
+  view after it was opened, the save is refused and nothing is written over theirs.
 - A footer calculation is offered on every column the saved view would carry: the columns
   the list draws and the fields the user added. Picking the view's own calculation again
   takes that column out of the draft.
