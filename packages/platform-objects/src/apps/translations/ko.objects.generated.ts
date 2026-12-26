@@ -3890,6 +3890,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "수정 시각"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.name }}을(를) 지금 다시 실행할까요? 마지막 실행({{ record.last_run_at | datetime }})은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           title: "작업 실행 없음",
           message: "아직 실행된 백그라운드 작업이 없습니다."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.job_name }}을(를) 지금 다시 실행할까요? {{ record.started_at | datetime }}의 실행은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
       }
     }
   },

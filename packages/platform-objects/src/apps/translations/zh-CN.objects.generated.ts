@@ -3890,6 +3890,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新时间"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "重新运行",
+        confirmText: "现在重新运行 {{ record.name }} 吗？它最近一次执行（{{ record.last_run_at | datetime }}）没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
+        successMessage: "{{ result.job }} 已启动，新的执行就在此列表中。"
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           title: "暂无任务执行记录",
           message: "还没有后台任务运行过。"
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新运行",
+        confirmText: "现在重新运行 {{ record.job_name }} 吗？它在 {{ record.started_at | datetime }} 的那次执行没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
+        successMessage: "{{ result.job }} 已启动，新的执行就在此列表中。"
       }
     }
   },

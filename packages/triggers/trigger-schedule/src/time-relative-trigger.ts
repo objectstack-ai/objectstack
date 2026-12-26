@@ -359,7 +359,8 @@ export class TimeRelativeTrigger implements FlowTrigger {
     /**
      * flowName → the `replay()` its job service has announced and the handler
      * has not begun. Only a manual run takes it, so a tick never repeats a
-     * failed record, not even one that starts in between.
+     * failed record, not even one that starts in between. A replay that did not
+     * start gives it back (`abandon()`), or the next `trigger()` would take it.
      */
     private readonly replayPasses = new Map<string, { readonly force: boolean }>();
     /** The claim keys whose runs are in flight here: a replay beside a running sweep skips them. */
@@ -587,8 +588,14 @@ export class TimeRelativeTrigger implements FlowTrigger {
         // records when it runs, so only the run knows whether one is left.
         if (typeof jobService.setReplayGuard === 'function') {
             jobService.setReplayGuard(jobName, async ({ force }) => {
-                this.replayPasses.set(binding.flowName, { force });
-                return { allow: true };
+                const pass = { force };
+                this.replayPasses.set(binding.flowName, pass);
+                return {
+                    allow: true,
+                    abandon: () => {
+                        if (this.replayPasses.get(binding.flowName) === pass) this.replayPasses.delete(binding.flowName);
+                    },
+                };
             });
         } else if (!this.replayGuardDegradationWarned && this.getClaimSurface()?.settleDispatch) {
             this.replayGuardDegradationWarned = true;

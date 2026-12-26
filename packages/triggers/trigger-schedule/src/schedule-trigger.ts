@@ -77,7 +77,11 @@ export interface FlowTrigger {
  * own type — see the note on {@link JobServiceSurface}.
  */
 export type ReplayGuardDecision =
-    | { readonly allow: true }
+    | {
+          readonly allow: true;
+          /** Take back what the guard armed; called when the run did not start after all. */
+          abandon?(): void;
+      }
     | {
           readonly allow: false;
           /** Human-readable identity of the window that was already delivered. */
@@ -92,7 +96,8 @@ export type ReplayGuardDecision =
  * It is asked, and it also PREPARES: a guard that answers `{ allow: true }`
  * has already armed whatever its owner needs to let the replayed run through
  * its own idempotency gate. So a job service must call it exactly once per
- * replay, and must not call it for a replay it then abandons.
+ * replay, and when that replay does not start after all, it calls the answer's
+ * `abandon()`.
  */
 export type ReplayGuard = (options: { readonly force: boolean }) => Promise<ReplayGuardDecision>;
 
@@ -727,12 +732,17 @@ export class ScheduleTrigger implements FlowTrigger {
      * and the handler consumes it. In-process by construction and correctly
      * so: the pass is written and read inside a single `replay()` call chain.
      *
+     * A job service whose replay did not start gives the pass back with the
+     * answer's `abandon()`, which takes that one pass and no later one: a pass
+     * is told by its object, not by its key.
+     *
      * Keyed by FLOW rather than accumulated in a set, so a pass a job service
-     * asked for and then abandoned is overwritten by the next one instead of
+     * asked for and never gave back is overwritten by the next one instead of
      * outliving its window — at most one outstanding pass per bound flow, and
      * `stop()` takes it with the binding.
      *
-     * ⚠️ Residue is therefore bounded but not zero: an abandoned pass survives
+     * ⚠️ Under a job service that does not call `abandon()`, residue is therefore
+     * bounded but not zero: an abandoned pass survives
      * until this flow's next guard call replaces it, or `stop()` drops it. A
      * later fire does NOT clear it — the handler deletes the entry only when
      * the pass MATCHES the window it just computed — so an abandoned pass
@@ -742,7 +752,7 @@ export class ScheduleTrigger implements FlowTrigger {
      * window the pass names, and only if that window is still current — a fire
      * that would have been a no-op runs instead.
      */
-    private readonly replayPasses = new Map<string, string>();
+    private readonly replayPasses = new Map<string, { readonly key: string }>();
     /** Whether the in-process-only dedup degradation has been said (once). */
     private claimDegradationWarned = false;
     /** Whether the "no replay guard could be installed" degradation has been said (once). */
@@ -868,7 +878,7 @@ export class ScheduleTrigger implements FlowTrigger {
                 // window whose claim was absent or failed (or a forced replay
                 // of a delivered one): claim anyway so the ledger records the
                 // dispatch, but do not let a claim miss stop it.
-                const replayPass = this.replayPasses.get(binding.flowName) === key;
+                const replayPass = this.replayPasses.get(binding.flowName)?.key === key;
                 if (replayPass) this.replayPasses.delete(binding.flowName);
                 const claimed = await this.claimDispatch(binding.flowName, key, legacyKey);
                 if (!claimed && !replayPass) {
@@ -1183,8 +1193,14 @@ export class ScheduleTrigger implements FlowTrigger {
             }
             // Absent, failed, unsettled, or forced — this replay re-runs the
             // window, so let the handler past its own claim gate exactly once.
-            this.replayPasses.set(flowName, key);
-            return { allow: true };
+            const pass = { key };
+            this.replayPasses.set(flowName, pass);
+            return {
+                allow: true,
+                abandon: () => {
+                    if (this.replayPasses.get(flowName) === pass) this.replayPasses.delete(flowName);
+                },
+            };
         });
     }
 

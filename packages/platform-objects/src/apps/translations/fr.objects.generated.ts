@@ -3890,6 +3890,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Mis à jour le"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Relancer",
+        confirmText: "Relancer {{ record.name }} maintenant ? Sa dernière exécution, du {{ record.last_run_at | datetime }}, n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
+        successMessage: "{{ result.job }} a démarré. Sa nouvelle exécution figure dans cette liste."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           title: "Aucune exécution de tâche",
           message: "Aucune tâche en arrière-plan n’a encore été exécutée."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Relancer",
+        confirmText: "Relancer {{ record.job_name }} maintenant ? Son exécution du {{ record.started_at | datetime }} n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
+        successMessage: "{{ result.job }} a démarré. Sa nouvelle exécution figure dans cette liste."
       }
     }
   },

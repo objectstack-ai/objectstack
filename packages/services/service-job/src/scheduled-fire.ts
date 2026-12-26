@@ -8,7 +8,16 @@ export interface ScheduledFire {
   readonly startedAt: string;
   /** Resolves once the fire has settled, however it ended. Never rejects. */
   readonly settled: Promise<void>;
+  /** Set for a {@link RunHoldAnswer | hold}: the job is kept for a run that is not a timer's. */
+  readonly held?: true;
 }
+
+/**
+ * What a timer adapter's `holdRun()` answers: the hold, or why there is none.
+ * While it is held the job starts no scheduled run and no second hold. The
+ * holder releases it when its run has ended; `release()` never rejects.
+ */
+export type RunHoldAnswer = { release(): Promise<void> } | 'running' | 'unavailable';
 
 /**
  * How long a timer adapter's `destroy()` waits, by default, for the scheduled
@@ -26,10 +35,10 @@ export const DEFAULT_SHUTDOWN_DRAIN_MS = 10_000;
  * function that marks it settled. The caller sets the record before its first
  * `await` and calls `finish()` in a `finally`.
  */
-export function openScheduledFire(): { fire: ScheduledFire; finish: () => void } {
+export function openScheduledFire(held?: true): { fire: ScheduledFire; finish: () => void } {
   let finish!: () => void;
   const settled = new Promise<void>((resolve) => { finish = resolve; });
-  return { fire: { startedAt: new Date().toISOString(), settled }, finish };
+  return { fire: { startedAt: new Date().toISOString(), settled, ...(held ? { held } : {}) }, finish };
 }
 
 /**
@@ -66,17 +75,24 @@ export async function drainScheduledFires(
 export function drainExpiredMessage(adapter: string, names: readonly string[], boundMs: number): string {
   const jobs = names.map((n) => `"${n}"`).join(', ');
   return (
-    `${adapter}: shutdown stopped waiting for the scheduled run of ${jobs} after ${boundMs} ms; ` +
+    `${adapter}: shutdown stopped waiting for the run of ${jobs} after ${boundMs} ms; ` +
     'it is still executing and will run on without its kernel, so whatever it writes after this may fail.'
   );
 }
 
 /**
  * The one line a skipped tick leaves (#31811): which job, and which run of it
- * is still in flight. Shared by both timer adapters so the two spell it alike.
+ * is still in flight, or since when the job is held (#45722). Shared by both
+ * timer adapters so the two spell it alike.
  */
 export function skippedTickMessage(adapter: string, name: string, running: ScheduledFire): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(running.startedAt).getTime()) / 1000));
+  if (running.held) {
+    return (
+      `${adapter}: scheduled fire of "${name}" skipped — since ${running.startedAt} (${seconds} s ago) this node ` +
+      'keeps the job for a request to run it again. The next tick tries again.'
+    );
+  }
   return (
     `${adapter}: scheduled fire of "${name}" skipped — its run started at ${running.startedAt} ` +
     `(${seconds} s ago) is still in flight on this node. The next tick tries again.`

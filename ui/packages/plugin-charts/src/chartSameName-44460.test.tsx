@@ -537,4 +537,59 @@ describe('a dataset chart\'s own drill lists the records its mark counts (object
       { drillDown: { filter: { status: '${event.category}' } } });
     expect(await listedBy(chart, 0)).toMatchObject({ filter: { status: 'won' }, listed: 3 });
   });
+
+  describe('an authored filter reads the stored value of the clicked group (objectstack#45189)', () => {
+    const BY_CUSTOMER_AND_NONE: Row[] = [{ customer: 'c1', deals: 2 }, { customer: 'c2', deals: 1 }, { customer: null, deals: 2 }];
+    const authored = (filter: Row): Row => ({ drillDown: { filter } });
+
+    /** Clicks every bar of a chart with one grouping; answers what each lists. */
+    async function each(raw: Row[], filter: Row, extra: Row = {}, answer: Row = {}) {
+      const lists: Array<[filter: unknown, listed: number]> = [];
+      for (const i of raw.keys()) {
+        const { filter: sent, listed } = await listedBy(await drawn(Object.keys(raw[0]).slice(0, 1), raw, answer, { ...authored(filter), ...extra }), i);
+        lists.push([sent, listed]);
+        cleanup();
+      }
+      return lists;
+    }
+
+    it.each([
+      ['no xAxisKey', {}],
+      ['an xAxisKey', { xAxisKey: 'customer' }],
+    ])('%s: two customers of one name apart, and the records without a customer', async (_what, extra) => {
+      expect(await each(BY_CUSTOMER_AND_NONE, { account: '${event.category}' }, extra)).toEqual([
+        [{ account: 'c1' }, 2], [{ account: 'c2' }, 1], [{ account: { $null: true } }, 2],
+      ]);
+    });
+
+    it('the label is `event.categoryLabel`', async () => {
+      expect(await each(BY_CUSTOMER_AND_NONE, { name: '${event.categoryLabel}' })).toEqual([
+        [{ name: 'Acme' }, 0], [{ name: 'Acme' }, 0], [{ name: '(None)' }, 0],
+      ]);
+    });
+
+    it('the group without a value is "has no value" under `$eq` and in an `$or`, and its opposite under `$ne`', async () => {
+      const NONE = [{ customer: null, deals: 2 }];
+      const T = '${event.category}';
+      expect(await each(NONE, { account: { $eq: T } })).toEqual([[{ account: { $null: true } }, 2]]);
+      expect(await each(NONE, { $or: [{ account: T }, { account: 'c3' }] })).toEqual([[{ $or: [{ account: { $null: true } }, { account: 'c3' }] }, 3]]);
+      expect(await each(NONE, { account: { $ne: T } })).toEqual([[{ account: { $ne: null } }, 4]]);
+      // On a split chart the same, for the second grouping.
+      const split = await drawn(['stage', 'customer'], [{ stage: 'won', customer: null, deals: 2 }], {}, authored({ account: { $ne: '${event.series}' } }));
+      expect(await listedBy(split, 0)).toMatchObject({ filter: { account: { $ne: null } }, listed: 4 });
+    });
+
+    it('a date group states its bucket key, and the one without a date "has no value"', async () => {
+      const months: Row[] = [{ month: '2026-11', deals: 2 }, { month: null, deals: 2 }];
+      const lists = await each(months, { closed_on: '${event.category}' }, {}, { dimensionFields: undefined, drillRawRows: undefined, drillRanges: [{ month: NOV }, {}] });
+      expect(lists.map(([filter]) => filter)).toEqual([{ closed_on: '2026-11' }, { closed_on: { $null: true } }]);
+      expect(lists[1][1]).toBe(2);
+    });
+
+    it('with several measures, `event.series` stays the clicked measure', async () => {
+      const chart = await drawn(['customer'], [{ customer: 'c1', deals: 2, hot_deals: 1 }], {},
+        { values: ['deals', 'hot_deals'], ...authored({ account: '${event.category}', measure: '${event.series}' }) });
+      expect((await listedBy(chart, 1)).filter).toEqual({ account: 'c1', measure: 'hot_deals' });
+    });
+  });
 });

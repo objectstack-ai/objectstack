@@ -1469,6 +1469,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.probeScopeCache.clear();
     this.refusedProbes.clear();
     this.rowWriteOptions.clear();
+    this.organizationsByName.clear();
     // [#21665] One replay's ids belong to one organization: a reused service
     // instance must never re-point the next load's references with them.
     this.replayIdByAuthoredId.clear();
@@ -1504,7 +1505,8 @@ export class SeedLoaderService implements ISeedLoaderService {
     // stamped with — the pinned one, or the install's sole organization under
     // `single` — as `tenantId`, the key a hook's `session.organizationId` and
     // its `ctx.api` scope are built from. Composed here, at the call site: the
-    // shared posture is not changed. No organization ⇒ today's bag, untouched.
+    // shared posture is not changed. No organization ⇒ today's bag, untouched,
+    // for every row that names none (#45686: see `writeOptionsFor`).
     const writeOrganization = config.organizationId ?? this.fallbackOrgId;
     this.writeOrganization = writeOrganization;
     this.loadOwner = this.ownerUserId ? new SeedLoadOwner(this.ownerUserId, config.organizationId) : undefined;
@@ -2538,11 +2540,18 @@ export class SeedLoaderService implements ISeedLoaderService {
       // written for, as in a field default of the same row. An organization
       // named by its natural key is the load's own: a scoped load resolves no
       // other (`resolveFromDatabase`), only an internal id is kept verbatim.
+      // [#45686] A load with no organization resolves the name unscoped, as
+      // the reference pass does, so the row's day is the one it lands in.
       const authored = dataset.records[i] as Record<string, never>;
       const named = resolveSeedRecord({ id: authored[organizationColumn] }, baseEvalCtx);
       const namedId = named.ok ? named.value.id : undefined;
-      const ownOrganization = typeof namedId === 'string' && (!organizationIsReference || this.looksLikeInternalId(namedId))
-        ? namedId : undefined;
+      const ownOrganization = typeof namedId !== 'string' || namedId === ''
+        ? undefined
+        : !organizationIsReference || this.looksLikeInternalId(namedId)
+          ? namedId
+          : this.writeOrganization
+            ? undefined
+            : await this.organizationNamed(objectRefs.find((ref) => ref.field === organizationColumn)!, namedId, insertedRecords, config);
       const timezone = await this.timezones?.of(this.writeOptionsFor(ownOrganization).context, authored);
       const seedResult = resolveSeedRecord(authored, { ...baseEvalCtx, timezone });
       if (!seedResult.ok) {
@@ -4598,6 +4607,34 @@ export class SeedLoaderService implements ISeedLoaderService {
   /** [#33206] The organization {@link seedOptions} carries, or `undefined` for a load with none. */
   private writeOrganization: string | undefined;
 
+  /**
+   * [#45686] On a load with no organization, the organization each name a
+   * record gives in its organization column resolves to, `undefined` for none.
+   * Read once per name and load; reset per `load`.
+   */
+  private readonly organizationsByName = new Map<string, string | undefined>();
+
+  /**
+   * [#45686] The organization a record of a load with no organization names by
+   * a natural key, resolved by the rule the reference pass resolves it with
+   * ({@link resolveReferenceItem}, unscoped), so the day its seed values name is
+   * the day of the organization it lands in. `undefined` when it resolves to
+   * none: the row then keeps the load's options, and the pass reports it.
+   */
+  private async organizationNamed(
+    ref: { field: string; targetObject: string; targetField: string },
+    name: string,
+    insertedRecords: Map<string, Map<string, string>>,
+    config: { dryRun?: boolean },
+  ): Promise<string | undefined> {
+    if (!this.organizationsByName.has(name)) {
+      const outcome = await this.resolveReferenceItem(ref, name, insertedRecords, { dryRun: config.dryRun });
+      this.organizationsByName.set(name,
+        outcome.status === 'resolved' || (outcome.status === 'kept' && typeof outcome.value === 'string') ? String(outcome.value) : undefined);
+    }
+    return this.organizationsByName.get(name);
+  }
+
   /** [#33206] Per-load bags for rows that supply an organization other than the load's, by organization. */
   private rowWriteOptions = new Map<string, { readonly context: Record<string, unknown> }>();
 
@@ -4608,12 +4645,14 @@ export class SeedLoaderService implements ISeedLoaderService {
    * really stamped with, and under a walled posture its by-id writes (an
    * update of an existing row, the pass-2 back-fill of a deferred reference)
    * are scoped to the organization the row lives in, where the load's own
-   * would match no row. Every other row, and every write of a load with no
-   * organization, uses {@link seedOptions} unchanged.
+   * would match no row. [#45686] The same holds on a load with no
+   * organization (a publish where there are several): a record that names its
+   * organization is written as that organization, so its field defaults, its
+   * seed values and its hooks see it. Every row that names none, on any load,
+   * uses {@link seedOptions} unchanged.
    */
   private writeOptionsFor(rowOrganization: unknown): { readonly context: Record<string, unknown> } {
     if (
-      !this.writeOrganization ||
       typeof rowOrganization !== 'string' ||
       rowOrganization === '' ||
       rowOrganization === this.writeOrganization
