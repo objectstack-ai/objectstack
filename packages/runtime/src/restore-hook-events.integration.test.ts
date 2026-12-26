@@ -11,7 +11,24 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
-import { EN, LINE, NEVER_DOWN, ORDER, PEAK, READING, SYS, ZH, bootApp, sqlite, type Row, type Serve } from './restore-hook-events.test-support.js';
+import { LINE, ORDER, PEAK, READING, SYS, bootApp, sqlite, type AppOptions, type Row, type Serve } from './restore-hook-events.test-support.js';
+
+const EN = 'A later reading is already lower than this one.';
+const ZH = '已有更晚的读数低于这个读数。';
+/** The rule of the card, in one body for both events. */
+const NEVER_DOWN = {
+  name: 'never_down',
+  object: READING,
+  events: ['beforeInsert', 'beforeRestore'],
+  refusals: { READING_GOES_DOWN: { message: EN, status: 409 } },
+  source: `
+    const lower = await ctx.api.object('${READING}').find({ where: { value: { $lt: ctx.input.value } } });
+    const higher = await ctx.api.object('${READING}').find({ where: { value: { $gt: ctx.input.value } } });
+    if (ctx.event === 'beforeInsert' ? higher.length > 0 : lower.length > 0) {
+      const e = new Error('goes down'); e.code = 'READING_GOES_DOWN'; throw e;
+    }`,
+  capabilities: ['api.read'],
+};
 
 const overHttp: Serve = async (register) => {
   const server = new HonoHttpServer(0);
@@ -30,8 +47,8 @@ const overHttp: Serve = async (register) => {
 
 const running: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const stop of running.splice(0)) await stop(); });
-const boot = async (side?: { objects: string[] }) => {
-  const app = await bootApp(overHttp, sqlite(), side);
+const boot = async (opts: AppOptions = {}) => {
+  const app = await bootApp(overHttp, sqlite(), { zhHooks: { never_down: { refusals: { READING_GOES_DOWN: { message: ZH } } } }, ...opts });
   running.push(app.stop);
   return app;
 };
@@ -154,7 +171,7 @@ describe('what a restore hook is handed', () => {
 });
 
 describe('an entry over two datasources has no transaction', () => {
-  const SPLIT = { objects: [LINE] };
+  const SPLIT = { side: [LINE] };
 
   it.each(['beforeRestore', 'afterRestore'])('a throw from %s takes back every record, and leaves what a hook wrote', async (event) => {
     const app = await boot(SPLIT);
