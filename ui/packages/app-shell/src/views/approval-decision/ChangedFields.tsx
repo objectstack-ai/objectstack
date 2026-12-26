@@ -50,6 +50,7 @@
 
 import * as React from 'react';
 import { EmptyValue, cn } from '@object-ui/components';
+import { quantityUnitReadField } from '@object-ui/core';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { useMetadataItem, useObjectTranslation } from '@object-ui/react';
 import { ArrowRight } from 'lucide-react';
@@ -93,33 +94,60 @@ function ChangedValue({ objectName, fields, fieldKey, value, record }: {
   );
 }
 
-/** A request row, with the round it opened at (1 when the server names none). */
-type ChangedRequest = ChangedFieldsSource & { round?: unknown };
+/**
+ * A request row, with the round it opened at (1 when the server names none) and
+ * the prior values it names as first read at a send-back.
+ */
+type ChangedRequest = ChangedFieldsSource & { round?: unknown; prior_values_from_send_back?: unknown };
 
 /**
- * What the request shows of the record as it stood before the save that started
- * the approval: that save's own record (`payload`) with the prior values put
- * back. An old quantity's unit is read off this row, so a field is in it only
- * where the request shows that it did not change after the save: `payload` and
- * the record as this request opened (`requested`) hold the same value. A field
- * that is not in it is unknown, and a number whose unit is unknown stands alone.
+ * The record as it stood before the save that started the approval, as far as
+ * the request shows it: the row an old value is drawn against. An old quantity
+ * takes its unit from this row, and an old deadline is judged by its state.
  *
- * ⛔ Never fill a gap from another reading. `prior_values` mixes values from
- * before the save with values read as the request was sent back (what a revision
- * first changed joins the set, ADR-0019 R8), and names neither. A step may have
- * rewritten the unit in between, so a unit from the wrong reading makes the old
- * number wrong. After a revision, a prior value is therefore no evidence either.
+ * It is the save's own record (`payload`) with the prior values put back. A
+ * prior value the request names as read at a send-back
+ * (`prior_values_from_send_back`, objectstack#45266) is not put back: the save
+ * left that field alone, so `payload` holds what it was before the save.
  *
- * A field this reader may not read is in neither row, so it is not in this one.
+ * The unit is left out of the row where it is not known to be the old number's
+ * own, and the number then stands alone:
+ *
+ * - The old number was itself read at a send-back, and is not the submitted
+ *   one: a step wrote it in between, and may have written its unit too.
+ * - The request does not say which prior values came from a send-back (it was
+ *   opened before requests recorded that). The unit then stands only where the
+ *   request shows no change to it after the save, and, after a revision, where
+ *   it is no prior value.
+ *
+ * ⛔ Never fill the unit from another reading: a unit from the wrong one makes
+ * the old number wrong. Every other field stays in the row.
+ *
+ * A field this reader may not read is in none of the answers, so it is not here.
  */
-function recordBefore(request: ChangedRequest, requested: Record<string, unknown>): Record<string, unknown> {
+function recordBefore(
+  request: ChangedRequest,
+  requested: Record<string, unknown>,
+  key: string,
+  def: FieldDef | undefined,
+): Record<string, unknown> {
   const payload = isPlainObject(request.payload) ? request.payload : {};
   const prior = isPlainObject(request.prior_values) ? request.prior_values : {};
+  const names = request.prior_values_from_send_back;
+  const readAtSendBack = Array.isArray(names) ? new Set<unknown>(names) : undefined;
+  const before: Record<string, unknown> = { ...payload };
+  for (const [field, value] of Object.entries(prior)) if (!readAtSendBack?.has(field)) before[field] = value;
+
+  const unitField = quantityUnitReadField(def);
+  if (unitField === undefined) return before;
+  const same = (field: string, a: Record<string, unknown>, b: Record<string, unknown>) =>
+    field in a && field in b && !valuesDiffer(undefined, a[field], b[field]);
   const revised = typeof request.round === 'number' && request.round > 1;
-  return Object.fromEntries(
-    Object.entries({ ...payload, ...prior }).filter(([key]) =>
-      key in payload && key in requested && !valuesDiffer(undefined, payload[key], requested[key]) && !(revised && key in prior)),
-  );
+  const unitIsItsOwn = readAtSendBack
+    ? !readAtSendBack.has(key) || same(key, prior, payload)
+    : same(unitField, payload, requested) && !(revised && unitField in prior);
+  if (!unitIsItsOwn) delete before[unitField];
+  return before;
 }
 
 /**
@@ -151,7 +179,6 @@ export function ChangedFieldsCard({ model, request, className }: {
   const fields = model.face === 'declared' ? model.objectDef.fields : null;
   // The model's snapshot is the record as this request opened, over the submitted one.
   const requested = model.snapshot;
-  const before = recordBefore(request, requested);
   const labelOf = (key: string) => {
     const declared = model.objectDef.fields[key]?.label;
     const fallback = typeof declared === 'string' && declared !== '' ? declared : key;
@@ -199,7 +226,7 @@ export function ChangedFieldsCard({ model, request, className }: {
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 @md:contents">
                 <span className="min-w-0 break-words text-muted-foreground @md:text-end" data-changed-before>
                   <span className="sr-only">{tr('changedFieldsBefore', 'Before')}: </span>
-                  <ChangedValue objectName={model.objectName} fields={fields} fieldKey={field.key} value={field.prior} record={before} />
+                  <ChangedValue objectName={model.objectName} fields={fields} fieldKey={field.key} value={field.prior} record={recordBefore(request, requested, field.key, fields?.[field.key])} />
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 self-center text-muted-foreground" aria-hidden />
                 <span className="min-w-0 break-words font-medium" data-changed-requested>
@@ -251,7 +278,7 @@ export function ChangedFieldLine({ request, className }: {
   const declared = def?.[first.key]?.label;
   const label = def ? fieldLabel(objectName, first.key, typeof declared === 'string' && declared !== '' ? declared : served) : served;
   const requested = submittedValues(isPlainObject(request.payload) ? request.payload : {}, request.opening_reading);
-  const before = recordBefore(request, requested);
+  const before = recordBefore(request, requested, first.key, def?.[first.key]);
   const more = changed.length - 1;
   return (
     <span

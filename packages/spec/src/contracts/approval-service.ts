@@ -268,6 +268,20 @@ export interface ApprovalRequestRow {
    */
   prior_values?: Record<string, unknown> | null;
   /**
+   * Which of {@link ApprovalRequestRow.prior_values} were first read as a
+   * request of the approval was sent back (ADR-0019 R8), as field names: the
+   * save that started the run left such a field alone, and a revision changed
+   * it. Its value before that save is the one {@link ApprovalRequestRow.payload}
+   * holds, which can differ from its prior value where a step of the flow wrote
+   * it in between. Every prior value not named here is the value before the save.
+   *
+   * `[]`: no prior value was read at a send-back. Absent: not recorded, on a
+   * request whose approval began before requests recorded the names, and where
+   * `prior_values` is `null` or absent. Narrowed to the fields the reader may
+   * read, and withheld, as `prior_values` is.
+   */
+  prior_values_from_send_back?: string[];
+  /**
    * The record as this request opened (ADR-0019 R3): a reading of the stored
    * record taken at the opening, of the fields the prior values may hold.
    * Kept on every request, also one that holds no prior values. At a later

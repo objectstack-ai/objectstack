@@ -184,6 +184,7 @@ describe('#40399 a request stores its prior values and readings through the flow
     const row = await pending();
     expect(held(row)).toEqual({
       prior_values: { amount: 500 },
+      prior_values_from_send_back: [],
       opening_reading: { name: 'Trip', amount: 900, category: 'travel', note: 'n1' },
     });
     expect(JSON.parse(row.payload_json)).toMatchObject({ id: 'x1', amount: 900 });
@@ -312,6 +313,30 @@ describe('#40399 a request stores its prior values and readings through the flow
     expect(reentered.flow_node_id).toBe('review');
     expect(reentered.id).not.toBe(first.id);
     expect(held(reentered).prior_values).toEqual({ amount: 500, category: 'travel' });
+  });
+
+  it('a request says which prior values were first read at a send-back, on that request and on every later one (#45266)', async () => {
+    // A step before the approval rewrote the category the save had left alone.
+    fake.tables.set(OBJECT, [{ ...SAVED, category: 'rewritten' }]);
+    await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
+    const round1 = await pending();
+    expect(held(round1).prior_values_from_send_back).toEqual([]);
+    await service.sendBack(round1.id, { actorId: 'u1' } as any, asUser('u1'));
+    editRecord({ amount: 950, category: 'travel' });
+    await service.resubmit(round1.id, {} as any, asUser('submitter'));
+    const round2 = await pending();
+    await service.decide(round2.id, { decision: 'approve', actorId: 'u1' } as any, asUser('u1'));
+
+    const all = await requests();
+    expect(all.map((r: any) => r.flow_node_id)).toEqual(['review', 'review', 'final']);
+    for (const r of all) {
+      expect(held(r).prior_values).toEqual({ amount: 500, category: 'rewritten' });
+      expect(held(r).prior_values_from_send_back).toEqual(['category']);
+    }
+    // The next step's request, at its own round 1, is served it beside the set.
+    const served = await service.getRequest(all[2].id, { isSystem: true } as any);
+    expect(served!.round).toBeUndefined();
+    expect(served!.prior_values_from_send_back).toEqual(['category']);
   });
 
   it('a resubmit whose prior-values write fails still resumes the run, with one resubmit action row', async () => {
@@ -449,6 +474,19 @@ describe('#40399 the opening carries the approval\'s set', () => {
     expect(out.opening_reading).toEqual({ name: 'Trip', amount: 900, category: 'travel', note: 'n1' });
   });
 
+  it('the names of the values read at a send-back are carried from every earlier request, or not at all (#45266)', async () => {
+    const fake = parallelSteps();
+    const rows = fake.tables.get('sys_approval_request')!;
+    rows[0] = request('req_a1', 'step_a', '2026-12-11T00:00:01Z', { amount: 500, category: 'travel' }, { prior_values_from_send_back: ['category'] });
+    rows[1] = request('req_b1', 'step_b', '2026-12-11T00:00:02Z', { amount: 500, note: 'n0' }, { prior_values_from_send_back: ['note'] });
+    expect((await open(fake, 'step_c')).prior_values_from_send_back).toEqual(['category', 'note']);
+    // One written before requests recorded the names: which of its values came from a send-back is not known.
+    rows.push(request('req_old', 'step_b', '2026-12-11T00:00:03Z', { amount: 500, name: 'Trip 0' }));
+    const out = await open(fake, 'step_c');
+    expect(out.prior_values).toEqual({ amount: 500, category: 'travel', note: 'n0', name: 'Trip 0' });
+    expect(out).not.toHaveProperty('prior_values_from_send_back');
+  });
+
   it('the set is still written when the record cannot be read for the opening reading', async () => {
     const fake = makeFakeEngine();
     fake.tables.set(OBJECT, [{ ...SAVED }]);
@@ -458,7 +496,7 @@ describe('#40399 the opening carries the approval\'s set', () => {
       return find(object, opts);
     };
     const out = await open(fake, 'step_a');
-    expect(out).toEqual({ prior_values: { amount: 500 } });
+    expect(out).toEqual({ prior_values: { amount: 500 }, prior_values_from_send_back: [] });
   });
 
   it('a record the opening already read is the opening reading; it is not read again', async () => {

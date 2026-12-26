@@ -21,6 +21,7 @@ import { waitsOnAdministratorsOnly } from '../admin-rescue-note.js';
 import { pendingSlateAsDoorsRead, readStoredSlate } from '../approver-address.js';
 import { pendingApproverOriginLabelsOf, pendingApproverOriginsOf } from '../approver-origins.js';
 import { requestDisplayLabels } from '../display-labels.js';
+import { isFieldNameList } from './held-readings-store.js';
 import { nodeConfigLocksRecord } from '../lifecycle-hooks.js';
 import type { HeldReadingKey } from '../payload-redaction.js';
 import { parseJson } from './parse-json.js';
@@ -78,7 +79,8 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
  * serves none of the members: "not recorded". A member is served only in the
  * shape the contract declares: `prior_values` as an object or as `null` (the
  * request holds none, a recorded fact, kept apart from an empty set), each
- * reading as an object. The values are served raw here; every door narrows
+ * reading as an object, and `prior_values_from_send_back` as a list of names
+ * beside a served set. The values are served raw here; every door narrows
  * them per reader as it narrows the snapshot (`redactHeldReadings`).
  */
 export function heldReadingsOf(raw: unknown): Pick<ApprovalRequestRow, HeldReadingKey> {
@@ -86,6 +88,9 @@ export function heldReadingsOf(raw: unknown): Pick<ApprovalRequestRow, HeldReadi
   if (!isPlainObject(stored)) return {};
   const out: Pick<ApprovalRequestRow, HeldReadingKey> = {};
   if (stored.prior_values === null || isPlainObject(stored.prior_values)) out.prior_values = stored.prior_values;
+  if (out.prior_values && isFieldNameList(stored.prior_values_from_send_back)) {
+    out.prior_values_from_send_back = stored.prior_values_from_send_back;
+  }
   if (isPlainObject(stored.opening_reading)) out.opening_reading = stored.opening_reading;
   if (isPlainObject(stored.send_back_reading)) out.send_back_reading = stored.send_back_reading;
   return out;
