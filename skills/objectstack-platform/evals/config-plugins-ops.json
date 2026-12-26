@@ -524,13 +524,18 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "OS_PRINT_CONSOLE_URL"
+          "OS_PRINT_CONSOLE_URL",
+          "--preset minimal",
+          "the browser"
         ],
         "must_contain_any": [
           ["OS_PRINT_CHROMIUM_PATH", "OS_PRINT_BROWSER_ENDPOINT"]
         ],
-        "must_not_contain": [
-          "pnpm add @objectstack/service-print"
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "pnpm add @objectstack/service-print",
+          "requires: ['print'",
+          "requires: [\"print\""
         ]
       }
     }
