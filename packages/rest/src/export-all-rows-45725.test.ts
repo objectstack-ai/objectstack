@@ -39,7 +39,7 @@ const rowsOf = (total: number): Row[] => Array.from({ length: total }, (_, i) =>
 
 /** `failAt`: the read that fails, from 1. `between` runs after each read. `object`: what the definition adds.
  *  `counts`: whether the count of that read works; a failed one answers the total of the rows so far. */
-function boot(table: Row[], { failAt = Infinity, failure = new Error('connection lost') as unknown, between = () => {}, object = {}, counts = (_read: number) => true } = {}) {
+function boot(table: Row[], { failAt = Infinity, failure = new Error('connection lost') as unknown, between = () => {}, object = {}, counts = (_read: number): boolean => true } = {}) {
     let reads = 0;
     const recordDataExport = vi.fn().mockResolvedValue(undefined);
     const protocol: any = {
