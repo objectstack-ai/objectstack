@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const doors = vi.hoisted(() => ({
+  driver: 'postgres',
   scheduled: true as boolean | undefined,
   hostOff: undefined as string | undefined,
   start: { status: 202, body: { data: { runId: 'run_1', scheduled: true } } } as { status: number; body: unknown },
@@ -31,6 +32,18 @@ const DRAFTS: Record<string, unknown> = {
     primaryKey: ['order_no'], digits: { order_no: { scale: 0 } },
   },
   regions: { definition: { label: 'Regions', external: { remoteName: 'regions' }, fields: { region_no: { type: 'number', label: 'Region No' }, title: { type: 'text', label: 'Title' } } }, primaryKey: ['region_no'], digits: { region_no: { scale: 0 } } },
+  parts: {
+    definition: { label: 'Parts', external: { remoteName: 'parts' }, fields: {
+      part_no: { type: 'number', label: 'Part No' }, title: { type: 'text', label: 'Title' }, updated_at: { type: 'datetime', label: 'Updated At' }, removed_flag: { type: 'boolean', label: 'Removed Flag' },
+    } },
+    primaryKey: ['part_no'], digits: { part_no: { scale: 0 } },
+  },
+  tickets: {
+    definition: { label: 'Tickets', external: { remoteName: 'tickets' }, fields: {
+      ticket_no: { type: 'number', label: 'Ticket No' }, updated_at: { type: 'datetime', label: 'Updated At' }, is_deleted: { type: 'boolean', label: 'Is Deleted' }, voided: { type: 'number', label: 'Voided' },
+    } },
+    primaryKey: ['ticket_no'], digits: { ticket_no: { scale: 0 }, voided: { scale: 0 } },
+  },
   codes: { definition: { label: 'Codes', external: { remoteName: 'codes' }, fields: { code: { type: 'text', label: 'Code' } } }, primaryKey: ['code'] },
   // As the server drafts it, table and columns named by the same rule (`external-column-names-45293.test.ts` of service-datasource).
   '订单表': {
@@ -56,7 +69,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (body) doors.sent.push({ path, body });
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
-    if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: 'postgres', schemaMode: 'external' }, { name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] } });
+    if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: doors.driver, schemaMode: 'external' }, { name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] } });
     if (path.endsWith('/remote-tables')) return json({ data: { tables: Object.keys(DRAFTS).map((id) => { const [name, schema] = id.split('.').reverse(); return { name, schema, columnCount: 3 }; }) } });
     if (path.endsWith('/object-draft')) return json({ data: { draft: DRAFTS[[body.remoteSchema, body.table].filter(Boolean).join('.')] } });
     if (path === '/automation/connectors') return json({ data: { connectors: doors.connectors } });
@@ -99,7 +112,7 @@ const s = (key: string) => t(`engine.studio.sync.${key}`, L);
 const click = (key: string) => fireEvent.click(screen.getByRole('button', { name: s(key) }));
 
 beforeEach(() => {
-  Object.assign(doors, { scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
+  Object.assign(doors, { driver: 'postgres', scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
   posture = 'single';
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -116,6 +129,17 @@ async function open(table: string) {
   await waitFor(() => expect(screen.queryByText(s('reading'))).toBeNull());
   return onCreated;
 }
+const pick = async (picker: string, option: string) => {
+  fireEvent.click(screen.getByLabelText(s(picker)));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+};
+const offered = async (picker: string) => {
+  fireEvent.click(screen.getByLabelText(s(picker)));
+  const names = (await screen.findAllByRole('option')).map((o) => o.textContent);
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  return names;
+};
 const saved = () => client.save.mock.calls.map(([type, name, item]) => ({ type, name, item: item as Record<string, any> }));
 
 describe('the sync wizard', () => {
@@ -145,6 +169,54 @@ describe('the sync wizard', () => {
     click('create');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(saved()[2].item.datasourceSource).toMatchObject({ full: true, watermark: { field: 'id', start: -999_999_999_999_999 } });
+  });
+
+  it('a deletion flag under a name of its own is picked by hand, and saved as a proposed one is', async () => {
+    const onCreated = await open('parts');
+    click('next'); click('next');
+    expect(screen.queryByLabelText(s('flag'))).toBeNull();
+    await pick('deleted', s('mark'));
+    // Nothing is proposed, so each sync reads the whole table until a column is picked.
+    expect(screen.getByLabelText(s('flag'))).toHaveTextContent(s('flagNone'));
+    expect(screen.getByText(s('markFullHint'))).toBeInTheDocument();
+    expect(screen.getByText(/all records are copied from parts in ERP/)).toBeInTheDocument();
+    expect(await offered('flag')).toEqual(['Removed Flag', s('flagNone')]);
+    await pick('flag', 'Removed Flag');
+    expect(screen.getByText(s('flagHint'))).toBeInTheDocument();
+    expect(screen.queryByText(s('markFullHint'))).toBeNull();
+    expect(screen.getByText(/changed records are copied from parts in ERP/)).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[2].item.datasourceSource).toEqual({
+      object: 'crm_parts_source', watermark: { field: 'updated_at', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'mark', deletedField: 'removed_flag',
+    });
+    expect(saved()[0].item.fields).toHaveProperty('removed_flag');
+  });
+
+  it.each([['postgres', true], ['mysql2', true], ['sqlserver', false], ['sqlite', false]])(
+    'under a yes/no flag of a database, a bit column is warned of where its 0 would mark: %s', async (driver, warned) => {
+      doors.driver = driver;
+      await open('tickets');
+      click('next'); click('next');
+      expect(screen.queryByText(s('flagBitHint'))).toBeNull();
+      await pick('deleted', s('mark'));
+      expect(!!screen.queryByText(s('flagBitHint'))).toBe(warned);
+      await pick('flag', 'Voided');
+      expect(screen.queryByText(s('flagBitHint'))).toBeNull();
+    });
+
+  it('a proposed deletion flag stands picked; without one, each sync reads the whole table as before', async () => {
+    const onCreated = await open('tickets');
+    click('next'); click('next');
+    await pick('deleted', s('mark'));
+    expect(screen.getByLabelText(s('flag'))).toHaveTextContent('Is Deleted');
+    expect(await offered('flag')).toEqual(['Is Deleted', 'Voided', s('flagNone')]);
+    await pick('flag', s('flagNone'));
+    expect(screen.getByText(/all records are copied from tickets in ERP/)).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[2].item.datasourceSource).toMatchObject({ deletePolicy: 'mark', full: true });
+    expect(saved()[2].item.datasourceSource).not.toHaveProperty('deletedField');
   });
 
   it('a table with nothing to go by stops at the first step', async () => {
@@ -593,8 +665,6 @@ describe('the sync wizard on a web service', () => {
     expect(await screen.findByText(s('since.kept'))).toBeInTheDocument();
     expect(tests()[3]).toMatchObject({ recordsPath: 'body.results', paging: { style: 'page', param: 'page' }, watermark: { field: 'updated_at', param: 'updated_since', from: '2026-12-20T00:00:00.000Z' } });
     click('next');
-    // Nothing in these records says that one was deleted.
-    expect(screen.getByText(s('blindHint'))).toBeInTheDocument();
     expect(screen.getByText(/changed records are read from/)).toBeInTheDocument();
     click('create');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -613,6 +683,54 @@ describe('the sync wizard on a web service', () => {
     await waitFor(() => expect(next()).toBeEnabled());
   }
   const KEPT = { body: { ...REPORT, watermark: { state: 'kept' } } };
+
+  it('among only the changes, a delete is marked by a column the person picks, and not before one is', async () => {
+    const fields = [...REPORT.fields, { name: 'voided', type: 'boolean', filled: 100 }, { name: 'removed_on', type: 'unknown', filled: 0 }];
+    const onCreated = await openService({ body: { ...REPORT, fields } }, { body: { ...REPORT, fields, watermark: { state: 'kept' } } });
+    await toChanged();
+    expect(screen.getByText(tFormat('engine.studio.sync.whichChangedFlag', L, { n: 100 }))).toBeInTheDocument();
+    click('next');
+    await pick('deleted', s('mark'));
+    expect(screen.getByRole('button', { name: s('create') })).toBeDisabled();
+    expect(screen.getByText(s('flagNeededHint'))).toBeInTheDocument();
+    // Neither the key nor the change time, which every record fills; and no whole read, which step 2 chose against.
+    expect(await offered('flag')).toEqual([s('choose'), 'Created At (source)', 'Voided', 'Removed On']);
+    // Empty in every record tested, so its type is not known: a "0" that comes later is text, and marks.
+    await pick('flag', 'Removed On');
+    expect(screen.getByText(s('flagEmptyHint'))).toBeInTheDocument();
+    await pick('flag', 'Voided');
+    expect(screen.getByText(s('flagHint'))).toBeInTheDocument();
+    expect(screen.queryByText(s('flagNeededHint'))).toBeNull();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ watermark: { field: 'updated_at' }, deletePolicy: 'mark', deletedField: 'voided' });
+  });
+
+  it('among only the changes, deletes cannot be marked where no column could say so', async () => {
+    const report = { ...REPORT, fields: REPORT.fields.filter((f) => f.name !== 'created_at') };
+    const onCreated = await openService({ body: report }, { body: { ...report, watermark: { state: 'kept' } } });
+    await toChanged();
+    expect(screen.getByText(tFormat('engine.studio.sync.whichChangedBlind', L, { n: 100 }))).toBeInTheDocument();
+    click('next');
+    expect(screen.getByText(s('blindHint'))).toBeInTheDocument();
+    expect(await offered('deleted')).toEqual([s('keep')]);
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ deletePolicy: 'ignore' });
+  });
+
+  it('on a whole read of a service the flag is picked too, or none is', async () => {
+    const onCreated = await openService({ body: { ...REPORT, fields: [...REPORT.fields, { name: 'voided', type: 'boolean', filled: 100 }] } });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next'); click('next');
+    await pick('deleted', s('mark'));
+    expect(screen.getByLabelText(s('flag'))).toHaveTextContent(s('flagNone'));
+    await pick('flag', 'Voided');
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ deletePolicy: 'mark', deletedField: 'voided' });
+  });
 
   it('a repeated test that is not sent leaves the choice of changed records as it was, down to what is saved', async () => {
     const onCreated = await openService({ body: REPORT }, KEPT, { status: 409, body: { error: { code: 'RESOURCE_CONFLICT', message: 'raw', details: { reason: 'trial_running' } } } });
