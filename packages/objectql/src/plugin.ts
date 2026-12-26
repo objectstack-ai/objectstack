@@ -18,7 +18,7 @@ import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
+import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, runAfterBoot, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement, reloadChangesOnlyDisplayMetadata } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
@@ -661,9 +661,6 @@ export class ObjectQLPlugin implements Plugin {
   private readonly schemaSyncCoverage = new SchemaSyncCoverage();
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
-  /** The boot's two hole advisories, which run after `kernel:bootstrapped` has answered. */
-  private holeAdvisories: Promise<void> = Promise.resolve();
-  private holeAdvisoriesStopped = false;
   private hydrateMetadataFromDb = false;
   private registerProtocol = true;
   /**
@@ -1626,17 +1623,17 @@ export class ObjectQLPlugin implements Plugin {
         // advisory, for its reason: schema sync has run and every object is
         // registered. A bounded sample read that writes nothing and never fails
         // the boot (`stored-expression-backfill.ts`).
-        //
+        // [#46072] A report no request waits for, at one read per object, so it
+        // runs on the kernel's after-boot queue; the next one too.
+        const ql = this.ql;
+        if (ql) runAfterBoot(ctx, 'objectql: stored computed field advisory', () => announceStoredExpressionHoles(ql, ctx.logger));
         // [#34283] The same, for roll-ups: a `count`/`sum` that arrived with
         // a restart (a new app version, an install loaded at this boot, a
         // rehydrated ledger entry) was just sealed as computed above, so its
         // stored rows keep NULL with no install door to fill them. Name them and
         // `os migrate summary-nulls`; a bounded sample read that writes nothing
         // and never fails the boot (`summary-hole-announce.ts`).
-        //
-        // [#46072] Both only end in a log line, at one read per object, so the
-        // server does not wait for them to open its socket.
-        this.announceHolesAfterBoot(ctx);
+        if (ql) runAfterBoot(ctx, 'objectql: roll-up advisory', () => announceSummaryHoles(ql, ctx.logger));
         // [ADR-0161 K4 · ADR-0078] `knowledge_source` items with no knowledge
         // service to load them are valid and inert: said once, at warn, never
         // a boot refusal (`knowledge-source-unserved.ts`).
@@ -1982,21 +1979,6 @@ export class ObjectQLPlugin implements Plugin {
   }
 
   /**
-   * Start the two boot advisories that name stored columns holding `NULL`
-   * where a value is computed, one after the other, and return at once.
-   * Neither rejects; a teardown ends them after the read in flight.
-   */
-  private announceHolesAfterBoot(ctx: PluginContext): void {
-    const ql = this.ql;
-    if (!ql) return;
-    const stopped = () => this.holeAdvisoriesStopped;
-    this.holeAdvisories = (async () => {
-      await announceStoredExpressionHoles(ql, ctx.logger, stopped);
-      await announceSummaryHoles(ql, ctx.logger, stopped);
-    })();
-  }
-
-  /**
    * Kernel teardown.
    *
    * **This used to be `stop()`, which the kernel never calls** (#4747). The
@@ -2016,9 +1998,6 @@ export class ObjectQLPlugin implements Plugin {
     // the datasource plugin (destroyed after us — reverse registration order)
     // closes the pool underneath it.
     this.lifecycleService?.stop();
-    // The same for the hole advisories: no read after the one in flight.
-    this.holeAdvisoriesStopped = true;
-    await this.holeAdvisories;
     // ADR-0008 PR-7: tear down metadata subscriptions on teardown so tests
     // don't leak watchers and reloaded plugins don't double-subscribe.
     for (const unsub of this.metadataUnsubscribes) {

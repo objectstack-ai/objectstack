@@ -76,20 +76,17 @@ function backfillableRollups(engine: SummaryHoleEngine, object: string): Summary
 /**
  * Read the first {@link ADVISORY_SAMPLE_SIZE} rows of each object owning a
  * `count`/`sum` roll-up and report the roll-ups that hold `NULL` there.
- * Writes nothing; an object it cannot read is handed to `onSkip`. Once
- * `stopped` answers true no further object is read.
+ * Writes nothing; an object it cannot read is handed to `onSkip`.
  */
 export async function sampleSummaryHoles(
   engine: SummaryHoleEngine,
   onSkip?: (object: string, error: unknown) => void,
-  stopped?: () => boolean,
 ): Promise<{ samples: SummaryHoleSample[]; objectsRead: number; rowsRead: number }> {
   const samples: SummaryHoleSample[] = [];
   let objectsRead = 0;
   let rowsRead = 0;
   const objects = typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
   for (const object of objects) {
-    if (stopped?.()) break;
     const rollups = backfillableRollups(engine, object);
     if (rollups.length === 0) continue;
     try {
@@ -128,14 +125,13 @@ export async function sampleSummaryHoles(
 export async function announceSummaryHoles(
   engine: SummaryHoleEngine,
   logger: SummaryHoleLogger,
-  stopped?: () => boolean,
 ): Promise<SummaryHoleSample[]> {
   const started = Date.now();
   let samples: SummaryHoleSample[];
   try {
     const read = await sampleSummaryHoles(engine, (object, err) => {
       logger.debug?.('[summary-holes] boot sample skipped', { object, error: (err as Error)?.message ?? String(err) });
-    }, stopped);
+    });
     samples = read.samples;
     logger.debug?.('[summary-holes] boot sample', {
       objectsRead: read.objectsRead,
