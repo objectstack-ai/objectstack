@@ -11,9 +11,13 @@
  *
  * So the parser's REFUSALS are the load-bearing cases here, not its acceptances.
  * Each one is a shape that would otherwise be published as a confident subtotal.
+ *
+ * One case runs the gate itself on the tree, so its row rules hold here too.
  */
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import url from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -34,14 +38,16 @@ const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const SPEC = path.resolve(HERE, '..');
 const REPO = path.resolve(SPEC, '../..');
 const SRC = path.join(SPEC, 'src');
+const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 
 /**
  * The tree's ledger, loaded ONCE for the file. `loadLedger` parses every
- * `*.zod.ts` under `src/` into an AST, which is the whole cost of this file,
+ * `*.zod.ts` under `src/` into an AST, which is most of the cost of this file,
  * and it is a pure read: the same checkout yields the same `LoadedLedger`, and
  * no case below writes to the one it is handed. So the eleven cases that read
  * it share one load instead of re-parsing the tree each time. The independent
- * AST walk in "measures the same tree the AST counter does" stays its own walk.
+ * AST walk in "measures the same tree the AST counter does" stays its own walk,
+ * and the case that runs the gate reads the tree in a child process.
  */
 let ledgerOnce: ReturnType<typeof loadLedger> | undefined;
 const treeLedger = (): ReturnType<typeof loadLedger> => (ledgerOnce ??= loadLedger(REPO, SRC));
@@ -154,6 +160,18 @@ describe('bucketize refuses to guess', () => {
 
 describe('the ledger and the counted tree agree', () => {
   const loaded = treeLedger;
+
+  // Here because a merge waits for this suite, and not for the job that runs the gate:
+  // a schema file with no row, or a row whose file is gone, must not land.
+  it('the gate passes on the tree', { timeout: 300_000 }, () => {
+    const r = spawnSync(process.execPath, [TSX, 'scripts/check-strictness-ledger.mts'], {
+      cwd: SPEC,
+      encoding: 'utf8',
+      timeout: 240_000,
+    });
+    if (r.error) throw r.error;
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+  });
 
   it('has no unresolved Class cells — every row buckets', () => {
     const { problems, model } = loaded();
