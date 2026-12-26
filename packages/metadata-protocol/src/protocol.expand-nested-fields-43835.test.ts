@@ -103,14 +103,21 @@ describe('[#43835] a nested expand projection is refused by name', () => {
             code: 'INVALID_FIELD', status: 400, param: 'expand.account.fields', object: 'nf_account', field: 'manager.name', fields: ['manager.name'],
         });
         expect(err.message).toContain("follows the relationship 'manager'");
-        expect(err.message).toContain("expand: { manager: { object: 'sys_user', fields: ['name'] } }");
+        expect(err.message).toContain("expand: { manager: { object: '<target>', fields: ['name'] } }");
         expect(err.message).not.toContain('Every further relation');
     });
 
     it('a path over several relationships is shown one level at a time, never as another dotted name', async () => {
         const err = await refusal({ account: { object: 'nf_account', fields: ['manager.team.name'] } });
-        expect(err.message).toContain("expand: { manager: { object: 'sys_user', fields: ['team'] } }");
+        expect(err.message).toContain("expand: { manager: { object: '<target>', fields: ['team'] } }");
         expect(err.message).toContain('Every further relation');
+    });
+
+    it('a dotted name through a relationship to a withheld object does not name that object', async () => {
+        const err = await refusal({ account: { object: 'nf_account', fields: ['hidden.name'] } });
+        expect(verdict(err)).toMatchObject({ code: 'INVALID_FIELD', status: 400, param: 'expand.account.fields', field: 'hidden.name' });
+        expect(err.message).toContain("expand: { hidden: { object: '<target>', fields: ['name'] } }");
+        expect(JSON.stringify({ ...err, message: err.message })).not.toContain('nf_hidden');
     });
 
     it('a dotted name into a value of the related record answers 400 and says to read the whole column', async () => {
@@ -125,7 +132,7 @@ describe('[#43835] a nested expand projection is refused by name', () => {
     });
 
     it('a deeper level names its whole path, and a type-fixed target (user) is judged', async () => {
-        expect(verdict(await refusal({ account: { object: 'nf_account', expand: { manager: { object: 'sys_user', fields: ['avatar_url'] } } } })))
+        expect(verdict(await refusal({ account: { object: 'nf_account', expand: { manager: { object: '<target>', fields: ['avatar_url'] } } } })))
             .toMatchObject({ code: 'INVALID_FIELD', status: 400, param: 'expand.account.expand.manager.fields', object: 'sys_user', field: 'avatar_url' });
     });
 
@@ -139,7 +146,7 @@ describe('[#43835] a nested expand projection is refused by name', () => {
 describe('[#43835] what the nested projection still serves', () => {
     it('declared names and the platform columns reach the engine unchanged, at every level', async () => {
         const expand = {
-            account: { object: 'nf_account', fields: ['name', 'industry', 'id', 'created_at', 'updated_at'], expand: { manager: { object: 'sys_user', fields: ['name', 'image'] } } },
+            account: { object: 'nf_account', fields: ['name', 'industry', 'id', 'created_at', 'updated_at'], expand: { manager: { object: '<target>', fields: ['name', 'image'] } } },
             owner: { object: 'owner', fields: ['name', 'image'] },
         };
         expect(await handed(expand)).toEqual(expand);
