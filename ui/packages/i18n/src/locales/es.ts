@@ -1848,6 +1848,7 @@ const es = {
     showEmptySections: "Desplegar",
     hideEmptySections: "Contraer",
     owner: "Propietario",
+    linkExisting: "Vincular existente",
     relatedCardMenu: "Más opciones de {{title}}",
     relatedCardEnlarge: "Ampliar",
     relatedCardAllColumns: "Todas las columnas",
