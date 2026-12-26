@@ -5,6 +5,7 @@
 "@objectstack/metadata-protocol": minor
 "@objectstack/rest": minor
 "@objectstack/cli": minor
+"@objectstack/platform-objects": minor
 ---
 
 A hook can take all the records of one insert in one run: `batch: true` (#46004).

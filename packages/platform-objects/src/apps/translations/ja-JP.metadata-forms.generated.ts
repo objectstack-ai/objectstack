@@ -1319,6 +1319,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ハンドラー",
         helpText: "ハンドラー関数名（非推奨 — `body` を推奨）"
       },
+      batch: {
+        label: "一括",
+        helpText: "1 回の新規登録のすべてのレコードに対して 1 回だけ実行します。コードは ctx.records から読み取ります。新規登録イベントのみ"
+      },
       async: {
         label: "非同期",
         helpText: "バックグラウンドで実行し、トランザクションをブロックしない"

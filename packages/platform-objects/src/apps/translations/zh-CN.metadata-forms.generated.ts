@@ -1319,6 +1319,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "处理程序",
         helpText: "处理程序函数名（已废弃——建议使用 body）"
       },
+      batch: {
+        label: "批量",
+        helpText: "一次新增的所有记录只运行一次，代码从 ctx.records 读取，而不是每条记录运行一次。仅限新增事件"
+      },
       async: {
         label: "异步",
         helpText: "后台运行，不阻塞当前事务"

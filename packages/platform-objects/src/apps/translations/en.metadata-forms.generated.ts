@@ -1319,6 +1319,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Handler",
         helpText: "Handler function name (deprecated — prefer `body`)"
       },
+      batch: {
+        label: "Batch",
+        helpText: "Run once for all records of one insert, which the code reads in ctx.records, instead of once per record. Insert events only"
+      },
       async: {
         label: "Async",
         helpText: "Run in background, do not block the transaction"

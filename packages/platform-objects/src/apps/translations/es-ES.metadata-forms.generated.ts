@@ -1319,6 +1319,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Manejador",
         helpText: "Nombre de función manejadora (obsoleto — preferir `body`)"
       },
+      batch: {
+        label: "Por lote",
+        helpText: "Se ejecuta una sola vez para todos los registros de una inserción, que el código lee en ctx.records, en lugar de una vez por registro. Solo eventos de inserción"
+      },
       async: {
         label: "Asíncrono",
         helpText: "Ejecutar en segundo plano, sin bloquear la transacción"
