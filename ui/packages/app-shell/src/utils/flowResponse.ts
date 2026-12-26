@@ -933,7 +933,14 @@ export function judgeFlowLaunch<S = unknown>(
 ): FlowLaunchJudgement<S> {
     switch (outcome.kind) {
         case 'failed':
-            return { result: { success: false, error: outcome.error }, refresh: false };
+            return {
+                result: {
+                    success: false,
+                    error: outcome.error,
+                    ...(outcome.recordNotFound ? { recordNotFound: true as const } : {}),
+                },
+                refresh: false,
+            };
         case 'paused':
             return {
                 result: { success: true, silent: true, handedOff: true },

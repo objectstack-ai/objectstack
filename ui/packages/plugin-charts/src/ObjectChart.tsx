@@ -8,7 +8,7 @@ import { tagObjectAggregateSeries } from './objectAggregateSeries';
 import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
 import { asDrilled } from './drilledFilter';
 import { dateGroupCondition, objectChartGroup } from './dateGroupDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -940,9 +940,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // this chart is, is `chartFamily`: the one it draws, on either family
           // channel (objectui#11530).
           const wantsComparison = !!compareTo && !chartTypeIgnoresCompareTo(chartFamily);
-          // shiftFilterByCompareTo expects the raw filter (with date macros)
-          // so it can substitute `{current_*}` tokens or re-resolve macros
-          // against a shifted `now`. It only understands the date vocabulary,
+          // shiftFilterByCompareTo expects the raw filter (with date macros),
+          // and answers nothing when the filter states no window to step back,
+          // so no comparison is drawn. It only understands the date vocabulary,
           // so the session tokens still need their pass over the result —
           // otherwise the comparison series silently ignores the owner clause
           // that the primary series honours.
@@ -979,16 +979,19 @@ export const ObjectChart = (props: ObjectChartProps) => {
             // The column this aggregate projects its value under — `field`,
             // or `count` for a fieldless count (framework#3701).
             const valueKey = aggregateValueKey(schema.aggregate);
+            // A group with no value (an average over no rows) stays `null`, a
+            // gap on the chart. `Number(null)` is 0.
+            const num = (value: unknown): number | null => (value == null ? null : Number(value));
             const readValue = (row: Record<string, any>): number | null => {
               if (row == null) return null;
               if (aggField) {
                 const suffixed = `${aggField}_${aggFn}`;
-                if (suffixed in row) return Number(row[suffixed]);
-                if (aggFn === 'count' && `${aggField}_count` in row) return Number(row[`${aggField}_count`]);
+                if (suffixed in row) return num(row[suffixed]);
+                if (aggFn === 'count' && `${aggField}_count` in row) return num(row[`${aggField}_count`]);
               }
-              if (valueKey in row) return Number(row[valueKey]);
-              if ('value' in row) return Number(row.value);
-              if ('count' in row) return Number(row.count);
+              if (valueKey in row) return num(row[valueKey]);
+              if ('value' in row) return num(row.value);
+              if ('count' in row) return num(row.count);
               return null;
             };
             const comparisonKey = `${valueKey}${COMPARISON_SUFFIX}`;
@@ -1306,7 +1309,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // them by the filter it was counted with. An authored filter that repeats
     // the chart's period moves with it.
     const inPeriod = <T,>(filter: T): T => (compareToConfig && !!comparisonKey && drillEvent.series === comparisonKey
-      ? shiftFilterByCompareTo(filter, compareToConfig)
+      ? shiftRepeatedPeriod(filter, own.filter, compareToConfig)
       : filter);
     try {
       return {
@@ -1378,31 +1381,25 @@ export const ObjectChart = (props: ObjectChartProps) => {
     !!comparisonKey &&
     finalData.some((row: Record<string, any>) => row[comparisonKey] != null);
 
+  // The words the dashboard tile, the dataset widgets and the report name the
+  // same comparison with. A string, so the memo below keys on the text.
+  const compareLabelKey = compareToConfig ? compareToTrendLabelKey(compareToConfig, schema.filter) : undefined;
+  const compareLabel = compareLabelKey
+    ? tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey])
+    : '';
   const augmentedSeries = useMemo(() => {
     const existing = Array.isArray(schema.series) ? schema.series : null;
     if (!enableComparisonSeries) return existing;
     const primary = existing || [{ dataKey: valueKey }];
-    const labelMap: Record<string, string> = {
-      vsLastWeek: 'Previous week',
-      vsLastMonth: 'Previous month',
-      vsLastQuarter: 'Previous quarter',
-      vsLastYear: 'Previous year',
-      vsYesterday: 'Yesterday',
-      vsPreviousPeriod: 'Previous period',
-      vsThisMonth: 'This month',
-      vsThisQuarter: 'This quarter',
-    };
-    const labelKey = compareToTrendLabelKey(compareToConfig!, schema.filter);
-    const friendlyLabel = labelMap[labelKey] || 'Previous period';
     return [
       ...primary.map((s: any) => ({ ...s, variant: s.variant || 'current' })),
       {
         dataKey: comparisonKey,
-        label: friendlyLabel,
+        label: compareLabel,
         variant: 'comparison',
       },
     ];
-  }, [enableComparisonSeries, schema.series, valueKey, comparisonKey, schema.filter, compareToConfig]);
+  }, [enableComparisonSeries, schema.series, valueKey, comparisonKey, compareLabel]);
 
   // ADR-0021 (#1759): when the chart binds to a dataset, derive data/xAxisKey/
   // series from its dimensions/measures via the shared buildChartSeries helper —

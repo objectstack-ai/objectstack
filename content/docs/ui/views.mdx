@@ -342,7 +342,10 @@ it kept any of those changes. So the dialog says only that some records may
 already have been changed. When you close the dialog at the result step, the
 list re-reads its rows, whether the action resolved or rejected, so a record
 the handler changed shows its current value; the selection stays after a
-rejection, ready for a re-run.
+rejection, ready for a re-run. When the refusal's code is `RECORD_NOT_FOUND`
+and some of several selected records are gone, or the user can no longer read
+them, the dialog says how many in place of that message; the re-read takes them
+out of the selection.
 
 A per-record run reports each record on its own: the result dialog lists every
 failed record with its refusal's `userMessage` when the handler threw one, else

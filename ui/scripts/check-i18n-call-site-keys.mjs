@@ -1083,7 +1083,7 @@ export const DYNAMIC_KEY_FAMILIES = [
   },
   {
     head: 'dashboard.trend.',
-    vocabulary: { module: 'packages/plugin-dashboard/src/DatasetWidget.tsx', name: 'TREND_LABEL_DEFAULTS', kind: 'objectKeys' },
+    vocabulary: { module: 'packages/core/src/utils/compare-to.ts', name: 'COMPARE_PERIOD_LABELS', kind: 'objectKeys' },
   },
   {
     head: 'filterBuilder.operators.',

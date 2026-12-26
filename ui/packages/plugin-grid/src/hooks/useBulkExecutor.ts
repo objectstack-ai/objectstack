@@ -12,6 +12,7 @@ import { RelatedCountStore } from '@object-ui/components';
 import { captureUpdateUndoVersions, executeBulkBatch } from '@object-ui/core';
 import { isConcurrentUpdateError } from '@object-ui/plugin-detail';
 import { declaredUserMessage } from '@object-ui/react';
+import { countMissingRecords } from './bulkMissing';
 import { readBulkPriorValues, type BulkUndoFind } from './bulkUndo';
 import { normalizeMultiValuePatch, type MultiValueFieldDef } from './multiValueFields';
 
@@ -114,8 +115,14 @@ export interface BulkResult {
    * (`declaredUserMessage`), falling back to the error's own message; it is
    * shown once, for the selection. `errors` carries no per-row entry for it,
    * and `succeeded` / `failed` are not a per-row count the dialog may print.
+   *
+   * `missing` is how many of the `total` selected records the caller can no
+   * longer read: deleted since they were selected, or no longer shown to the
+   * caller. Set only when the rejection said a record was not found
+   * (`recordNotFound`) and at least one selected record is gone; the dialog
+   * then says that in place of `message`, which names no record.
    */
-  aggregateRejection?: { message: string };
+  aggregateRejection?: { message: string; missing?: number };
   /**
    * Set only when an `execution: 'aggregate'` run RESOLVED with a value that
    * carries a `succeeded` or `failed` member but does not parse as
@@ -258,7 +265,9 @@ export interface BulkExecutorOptions {
    *
    * `find` reads what the selected records hold before an `update` run writes
    * them, which is what Undo restores. Optional: without it the selected rows'
-   * own values stand in, where they have them (`readBulkPriorValues`).
+   * own values stand in, where they have them (`readBulkPriorValues`). It also
+   * counts the selected records that are gone after an aggregate run was
+   * refused for one (`countMissingRecords`).
    */
   dataSource: {
     find?: BulkUndoFind;
@@ -326,7 +335,9 @@ export interface BulkExecutorOptions {
    * for the whole selection (`BulkResult.aggregateRejection`), never N row
    * failures: the call cannot say which rows it wrote before it stopped.
    * Reject with an error that carries the producer's `userMessage` when the
-   * failure has one — the result shows it.
+   * failure has one — the result shows it. Set `recordNotFound: true` on it
+   * when the refusal's code was `RECORD_NOT_FOUND`: the executor then counts
+   * the selected records that are gone.
    *
    * When absent, an `execution: 'aggregate'` def FAILS LOUDLY rather than
    * quietly degrading to per-record fan-out — N dispatches against an
@@ -486,10 +497,13 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       // `delete` is irreversible from the client, and `custom` actions don't
       // necessarily mutate the record itself.
       setUndoable(false);
+      // Called as a member, so an adapter's own `this` is intact.
+      const find: BulkUndoFind | undefined = typeof dataSource.find === 'function'
+        ? (name, query) => dataSource.find!(name, query)
+        : undefined;
       const prior = def.operation === 'update'
         ? await readBulkPriorValues({
-          // Called as a member, so an adapter's own `this` is intact.
-          find: typeof dataSource.find === 'function' ? (name, query) => dataSource.find!(name, query) : undefined,
+          find,
           resource,
           rows,
           fields: Object.keys(buildPatch()),
@@ -564,9 +578,13 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
               }
             } catch (e) {
               failed += validIds.length;
+              const missing = (e as { recordNotFound?: unknown } | null)?.recordNotFound === true
+                ? await countMissingRecords({ find, resource, ids: validIds })
+                : 0;
               aggregateRejection = {
                 message: declaredUserMessage(e)
                   ?? (e instanceof Error ? e.message : String(e)),
+                ...(missing > 0 ? { missing } : {}),
               };
             }
             setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: true });

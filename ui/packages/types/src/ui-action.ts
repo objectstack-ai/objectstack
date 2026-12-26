@@ -1432,6 +1432,14 @@ export interface ActionResult {
    */
   refusals?: ActionRefusalLine[];
 
+  /**
+   * The refusal's code was `RECORD_NOT_FOUND`: a record the call names does
+   * not exist, or the caller may not read it. Set only on a failed result.
+   * Which record it is, the refusal does not say: one of a selection
+   * (`params._selectedIds`), or one a parameter names.
+   */
+  recordNotFound?: true;
+
   /** Whether the caller should reload its data after the action */
   reload?: boolean;
 

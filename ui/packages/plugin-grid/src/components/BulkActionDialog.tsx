@@ -22,6 +22,7 @@ import {
 import { AlertTriangle, Ban, CheckCircle2, Hourglass, Loader2, XCircle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/react';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
+import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
 import { getLazyFieldWidget } from '@object-ui/fields';
 // The two shared allow-tables of widgets that are fed the dialog's own
 // in-progress values as their record — one definition each for this dialog, the
@@ -39,6 +40,8 @@ import {
   isLookupishParam,
   lookupTargetObject,
 } from './bulkParamToField';
+import { GridRangeStrings } from '../objectGridRangeSave';
+import { useGridRangeTranslation } from '../objectGridTranslations';
 import { unresolvedFieldOf } from '../resolveBulkActions';
 import { bulkConfirmText } from './bulkConfirmText';
 import { BulkAggregateMessage } from './BulkAggregateMessage';
@@ -143,6 +146,17 @@ type Step = 'params' | 'confirm' | 'running' | 'result';
 interface LookupOption {
   value: string;
   label: string;
+}
+
+/**
+ * How many of the selected records are gone (objectstack#45728). It reads the
+ * namespace itself, so a sentence said before the words have landed is drawn
+ * again in the language of the page once they have.
+ */
+function SelectedMissing({ count, total }: { count: number; total: number }) {
+  useGridRangeNamespace();
+  const { t } = useGridRangeTranslation();
+  return <>{t('grid.range.selectedMissing', { count, total })}</>;
 }
 
 /**
@@ -479,6 +493,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           if (popperOpenAtPointerDown.current) e.preventDefault();
         }}
       >
+        <GridRangeStrings />
         <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2">
             {step === 'running' && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -614,7 +629,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
              rows it wrote before it stopped, so the panel reports no per-row
              count ("Succeeded 0 / N" would be false after a partial move) and
              no per-row list — it says the action did not complete, and shows
-             the rejection's message once. */
+             the rejection's message once. When some of several selected records
+             are gone, how many stands in its place (objectstack#45728): the
+             message then speaks of one record and does not say which. */
           <div className="space-y-3 text-sm" data-testid="bulk-aggregate-rejection">
             <div className="flex items-start gap-2">
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />
@@ -628,7 +645,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
               className="rounded border bg-destructive/5 p-2 text-xs break-words"
               data-testid="bulk-aggregate-rejection-message"
             >
-              {result.aggregateRejection.message}
+              {result.aggregateRejection.missing && result.total > 1
+                ? <SelectedMissing count={result.aggregateRejection.missing} total={result.total} />
+                : result.aggregateRejection.message}
             </p>
           </div>
         )}

@@ -59,7 +59,7 @@ describe('DatasetWidget metric tile — zero baseline (objectui#12677)', () => {
     expect(trend).not.toHaveTextContent('100');
     expect(badge.className).toMatch(/text-emerald-600/);
     expect(badge.querySelector('svg')).not.toBeNull();
-    expect(trend).toHaveTextContent(/vs previous period/i);
+    expect(trend).toHaveTextContent(/vs previous quarter/i);
   });
 
   it('draws 0 → -10 as a down dash', async () => {
@@ -161,7 +161,7 @@ describe('ObjectMetricWidget — zero baseline (objectui#12677)', () => {
     await waitFor(() => expect(src.aggregate).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(DASH)).toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
-    expect(screen.getByText(/vs last year/i)).toBeInTheDocument();
+    expect(screen.getByText(/vs previous year/i)).toBeInTheDocument();
   });
 
   it('replaces an authored trend with the dash rather than falling back to it', async () => {
