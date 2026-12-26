@@ -1073,6 +1073,26 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
             }
         }, 60_000);
 
+        // The enabled package's own pair stores a draft and no published row, so the name still has one enabled holder.
+        it.each(DRAFTED)('%s: a draft of the enabled package\'s own pair, which stores no published row: not shown, and never beside the package\'s own draft, exactly as with no disabled package\'s row', async (type) => {
+            const DRAFT_ON_PAIR: Seed = ['draftOnPair', 'draft', `${ON}.custom`];
+            const shown = async (seeds: readonly Seed[]) => {
+                const d = await arrange(type, seeds);
+                d.engine.registry.installPackage({ id: `${ON}.custom`, name: 'acmeon_custom', version: '1.0.0', type: 'app', dependencies: { [ON]: '^1.0.0' } } as any, 'authored');
+                const answer = (run: () => Promise<any>) => run().then((r: any) => r?.item?.label ?? null, (e: any) => `${e?.status} ${e?.code}`);
+                return { draft: await answer(d.readDraft), preview: await answer(d.preview) };
+            };
+            for (const [drafts, expected] of [
+                [[DRAFT_ON_PAIR], { draft: '404 NO_DRAFT', preview: 'liveOn' }],
+                [[DRAFT_ON, DRAFT_ON_PAIR], { draft: 'draftOn', preview: 'draftOn' }],
+            ] as const) {
+                expect(await shown([LIVE_ON, ...drafts])).toEqual(expected);
+                for (const live of [...orders([LIVE_OFF, LIVE_ON]), ...orders([LIVE_ENV, LIVE_OFF, LIVE_ON])]) {
+                    expect(await shown([...live, ...drafts]), live.map(([label]) => label).join()).toEqual(expected);
+                }
+            }
+        }, 60_000);
+
         it.each(['view', 'action'])('%s: the discard never removes the draft of no package the draft read does not show', async (type) => {
             for (const live of orders([LIVE_OFF, LIVE_ON])) {
                 const d = await arrange(type, [...live, DRAFT_ENV, DRAFT_ON]);
