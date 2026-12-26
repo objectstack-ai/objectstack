@@ -11,12 +11,6 @@ import { z } from 'zod';
 
 import { lazySchema } from '../shared/lazy-schema';
 import { retiredKey } from '../shared/retired-key';
-export const AuthProviderConfigSchema = lazySchema(() => z.object({
-  id: z.string().describe('Provider ID (github, google)'),
-  clientId: z.string().describe('OAuth Client ID'),
-  clientSecret: z.string().describe('OAuth Client Secret'),
-  scope: z.array(z.string()).optional().describe('Requested permissions'),
-}));
 
 export const AuthPluginConfigSchema = lazySchema(() => z.object({
   organization: z.boolean().default(true).describe('Enable Organization/Teams support (frontend AuthProvider expects this enabled)'),
@@ -641,6 +635,27 @@ export const TrustedAppSchemeSchema = lazySchema(() => z.string().regex(/^[a-z][
   'A registered native-app URI scheme: lowercase, reverse-domain (two or more non-empty labels joined by single dots, the first starting with a letter), written bare (e.g. com.example.app)',
 ));
 
+/**
+ * The prescription the `AuthConfig.providers` tombstone carries (ADR-0049).
+ * plugin-auth takes its configuration unparsed, so it never refuses the key: it
+ * starts, and writes this same text to the server log
+ * (`retired-providers-notice.ts`).
+ */
+export const AUTH_PROVIDERS_RETIRED =
+  '`AuthConfig.providers` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — '
+  + 'nothing ever read it, so a provider listed there never appeared on the sign-in page. Delete the key. '
+  + 'To offer a provider at sign-in, write it in `socialProviders`, a record keyed by the provider id: '
+  + '`socialProviders: { google: { clientId, clientSecret } }`.';
+
+/**
+ * What `tsc` and the editor show an author who writes `providers`. The mark
+ * every `retiredKey()` carries sends its reader to `os validate`, which does not
+ * read the options of a plugin instance, so this one names the replacement.
+ */
+type RetiredAuthProviders = {
+  '[REMOVED] `providers` was never read. Use `socialProviders`, a record keyed by the provider id.': never;
+};
+
 export const AuthConfigSchema = lazySchema(() => z.object({
   secret: z.string().optional().describe('Encryption secret'),
   baseUrl: z.string().optional().describe('Base URL for auth routes'),
@@ -657,7 +672,17 @@ export const AuthConfigSchema = lazySchema(() => z.object({
     'Basename where the auth UI (Console) is mounted (default `/_console`)',
   ),
   databaseUrl: z.string().optional().describe('Database connection string'),
-  providers: z.array(AuthProviderConfigSchema).optional(),
+  // RETIRED (ADR-0049 enforce-or-remove): an array of `{ id, clientId,
+  // clientSecret, scope? }` that no code read; `socialProviders` below is the
+  // record the auth plugin forwards to better-auth. A tombstone and not a bare
+  // deletion, because this object's `catchall` would take the key in silence.
+  // Its entry schema (`AuthProviderConfigSchema`) had no other use and left
+  // with it. No ADR-0087 D2 conversion: this is host plugin configuration, not
+  // a stack collection member or a stored row. D3 record:
+  // `auth-config-providers-array-retired`.
+  providers: retiredKey(AUTH_PROVIDERS_RETIRED) as unknown as z.ZodOptional<
+    z.ZodType<RetiredAuthProviders, RetiredAuthProviders>
+  >,
   plugins: AuthPluginConfigSchema.optional(),
   session: z.object({
     // `externalVocabulary` mirror (#14478 ruling B): better-auth's own
@@ -741,7 +766,6 @@ export const AuthConfigSchema = lazySchema(() => z.object({
   mutualTls: MutualTLSConfigSchema.optional().describe('Mutual TLS (mTLS) configuration'),
 }).catchall(z.unknown()));
 
-export type AuthProviderConfig = z.input<typeof AuthProviderConfigSchema>;
 export type AuthPluginConfig = z.input<typeof AuthPluginConfigSchema>;
 /** Post-parse shape of {@link AuthPluginConfig} — defaults applied, transforms run (ADR-0122). */
 export type AuthPluginConfigParsed = z.infer<typeof AuthPluginConfigSchema>;
