@@ -29,13 +29,13 @@ describe('shiftFilterByCompareTo', () => {
       };
       const out = shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, now);
       // Q2 2026 → Q1 2026 (2026-01-01 .. 2026-03-31)
-      expect(out.created_at.$gte).toBe('2026-01-01');
-      expect(out.created_at.$lte).toBe('2026-03-31');
+      expect(out!.created_at.$gte).toBe('2026-01-01');
+      expect(out!.created_at.$lte).toBe('2026-03-31');
     });
 
     it('one day compares with the day before it', () => {
       const out = shiftFilterByCompareTo({ at: '{today}' }, { kind: 'previousPeriod' }, now);
-      expect(out.at).toBe('2026-05-24');
+      expect(out!.at).toBe('2026-05-24');
     });
 
     it('a month compares with the whole month before it', () => {
@@ -45,8 +45,8 @@ describe('shiftFilterByCompareTo', () => {
         now,
       );
       // May 2026 → April 2026
-      expect(out.d.$gte).toBe('2026-04-01');
-      expect(out.d.$lte).toBe('2026-04-30');
+      expect(out!.d.$gte).toBe('2026-04-01');
+      expect(out!.d.$lte).toBe('2026-04-30');
     });
 
     it('has nothing to compare when the filter dates nothing', () => {
@@ -66,7 +66,7 @@ describe('shiftFilterByCompareTo', () => {
         { kind: 'previousPeriod' },
         now,
       );
-      expect(out.d).toEqual({ $gte: '2026-05-01', $lte: '2026-05-31' });
+      expect(out!.d).toEqual({ $gte: '2026-05-01', $lte: '2026-05-31' });
     });
 
     it('next quarter compares with this quarter', () => {
@@ -75,7 +75,7 @@ describe('shiftFilterByCompareTo', () => {
         { kind: 'previousPeriod' },
         now,
       );
-      expect(out.d).toEqual({ $gte: '2026-04-01', $lte: '2026-06-30' });
+      expect(out!.d).toEqual({ $gte: '2026-04-01', $lte: '2026-06-30' });
     });
 
     it('steps back once, across a year boundary too', () => {
@@ -87,14 +87,14 @@ describe('shiftFilterByCompareTo', () => {
           { d: { $gte: '{next_month_start}', $lte: '{next_month_end}' } },
           { kind: 'previousPeriod' },
           dec,
-        ).d,
+        )!.d,
       ).toEqual({ $gte: '2026-12-01', $lte: '2026-12-31' });
       expect(
         shiftFilterByCompareTo(
           { d: { $gte: '{next_quarter_start}', $lte: '{next_quarter_end}' } },
           { kind: 'previousPeriod' },
           dec,
-        ).d,
+        )!.d,
       ).toEqual({ $gte: '2026-10-01', $lte: '2026-12-31' });
     });
 
@@ -105,7 +105,7 @@ describe('shiftFilterByCompareTo', () => {
         { kind: 'previousPeriod' },
         now,
       );
-      expect(out.d).toEqual({ $gte: '2026-04-24', $lte: '2026-05-24' });
+      expect(out!.d).toEqual({ $gte: '2026-04-24', $lte: '2026-05-24' });
     });
 
     it('moves a $between rolling window the same way', () => {
@@ -115,7 +115,7 @@ describe('shiftFilterByCompareTo', () => {
         now,
       );
       // Current 2026-05-25 .. 2026-06-01 (8 days) → 2026-05-17 .. 2026-05-24.
-      expect(out.d.$between).toEqual(['2026-05-17', '2026-05-24']);
+      expect(out!.d.$between).toEqual(['2026-05-17', '2026-05-24']);
     });
 
     it('has nothing to compare when a window is open on one side', () => {
@@ -152,7 +152,7 @@ describe('shiftFilterByCompareTo', () => {
           { d: { $gte: '{last_month_start}', $lte: '{last_month_end}' } },
           { kind: 'previousPeriod' },
           new Date(2026, 2, 31, 12, 0),
-        ).d,
+        )!.d,
       ).toEqual({ $gte: '2026-01-01', $lte: '2026-01-31' });
     });
 
@@ -293,9 +293,9 @@ describe('shiftFilterByCompareTo', () => {
     it('keeps a leap-day window in February one year back (objectstack#30197)', () => {
       const leap = new Date(2028, 1, 29, 8, 0);
       expect(
-        shiftFilterByCompareTo({ d: { $gte: '{month_start}', $lte: '{month_end}' } }, { kind: 'previousYear' }, leap).d,
+        shiftFilterByCompareTo({ d: { $gte: '{month_start}', $lte: '{month_end}' } }, { kind: 'previousYear' }, leap)!.d,
       ).toEqual({ $gte: '2027-02-01', $lte: '2027-02-28' });
-      expect(shiftFilterByCompareTo({ d: '{today}' }, { kind: 'previousYear' }, leap).d).toBe('2027-02-28');
+      expect(shiftFilterByCompareTo({ d: '{today}' }, { kind: 'previousYear' }, leap)!.d).toBe('2027-02-28');
     });
 
     it('re-resolves macros against now shifted back one year', () => {
@@ -304,8 +304,8 @@ describe('shiftFilterByCompareTo', () => {
       };
       const out = shiftFilterByCompareTo(filter, { kind: 'previousYear' }, now);
       // Q2 2025 (2025-04-01 .. 2025-06-30)
-      expect(out.d.$gte).toBe('2025-04-01');
-      expect(out.d.$lte).toBe('2025-06-30');
+      expect(out!.d.$gte).toBe('2025-04-01');
+      expect(out!.d.$lte).toBe('2025-06-30');
     });
   });
 
@@ -326,7 +326,7 @@ describe('shiftFilterByCompareTo', () => {
         now,
       );
       expect(named).toEqual(bare);
-      expect(named.d.$gte).toBe('2026-04-01');
+      expect(named!.d.$gte).toBe('2026-04-01');
     });
 
     it('never treats the dimension name as a filter key', () => {
@@ -425,14 +425,14 @@ describe('compare-to on the {current_iso_week} period key', () => {
 
   it('previousPeriod steps week 1 back into the previous ISO year’s last week', () => {
     // 2026 starts on a Thursday → 53 weeks; 2025 starts on a Wednesday, not leap → 52.
-    expect(run('previousPeriod', new Date(2027, 0, 4, 12)).cost_week).toBe('2026-W53');
-    expect(run('previousPeriod', new Date(2026, 0, 1, 12)).cost_week).toBe('2025-W52');
+    expect(run('previousPeriod', new Date(2027, 0, 4, 12))!.cost_week).toBe('2026-W53');
+    expect(run('previousPeriod', new Date(2026, 0, 1, 12))!.cost_week).toBe('2025-W52');
   });
 
   it('previousYear resolves the key of the same day one year earlier', () => {
-    expect(run('previousYear', new Date(2026, 4, 25, 12)).cost_week).toBe('2025-W21');
+    expect(run('previousYear', new Date(2026, 4, 25, 12))!.cost_week).toBe('2025-W21');
     // Fri 2027-01-01 is 2026-W53; one year earlier, Thu 2026-01-01, is 2026-W01.
-    expect(run('previousYear', new Date(2027, 0, 1, 12)).cost_week).toBe('2026-W01');
+    expect(run('previousYear', new Date(2027, 0, 1, 12))!.cost_week).toBe('2026-W01');
   });
 
   it('labels the previousPeriod delta as vs previous period', () => {

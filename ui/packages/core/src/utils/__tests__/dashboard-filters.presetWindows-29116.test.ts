@@ -216,11 +216,11 @@ describe('dashboard date presets lower through the spec window table', () => {
       const filter = { created_at: buildFilterCondition(dateDef, { preset }) };
       const expected = RETIRED_COMPARE_AT_REFERENCE[preset] ?? FORWARD_COMPARE_AT_REFERENCE[preset];
       const at = REFERENCE_NOWS[0];
-      expect(shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, at).created_at).toEqual({
+      expect(shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, at)!.created_at).toEqual({
         $gte: expected.previousPeriod[0],
         $lte: expected.previousPeriod[1],
       });
-      expect(shiftFilterByCompareTo(filter, { kind: 'previousYear' }, at).created_at).toEqual({
+      expect(shiftFilterByCompareTo(filter, { kind: 'previousYear' }, at)!.created_at).toEqual({
         $gte: expected.previousYear[0],
         $lte: expected.previousYear[1],
       });
@@ -248,7 +248,7 @@ describe('dashboard date presets lower through the spec window table', () => {
       // it (#30140, #30197).
       for (const now of REFERENCE_NOWS) {
         const current = resolveDateMacros(filter, now).created_at as { $gte: string; $lte: string };
-        const previous = shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, now).created_at as {
+        const previous = shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, now)!.created_at as {
           $gte: string;
           $lte: string;
         };
