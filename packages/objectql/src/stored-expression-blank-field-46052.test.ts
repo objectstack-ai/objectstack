@@ -116,8 +116,9 @@ function makeDriver(shape: 'full' | 'sparse') {
     name: 'fake', version: '0.0.0', supports: {},
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
     async find(object: string, ast: any) {
-      const rows = [...storeFor(object).values()].filter((r) => matches(r, ast?.where)).map((r) => answer(object, r)!);
-      return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      const rows = [...storeFor(object).values()].filter((r) => matches(r, ast?.where));
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      return page.map((r) => answer(object, r)!);
     },
     async findOne(object: string, ast: any) {
       return answer(object, [...storeFor(object).values()].find((r) => matches(r, ast?.where)));
@@ -194,7 +195,7 @@ describe.each(['full', 'sparse'] as const)('a create leaves a field out, over a 
   it('a by-id update and a predicate update of a row holding no such key keep its value', async () => {
     const { engine, stored } = await boot(shape);
     const a: any = await engine.insert('nline', { quantity: 3, price: 25.5 });
-    await engine.update('nline', { name: 'y' }, { where: { quantity: 3 }, multi: true } as any);
+    await engine.update('nline', { name: 'y' }, { where: { quantity: 3 }, multi: true });
     expect(stored('nline', a.id)).toMatchObject({ name: 'y', amount: 76.5, state: 'open' });
     await engine.update('nline', { id: a.id, quantity: 4 });
     expect(stored('nline', a.id).amount).toBe(102);
@@ -296,7 +297,7 @@ describe('what is not blank stays absent', () => {
     const { engine, storeFor } = await boot();
     const a: any = await engine.insert('nmixed', { pin: '1234' });
     storeFor('nmixed').set(a.id, { ...storeFor('nmixed').get(a.id), pin_note: null });
-    const [row] = await engine.find('nmixed', { context: { isSystem: true } } as any);
+    const [row] = await engine.find('nmixed', { context: { isSystem: true } });
     expect(row).not.toHaveProperty('pin');
     const [values] = await engine.computeStoredExpressionsOver('nmixed', [row], undefined, () => {});
     expect(values.pin_note).toBeNull();
