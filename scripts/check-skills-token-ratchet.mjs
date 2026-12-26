@@ -2161,7 +2161,12 @@ export const CEILINGS = new Map([
   // restates another of this file. 17382 -> 17831 bytes; the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17831 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4458],
+  // 4458 -> 4466 (#44503): the `ownership: 'none'` sentence says that `private` never goes
+  // with it, the pair an author writes for a catalog. PAID DOWN FIRST: "pure" before
+  // "junction table", one word, which nothing else on the page needs. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). 17864 bytes -> 4466 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17864 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4466],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -2450,7 +2455,12 @@ export const CEILINGS = new Map([
   // other sentence restates another of this file. 23367 -> 24200 bytes; the measured remainder,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24200 / 4)
-  ['skills/objectstack-data/rules/security.md', 6050],
+  // 6050 -> 6121 (#44503): § Positions says how a record without an owner is opened to an
+  // `external` member: a row rule, with the recipe for a whole catalogue; no page taught it. PAID DOWN
+  // FIRST: "rows reach it only through", which "owner-only for it" in the same sentence states. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). 24483 bytes -> 6121 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24483 / 4)
+  ['skills/objectstack-data/rules/security.md', 6121],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -3474,7 +3484,12 @@ export const CEILINGS = new Map([
   // 3837 -> 3820: the search paragraph no longer says that `fields` / `sort` / `filters`
   // resolve a dotted path. 15348 -> 15278 bytes; LOWERED to the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15278 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3820],
+  // 3820 -> 3832 (#44503): the `ownership` row names the three values without an `owner_id`
+  // and the sharing model refused with them. PAID DOWN FIRST: "a different axis from `sharingModel`",
+  // a correction rather than a restatement: it read as if the two could be combined freely. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). 15326 bytes -> 3832 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15326 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3832],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

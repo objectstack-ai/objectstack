@@ -4,7 +4,8 @@
  * The execution context a declared job RUNS AS. One builder for all three run
  * forms: a `body`'s `ctx.api` (`sandbox/body-runner.ts`), a `handler`'s
  * `JobHandlerContext.executionContext` and a `pull`'s target read and writes
- * (`app-artifact-handlers.ts`).
+ * (`app-artifact-handlers.ts` on its schedule, `pull-job-start.ts` where a
+ * person starts it now).
  *
  * A leaf: the job binder imports the body runner, and both build this context.
  */

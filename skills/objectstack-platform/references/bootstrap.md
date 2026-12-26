@@ -232,10 +232,9 @@ The authoritative list is `PLATFORM_CAPABILITY_TOKENS`
 ### `onEnable` — where an app binds runtime code
 
 `objectstack.config.ts` may export `onEnable` beside its default stack.
-`AppPlugin` invokes it during boot and hands the app live runtime handles: this
-is the one seam where declarative metadata reaches imperative code (registering
-action handlers, giving a job its data handle, provisioning a fixture
-datasource).
+`AppPlugin` invokes it during boot with live runtime handles, to register action
+handlers or provision a fixture datasource. A job `handler` named in `functions`
+needs none: it gets `ql`, and the `executionContext` for each call's `context`.
 
 ```typescript
 export const onEnable = async (ctx: { ql: { registerAction: (...a: unknown[]) => void } }) => {
