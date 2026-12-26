@@ -685,7 +685,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.list.more": {
         label: "Menú Más",
@@ -697,7 +697,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.record.more": {
         label: "Menú Más",
@@ -709,7 +709,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.selection.more": {
         label: "Menú Más",

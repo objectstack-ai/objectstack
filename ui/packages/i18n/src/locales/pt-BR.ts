@@ -693,6 +693,7 @@ const pt = {
       removeRow: "Remover linha",
       columnHelp: "Ajuda",
       untouchedHint: "Linhas esmaecidas não são contadas nem salvas até que você as edite.",
+      refusedColumns: "Você não tem permissão para editar: {{columns}}.",
     },
   },
   table: {
@@ -1852,6 +1853,7 @@ const pt = {
     showEmptySections: "Expandir",
     hideEmptySections: "Recolher",
     owner: "Proprietário",
+    linkExisting: "Vincular existente",
     relatedCardMenu: "Mais para {{title}}",
     relatedCardEnlarge: "Ampliar",
     relatedCardAllColumns: "Todas as colunas",

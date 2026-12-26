@@ -693,6 +693,7 @@ const fr = {
       removeRow: "Supprimer la ligne",
       columnHelp: "Aide",
       untouchedHint: "Les lignes estompées ne sont ni comptées ni enregistrées tant que vous ne les modifiez pas.",
+      refusedColumns: "Vous n'avez pas l'autorisation de modifier : {{columns}}.",
     },
   },
   table: {
@@ -1852,6 +1853,7 @@ const fr = {
     showEmptySections: "Déplier",
     hideEmptySections: "Replier",
     owner: "Propriétaire",
+    linkExisting: "Lier un existant",
     relatedCardMenu: "Plus pour {{title}}",
     relatedCardEnlarge: "Agrandir",
     relatedCardAllColumns: "Toutes les colonnes",

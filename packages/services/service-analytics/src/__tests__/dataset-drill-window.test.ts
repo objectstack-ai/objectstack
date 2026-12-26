@@ -319,7 +319,8 @@ describe('#45463 — a comparison states its own ranges, or none', () => {
     }).queryDataset(pipeline, { measures: ['cnt'], compareTo: { kind: 'previousPeriod' }, ...byStage } as never, CTX);
     expect(result.rows.map((r) => r.stage)).toEqual(['won', 'lost']);
     expect(result.compareDrillRanges).toEqual([
-      { close_date: { field: 'close_date', gte: '2026-05-31', lt: '2026-07-01' } },
+      // July is a whole month, so the comparison counted June, and lists June (#45811).
+      { close_date: { field: 'close_date', gte: '2026-06-01', lt: '2026-07-01' } },
       {},
     ]);
   });

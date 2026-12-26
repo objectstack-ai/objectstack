@@ -701,6 +701,7 @@ const ru = {
       removeRow: "Удалить строку",
       columnHelp: "Помощь",
       untouchedHint: "Затенённые строки не учитываются в итоге и не сохраняются, пока вы их не отредактируете.",
+      refusedColumns: "У вас нет прав на изменение: {{columns}}.",
     },
   },
   table: {
@@ -1633,6 +1634,7 @@ const ru = {
     showEmptySections: "Развернуть",
     hideEmptySections: "Свернуть",
     owner: "Владелец",
+    linkExisting: "Связать существующую",
     relatedCardMenu: "Ещё для «{{title}}»",
     relatedCardEnlarge: "Увеличить",
     relatedCardAllColumns: "Все столбцы",

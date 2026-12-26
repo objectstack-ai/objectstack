@@ -722,7 +722,7 @@ wiring exists to remove.
 
 On the record page, a related list opened as its own **tab** is the child
 object's full list (objectstack#35892). Its first row is the list's tile and
-name on the left and **+ Add** on the right; its second row is the list page's
+name on the left and its add button on the right (next paragraph); its second row is the list page's
 own condition row (`plugin-list`'s `ListConditionsBlock`, which the record page
 hands in through `RelatedListConditionsSlotContext`, since that package depends
 on this one; a host that supplies none gets no condition row): **Sort** and **Filter**, with no view switch, no
@@ -739,6 +739,15 @@ kept by the grid in the reader's browser, as on the list page. A header sort,
 column widths or order that an earlier version remembered in the reader's
 record-page preference no longer apply. A tab whose child object is grouped
 by status draws no footer row.
+
+The relationship decides that tab's add button when the page authored no `add`.
+A plain `lookup` child gets **New** as the button, and a **⋮** beside it holds
+**Link existing** (a picker of the child records with no parent yet, re-parented
+as one batch) and **Import**, each only where it is offered; with no New to
+offer, **Link existing** is the button (objectstack#45922). A `master_detail`
+child with a catalog keeps **Add**, which opens the catalog's picker, and one
+without keeps **New**; their Import stays a button of its own, as it does beside
+an authored `add`.
 
 The **Add** affordance renders only where every link in its chain is available:
 a spec-valid `add.picker.object` *and* a `dataSource`. The picker dialog and the

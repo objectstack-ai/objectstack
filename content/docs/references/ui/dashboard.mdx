@@ -244,7 +244,7 @@ Dashboard header action
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **kind** | `Enum<'previousPeriod' \| 'previousYear'>` | ✅ | Comparison window: previousPeriod (equal-length, immediately before) or previousYear (−1 calendar year) |
+| **kind** | `Enum<'previousPeriod' \| 'previousYear'>` | ✅ | Comparison window: previousPeriod (just before this one: whole calendar months step back by that many months, any other window by its number of days) or previousYear (−1 calendar year) |
 | **dimension** | `string` | optional | Time dimension to shift; omit when the selection has exactly one dated time dimension |
 
 ### Nested Shape: `DashboardWidget.options`
