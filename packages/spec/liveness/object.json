@@ -504,6 +504,20 @@
       "evidence": "packages/spec/src/data/injected-system-columns.ts#resolveInjectedSystemColumns (`typeof obj.ownership === 'string'` then the POSITIVE per-tier list — `'user'`/omitted takes both anchors, `'business_unit'` takes only `owning_business_unit_id`, `'org'`/`'none'` take neither); packages/objectql/src/registry.ts#applySystemFields (materializes that plan's columns onto the schema — it consults the plan and does NOT read the key itself)",
       "note": "#3175 record-ownership model. applySystemFields injects the reassignable owner_id lookup by default (ownership:'user'); 'org'|'none' opt out of BOTH ownership anchors (Dataverse-style catalog/junction tables); ADR-0117 D1's 'business_unit' tier (engine #5677, enum member #5678) takes owning_business_unit_id and deliberately no owner_id. Per-tier authority is resolveInjectedSystemColumns (spec/data). Proven in objectql/src/registry.test.ts. Evidence line refreshed 2026-07-30 (was :272, drifted). 2026-08-28: RE-ANCHORED (commit 93ea19bca) and REPOINTED — `registry.ts:292` had drifted again (it now lands in a docblock about the `multiTenant` env var), and the re-closure falsified the parenthetical as well: `applySystemFields` reads `ownership` NOWHERE in code. Its nine occurrences in that function are all comments explaining a decision it delegates; the read is `resolveInjectedSystemColumns` in @objectstack/spec, which this note already named as \"per-tier authority\". So the entry stays `live` on stronger evidence, and the drift it demonstrates is the one the line bound cannot see twice over — a line refreshed 2026-07-30 rotting again inside the same file, with the prose beside it pointing at a reader that had already moved packages. Re-closed by hand against c459da6bc."
     },
+    "owningCompany": {
+      "status": "live",
+      "verifiedAt": "2026-12-25",
+      "evidence": "packages/objectql/src/owning-company-stamp.ts#stampOwningCompanies (the insert's read of `inheritFrom`: the first listed lookup that is filled and whose record has a company marks the new record); packages/objectql/src/owning-company-declaration.ts#foldInheritFrom (an extension's lookups put into the served list); packages/spec/src/data/owning-company.ts#refuseDishonestInheritFrom (the authoring refusals at parse and at the save door); packages/qa/dogfood/test/owning-company-stamp-44081.dogfood.test.ts (runtime proof over HTTP)",
+      "note": "LIVE (ADR-0117 D2, stage 1; card #44081): lands with its reader. `inheritFrom` is the one member; `default`, `policy` and `required` are not keys. Read once, at insert, on a user-owned object the platform stores; the mark it writes is read by no permission.",
+      "children": {
+        "inheritFrom": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/objectql/src/owning-company-stamp.ts#sourcesOf (the lookups the insert asks, in the declared order, before the owner's company)",
+          "note": "Card #44081. An object with a list does not ask its master; one without a list takes a detail's company from its master."
+        }
+      }
+    },
     "access": {
       "status": "live",
       "evidence": "packages/plugins/plugin-security/src/permission-evaluator.ts",

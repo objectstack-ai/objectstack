@@ -14,8 +14,10 @@
  * `strictReadonlyWrites` it is refused like every reported drop. A value
  * equal to the stamp was not lost, so it adds no row: the console toasts every
  * reported field. `owning_business_unit_id` has no stamp (ADR-0117 D2 has not
- * landed), so the static strip takes a forged value and reports it already;
- * the last describe pins that beside the change.
+ * landed), so the static strip takes a forged value and reports it already.
+ * `owning_company_id` is not one of these: a caller may name the company of a
+ * new record (ADR-0117), so a value that names none is refused instead of
+ * dropped. The last two describes pin both beside the change.
  *
  * Boots the real ingress: `ObjectQLPlugin` binds `sys_stamp_audit_insert`, and
  * `engine.insert` runs the withhold, the hooks, the hand-back and the strips.
@@ -163,6 +165,18 @@ describe('insert: an audit column the audit binder stamped over is reported, not
       const dropped = await create(objectql, { title: 'g', owning_business_unit_id: 'bu_forged' });
       expect(captured.at(-1)!.owning_business_unit_id).toBeUndefined();
       expect(dropped).toEqual([{ object: 'stamp_note', fields: ['owning_business_unit_id'], reason: 'readonly' }]);
+    });
+  });
+
+  describe('owning_company_id (the caller\'s to name, and refused where it names no company)', () => {
+    it('a forged value refuses the create: nothing is stored', async () => {
+      const { objectql, captured } = await boot();
+      const before = captured.length;
+      await expect(create(objectql, { title: 'g', owning_company_id: 'bu_forged' })).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        fields: [expect.objectContaining({ field: 'owning_company_id' })],
+      });
+      expect(captured).toHaveLength(before);
     });
 
     it('CONTROL: a create that does not send it reports nothing', async () => {

@@ -892,6 +892,15 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     expect(run(row)).toEqual([]);
   });
 
+  // [#45391] `staticData` is what a block shows only where it reads it.
+  it.each<[string, Row]>([
+    ['a grid', ['object-grid', { data: { provider: 'object', object: 'crm_lead' }, staticData: [{ [G]: 1 }], columns: [G] }, 'columns[0]']],
+    ['a map', ['object-map', { data: { provider: 'object', object: 'crm_lead' }, staticData: [{ [G]: 1 }], filter: RULES }, 'filter[0].field']],
+    ['a timeline, whose inline rows are `items`', ['object-timeline', lead({ staticData: [{ [G]: 1 }], filter: RULES }), 'filter[0].field']],
+  ])('judges %s that carries `staticData` it does not read', (_label, row) => {
+    expect(run(row).map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'error', at(`properties.${row[2]}`)]]);
+  });
+
   it('is silent on an object that declares no field map, whose columns resolve at runtime', () => {
     expect(validatePageFieldBindings({
       objects: [{ name: 'remote_thing' }],

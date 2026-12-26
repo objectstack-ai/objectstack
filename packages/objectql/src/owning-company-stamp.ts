@@ -1,0 +1,497 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0117] The owning company of a new record (`owning_company_id`):
+ * which company it is marked with when it is created, and which values a write
+ * may put there.
+ *
+ * ## Which company a new record gets
+ *
+ * The first line that answers wins, and the mark is read once, at insert:
+ *
+ *  1. the company the write names;
+ *  2. where the object declares its source documents
+ *     (`owningCompany.inheritFrom`), the mark of the first listed lookup
+ *     that is filled and whose record has one. Such an object never asks its
+ *     master: a customer the whole group shares keeps the mark of the company
+ *     that created it, and its quotes belong to whoever sells;
+ *  3. where the object declares none and is the detail of exactly one master,
+ *     the master's mark;
+ *  4. the company of the record's owner, or of the acting person where the
+ *     record has no owner, from their primary business unit;
+ *  5. nothing. The column stays empty.
+ *
+ * "Which company" is `resolveOwningCompanies` (`@objectstack/core`) for every
+ * line. A stored mark of a source or a master is asked again: one that names no
+ * company any more, or a company of another organization, answers nothing and
+ * the next line is asked.
+ *
+ * ## Which writes derive it
+ *
+ * A person's or an API caller's insert, and an action body's (the one system
+ * write that stands for a person's own create, `isActionBodyElevation`), which
+ * are the inserts the record's owner is stamped on. Any other system write
+ * keeps what it sent, empty included. An update never derives a mark: changing
+ * the owner, the master or the source document leaves it as it is.
+ *
+ * ## Which values a write may name
+ *
+ * A company of the write's organization, or nothing. The top unit of a group and
+ * a unit of another kind are refused (`VALIDATION_FAILED` on the field), in
+ * every context, on insert and on update. A value the caller supplied on an
+ * insert is also judged as the lookup it is, by the engine's reference check,
+ * which runs first: a unit the caller cannot read answers there as one that does
+ * not exist, so this refusal tells nobody about a unit they cannot see. On an
+ * update a non-system caller's value is taken by the read-only strip, so only a
+ * system write is judged here.
+ *
+ * ⛔ A unit is looked up inside the write's organization only, by a system write
+ * too ({@link organizationOf}): the organization the context names, and where it
+ * names none, the record's. Where neither names one (an object without the
+ * organization column, written by the system or in a session with no active
+ * organization), only a unit that has no
+ * organization either. A unit of another organization is never read, so it
+ * answers exactly as a unit that does not exist.
+ *
+ * ## A unit deleted while the record is saved
+ *
+ * The company a caller names on a create is held until the record is committed,
+ * as every link the caller names is (`reference-row-lock.ts`): one deleted
+ * meanwhile is refused as a missing unit. A company derived here is not held,
+ * nor is one a system write names, as with any link the platform fills. Where its unit is
+ * deleted between the read and the commit, the mark names a unit that is gone:
+ * it answers nothing for the next record, and no permission reads it.
+ *
+ * ## On which objects
+ *
+ * An object with an owning person whose column is the platform's own and has
+ * storage behind it ({@link carriesOwningCompany}). An object of the
+ * `ownership: 'business_unit'` tier has no such column. ⛔ Its
+ * `owning_business_unit_id`, on every tier, is another fact (it may be a
+ * department) and is neither written nor judged here. A kernel with no
+ * `sys_business_unit` derives nothing.
+ *
+ * ## As which identity
+ *
+ * The system's, pinned to the write's organization and inside the write's
+ * transaction. The mark is a fact about the record, not something handed to the
+ * caller: a source or a master the caller cannot read refuses the insert in the
+ * reference check, before anything is stored. No permission reads the mark.
+ */
+
+import {
+  OWNING_COMPANY_UNIT_FIELDS,
+  isActionBodyElevation,
+  judgeOwningCompanies,
+  resolveOwningCompanies,
+  type OwningCompanyReader,
+  type OwningCompanyUnit,
+} from '@objectstack/core';
+import { isMissingTableError } from '@objectstack/metadata/errors';
+import {
+  referenceTargetOf,
+  resolveInjectedColumnProvenance,
+  resolveInjectedSystemColumns,
+} from '@objectstack/spec/data';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
+import type { ObjectQL } from './engine.js';
+import { isCompanySource } from './owning-company-declaration.js';
+import { resolveMasterDetailRelation } from './master-detail.js';
+import { trioCommitQueueOf } from './unit-detach.js';
+import { ValidationError, buildFieldError, type ValidationMessageContext } from './validation/record-validator.js';
+
+const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
+const UNIT_OBJECT = 'sys_business_unit';
+const USER_OBJECT = 'sys_user';
+const PRIMARY_UNIT_FIELD = 'primary_business_unit_id';
+/** The most ids one read names. */
+const IN_CHUNK = 500;
+
+type Row = Record<string, unknown>;
+
+/** What the engine lends the stamp. */
+export interface OwningCompanyHost {
+  getObject(name: string): unknown;
+  find(object: string, query: Record<string, unknown>): Promise<unknown>;
+  /** The transaction the write runs in, where it has one: its inserts share what they read. */
+  readonly transaction?: object;
+}
+
+/**
+ * What stands for the open transaction `context` runs in, as {@link OwningCompanyHost.transaction}
+ * wants it: the engine's own record of the unit, which is new for every unit even
+ * where a driver hands one handle out twice, else the handle. A handle may be a
+ * function: the SQL driver's is. None inside a savepoint (`runInSavepoint`): a
+ * rollback to it takes back rows that a read in it has seen, so nothing read
+ * there is kept.
+ */
+export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | undefined): object | undefined {
+  const ambient = engine['txStore'].getStore() as { transaction?: unknown; savepoint?: boolean } | undefined;
+  if (ambient?.savepoint) return undefined;
+  const named: unknown = context?.transaction;
+  const handle = named !== undefined && !engine['isClosedUnitHandle'](named) ? named : ambient?.transaction;
+  if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return undefined;
+  return engine['openedUnits'].get(handle) ?? trioCommitQueueOf(handle) ?? handle;
+}
+
+/** One new row, with the organization it lands in, as far as the insert knows it. */
+export interface OwningCompanyRow {
+  readonly row: Row;
+  readonly organizationId: string | undefined;
+}
+
+/** Does this object carry a company mark the platform writes? See "On which objects" above. */
+export function carriesOwningCompany(schema: unknown): boolean {
+  return resolveInjectedSystemColumns(schema).owningCompany
+    && resolveInjectedColumnProvenance(schema, COMPANY_FIELD) === 'injected-provisioned';
+}
+
+/**
+ * May this caller name the company of a record it creates? Anyone who may create
+ * it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a company
+ * no more than an owner, so the create-side read-only strip keeps the column.
+ */
+export function callerMayNameOwningCompany(schema: unknown, context: ExecutionContext | undefined): boolean {
+  const guest = context?.principalKind === 'guest' && !context.userId;
+  return !guest && carriesOwningCompany(schema);
+}
+
+/** Does this kernel register the business units, with the column that says which are companies? */
+function holdsUnits(host: OwningCompanyHost): boolean {
+  return Boolean((host.getObject(UNIT_OBJECT) as { fields?: Record<string, unknown> } | undefined)?.fields?.kind);
+}
+
+/** The id a reference column holds, or `undefined` for an empty one. */
+function idOf(value: unknown): string | undefined {
+  if (typeof value === 'number') return String(value);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * The one organization whose units a write may ask about: the organization its
+ * context names, else the record's; `null` where neither names one. `undefined`
+ * where the two differ: a write in one organization's name, on another one's
+ * record, has no unit to ask about in either.
+ */
+function organizationOf(context: ExecutionContext | undefined, record: string | undefined): string | null | undefined {
+  const named = idOf(context?.tenantId);
+  if (named !== undefined && record !== undefined && named !== record) return undefined;
+  return named ?? record ?? null;
+}
+
+/**
+ * The lookups whose records answer for a new row, in order, and the object each
+ * one names. A body can reach the registry unparsed, so the parse's rule for an
+ * entry is asked again here: anything but a single-value lookup is no source,
+ * and the next line answers.
+ */
+function sourcesOf(schema: unknown): Array<{ field: string; target: string }> {
+  const declared = (schema as { owningCompany?: { inheritFrom?: unknown } } | undefined)?.owningCompany?.inheritFrom;
+  if (Array.isArray(declared)) {
+    const fields = (schema as { fields?: Record<string, unknown> }).fields ?? {};
+    return declared.flatMap((field) => {
+      const target = typeof field === 'string' && isCompanySource(fields[field]) ? referenceTargetOf(fields[field]) : undefined;
+      return target ? [{ field: field as string, target }] : [];
+    });
+  }
+  const master = resolveMasterDetailRelation(schema as never);
+  return master ? [{ field: master.fk, target: master.master }] : [];
+}
+
+/** The rows one read answered, by id: `null` for an id with no row. Each is asked once, by whoever asks first. */
+type RowsById = Map<string, Promise<Row | null>>;
+/** What was read of one object in one organization. `companies` is asked of the units alone. */
+interface ReadRows {
+  byId: RowsById;
+  companies?: Promise<ReadonlyArray<OwningCompanyUnit>>;
+}
+
+/**
+ * ## One transaction reads a row once
+ *
+ * A document saved with its lines is one insert per record inside one
+ * transaction, and each of them asks for the same units and the same master. On
+ * a remote database every read is a round trip the person waits for (#44245),
+ * so what one insert read answers the next one of the same transaction.
+ *
+ * Kept by the transaction ({@link openTransactionOf}), so it ends with it, and a
+ * write outside any transaction keeps nothing. What was read of an object is dropped
+ * once the engine has written that object, whoever wrote, and all of it once a
+ * raw command has run, because nobody can tell what that wrote
+ * ({@link droppingOwningCompanyReads}). While such a write runs, nothing is kept
+ * or answered from here: its hooks run before and after the row changes. A
+ * change another process commits meanwhile is seen by the next transaction.
+ */
+const readsOfTransaction = new WeakMap<object, Map<string, { version: number; rows: ReadRows }>>();
+/**
+ * Per object, by its stored name, or `''` for a write of nobody knows what: how
+ * many writes have ended, and how many are running. Only a name the registry
+ * resolves gets an entry, and it resolves an object by two names at most.
+ */
+const writesOf = new Map<string, { ended: number; running: number }>();
+
+/** Which state of `object` a read sees, or `undefined` while a write of it runs. */
+function versionOf(object: string): number | undefined {
+  const own = writesOf.get(object);
+  const raw = writesOf.get('');
+  return own?.running || raw?.running ? undefined : (own?.ended ?? 0) + (raw?.ended ?? 0);
+}
+
+/**
+ * Run a write of `object`, a name the registry resolves, or with none a write
+ * that may touch any (a raw command, a restore, an unknown name), and drop what
+ * the open transactions have read of it.
+ */
+export async function droppingOwningCompanyReads<T>(object: string | undefined, write: () => Promise<T>): Promise<T> {
+  const key = object ?? '';
+  let writes = writesOf.get(key);
+  if (!writes) { writes = { ended: 0, running: 0 }; writesOf.set(key, writes); }
+  writes.running += 1;
+  try {
+    return await write();
+  } finally {
+    writes.running -= 1;
+    writes.ended += 1;
+  }
+}
+
+/** The reads of one organization's rows: the units and any other object by id, each row once per write or per transaction. */
+class OrganizationReads implements OwningCompanyReader {
+  private readonly held = new Map<string, ReadRows>();
+  private readonly context: ExecutionContext;
+
+  constructor(
+    private readonly host: OwningCompanyHost,
+    private readonly organizationId: string | null,
+    write: ExecutionContext | undefined,
+  ) {
+    this.context = {
+      isSystem: true, positions: [], permissions: [],
+      ...(organizationId !== null ? { tenantId: organizationId } : {}),
+      ...(write?.transaction !== undefined ? { transaction: write.transaction } : {}),
+      ...(write?.traceId !== undefined ? { traceId: write.traceId } : {}),
+    } as ExecutionContext;
+  }
+
+  /**
+   * What is already read of `object`: the transaction's, where it has one, else
+   * this write's own. `field` is the column asked for, and `''` stands for the
+   * columns of a unit: a row read for one of them does not answer for another.
+   */
+  private rowsOf(object: string, field: string): ReadRows {
+    const key = JSON.stringify([object, field, this.organizationId]);
+    let rows = this.held.get(key);
+    if (rows) return rows;
+    rows = { byId: new Map() };
+    const { transaction } = this.host;
+    const version = versionOf(StorageNameMapping.resolveTableName(this.host.getObject(object) as never));
+    if (transaction !== undefined && version !== undefined) {
+      let kept = readsOfTransaction.get(transaction);
+      if (!kept) { kept = new Map(); readsOfTransaction.set(transaction, kept); }
+      const earlier = kept.get(key);
+      if (earlier?.version === version) rows = earlier.rows;
+      else kept.set(key, { version, rows });
+    }
+    this.held.set(key, rows);
+    return rows;
+  }
+
+  private async find(object: string, where: Row, fields: readonly string[]): Promise<Row[]> {
+    try {
+      const found = await this.host.find(object, { where, fields: [...fields], context: this.context });
+      return Array.isArray(found) ? found as Row[] : [];
+    } catch (error) {
+      // Registered and never provisioned: it holds no row. Any other fault is the write's.
+      if (isMissingTableError(error, object)) return [];
+      throw error;
+    }
+  }
+
+  /** The rows of `object` with these ids that `scope` matches too. A read that fails or finds no row is not kept. */
+  private async rowsById(object: string, field: string, ids: Iterable<string>, fields: readonly string[], scope: Row = {}): Promise<Map<string, Row>> {
+    const { byId } = this.rowsOf(object, field);
+    const asked = [...new Set(ids)];
+    const missing = asked.filter((id) => !byId.has(id));
+    for (let i = 0; i < missing.length; i += IN_CHUNK) {
+      const chunk = missing.slice(i, i + IN_CHUNK);
+      const read = this.find(object, { id: { $in: chunk }, ...scope }, fields)
+        .then((rows) => new Map(rows.map((row) => [String(row.id), row])));
+      for (const id of chunk) {
+        const row = read.then((rows) => rows.get(id) ?? null);
+        byId.set(id, row);
+        const drop = (found: Row | null) => { if (found === null && byId.get(id) === row) byId.delete(id); };
+        row.then(drop, () => drop(null));
+      }
+    }
+    const answers = await Promise.all(asked.map((id) => byId.get(id)!.then((row) => [id, row] as const)));
+    return new Map(answers.flatMap(([id, row]) => (row ? [[id, row]] : [])));
+  }
+
+  /**
+   * The read of a unit names the organization itself, because the driver's own
+   * scope stands down on a deployment without a wall, and on a system read that
+   * names none. ADR-0131 D1: a unit with no organization is no organization's,
+   * so a write with none is asked about those units alone.
+   */
+  private get unitScope(): Row {
+    return { [SystemFieldName.ORGANIZATION_ID]: this.organizationId };
+  }
+
+  companies(): Promise<ReadonlyArray<OwningCompanyUnit>> {
+    const rows = this.rowsOf(UNIT_OBJECT, '');
+    if (!rows.companies) {
+      const read = this.find(UNIT_OBJECT, { kind: 'company', ...this.unitScope }, OWNING_COMPANY_UNIT_FIELDS).then((found) => {
+        const units = found.map((row) => ({ ...row, id: String(row.id) }) as OwningCompanyUnit);
+        for (const unit of units) rows.byId.set(unit.id, Promise.resolve(unit as unknown as Row));
+        return units;
+      });
+      rows.companies = read;
+      read.catch(() => { if (rows.companies === read) rows.companies = undefined; });
+    }
+    return rows.companies;
+  }
+
+  async units(ids: ReadonlyArray<string>): Promise<ReadonlyArray<OwningCompanyUnit>> {
+    const rows = await this.rowsById(UNIT_OBJECT, '', ids, OWNING_COMPANY_UNIT_FIELDS, this.unitScope);
+    return [...rows].map(([id, row]) => ({ ...row, id }) as OwningCompanyUnit);
+  }
+
+  /** `field` of each of `object`'s rows in `ids` that has a value in it, by the row's id. */
+  async referencesOf(object: string, ids: Iterable<string>, field: string): Promise<Map<string, string>> {
+    const rows = await this.rowsById(object, field, ids, ['id', field]);
+    return new Map([...rows].flatMap(([id, row]) => {
+      const value = idOf(row[field]);
+      return value === undefined ? [] : [[id, value]];
+    }));
+  }
+}
+
+/** Put a company on each of `rows` that has an answer. All of them are rows of one organization with an empty mark. */
+async function derive(host: OwningCompanyHost, reads: OrganizationReads, schema: unknown, rows: Row[], actor: string | undefined): Promise<void> {
+  if ((await reads.companies()).length === 0) return;
+  let open = rows;
+  for (const { field, target } of sourcesOf(schema)) {
+    const filled = open.filter((row) => idOf(row[field]) !== undefined);
+    if (filled.length === 0 || !carriesOwningCompany(host.getObject(target))) continue;
+    const marks = await reads.referencesOf(target, filled.map((row) => idOf(row[field])!), COMPANY_FIELD);
+    const valid = await judgeOwningCompanies(new Set(marks.values()), reads);
+    for (const row of filled) {
+      const mark = marks.get(idOf(row[field])!);
+      if (mark !== undefined && valid.get(mark) === true) row[COMPANY_FIELD] = mark;
+    }
+    open = open.filter((row) => idOf(row[COMPANY_FIELD]) === undefined);
+  }
+  const personOf = (row: Row): string | undefined => idOf(row[SystemFieldName.OWNER_ID]) ?? actor;
+  const people = open.flatMap((row) => personOf(row) ?? []);
+  const users = host.getObject(USER_OBJECT) as { fields?: Record<string, unknown> } | undefined;
+  if (people.length === 0 || !users?.fields?.[PRIMARY_UNIT_FIELD]) return;
+  const units = await reads.referencesOf(USER_OBJECT, people, PRIMARY_UNIT_FIELD);
+  const companies = await resolveOwningCompanies(new Set(units.values()), reads);
+  for (const row of open) {
+    const unit = units.get(personOf(row) ?? '');
+    const company = unit === undefined ? undefined : companies.get(unit);
+    if (company) row[COMPANY_FIELD] = company;
+  }
+}
+
+/** Which of `values` name a company of the organization. None does where the write has none to ask in. */
+async function companiesAmong(
+  host: OwningCompanyHost,
+  organizationId: string | null | undefined,
+  context: ExecutionContext | undefined,
+  values: Iterable<string>,
+): Promise<ReadonlyMap<string, boolean>> {
+  if (organizationId === undefined) return new Map();
+  return judgeOwningCompanies(new Set(values), new OrganizationReads(host, organizationId, context));
+}
+
+/** The refusal of a value that names no company of the write's organization. */
+function refusal(schema: unknown, value: string, messages: ValidationMessageContext | undefined): ValidationError {
+  const def = (schema as { fields?: Record<string, { label?: string }> } | undefined)?.fields?.[COMPANY_FIELD];
+  return new ValidationError([
+    buildFieldError({ field: COMPANY_FIELD, code: 'invalid_value', messageKey: 'owning_company_invalid', def, value }, messages),
+  ]);
+}
+
+/**
+ * The insert's half: write the company onto every row that names none (where
+ * this write derives one), in place, and judge the ones the rows name. Answers
+ * a check the caller runs per row, AFTER that row's reference check, or
+ * `undefined` where there is nothing to refuse. `rows` is sparse: an index with
+ * no entry is a row that is already refused.
+ */
+export async function stampOwningCompanies(
+  host: OwningCompanyHost,
+  schema: unknown,
+  rows: ReadonlyArray<OwningCompanyRow | undefined>,
+  context: ExecutionContext | undefined,
+): Promise<((index: number, messages: ValidationMessageContext | undefined) => void) | undefined> {
+  if (!carriesOwningCompany(schema)) return undefined;
+  const hasUnits = holdsUnits(host);
+  const derives = hasUnits && (!context?.isSystem || isActionBodyElevation(context));
+  const refused = new Map<number, string>();
+  const byOrganization = new Map<string | null | undefined, { named: Array<[number, string]>; empty: Row[] }>();
+  rows.forEach((entry, index) => {
+    if (!entry) return;
+    const organizationId = organizationOf(context, entry.organizationId);
+    let group = byOrganization.get(organizationId);
+    if (!group) { group = { named: [], empty: [] }; byOrganization.set(organizationId, group); }
+    const named = idOf(entry.row[COMPANY_FIELD]);
+    if (named === undefined) group.empty.push(entry.row);
+    else group.named.push([index, named]);
+  });
+  for (const [organizationId, { named, empty }] of byOrganization) {
+    if (named.length > 0) {
+      // No units at all: a system write has nothing to be judged against and
+      // keeps its value; a caller names a company that is not there.
+      const valid = hasUnits ? await companiesAmong(host, organizationId, context, named.map(([, value]) => value)) : undefined;
+      for (const [index, value] of named) {
+        if (valid ? valid.get(value) !== true : !context?.isSystem) refused.set(index, value);
+      }
+    }
+    if (derives && organizationId !== undefined && empty.length > 0) {
+      await derive(host, new OrganizationReads(host, organizationId, context), schema, empty, idOf(context?.userId));
+    }
+  }
+  if (refused.size === 0) return undefined;
+  return (index, messages) => {
+    const value = refused.get(index);
+    if (value !== undefined) throw refusal(schema, value, messages);
+  };
+}
+
+/** The company one row names, judged as the insert judges it: for the write preview. */
+export async function judgeNamedOwningCompany(
+  host: OwningCompanyHost,
+  schema: unknown,
+  row: Row,
+  context: ExecutionContext | undefined,
+  messages: ValidationMessageContext | undefined,
+): Promise<void> {
+  if (idOf(row[COMPANY_FIELD]) === undefined) return;
+  const organizationId = idOf(row[SystemFieldName.ORGANIZATION_ID]);
+  (await stampOwningCompanies(host, schema, [{ row, organizationId }], context))?.(0, messages);
+}
+
+/**
+ * The update's half: refuse a patch that puts a value naming no company into
+ * the mark of a matched row (`readStored`). Asks nothing for a patch that does
+ * not write the column or clears it, nor for a row that already holds the value.
+ */
+export async function assertOwningCompanyOnUpdate(
+  host: OwningCompanyHost,
+  schema: unknown,
+  patch: Row | null | undefined,
+  readStored: () => Promise<ReadonlyArray<Row | null> | null>,
+  context: ExecutionContext | undefined,
+  messages: ValidationMessageContext | undefined,
+): Promise<void> {
+  const value = idOf(patch?.[COMPANY_FIELD]);
+  if (value === undefined || !carriesOwningCompany(schema) || !holdsUnits(host)) return;
+  const moved = ((await readStored()) ?? []).filter((row): row is Row => row !== null && idOf(row[COMPANY_FIELD]) !== value);
+  const organizations = new Set(moved.map((row) => organizationOf(context, idOf(row[SystemFieldName.ORGANIZATION_ID]))));
+  for (const organizationId of organizations) {
+    if ((await companiesAmong(host, organizationId, context, [value])).get(value) !== true) throw refusal(schema, value, messages);
+  }
+}

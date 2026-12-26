@@ -554,6 +554,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }
       },
+      owningCompany: {
+        label: "Herkunft des Unternehmens",
+        helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Lookup-Felder",
+        helpText: "Namen der Lookup-Felder dieses Objekts in der Reihenfolge, in der sie geprüft werden. Das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gibt es dem neuen Datensatz."
+      },
       sharingModel: {
         label: "Freigabemodell",
         helpText: "Organisationsweite Standardsichtbarkeit von Datensätzen für interne Benutzer. Ein benutzerdefiniertes Objekt, das es weglässt, gilt zur Laufzeit als private (ADR-0090 D1).",
@@ -3987,15 +3995,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Fehlerbehandlung",
-        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue)"
+        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Wenn ein Schritt fehlschlägt",
-        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler, „Fortfahren“ derzeit ebenso. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt.",
+        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt. „Fortfahren“ markiert den Schritt als fehlgeschlagen und macht mit dem nächsten weiter; schlägt eine Entscheidung, eine Genehmigung, ein Bildschirm oder eine Wartezeit fehl, endet der Lauf trotzdem.",
         options: {
           fail: "Anhalten",
           retry: "Erneut versuchen",
-          continue: "Fortfahren"
+          continue_on_error: "Fortfahren"
         }
       },
       "errorHandling.maxRetries": {

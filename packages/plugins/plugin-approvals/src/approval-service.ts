@@ -577,8 +577,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private readonly recordOrgResolver: RecordOrganizationResolver;
   /**
-   * [#26180] The records a pending approver may read: memoized per execution
-   * context and engine write epoch ({@link ApprovalService.pendingApproverReadGrants}).
+   * [#26180] The records a pending approver may read: held for the
+   * inbound request until an approval or account write ({@link ApprovalService.pendingApproverReadGrants}).
    */
   private readonly pendingApproverReads: PendingApproverReadGrantSource;
   /**

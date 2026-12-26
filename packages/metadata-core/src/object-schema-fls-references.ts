@@ -1103,6 +1103,12 @@ const ttl: Scrub = (value, denied) => {
     return block({ field: pointer, expireAfter: keep, onlyWhen: fieldKeyed })(value, denied);
 };
 
+/** `owningCompany` says one thing, a list of lookups; with none left to name, the declaration goes. */
+const owningCompany: Scrub = (value, denied, scope) => {
+    const served = block({ inheritFrom: names })(value, denied, scope);
+    return served !== value && served !== REMOVE && Object.keys(served as object).length === 0 ? REMOVE : served;
+};
+
 /** `external.columnMap` is remote column → LOCAL field name; an entry mapping onto a denied field goes. */
 const columnMap = recordOf(pointer);
 
@@ -1178,6 +1184,9 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     imageField: pointer,
     stageField: pointer,
     // Name lists.
+    // [ADR-0117] The lookups a new record takes its company from: names of this
+    // object's own fields. An emptied list goes with its block.
+    owningCompany,
     highlightFields: names,
     searchableFields: names,
     // [#27069] Related-list order: each entry names a CHILD object, or

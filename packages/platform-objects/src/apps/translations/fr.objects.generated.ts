@@ -1292,7 +1292,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Nature",
-        help: "Sert au regroupement et au reporting. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
+        help: "Un nouvel enregistrement appartient à une unité de nature « Entreprise », en général la plus proche au-dessus de son propriétaire ; une unité de premier niveau qui a des entreprises sous elle n’est jamais utilisée. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. Les autres natures servent au regroupement et au reporting. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
         options: {
           company: "Entreprise",
           division: "Division",

@@ -779,7 +779,7 @@ Roll-up summary from child records.
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
 
 The platform gives a business object lookups of its own: `created_by`, `updated_by` and
-`owner_id` to Users, `owning_business_unit_id` to business units, `organization_id` to
+`owner_id` to Users, `owning_business_unit_id` and `owning_company_id` to business units, `organization_id` to
 organizations. To roll up through one of them, name it: `relationshipField: 'created_by'`
 on a Users field counts the records that person created. When such a column is the child's
 only link to the parent, an unnamed roll-up uses it and the publish check warns

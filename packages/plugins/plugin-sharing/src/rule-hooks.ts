@@ -297,8 +297,8 @@ export function bindRuleHooks(
     };
 
     /** Recompute one record; never throws (a hook must not fail the write). */
-    const recomputeRow = async (id: string, owed?: Set<string>): Promise<void> => {
-      await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any, ...(owed ? [{ owed }] : []));
+    const recomputeRow = async (ctx: any, id: string, owed?: Set<string>): Promise<void> => {
+      await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any, { write: ctx, ...(owed ? { owed } : {}) });
     };
 
     /** What a follow-up after the commit could not do: no write is left to fail, so it is said at `error`. */
@@ -397,9 +397,9 @@ export function bindRuleHooks(
         const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
         const id = String((data as any)?.id ?? ctx?.input?.id ?? '');
         if (!id) return;
-        // No follow-up after the commit: an insert ends nobody's access, and
+        // No follow-up after the commit here: an insert ends nobody's access, and
         // the pass confirms the grants it writes itself.
-        await recomputeRow(id);
+        await recomputeRow(ctx, id);
       } catch (err: any) {
         logger?.warn?.('[sharing-rule] hook evaluation failed', { object: objectName, error: err?.message });
       }
@@ -427,7 +427,7 @@ export function bindRuleHooks(
               }
             });
           }
-          for (const id of affected.ids) await recomputeRow(id, owed);
+          for (const id of affected.ids) await recomputeRow(ctx, id, owed);
           return;
         }
         await revokeThenQueueRegrant(ctx, affected.reason);

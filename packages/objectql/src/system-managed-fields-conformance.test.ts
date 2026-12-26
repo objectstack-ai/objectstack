@@ -41,7 +41,7 @@ describe('[#3058] PUBLIC_FORM_SERVER_MANAGED_FIELDS conformance', () => {
   const activelyInjected = (): Set<string> =>
     new Set<string>([
       // organization_id, created_at, created_by, updated_at, updated_by,
-      // owner_id, owning_business_unit_id
+      // owner_id, owning_business_unit_id, owning_company_id
       ...injectedByRegistry(),
       SEARCH_COMPANION_FIELD, // '__search' — hidden search-normalization companion (search-companion.ts)
       SystemFieldName.ID, // 'id' — driver-provisioned primary key
