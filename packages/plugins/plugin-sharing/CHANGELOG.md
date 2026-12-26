@@ -1,5 +1,1558 @@
 # @objectstack/plugin-sharing
 
+## 19.1.0
+
+### Minor Changes
+
+- 37a76a9: feat(sharing): Setup's record shares name the sharing rule behind a rule grant (`widget: 'sharing-rule-ref'`)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A rule grant in Setup → Record Shares now shows the rule that made it, by its label: "Open deals to sales" instead of a rule's row id or machine name. Since each rule writes its own grant rows, an admin asking "why can this person see this record?" can now tell two rules apart and knows which one to edit. The All list now has the rule column next to Source, Rule Grants already had one, and on a phone each share's card names its rule too.
+  
+  A text field opts in with `widget: 'sharing-rule-ref'`. Its stored value can be a declared rule's name or an organization rule's `sys_sharing_rule` row id, and the console looks for both. A value that neither list holds is drawn as "Deleted rule", with the stored value in the tooltip. A row whose `source` is not `rule`, or a list that cannot be read, shows the stored text as before. `sys_record_share.source_id` declares the key, with `dependsOn: ['source']` so every list fetches the row's source. The column stays a text column, so nothing is stored or migrated.
+- 8ad74a9: Clause-②: yes — widens the published `ObjectExtensionSchema` accept set with `sharingModel`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  An administrator now sets the default record visibility of an installed app's object, tighter or wider than the app's, and record access follows at once (ADR-0168 D3.1).
+  
+  - `ObjectExtensionSchema` gains `sharingModel`: `private`, `public_read` or `public_read_write` (`controlled_by_parent` is refused). Only the object's paired `.custom` package writes it: any other package is refused at save, restore and draft promotion, by `os validate` / `os build` and at the marketplace install, through the arrangement judge (`judgeExtensionArrangement`), and what reaches the registry past those doors is skipped and named in the boot log. New exports beside it: `CUSTOM_ACCESS_KEYS`, `CUSTOM_SHARING_MODELS`, `extensionAccessKeys`, `isCustomSharingModel`, `objectDefaultVisibilityUnavailability`, `objectDefaultVisibilityUnavailableMessage`, `detailMasterOf`, and `isPlatformObjectSchema` (an `isSystem` object or a `sys_` name), moved here from `@objectstack/plugin-sharing` as the one spelling of that test; `sharing-service.ts` imports and re-exports it unchanged.
+  - The registry fold applies the pair's value by role (`applyCustomSharingModel`), never as a scalar of the priority merge. A disabled pair serves the app's value. A stored value that is none of the three serves the object `private` until the row is repaired or deleted, never the app's value (ADR-0168 D4.7). On a platform object, an object the app declares `controlled_by_parent` and an object with no owner field the key is refused at save and never applied.
+  - New door: `GET /api/v1/security/object-default-visibility[/:object]` lists `{ effective, appDefault, adjusted, adjustable, reason }` per installed app object; `PUT /api/v1/security/object-default-visibility/:object` with `{ sharingModel, confirmWidening? }` writes that one key into the pair's published row and into a pending draft of it, never publishing the draft. A value equal to the app's is not stored and an emptied row is deleted; `null` restores the app's value; a widening needs `confirmWidening: true`. A deployment whose metadata protocol cannot ensure the customization package answers `501 NOT_IMPLEMENTED` in the request's language (`object_default_visibility_pair_unsupported`). The caller holds `manage_metadata`. After the save the object's sharing rules are reconciled, and at boot every object served narrower than its app declares it is reconciled too, so a rule shares what it says on existing records.
+  - The whole-object save that widens a packaged object's default visibility keeps refusing (`owd_widening_forbidden`); its sentence now sends the administrator to Setup → Access overview.
+- b689d34: feat(spec): a bare day that bounds a date-time field is the day of the organization's time zone
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered bare-day-bounds-a-datetime-in-the-organization-zone -->
+  
+  **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default, so an organization that set nothing moves too when its deployment's default is another zone. A bare day (`2026-10-01`, or a macro such as `{today}`) compared with a `datetime` field by `$gte`, `$gt`, `$lt`, `$lte` or `$between` used to be read as midnight UTC. It now means that calendar day in that zone, from the day's first instant there. In Asia/Shanghai, "created today" is no longer empty for the first eight hours of the day.
+  
+  It holds in every place the engine lowers a filter: `find`, `findOne`, `count`, `aggregate` (`where`, a per-aggregation `filter`, `having`), nested relation conditions, and the filters of `update` and `delete`, so a bulk change by day covers the rows a list under the same filter shows. Row access moves with it: a policy's `using` and `check`, a field permission's `when`, a membership key's `filter`, the delegator's half of a delegated read, and the access explanation.
+  
+  It is one day for every kind of work an organization does: a request, a flow (its filters and its date macros), a calendar feed, a sharing rule's criteria, and the check of whether a person may read a record. A sharing rule packaged with an app reads the day in the organization of each record. Work that names no organization uses the deployment's default zone; under the `single` tenancy posture with exactly one organization, it uses that organization's. For work done for a person, a default or an autonumber that names the day follows the same zone. `today()` in a flow's conditions and CEL value envelopes names that day too (#44135).
+  
+  Reports follow: a chart's filter, a dataset's own filter, a measure's filter and an explicit `dateRange` window hold the days of the zone the query names, else the organization's, which is the zone their time buckets are in. The draft preview, the SQL echo and the bounds a click drills by agree with them. `engine.aggregate` reads its filters in its own `timezone` when it names one. A row-access rule keeps the organization's day whatever zone a report names.
+  
+  Unchanged: equality with a bare day (`$eq`, `$ne`, `$in`, `$nin`), a `date` field, a comparand that is an instant, an effective zone of `UTC`, a context that already names a time zone, and an anonymous request, which stays on UTC.
+  
+  ## Migration
+  
+  FROM a bare day that was meant as the UTC day TO the instant: `{ created_at: { $gte: '2026-10-01T00:00:00Z' } }` in place of `{ created_at: { $gte: '2026-10-01' } }`. For an upper bound that kept a whole UTC day, `{ $lte: '2026-10-01' }` becomes `{ $lt: '2026-10-02T00:00:00Z' }`. A filter that means the organization's own day needs no change. Check row-level security policies and bulk deletes first, then flows and reports that filter by a day.
+  
+  Record shares follow at the first start after the upgrade: every sharing rule whose criteria bound a field by a day is evaluated once more, and the shares it no longer warrants are withdrawn before the server takes requests. The shares it newly warrants follow in the background once the server is up, so a record can take some minutes to reach the people it is now shared with. A packaged rule that names a day is evaluated once per organization, so that one start takes longer on a deployment with many organizations. A later change of the organization's time zone evaluates them again, in the background, with no restart.
+  
+  New in `@objectstack/spec/data`: `FilterLoweringOptions.dayZone` (type `FilterDayZone`), the zone together with the reader that names the declared `datetime` columns; `TEMPORAL_ZONE_AXIS` (rows of type `TemporalZoneCase`), the shared cases for a seam that takes a zone; and `zonedDateStartToUtcMs`, `calendarPartsInTz`, `calendarPartsInTzOrUtc` and `CalendarParts`, moved from `@objectstack/core`, which still exports them.
+- aea20fe: feat(security): a delete empties a `set_null` link without asking the person for any right on the record that holds it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic — no key and no accepted value changes, but an unchanged `deleteBehavior: 'set_null'` now lets a delete through that it used to refuse.
+  
+  **BREAKING: a behaviour change for every `set_null` link, the unwritten default of a `lookup` included.** Deleting a record empties the links that point at it. Until now that needed the deleting person's own rights on each record that held such a link, so a salesperson could not delete a sales order line once a purchase order line they cannot see named it: the delete answered 403. Now the delete needs only the right to delete the record itself.
+  
+  **If a reference must stop the delete, declare it.** Write `deleteBehavior: 'restrict'` on the lookup: the delete is then refused for everyone while a record points at it (409 `DELETE_RESTRICTED`). An app that relied on the old 403 to protect a link needs this one line.
+  
+  - **What is no longer asked** of the person for the emptied link: the object and field permissions on the holder, a capability it requires, record sharing, edit access to the parent document of a `controlled_by_parent` line, and the row scope of a policy's `using`. The delete passes for a link that holds several records (`multiple: true`) too.
+  - **What still refuses the delete:** a `required` link, a validation rule, an app hook, an approval that locks the record, an append-only or synced holder, a holder of another organization, and a declared `check` of a policy that applies to the person who deletes. For a rule that must hold whoever deletes, write a validation rule. A policy that declares no `check` no longer judges the clear by its `using`.
+  - **Only that field, only to empty.** The same person can neither empty the link by an edit nor point it elsewhere, a field that stands beside the link is written with that person's rights, and a write an app hook makes while the link empties is an ordinary write of that person.
+  - **A restore puts it back.** A restore from the recycle bin re-links every record on the same terms. A validation rule that reads a linked record is judged there with the rights of the person who restores: where they may not read what the rule names, the rule has no verdict and the restore is refused.
+  - **The audit says why.** The entry of the record that lost its link names the person and holds the link as it was, and its `metadata` now carries `event: 'record.reference_cleared'`.
+  - **`cascade` does not change:** it deletes whole records and keeps asking for the person's right to delete them.
+  
+  <!-- adr-0087: registered set-null-clear-asks-no-right-on-the-holder -->
+- 1db8920: feat(sharing): a share row can name a business unit alone, and the server says at boot how it stores grants to a business unit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — `sys_record_share.recipient_type` is a column the platform writes, taught nowhere in `skills/**`; an app author names a business unit in a sharing rule, whose words do not change
+  
+  First step of storing a sharing rule's grant to a business unit as one row for the unit (ADR-0170). **What anyone can read or edit does not change**: no server writes such a row yet, and none reads one.
+  
+  - `RecordShareRecipientType` and the `sys_record_share.recipient_type` select gain `business_unit`: that unit alone, beside `unit_and_subordinates`, the unit with every unit under it. The label is translated in every shipped language. `grant()` still takes a `user` only; for `business_unit` it refuses with the sharing rule to write instead, as it does for the other non-person recipients.
+  - At boot the sharing plugin logs one line at `info` that says how a rule's grant to a business unit is stored, and why. Today it is one grant per person (`person rows`) on every database, as before. No environment variable, setting or plugin option changes that.
+- 0e91235: feat(plugin-sharing)!: an external member reads a record without an owner only by a row rule
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — skills/objectstack-data/rules/security.md, skills/objectstack-data/rules/relationships.md, skills/objectstack-data/references/examples-objects.md
+  
+  <!-- adr-0087: registered external-member-record-without-owner-needs-row-rule, private-object-without-owner-refused -->
+  
+  **BREAKING**, two narrowings of one rule. Members of the organization keep exactly what they have.
+  
+  **1. An external member (organization role `external`: portal customers, partners) reads and writes a record without an owner only by a row rule** in a permission set or position they hold. A record has no owner when its object has no `owner_id` column: `ownership: 'org'`, `'none'` or `'business_unit'`, `managedBy: 'synced'` or another managed value, or `systemFields: false`, with no `owner_id` field of its own. The rule holds on `private`, `public_read` and `public_read_write` alike, and on every door: lists, records by id, related lists, search, counts and sums, analytics, export, MCP and the access explanation, and for editing and deleting, one record or many. A `controlled_by_parent` detail follows its master. Platform objects (a name that starts with `sys_`, or `isSystem: true`) are outside the rule and as before.
+  
+  What an administrator of a portal does on upgrade: for each such object the portal shows, add a row rule to the permission set the portal users hold.
+  
+  ```ts
+  objects: { crm_product: { allowRead: true } },
+  rowLevelSecurity: [
+    // Every product. For some of them, write a condition: "status == 'published'".
+    { name: 'portal_products', object: 'crm_product', operation: 'select', using: '1 == 1' },
+  ],
+  ```
+  
+  A rule on `object: '*'` opens every object the external member's sets grant, those whose records have an owner included. On a `public_read_write` object the rule beside `allowEdit` also lets the external member edit the rows it opens, so leave `allowEdit` out of a read-only portal. View All, Modify All and the access depth `org` open every record of the object where a set the person holds declares them for that object or for `'*'`: View All and `readScope: 'org'` for reading only, Modify All for both, `writeScope: 'org'` for editing and deleting. The set the platform gives an external member by default declares none of them. A `bypassObjects` entry opens the object too.
+  
+  Creating is unchanged. An external member who creates a record without an owner can neither read, edit nor delete it afterwards without a row rule, also where `created_by` names them, so a portal form on such an object needs a rule such as `using: 'created_by == current_user.id'`. The server names, in one warning at start, each object without an owner that an external member holds read on with no row rule.
+  
+  **2. `sharingModel: 'private'` is refused on an object whose records have no owner**, as it is for `ownership: 'business_unit'`: a private object needs an owner the platform can read. `os validate`, `os build` and `os lint` report `security-private-no-readable-owner`, and a save to the live object or a publish answers `422 INVALID_METADATA`. A draft still saves. An object already stored or installed that way still loads, and the server names it in a warning at start. `security-owd-unset` no longer recommends `'private'` for such an object, and `security-synced-private-unreadable` now judges only a synced object that declares its own `owner_id`.
+  
+  Fix: change `sharingModel: 'private'` to `'public_read'` or `'public_read_write'`, or change `ownership` to `'user'` to give each record an owner. A synced or other managed object that must stay private declares an `owner_id` field of its own (a lookup to `sys_user`).
+  
+  `os migrate meta --from 18` lists both entries. New exports: `isUnownedBusinessObject` and `externalNeedsRowRule` from `@objectstack/core`, `privateObjectOwnerWayOut` from `@objectstack/spec/data`.
+- 9f96835: feat(lint)!: a private object owned by a business unit is refused at save and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the published skills name `ownership: 'business_unit'` once, in a list of the four values, and teach no pairing with `sharingModel`; `content/docs/permissions/sharing-rules.mdx` carries the rule
+  
+  <!-- adr-0087: registered private-object-unit-owned-refused -->
+  
+  **BREAKING** accept-set narrowing: a private object needs an owner the platform can read, and the owning unit of a record is not one yet (ADR-0117 D1). An object that declares `sharingModel: 'private'` together with `ownership: 'business_unit'` is now an error, `security-private-no-readable-owner`:
+  
+  - in `os validate`, `os build` and `os lint`;
+  - where an object is saved live or published at runtime (Studio, `PUT /api/v1/meta/object/NAME`, a package publish, MCP), as `422 INVALID_METADATA`. A draft still saves, and its publish is refused.
+  
+  The pair is accepted again when the platform can read the owning unit of a record. `ownership: 'business_unit'` with every other `sharingModel` is accepted as before. The fix line of `security-owd-unset` offers a unit-owned object the same choices.
+  
+  An object already stored or installed with the pair still loads, and the server names it in one warning at start; its next publish is refused.
+  
+  Fix: change `ownership: 'business_unit'` to `ownership: 'user'` to keep the object private to each record's owner, or change `sharingModel: 'private'` to `'public_read'`, `'public_read_write'` or `'controlled_by_parent'` (a master-detail child). `os explain security-private-no-readable-owner` says how to choose, and `os migrate meta --from 18` lists the entry `private-object-unit-owned-refused`.
+  
+  `@objectstack/spec/data` exports the test, `isPrivateObjectWithoutReadableOwner`, and the fix sentence, `PRIVATE_OBJECT_OWNER_WAY_OUT`.
+
+### Patch Changes
+
+- 4907260: feat: record create forms suggest an API name from the display name — `suggestFrom` is honoured by the form renderer, and Setup's queues, assignment rules, sharing rules and webhooks declare it
+  
+  Clause-②: yes (ruling 7865388791: new public exports of `@object-ui/react`; the `suggestFrom` describe changes) — contract L2 owed via the seat at the final green head
+  Metadata-protocol: none
+  
+  - **The form renderer honours `suggestFrom` (`@object-ui/components`).** On a record create form, a field that declares `suggestFrom: { field: 'label', transform: 'slugify' }` takes the slug of its source field as the person types it (`After Sales` → `after_sales`; a Chinese source through its pinyin, `维修中心` → `weixiu_zhongxin`), written as an ordinary edit of the record. It stops at the person's first edit of that field, clearing it included; a value the form opened with is kept; an edit form never suggests. It works in every placement and layout the renderer draws: a page, a dialog or a drawer; a simple, tabbed or wizard layout, where the source may be answered on an earlier step. A board (kanban) quick-add, a calendar quick create and a line-item row create a record without that form and suggest nothing.
+  - **Setup adopts it (`@objectstack/plugin-sharing`, `@objectstack/plugin-webhooks`).** The `name` of `sys_queue`, `sys_assignment_rule`, `sys_sharing_rule` and `sys_webhook` declares `suggestFrom` from its `label`, so an administrator creating one no longer types the machine name by hand.
+  - **`@objectstack/spec`:** the `suggestFrom` description now names the create surfaces that honour it and the three that do not; nothing an author writes changes. Its liveness verdict is `live`.
+  - **New on `@object-ui/react`:** `slugify` (a label as a snake_case identifier), `romanizeHan` (each Chinese word of a text as its toneless pinyin, once the dictionary has loaded), `romanizerPending`, `loadHanRomanizer`, `useHanRomanizer` and `useWhenRomanizerLands`. `pinyin-pro` is now a dependency of `@object-ui/react`; its dictionary still loads as its own lazy chunk on the first Chinese name, never on the first page load.
+  - **`@object-ui/app-shell`:** `views/metadata-admin/romanizeHan.ts` and `createDerive.ts`'s `slugify` re-export the `@object-ui/react` functions, so Studio's create doors derive exactly as before. `pinyin-pro` moves to app-shell's dev dependencies (one test mocks it).
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 0491682: fix(plugin-sharing): a sharing rule moved to another organization through the `/data` door is refused when its `user` recipient is not a member there
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a rule moved to an organization its user is not a member of grants that user nothing there; stored rows are untouched and stay editable, so there is nothing for an upgrader to migrate -->
+  
+  Who sees it: a non-system write of `sys_sharing_rule` that changes the rule's `organization_id`, possible on a deployment whose organizations form a group, or on one with no organization wall: `PATCH /api/v1/data/sys_sharing_rule`, an import, a batch or predicate update, or a user-context automation.
+  
+  - **Before:** the recipient guard judged an update only when it changed the `user` recipient. An update that changed only `organization_id`, or a full-form save that moved the rule and sent the same user again, was stored without asking whether that user is a member of the organization the rule moves to. The moved rule granted that user nothing.
+  - **Now:** such an update is judged in the organization it moves the rule to, and a user who is not a member there is refused with `400 VALIDATION_FAILED` under `recipient_id`, the sentence an update onto that user already got. Nothing is stored. An update that keeps both the stored recipient and the stored organization is still not judged, so a rule whose user has since left can still be switched off or edited otherwise. An `organization_id` that is null or empty is not a move.
+  
+  **BREAKING** for a caller that moves a `sys_sharing_rule` row to another organization outside the system context while its `user` recipient is not a member of that organization: it answered 2xx and stored a rule that granted nothing; it answers 400 `VALIDATION_FAILED` and stores nothing. With no organization wall, moving a rule whose user no longer exists is refused the same way.
+  The fix for a caller: point the rule at a member of the organization it moves to in the same write, or move it with a recipient that resolves there.
+- b781b5a: fix(plugin-sharing, driver-sql): a stored sharing rule always answers for its name, and `explain` never waits on the caller's own row lock
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `@objectstack/plugin-sharing`: a sharing rule an application declares is not in force where a stored rule holds its name. The search for those stored rules stopped at 100,000 rows. Past that, the declared rule was served beside the stored one and could grant access the stored rule had switched off. The search now reads every row.
+  - `@objectstack/driver-sql`: `explain` called with `lockRows` built a locking statement and ran it on a connection of its own. On PostgreSQL it then waited for the caller's transaction when that already held the rows. A plan needs no lock, so `explain` now leaves `lockRows` out, and it no longer refuses `lockRows` without a transaction. `find` is unchanged.
+- a694652: fix(sharing): a sharing-rule read keeps paging past a page an `afterFind` hook emptied
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The sharing-rule keyset reads (a rule's criteria read, the declared-rule pass across organizations, and the reads of `sys_record_share`) used to stop at the first empty page. `ObjectQL.find` runs `afterFind` hooks on system reads too, so an app hook that dropped every row of one page (a run of 1,000 consecutive matches) ended the read there, and the rows after it were not considered on that pass.
+  
+  An empty page is now checked against the engine's `count` of the rows past the cursor, which runs no `afterFind` hook. When the count is zero the read is over. When it is not, the same cursor is read again at twice the limit, capped at that count, until rows come back, or until a read covering every counted row is still empty (every remaining row is one the hook drops). The re-read never grows past 16 pages (`KEYSET_HIDDEN_RUN_MAX_PAGES`): a read at that width that is still empty while more rows are counted past the cursor is refused, naming the object and the cursor, so no single read materialises a long hidden run. A count that fails, or that refusal, rejects the read, so the pass revokes nothing. This costs one count at the closing read of every pass, and one more at each cursor a hook emptied.
+  
+  `SharingEngine` gains an optional `count?(object, options)` member. ObjectQL already has it. An engine without it keeps the previous behaviour and ends on the first empty page.
+- 465d011: fix(plugin-sharing): the "In a queue" filter list is worked out from assignment rules only, so `/auth/me/permissions` no longer reads every object that can hold queued records
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/auth/me/permissions` carries `objectsUsingQueues`: the objects on which the Console's list toolbar offers the **In a queue** toggle. The Console's first screen waits on this response. It used to name an object when an active assignment rule routes its new records into a queue, or when a record of the object sits in a queue now. The second half cost one query per object that has the platform `queue` column, eight at a time. An organization with queues and 80 such objects paid about 80 extra queries and 10 extra store rounds on every Console load.
+  
+  The answer now comes from assignment rules only: the organization's own `sys_assignment_rule` rows, and the declared rules the activation ledger leaves on. The two reads it makes run side by side, in one store round, however many objects the stack has.
+  
+  What changes for users: an object that no assignment rule routes into a queue, and whose records are only moved into a queue by hand, no longer shows the **In a queue** toggle. To get it back, add an active assignment rule that routes the object's records into a queue. The response keeps the same keys and types. `hasAnyQueue` is unchanged.
+  
+  `@objectstack/spec`: the description of `MePermissionsAuthenticatedResponseSchema.objectsUsingQueues` and the `IOwnershipQueueService.objectsUsingQueues` contract text now state the rules-only answer. No schema shape changes.
+  
+  `@object-ui/permissions` and `@object-ui/plugin-list`: the doc comments on `PermissionContextValue.objectsUsingQueues` and on the exported `objectUsesQueues` now state the rules-only answer. `@objectstack/plugin-hono-server`: the comment on the `/auth/me/permissions` route states it too. `@objectstack/verify`: its end-to-end test pins that an object whose records are only moved into a queue by hand is not named. No code path changes in these four packages.
+- 8d116fc: feat(security): a member deletes the records they own (`allowDeleteOwn`), and their own lines with them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up — the permission text of `skills/` is a governed file and changes in the pull request that follows this one; `content/docs/permissions/permission-sets.mdx` carries the rule and is updated here
+  
+  A new object grant, `allowDeleteOwn`, lets a person delete a record whose owner they are, and nobody else's. Unlike `allowDelete` it can be in a set every member holds. ADR-0148 D2, ADR-0090 D5.
+  
+  ```ts
+  objects: {
+    crm_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true },
+  }
+  ```
+  
+  - **The owner is the record's current `owner_id`.** Having created it, holding a share, a write depth or a queue does not count. A record without an owner, and an object without an owner column, stay with `allowDelete`.
+  - **One record, by its id, into the recycle bin.** A delete by filter and the permanent delete are not covered, nor is an object on an external datasource that a driver plugin serves, such as OData. `allowRestoreOwnDeleted` is the way back, and is a grant of its own.
+  - **The record's own `controlled_by_parent` lines go with it**, a colleague's included, and come back with it. The person must be able to edit the record. A line deleted on its own, and any other record the delete would take along, still need `allowDelete`.
+  - **All or nothing.** Every line, and every reference that would stop the delete, is checked before the first row is removed, so a refused delete has removed nothing, on a store without rollback too. A failure in the middle is the exception: a hook that refuses, as before, or the record given to somebody else while it is being deleted. It is rolled back where the delete is one transaction, and leaves the lines already removed gone where it is not: a database without transactions, or a record or a referring object outside the default datasource.
+  - `allowDelete` and `modifyAllRecords` imply it; it implies neither, so `can(object, 'delete')` and `/auth/me/permissions` answer as before. It is refused on the `'*'` entry and on a `guest` binding.
+  
+  **What else says so.** `security/explain` names the grant when it denies `delete` on an object, and answers for one record by its owner. The access matrix snapshot has a `deleteOwn` column, written only when set. The position and object access readings of `ISecurityService` carry `allowDeleteOwn`. `os validate` still warns about an action that deletes as its caller, and says that the invokers may delete their own records alone.
+  
+  **For a plugin that registers an engine middleware**: `registerMiddleware(fn, { judgesDelete: true })` marks one that can refuse a `delete` or narrow its rows. The engine asks the marked ones about every line before the first is removed; such a run ends in a `next()` that does nothing, so a marked middleware must not write, count or publish for a delete, before `next()` or after it. One that is not marked is asked when the row is deleted, as before.
+  
+  No app has to change: nothing grants the new key until a set carries it, and a delete by a holder of `allowDelete` asks the store exactly what it asked before.
+- 9510b47: fix(plugin-sharing): the record-share column that names the sharing rule reads "Granted Via", not "Source ID"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since #39706 the `source_id` cell on `sys_record_share` draws the sharing rule behind a rule grant by its name, but the column header still said "Source ID" (「来源 ID」). The field label now reads "Granted Via" (「授予来源」) in every shipped locale. "Granted By" stays the label of `granted_by`, the user behind a manual grant. Label only: the stored values and the column do not change.
+- 653e5be: fix(plugin-sharing): a malformed share-link request answers 400 and names the key, not 500
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/share-links` answered `500 INTERNAL` "Failed to create link" for four mistakes in the request. Each now answers `400 VALIDATION_FAILED` with a message that names the key, and still creates nothing:
+  
+  - `emailAllowlist` sent as a string, or as a list holding something other than strings
+  - `label` longer than 200 characters
+  - `label` sent as an object or a list
+  - `recordId` sent as an object or a list
+  
+  Every request that created a link before still does. An in-process caller of `ShareLinkService.createLink` gets the same refusal, where it got a `TypeError` or the engine's `ValidationError`.
+- 84f3cac: fix(plugin-sharing)!: a sharing rule that names an unknown object, recipient or criteria field is refused when it is saved
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered sharing-rule-unknown-reference-refused, share-link-email-allowlist-object-refused -->
+  
+  A sharing rule naming something the deployment does not have was saved (`201`), listed as active, and shared nothing. Both save doors now refuse it with `400 VALIDATION_FAILED` and a sentence that names the value: `POST /api/v1/sharing/rules` (`SharingRuleService.defineRule`) and the data door on `sys_sharing_rule`, which Setup's form uses.
+  
+  **BREAKING** accept-set narrowing of both doors, for callers other than the system context. Refused:
+  
+  - an object that is not registered
+  - a `position` no package or environment defines, that is not a membership role and that nobody in the rule's organization holds
+  - a `team`, `business_unit`, `unit_and_subordinates` or `queue` the rule's organization does not have. A queue a package declares counts for every organization, and so does another organization's team with a member of this one.
+  - a `field` recipient the object lacks, or one that holds no users
+  - criteria on a field the object lacks
+  
+  FROM `{ "object": "crm_deal", "recipientType": "position", "recipientId": "sales-rep", … }` with no position `sales-rep` TO the name that exists, `"recipientId": "sales_rep"`. Fix: name existing things, and create the position, team, business unit or queue before the rule.
+  
+  A recipient of another organization is answered with the same sentence as one that does not exist. An update is judged only on what it changes, so a rule whose team or field has since gone can still be renamed or switched off. Rules already stored are not changed, and rules a package declares are not judged here.
+  
+  **BREAKING** `POST /api/v1/share-links` (`ShareLinkService.createLink`) refuses an `emailAllowlist` that is an object, a number or a boolean with `400 VALIDATION_FAILED`. It was dropped, which left an `email` link nobody could open. FROM `"emailAllowlist": { "a": "ann@example.com" }` TO `"emailAllowlist": ["ann@example.com"]`.
+- 35e4404: perf(boot): the boot reports run after the boot, and a boot reads its default organization once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A hosted environment that went idle is rebuilt while its next visitor waits, and every database round trip of that boot is part of the wait.
+  
+  - Reports that only read stored rows and log or notify what they found no longer hold the boot: the access upgrade, upgrade impact, catalog reference and metadata overlay reports, the shadowed queue, shadowed assignment rule and inert share grant reports, the SSO provider domain report, and the declared connector audit. They run one after another once the kernel is listening. Their content does not change. **What you may notice:** their log lines appear shortly after the boot, and a command that boots and exits at once may end before they are written; the next boot runs them again.
+  - Every check that can refuse a boot, change access, end a session or prepare data a request reads still runs before the kernel is ready.
+  - `@objectstack/core` gains `runAfterBoot(ctx, name, task)`, which hands such a report to the kernel's one after-boot queue, and `afterBootSettled(ctx)`, which waits for that queue. A task that fails is logged by name at `warn`, and the next one runs.
+  - Between `kernel:ready` and `kernel:listening`, the security and settings plugins read the default organization once instead of once per question (`armDefaultOrganizationBootMemo`, `readDefaultOrganizationOncePerBoot`). Any write through the engine to `sys_organization` in that window drops the answer.
+- 0acf5cf: fix(plugin-sharing): a sharing rule that names a day follows a change of the organization's time zone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A sharing rule whose criteria bound a field by a day (`starts_at < 2031-03-10`, or a macro such as `{today}`) reads that day in the time zone of the record's organization. When the organization changed its time zone, the shares the rule had already written stayed on the old day: a rule created in Setup was corrected by the next restart, and a rule packaged with an app only when someone evaluated it. A record within a day of the bound could stay shared with a person who should no longer see it, or stay hidden from one who should.
+  
+  Saving another time zone now evaluates those rules again, in that organization, while the server runs. It happens in the background, so the save does not wait: what packaged rules no longer share is withdrawn first. On a large rule it can take some minutes. If the server stops before it is done, the next start finishes it. Rules that name no day are not evaluated.
+- e3af294: feat(plugin-sharing)!: a person has one primary business unit, and a unit that owns records is not deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: follow-up #44073 — the administrator guide is owed by the second pull of that card; no published skill teaches business unit membership or the owning-unit column
+  
+  **A person has at most one primary business unit in an organization.** `sys_business_unit_member.is_primary` defaulted to `true`, so the second unit a person was added to was stored as a second primary one, and `sys_user.primary_business_unit_id` took either.
+  
+  - The first unit a person joins there is the primary one, also when the create sends `false` (the create form sends an untouched checkbox that way). Later ones are not, unless the create says `true`.
+  - A primary membership that has ended gives the flag up to the next membership created for the person, and is switched off in the same transaction. One that has not begun yet keeps the flag, and a new membership that has itself ended takes it from none. In a batch, a row that says `true` keeps it.
+  - Turning it on for one membership turns it off on the person's others, in the same transaction.
+  - Turning it off, or deleting the primary membership, chooses no other one, so a person can have none.
+  - The rule and `sys_user.primary_business_unit_id` go by the membership as stored, whatever an app hook makes of the answer of the write.
+  - No lock is taken: two writes at the same moment that name different units primary for one person can both land. The next write that names one of them settles it.
+  
+  The memberships of people who already have several primary units are not changed. The server logs how many people that is when it starts, and `sys_user.primary_business_unit_id` takes the unit of the primary membership with the lowest id, among those within their dates. **For such a person that column can move to another unit on the first start after the upgrade**: before, it held the last membership the start read. Fix: turn on Primary Assignment on the right one.
+  
+  **BREAKING** These writes succeeded before and are now refused:
+  
+  - **One batch insert or filtered update that makes two memberships of one person primary** (400 `VALIDATION_FAILED` on `is_primary`). Fix: name one per person.
+  - **Adding or moving somebody into a business unit that is switched off** (400 `VALIDATION_FAILED` on `business_unit_id`). Fix: choose an active unit, or switch it on first. The door reads in the caller's scope first: a unit that the request names and the writer cannot read answers `reference_not_found`. A system write (a seed, an HR sync, a flow that runs as the system) is judged the same way, on the units that read returns: every unit when it runs for no organization, or where organizations are not walled off from each other. Where they are, a system write that is not a flow's, that runs for one organization and names a unit outside it, is stored, not judged. Members the unit already has can still be edited or removed.
+  - **Handing a membership to another person when the writer cannot read its business unit** (400 `VALIDATION_FAILED` on `business_unit_id`, field code `reference_not_found`). Fix: have somebody who can read the unit hand the membership over, or name a unit the writer can read.
+  - **A membership whose `effective_to` is before its `effective_from`** (400 `VALIDATION_FAILED` on `effective_to`), when a write changes either.
+  - **Deleting a business unit that records name in `owning_business_unit_id`** (409 `DELETE_RESTRICTED`, naming the object, and the count only to a caller who can read those records). The delete used to succeed and empty that column on every such record. Fix: switch the unit off (`active: false`). A unit with members was already refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authored metadata key changes: every refusal answers a record write or a record delete, `is_primary` lost a default no app declares, and `owning_business_unit_id` is injected by the platform, so there is nothing in an app's source to rewrite. -->
+- 90bd287: feat(plugin-security): one person can hold the same position in several business units
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: follow-up #45313 — skills/objectstack-data/rules/security.md and skills/objectstack-data/evals/hooks-security-seeds-datasources.json still say that one person holds a position once; `content/docs/permissions/administrator-guide.mdx` and `positions.mdx` teach the new rule here
+  
+  **One person holds a position once in each business unit.** `sys_user_position` was unique by `(user_id, position, organization_id)`, so "sales manager of East" and "sales manager of South" could not both be given to one person. The key is now `(user_id, position, business_unit_id, organization_id)`. Each assignment applies in its own unit, and they add up.
+  
+  - **The same position in the same unit** is refused the second time, as before (409 `UNIQUE_VIOLATION`).
+  - **An assignment without a unit** applies in every unit the person belongs to. A second one would only repeat the first, and removing one would leave the other in force, so there is at most one per person, position and organization. It can stand beside assignments that name a unit. A SQL UNIQUE treats an empty unit as distinct from every other, so the wider key alone would admit a second one: the runtime index `uniq_sys_user_position_unitless`, on `(user_id, position, organization_id)` where `business_unit_id` is empty, refuses it. `metadata-protocol` builds it at schema sync on SQL, and `driver-mongodb` at collection sync. MySQL before 8.0.13 and MariaDB before 10.3 have no form for it: they keep the old key and refuse a second unit, and one `error` line says so each boot. The in-memory driver has no such index and stores a second assignment without a unit, which the old key refused there.
+  - **An upgraded database** keeps the old key until that index stands, so it is never without a rule over its rows. The old key goes with the next schema sync that applies safe changes, or with `os migrate apply`; a run that has to build the index first leaves the old key to the next run or start. Until then a second unit is still refused with 409. `os migrate plan` lists the new index and `os migrate duplicates` lists what would block it. No row is changed or deleted: a database that already holds two assignments without a unit for one person, position and organization keeps both, the build is refused, and the log names them.
+  - **What the new index costs a start.** On SQLite and PostgreSQL a schema sync now asks for four runtime-owned indexes before their tables: this one, and those of `sys_setting`, `sys_notification_preference` and `sys_metadata_activation`. An index that stands costs one read a sync where it cost two. So once the new index stands, a start makes no more reads than before where at least two of those three tables exist, and a few more where fewer do. On MySQL and MariaDB the new index costs two reads a start.
+  - **Setup → Positions → Members**: Add members lists the people who hold the position already too, so they can be added in another department. In the department chosen there they show as "already holds it" and cannot be picked. Moving a person to another position compares by department in the same way.
+  - **While a database still has the old key**, Setup says so where it refuses the second department, in every platform language: the person has an assignment already, its department can be changed, and whoever runs the system has to update the database (`os migrate apply`). On MySQL before 8.0.13 and MariaDB before 10.3 that command cannot lift the refusal: the server needs a newer version first. The page said that someone else had just changed the members, and asked to try again. A person whose assignment in another department has ended is not added by Add members then, where the add replaced the ended row before: "Add again" on that row does it, with the new department.
+  - **Remove, End early and Move** say so when the person holds the position in another department too: that assignment stays in force, and the dialog names its department. They said that the person loses what the position grants.
+  - **Edit and Add again** compare by department as Add members does: a department where the person holds the position already is refused with that reason, and an ended assignment there is replaced in the same request.
+  - **The people list of a permission set** shows a position once for a person who holds it in several units.
+  - **A renamed position** (`renamedFrom`) carries its holders unit by unit. A row stays on the old name only when the person already holds the new one in the same unit.
+  - **`os migrate record-depth`** proposes the same position in the other unit (`assign_in_second_unit`) where it proposed a second position.
+  - **The note on record depth in this release** says that one person holds a position once in an organization, and lists the ways to give a position's depth in another unit. This change ends that rule: assigning the same position in the other unit too is one more way. The version before the upgrade refuses it, so to prepare there, use a second position as that note says.
+  
+  **Dates of a business unit membership written without a time zone** are read by the write rules as they are stored, in UTC. The rules read them in the server process's own zone before, so on a host that is not on UTC a membership whose end lay within that offset could be taken for ended, or a start and an end for the wrong order.
+  
+  **Three things to know about the primary business unit**, whose rule is new in this release:
+  
+  - Giving one membership the flag and taking it from the other happens in one transaction where the default datasource has one. Where its driver declares none, or the membership table is on another datasource, they are two writes: a failure between them answers an error and leaves two primary memberships.
+  - Every create of a membership runs in a transaction where there is one. Inside it the engine refuses a hook's write to an object on another datasource, except to a system ledger such as the audit log, which it writes outside the transaction. So a code-registered hook on `sys_business_unit_member` that makes a refused write makes the create fail, whether or not it names the flag.
+  - No lock is taken, so two writes at the same moment can both store a primary membership for one person: two that each name a unit primary, or two creates that name none, for a person who has no primary membership or whose primary one has ended. The next write that names one of them settles it.
+  
+  The help of Primary Assignment says, in every platform language, that the next unit a person joins after the main one has ended becomes the main one.
+- 2a95b86: Clause-②: no
+  Metadata-protocol: none
+  
+  Recomputing a whole sharing rule now works in pages of a bounded size, at start and in the background. It used to hold every record and person pair of the rule in memory, so a rule matching 17,000 records shared with 1,000 people ended with "Map maximum size exceeded" and wrote nothing. Grants the rule no longer makes are now withdrawn before missing ones are written, and a read that fails part-way leaves the pages before it settled. The recompute of a rule declared in the application, under one or many organizations, no longer reads the same grants again for every page.
+- cb0254f: fix(plugin-sharing): a sharing rule's recompute that the server did not live to finish is finished after the next start
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A bulk write that changes more than 1,000 records removes every sharing-rule grant on the object and writes them back in the background. If the server stopped in between, the grants of a rule declared in the application did not come back at the next start: people stayed without access until each record was saved again. The next start now gives them back. The same holds for a person who joined a business unit or an ownership queue just before the server stopped. Access was only ever missing, never too wide.
+  
+  - A whole recompute of a rule now keeps its place in a new object, `sys_sharing_rule_pass`, after each group of records it settles. After a stop or a crash the next start goes on from that record instead of the first one, and takes the rules with an unfinished recompute first. The part that removes access always checks every grant.
+  - A change that could make the records before that place wrong drops it: another bulk write, a changed or switched-off rule, new recipients. A rule whose condition names a day always starts at the first record.
+  - A stored rule that went on this way is recomputed once more in full, in the background after the start.
+  - Since the recompute works page by page, a stored rule whose grants are all in place takes about twice as long to recompute as before. It uses a quarter of the memory or less. Every start recomputes each stored rule, so a deployment with large stored rules starts that much later.
+  - `sys_sharing_rule_pass` is engine state: one row per rule, no organization column, not exposed through the API. Schema sync creates it, and no migration step is needed.
+- 51b042c: fix(plugin-sharing, plugin-security, cloud-connection): four more system objects read in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The permission matrix and Studio's object pickers list every system object by name, and `sys_assignment_cursor`, `sys_audience_binding_suggestion`, `sys_cloud_binding_credential` and `sys_unmanaged_copy` were English there in every language. Their names, fields, options and help texts are now in Arabic, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese.
+- 3a7166e: `POST /api/v1/batch` recomputes a parent's roll-ups once for its lines when the parent has a sharing rule, for the users whom sharing limits too
+  
+  Until now any sharing rule on an object made a batch recompute the parent after every line for a user who reaches it through sharing, because a rule may read the total and end their access between two lines. Now the sharing plugin tells the engine what the object's rules read. A rule that reads other fields, such as an owner, a region or an approver, no longer holds the recompute at one per line. Neither does a flow that runs after the parent is updated.
+  
+  Nothing changes where a rule reads the total, a calculated field, `updated_at` or `updated_by`, a field of a related record or a date, or where its criteria cannot be read: the parent is recomputed after each line, and a line after the one that ended the user's access is refused.
+  
+  What an app can notice: an app's own hook on the parent that sets a field a sharing rule reads, from the total (it names another approver above an amount, say), now ends the user's access when the batch ends. The remaining lines of that one request are saved; before, they were refused.
+  
+  For plugins: `registerHook` takes an optional `accessReads`, a function that answers the filters and field names the hook decides record access by. A hook on a named object that does not give it counts as deciding by everything, as before. Next to a sharing rule that now includes a `beforeUpdate` hook, since it may set a field the rule reads.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 64a0035: fix(sharing): a start with millions of sharing grants no longer reads every one of them to find the leftovers of deleted rules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At every start the server withdraws the access that a deleted sharing rule left behind. It read every rule-made grant to do so: with 50 million grants on PostgreSQL that was 26.5 of the 27 minutes the start took.
+  
+  It now asks the database which rules the stored grants name and reads only the grants of the rules that are gone. What is withdrawn, and when, does not change.
+  
+  On MySQL, tables created before the exact text collation still read every grant, because there one rule name can answer for another that differs only by case. `os migrate plan` names those tables and the statement that converts them. If the database cancels the new query, for example at a statement timeout, the server logs a warning and reads every grant as before.
+- 2b73990: fix(sharing): Setup says when a passed membership or assignment date still waits for some people
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When the date of a business unit membership or a position assignment passes, a background job (`sharing_passed_dates_recompute`) brings the records shared with the person, and the person's primary unit, in step. When that kept failing for somebody, the job tried again every five minutes, and only the server log said clearly that a date was waiting.
+  
+  Now such a run is a failed run of the job:
+  
+  - **Setup → Audit & Data → Job Runs** shows it as `failed`. Its error says for how many people a date waits and since when, for example "Waiting for 2 people since 2026-03-02 09:00 (UTC)". It names nobody; the server log does.
+  - After three failed runs in a row the administrators get the existing message about a job that keeps failing, with a link to these runs. Failing Jobs in Setup switches it off or changes the number.
+  - The next run that completes is a `success`, and the count of failures starts again at 0.
+  
+  Before, these runs were recorded as `degraded`, which counts as no failure and tells nobody. **Expect the message soon after the upgrade if a date is already waiting on your installation.** A run that ends because the server stops is still `degraded`.
+  
+  What the job does, and when, is unchanged.
+- fb7fd0c: fix(objectql): a roll-up total, the realtime event and the platform's after-write handlers use the stored record, whatever an app's hook answers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app's `after*` hook may change what a write returns. When it changed the record in place, the stored roll-up total of the parent and the realtime event could be computed from the hook's answer. Both now come from the stored record, on a create, a batch create, an update, a bulk update, a delete and a bulk delete, for a hook at any priority: one that assigns `ctx.result`, edits it or `ctx.previous` in place (nested values included), changes `ctx.input`, leaves a field out, or answers another `id`, none, or `null`. What the hook answers to the caller is unchanged.
+  
+  The platform's own after-write handlers follow the same rule: they act on the stored row, and on the row as it was before the write, whatever an app's hook answers.
+  
+  The realtime event no longer carries `__search`, the internal search companion column, which the event of an update did. Every other column, and how each value is spelled, is as before.
+  
+  `@objectstack/core` exports the reader the handlers use, `storedHookRow(ctx)` with its type `StoredHookRow`, and `addStoredHookRowLookup(lookup)` with its type `StoredHookRowLookup`, by which an engine answers for the writes it runs. `@objectstack/objectql` (and `/core`) keeps exporting `storedHookRow` and `StoredHookRow`; both are the same function and type. A context no engine dispatched answers its own `result` and `previous`.
+  
+  `@objectstack/trigger-record-change`: the exported `changedBeyondWriteBack` takes an optional fourth parameter, the stored row to compare; left out, it reads that row from the context itself.
+- c05cd14: fix(plugin-sharing): a host that owns the HTTP socket can mount the sharing-rule object list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/sharing/shareable-objects` answers the objects a sharing rule can take effect on, for the console's sharing-rule object picker. `SharingServicePlugin` mounted it only on its own kernel's HTTP server, so a kernel without one (a hosted environment, whose host owns the socket) served it nowhere, and the picker fell back to listing every object.
+  
+  The plugin now registers a kernel service, `SHARING_HTTP_DOORS_SERVICE` (`sharing-http-doors`), whose `mount(http)` registers the same route on the server the host passes, bound to that kernel's own services. `@objectstack/plugin-sharing` exports the constant and the `SharingHttpDoors` type. This is the seam `@objectstack/service-messaging` already offers as `MESSAGING_HTTP_DOORS_SERVICE`.
+  
+  - **A server with its own HTTP server** (`os serve`, `os dev`): unchanged.
+  - **A host that serves several kernels**: read the service from the kernel the request belongs to and call `mount` with its route table.
+- 092ba9d: fix(plugin-sharing): a sharing rule and an assignment rule are titled by their display label, not their API name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `sys_sharing_rule` and `sys_assignment_rule` declared `name`, the lowercase API name, as the record title, while both require a display label. Saving a rule in Setup therefore confirmed "Sharing Rule "west_region_tickets" created", and the record page and every place that names the record read the same machine name. Both objects now point their title at `label`, as `sys_queue` already does.
+  
+  The API name stays visible and searchable: the All list of sharing rules and the list of assignment rules show it in a Name column after Active, the record page keeps it as a field, and search in every list matches it as before.
+- 1ccd5c8: fix(i18n): the platform objects' names, fields, help texts and messages read in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The audit checkpoint, audit signing key and audit amendment objects were shown in English in every other language, and so were many fields of the sharing, approval, mailbox, security and webhook objects in most of them. Texts of the messaging and presence objects were shown in English in Japanese and Spanish, and a few of them in Simplified Chinese. The reason is that their translation files held copies of the English text. They are now translated into Simplified and Traditional Chinese, Japanese, Korean, German, French, Spanish, Brazilian Portuguese, Russian and Arabic.
+  
+  In Traditional Chinese an AI agent is now called 智慧體 in every one of these texts, including the action that registers an AI service account.
+- 5cb4dd4: feat(plugin-sharing): a person's business units are read in one pass
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `BusinessUnitGraphService.unitsOfUser(userId)` answers two lists: `direct`, the active units in which the person holds a membership in force now, and `reach`, those units and every active unit above them. They agree with `expandUnitMembers` and `expandUsers`, which answer the other direction. `reachesUser` shares the same climb and answers as before. Nothing calls the new method yet, so nobody's access changes.
+- a19eb90: fix(sharing): a record opened by a share link shows a quantity with its unit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **The unit beside the number.** A shared record drew `4` and `BOX_12`. It now draws `4 Box of 12`, and the field that holds the unit's code shows the unit's name. A quantity with one fixed unit (`unitMode: 'fixed'`) shows it too.
+  - **One new optional member in the answer.** Each field in the answer of `GET /share-links/:token/resolve` (`ShareLinkFieldDisplay` in `@objectstack/types`) may carry `unit: { code, label? }`: the unit this record's value is in, and its name in the request's language. Only a quantity and a field that holds a unit code carry it. A client that does not read it is unaffected.
+  - **Nothing the link does not share.** When the unit field is redacted, masked, or one the link's owner may not read, the quantity carries no `unit` and the page shows the number alone. An organization's own unit is named only when the link's owner may read the organization's units; a retired unit, or one without a readable name, shows its code.
+  - **`@object-ui/fields` exports `QuantityFace`**, the component that draws a quantity in a unit the caller already knows, without reading the units.
+- 58a8b4d: fix(plugin-sharing): the sharing rule form lists objects by their translated names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's sharing rule form offered every object by its declared label, so an administrator using Simplified Chinese chose between "Lead" and "Task" while the rest of the interface said 线索 and 任务.
+  
+  `GET /api/v1/sharing/shareable-objects` now answers each object's label in the request's language: the `Accept-Language` top tag, else the deployment's default locale, translated the way `GET /api/v1/meta/object` translates it. The list is ordered by the label it shows, in that language, and the answer carries `Vary: Accept-Language`.
+  
+  - **An object with no translation, or a deployment with no i18n service**: the declared label, as before.
+  - **A renamed object**: its new name, not the translation of the old one.
+  - **English callers**: the same list in the same order, unless the deployment's English translation words a label differently from its declaration.
+- f5ef024: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  feat(driver-sql): a locked read can leave out the rows another transaction holds instead of waiting for them
+  
+  A driver's `find()` takes a new option, `skipLockedRows`, beside `lockRows`: a row that another transaction holds is left out of the answer, and every row that does come back is locked. A driver declares it with the new capability `supports.skipLockedRows`.
+  
+  `SqlDriver` keeps it on PostgreSQL, on MySQL from 8.0.1 and MariaDB from 10.6, and on SQLite, which has one write lock for the whole file: while another connection is writing, the answer is empty. A request that cannot be kept is refused and never waits: `NOT_IMPLEMENTED` (501) on SQL Server, Oracle, TiDB, older MySQL or MariaDB servers, SQLite through `node-sqlite3` and knex's CockroachDB client; `PRECONDITION_REQUIRED` (428) without `lockRows` or without a transaction. Turso declares it in local mode only; the WebAssembly SQLite driver declares it too, and has no second connection to skip for.
+  
+  The option is for code that calls a driver itself. The engine refuses it on every verb (501), because its own writes would take a skipped row for one that is gone.
+  
+  The line the sharing plugin logs at boot, on how it stores a rule's grant to a business unit, reads the new capability: on a database whose driver declares it, that line no longer names a lock that does not wait among its reasons. The answer is still one grant per person on every database.
+  
+  Nothing changes for a read that does not ask for it.
+- 6998c85: feat(sharing): a sharing rule's grant to a business unit is honoured as one row for the unit, on every read, bulk update and edit check
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — the rows are written by the platform, and the words of a sharing rule do not change
+  
+  Second step of storing a sharing rule's grant to a business unit as one row for the unit (ADR-0170). **No server writes such a row yet**, so what anyone can read or edit stays the same after this upgrade.
+  
+  - A `sys_record_share` row a sharing rule wrote for a business unit admits the people the unit reaches: its own members for `business_unit`, and the members of every unit below for `unit_and_subordinates`. Lists, counts, aggregates, bulk updates and the edit check on one record all answer the same. An `edit` row gives edit; no row gives delete.
+  - A person's units are read at each operation and kept nowhere, so a person who leaves a unit has no access through it at the next request, with no grant rewritten. A person in no unit pays one read of their memberships.
+  - A row counts only under the organization it carries, and only when a rule wrote it. If the units cannot be read, unit rows admit nobody for that operation and the server logs one warning; what a person owns or was given themselves is unchanged.
+  - `listShares` gives one line for a unit and its width, and `RecordShare` gains the optional `rule_name`, the sharing rule behind the row.
+  - A declared rule that shares with a person holds no row for a business unit; the check at start removes one.
+- f1bef1c: feat(sharing): Explain access, a person's own shares and "Granted to Me" understand a grant to a business unit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — `sys_record_share` rows are written by the platform, and no authored word changes
+  
+  Third step of storing a sharing rule's grant to a business unit as one row for the unit (ADR-0170). **No server writes such a row yet**, so what follows about unit rows shows nothing new after this upgrade. Two things change at once, on the rows of today:
+  
+  - Explain access names a stored sharing rule by its name, where it showed the rule's record id.
+  - "Granted to Me" has two more columns, the recipient's type and the recipient.
+  
+  What a unit row does on these pages:
+  
+  - A person who does not manage sharing reads, of `sys_record_share`, the rows that name them, the rows they granted, and now also a sharing rule's rows for one of their business units: `business_unit` for the units they are a member of, `unit_and_subordinates` for those and every unit above. If their units cannot be read, the first two kinds are served. This lists grants: a row for a unit is listed also on an object where grants to a business unit do not count, and Explain access says there that it gives nothing.
+  - **The answer to `recipient_id = <the caller's own id>` on `sys_record_share` widens**, over the data API and MCP too: it returns the rows that name the caller and the rows that reach them through a business unit. This is how "Granted to Me" shows both, for an administrator as well. A filter on another id, one inside `$or` or `$not`, one that also names `recipient_type: 'user'`, and a system read are answered as before. It follows the approvals inbox's "waiting on me" (#32442).
+  - Explain access says of a row for a business unit whether it admits the person, naming the sharing rule, the unit and its width, and why when it does not.
+- 8b5c059: feat(plugin-sharing): the whole pass of a sharing rule for a business unit can store one row per record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A sharing rule for a business unit stores one grant for each person in the unit on each matching record. Its whole recompute can now store one grant per record that names the unit instead (ADR-0170). This is off on every database: which way is used is decided at boot, and the boot log says it. Nothing changes for a deployment today.
+  
+  Where it is on:
+  
+  - A recompute locks the rule and each page of records before it writes, and does not wait for a record somebody else is saving. It comes back to that record, and it is finished only when none is left. If one stays held for ten seconds, the recompute stops with an error that says what to do, and runs again at the next start.
+  - A rule that is deleted, switched off or changed loses its grants in the same transaction, by one statement. A lowered level is one statement too. One audit entry, stored with the change, names the rule and how many grants were removed or lowered.
+  - The recompute that saving any sharing rule asks for runs after the save is stored, not inside its transaction.
+  - A rule for a business unit on an object whose storage cannot match a person to a unit is refused by its recompute, with the reason, and is not served by grants to people instead.
+  - The people of the unit are not read to decide any grant.
+  
+  `SharingRuleService` gains two public methods for the plugin's own wiring, `storeUnitRows` and `passFollowsCommit`.
+  
+  The help text of a grant's recipient now also names business units.
+- 43db914: feat(plugin-sharing): a record write can store one sharing row per business unit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When a record is created, changed or deleted, a sharing rule for a business unit adds or removes one grant for each person in the unit. It can now add or remove one grant that names the unit instead (ADR-0170). This is off on every database, as the recompute of a whole rule is: which way is used is decided at boot. Nothing changes for a deployment today.
+  
+  Where it is on:
+  
+  - A record that starts to match a rule gets one row, a record that stops matching loses it, and a record that still matches is left alone. The people of the unit are not read.
+  - Inside a transaction the rows are stored, or rolled back, with the record. After the commit the rules are read once more, so a rule saved while the transaction was open is applied to the record too.
+  - A write whose rows could not be settled is logged as an error with the remedy, and the rule runs its whole recompute at the next start.
+  - A change of a membership or of the unit tree no longer recomputes a rule for a business unit. Rules for a position, a team or a queue are recomputed as before.
+  
+  `SharingRuleService` gains one public method for the plugin's own wiring, `storesUnitRows`, and `evaluateAllForRecord` takes the hook context of the write as an option.
+- c868d22: fix(plugin-sharing): one share grant is one `sys_record_share` row, and revoking it ends the access it gave
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A grant is identified by its object, record, recipient and source, and for a grant a sharing rule made, by the rule. A grant a person made and the grants rules made to the same recipient stay separate rows.
+  
+  - **Granting** the same access again, also at the same moment from two requests, leaves one row at the level asked for last.
+  - **Revoking** a grant a person made ends the access it gave.
+  - **A sharing rule's passes** keep one row per grant, and withdraw every row of a grant the rule no longer owes.
+  - **Every boot** reduces a person's grant stored as more than one row to one, at the widest level stored, and writes one log line naming the records. It is one grouped read when there is nothing to reduce.
+  
+  `sys_record_share` gains `grant_key`, a server-only column with a unique index. The sharing service writes it, no caller can, and no read answers it. The schema sync adds both at the next boot. A row stored before the upgrade has no key, and none is needed: nothing has to be migrated.
+  
+  `@objectstack/objectql` exports `runInSavepoint(engine, write)`: it runs a write in a savepoint of the transaction that is open, so that a statement the database refuses there leaves the transaction usable. What the write sets off and waits for, its blocking hooks included, runs in the savepoint; an `async` after-hook runs after the commit, and a write routed to another datasource stays on that datasource. A rollback to the savepoint undoes every statement the transaction ran since it opened, also one that ran beside the write, so a caller awaits this one write and starts nothing else in the transaction meanwhile. Work queued for the commit is kept, and runs when the outer transaction commits. With no transaction open the write runs as it is. A grant is inserted this way.
+  
+  Two additions to this release's note on when a sharing rule's grants are re-evaluated:
+  
+  - `sys_member.role` read as a comma-separated list also applies to the exported `TeamGraphService.expandRoleUsers` and `expandPrincipal('role', …)`, and to whether a user is a member of a queue that lists the position.
+  - The exported `BuTreeRecomputeRuleService` type, and the rule service that `bindQueueRecipientRecompute` and `recomputeQueueRecipientRules` take, ask for `listEveryRule` in place of `listRules`. `SharingRuleService` has it; your own implementation has to add it.
+- 6f97086: fix(share-links): a public share link serves no more than its owner may read, shaped for an anonymous reader
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The record a public share link serves (`GET /share-links/TOKEN/resolve`), and the conversation messages a conversation link exposes (`GET /share-links/TOKEN/messages`), are served in one field shape on both mounts of those routes:
+  
+  - no field the link's owner may not read, judged when the link is redeemed;
+  - shaped as for a reader who holds no permission set and no capability: a field with a `maskingRule` is served masked, and a field gated by `requiredPermissions` is not served, whatever the owner holds;
+  - the link's `redactFields` still narrow it further.
+  
+  Which links serve does not change. The owner cap holds for every owner the server finds: an owner who may no longer read the object may read none of its fields, so the link still answers but serves no field of the record. The owner is judged in the organization the link belongs to, which is the shared record's, under the membership rule a session's organization is held to: the owner is judged in that organization only while a current membership there backs them, so a link whose owner is not, or is no longer, a member of its organization serves no field, whatever the owner holds in another organization. A link that carries no organization judges its owner with no organization: the membership rule is not asked there, and only the owner's sets that hold outside any organization (baseline and default sets) count. A link whose owner cannot be found (it names none, or the user no longer exists) keeps serving, in the anonymous-reader shape alone. Where the verdicts the answer is shaped by cannot be read, the answer serves no field. To show a field in full on a shared page, remove its masking rule or capability gate.
+  
+  **Upgrade:** a link minted on a record of an organization in which its owner holds no grant (for example under the `group` posture, by a member whose grants are held in another organization) now answers with no field of the record. A link whose owner is no longer a member of the record's organization answers with no field of the record as well. To have such a link serve the record's fields, its owner must be a member of the record's organization holding read on the object there.
+  
+  `@objectstack/types` adds `readShareLinkFieldShape`, `shapeSharedRecord`, `declaredShareLinkFieldShape`, `shareLinkNoFieldShape` and `shareLinkOwnerOf`, and `buildShareLinkResolveAnswer` takes the shape as an optional fifth argument (omitted, the object's declarations alone shape the record). The masking rule's value transform (`maskFieldValue`, `MASK_CHAR`) now lives in `@objectstack/types`; `@objectstack/plugin-security` re-exports both. `@objectstack/core` adds `resolveUserSecurityContext`, `resolveFoundUserSecurityContext` (`null` for a user id no `sys_user` row carries) and `contextOfUserGrants` (moved from the security plugin's explainer, which re-exports it). `registerShareLinkRoutes` takes a `security` option, which `SharingServicePlugin` wires to the `security` service.
+- 89315ce: feat(security)!: a record depth is read post by post, and a unit depth applies in the post's own unit
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped: every permission set and assignment still parses and no stored row is converted. What moves is the meaning of `readScope` and `writeScope`: which posts a declared depth counts at and which units it applies in. Whether a post gets its unit or a write grant is the deployment's choice, made by hand; `os migrate record-depth` lists the people it concerns -->
+  
+  **BREAKING** the meaning of `readScope` and `writeScope` changes: both are read post by post. What a `writeScope` reaches narrows: it counts where the post's own permission sets, a direct grant or the `everyone` baseline grant a write on the object, and nowhere else.
+  
+  **The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains (one a caller names) counts as one too.
+  
+  **An assignment that has ended brings no depth.** A flow run that waits keeps the permission sets it started with, and the posts they are held through are read again, once, each time it goes on, whether or not the run was stored with them. A set whose assignment has ended is then held through no post: it brings no depth, of any width, and adds no write grant to another post. The run's permission bits are not read again. One stored form is not covered: a run stored with the names of its sets and no addresses for them. It does not say which sets the person's grants brought, so a set those grants do not explain counts as one a caller named, a post without a unit, also after its assignment ended.
+  
+  - Each post brings the widest `readScope` / `writeScope` its own permission sets declare on the object. What the posts bring adds up.
+  - A `unit` / `unit_and_below` depth applies in the post's unit, and for a post without a unit in every unit the person belongs to. It reaches the people of the unit: someone who belongs to two units brings the records they own to both managers.
+  - `own_and_reports` follows the manager chain and stands beside the unit depth of another post.
+  - A post's write depth counts when the post's sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. Another position's post and a membership role do not add their write grant. The depth stays the post's: an edit grant given directly to one user makes the depth of their position count in that position's unit, and a depth of the direct grant itself is one held without a unit.
+  - A read depth has no such condition: a set that declares a `readScope` and grants no read still brings it, and the read grant may come from any post.
+  - What does not change: `org` depth, View All and Modify All stay organization-wide and ignore the unit, and permission bits combine across every post.
+  
+  **Who changes.** People with posts in more than one unit, or one post with a unit beside one without; people whose `own_and_reports` depth sits beside another post's unit depth; people who hold a write depth in one post and the write grant only in another position or a membership role.
+  
+  **Before upgrading**, run `os migrate record-depth`: it lists everyone whose reach changes, what they gain and lose, and what to do about it. One person holds a position once in an organization, so the ways to give a position's depth where it is needed are: set the unit on the assignment, anchor it at a common parent unit, or use a second position.
+  
+  **Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
+  
+  The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. A resolver that does not declare that it applies them is asked all the same, and the server log says so once per boot, naming what to install; which write depths count holds with every resolver, and so does which assignments have ended: the platform reads both before it asks.
+  
+  Published surface, all optional or additive:
+  
+  - `@objectstack/spec`: `HierarchyScopeContext.depthLegs`, `IHierarchyScopeResolver.appliesDepthLegs`, `ISecurityService.resolveWriteDepth`, the types `RecordDepth` and `HierarchyDepthLeg`, and `posts` on each `ExecutionContext.permissionSetAddresses` entry: the (position, unit) pairs the set is held through.
+  - `@objectstack/core`: `resolveUserAuthzGrants` fills those `posts`.
+  
+  **If you wrote your own `hierarchy-scope-resolver`**: it keeps working unchanged. To apply the rule, answer the union of the `depthLegs` as `HierarchyScopeContext.depthLegs` describes (the `own_and_reports` leg names no unit), make them part of any cache key, and set `appliesDepthLegs: true`.
+  
+  The access explanation names each leg of a depth and the units it applies in where the registered resolver applies the legs, and otherwise says what applies instead: the scope as a whole, or the person's own records where no resolver is registered. A flow started from a request carries the posts the caller's permission sets are held through, and the help text of the assignment's Business Unit field and the permissions guides state the rule.
+- f5917e5: fix(plugin-security)!: the security plugin boots only on a kernel that dispatches its boot-phase hooks; an author bypassObjects entry keeps an owned object row-scoped
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/` teaches `bootPhaseHooks` or `bypassObjects`; the two option docblocks and the floor module header state the rules in this change
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, accepted value or stored row changes; what narrows is which host compositions boot (an ObjectKernel option and a SharingServicePlugin option, both host code) and which objects an author bypass entry reaches -->
+  
+  **BREAKING** for a host that composes `SecurityPlugin` on a kernel built with `bootPhaseHooks: false`, or that passes `SharingServicePlugin` a `bypassObjects` entry naming an object that has an owner. No switch restores the old behaviour.
+  
+  - **A kernel that composes SecurityPlugin boots only if it dispatches its boot-phase hooks.** `SecurityPlugin.init()` refuses with `SecurityWithoutBootPhaseHooksError` (exported) on a kernel whose `dispatchesBootPhaseHooks()` does not answer `true`, so that boot fails whatever the kernel's other options are (`rollbackOnFailure: false` included). The record-sharing service installs in those hooks and the sharing floor is judged there. Every kernel the platform ships answers from its own configuration; `ObjectKernel` answers `false` only for `bootPhaseHooks: false`.
+  - **An author `bypassObjects` entry bypasses record sharing only for an object with no owner.** An entry passed to `SharingServicePlugin` (or `SharingService`) bypasses an object whose registered schema resolves and has no `owner_id` field. On an object that has one, whatever its sharing model (private or not), the entry removes no row scoping: the read filter, the external and guest floors and the by-id write gate answer as if it were absent. This is judged on every call against the schema registered at that moment, so an object registered after the boot is judged like one registered before it; a disregarded entry is said once per object at `warn`. An entry naming an object whose schema does not resolve bypasses nothing.
+  - **Refused at boot.** A kernel whose author entries name an owned object registered by `kernel:bootstrapped` is refused with `OwnedObjectBypassError` (exported), naming the objects.
+  - **Unchanged.** The platform's own bypass entries (`DEFAULT_BYPASS_OBJECTS`, now exported) bypass as before, also when an author entry repeats one. An author entry naming an object with no owner bypasses as before.
+  
+  Migration — FROM: `new ObjectKernel({ bootPhaseHooks: false })` composing `SecurityPlugin`. TO: the same kernel without `bootPhaseHooks: false`. Fix: remove that option, or do not compose `SecurityPlugin` on that kernel.
+  
+  Migration — FROM: `new SharingServicePlugin({ bypassObjects: ['an_owned_object'] })`. TO: `new SharingServicePlugin()` (or the list without that entry). Fix: remove the entry; to change who reads that object's rows, use its sharing model, sharing rules or record shares.
+- c2eaa7f: fix(plugin-sharing)!: a password sent when a share link is created is a non-empty string, or no link is created
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or public export changes, and no stored row is rewritten; what narrows is the request body of the share-link create door -->
+  
+  **BREAKING** accept-set narrowing of `POST /api/v1/share-links` and of `ShareLinkService.createLink`. A `password` that is present must be a non-empty string. Any other value, an empty string included, is refused with `400 VALIDATION_FAILED` and no link is created. Leave `password` out, or send `null`, for a link without one. The share dialog in the Console already sends it that way.
+- 23e517e: Clause-②: no
+  Metadata-protocol: none
+  
+  perf(plugin-sharing): a boot reads once for all the declared sharing rules it checks (#45945)
+  
+  Before the server listens, every declared sharing rule has the grants of recipients it no longer reaches withdrawn. Each rule sent three requests of its own to find out that there was nothing to do. The activation ledger, the stored rows that hold a declared name and the holders of the rules' grants are now read once for all of them. What is withdrawn, and when, is unchanged. If the ledger cannot be read, the warning is logged once for the boot instead of once per rule.
+- a2ed15e: fix(plugin-sharing): the grants of a sharing rule are the ones the rule gives
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) nothing a deployment stores or writes changes shape; the recomputes that already run bring the grants in line, so there is nothing for an upgrader to migrate -->
+  
+  **BREAKING** for whoever evaluates a sharing rule (`evaluateRule`, `POST /api/v1/sharing/rules/:idOrName/evaluate`) or switches a declared one: the call now fails where the grants cannot be confirmed. Fix: send it again once the database answers. No rule and no stored data needs a change.
+  
+  - **The grants of a sharing rule follow the rule, its people and its records as they are committed.** It holds for every recompute: a whole rule, one record, one person, and a declared rule across organizations.
+  - **A recompute that cannot confirm its grants says so.** `evaluateRule` and `POST /api/v1/sharing/rules/:idOrName/evaluate` fail (the route with `500 RULE_EVALUATE_FAILED`), and a recompute that follows a commit logs an error. Both name the rule and the remedy: evaluate the rule again once the database answers. Switching a declared sharing rule fails when the activation ledger cannot be read.
+  - The counts `evaluateRule` answers describe the grants that stand when it answers.
+  - A recompute that writes grants reads about twice as much; one that writes none reads as before. An update of a shared record inside a transaction costs one more read.
+- 23207d2: fix(plugin-sharing)!: a sharing rule's grants are re-evaluated when a membership role, a position switch or a business-unit member's organization changes, and each boot checks a declared rule's recipients
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or public export is removed and no stored row changes shape; what narrows is the answer to one write, a position's switch in the activation ledger, whose refused request has no rewritten form: the same request is repeated -->
+  
+  **BREAKING** accept-set narrowing of the position switch. Switching a position off or on in the activation ledger is now refused when a withdrawal it owes fails, or when a read that withdrawal rests on (the rules, the queues or the ledger) fails. An administrator sees the switch answer an error naming what failed. Outside a transaction the switch itself stays recorded; repeat it once the cause is gone, and it withdraws what is left. No other write is refused by this change.
+  
+  A sharing rule's grants follow who the rule reaches at these moments:
+  
+  - **A `sys_member` write** re-evaluates, for the user it names, the rules whose recipient is a position its `role` names, before the write returns. `role` is read as the comma-separated list it is, here and wherever a rule expands a position: a member stored as `admin,member` holds `admin` and `member`. A tier matches as it is stored, so a rule naming `admin` reaches it and one naming `org_admin` does not. A user who still holds the position through another tier or an assignment keeps the grants.
+  - **A position switched off** in the activation ledger withdraws the grants of the rules naming it, and of the rules naming a queue with that position among its members, before the switch returns. Switching it on again queues the re-grant. The queued pass grants nothing when it cannot read the ledger.
+  - **A `sys_business_unit_member` update** that carries only `organization_id` re-evaluates the rules that read the business-unit graph, as an update to its unit or its user does.
+  - **Every boot** checks the recipients of the rules a package declares, before the server listens, and withdraws the grants of recipients a rule does not reach. It reads no record the rules match.
+  
+  A share a person gave by hand is never withdrawn by any of these.
+  
+  The passes that re-evaluate rules read every rule, and every grant of a record, whatever their number. `listRules`, an administrator's list, keeps its bound of 1,000.
+  
+  **Cost of the boot check.** One grouped read of a rule's grants, then reads that grow with the holders, 500 at a time, and not with organizations: on SQLite, with 10,000 organizations and 20,000 holders, 122 reads and about 1.3 s, and about 18 s for a boot that has grants to withdraw in every one of them. A rule naming a queue is expanded once per organization that has holders, because each organization may author its own queue under the name: about 10 s in the same 10,000 organizations. A `field` or `user` rule costs the two reads that resolve its declaration.
+  
+  `SharingRuleService` gains `withdrawDeclaredRuleGrantsFromRetiredRecipients(name, { shouldStop })`, the boot check for one declared rule, and `listEveryRule({ object, activeOnly, recipientType, recipientIds }, context)`, `listRules` without its bound. `evaluateRule`, `revokeRuleGrantsForRetiredRecipients` and `OwnershipQueueService.expandMembers` take an optional `onFailedLedgerRead: 'refuse'`, and `OwnershipQueueService.queuesNaming` an optional `onFailedRead: 'refuse'`: the call then rejects when that read fails. Omitted, each answers as it does without the option.
+- 4a10dd7: fix(plugin-sharing): a sharing rule that could not be confirmed is reported once, remedy first
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The error a sharing rule's recompute ends with names the remedy before the cause, so the evaluate route sends it whole for a rule name of up to 200 characters, and says who can send the request: a platform operator, or a sharing administrator of each organization the rule is served in. A message about several rules says so.
+  - A queued recompute and the boot pass over the stored rules add no second log line to an error already logged.
+  - When a membership or assignment date passed and the person could not be recomputed, the log line says that their access may not match that date until the next run.
+- 7ba9931: feat(plugin-sharing): a member who can read the record a task or a note points at reads that task or note
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A task (`sys_task`) and a note (`sys_note`) were read by their creator, by the task's assignee and through a share. A manager who opened an account did not see the follow-ups on it. Now a member who can read the record a task or note points at (`object_name` + `record_id`) reads the task or note too: by id, in lists, in counts and aggregates, through MCP, search and analytics, and in the comment thread on the task. Writing is unchanged: a member who reads a task or note only through its record writes nothing on it, the record it points at included. Who could edit or delete it before (its creator, the task's assignee, an edit share) still can, under the same rules.
+  
+  What an operator sees and can do:
+  
+  - A record that is deleted, or that the member cannot read, gives no read of its tasks and notes: they fall back to creator, assignee and share.
+  - An external (portal) principal reads no task or note this way.
+  - A task or note is never read through another task or note, through an object narrowed by an object-scoped read middleware, through an object on another datasource, through an object whose chain of `controlled_by_parent` masters is too deep to compose, or through an object in the legacy `namespace__name` form. Boot names those objects once at `info`; no read is refused for them.
+  - Where the driver that stores tasks and notes does not declare `supports.readableIdsLeaf` (MongoDB and OData today), they keep the old rule, and boot says so once at `warn`. The SQL drivers and the in-memory driver declare it. An engine implementation without `compilesReadableIdsLeafFor` gets the same old rule and the same line at boot.
+  - `security/explain` on a task or note names the record that admits the row, and answers what the read answers.
+  
+  For plugin authors, every addition is optional or new, and nothing is removed:
+  
+  - `IObjectQLEngine` (`@objectstack/spec/contracts`) gains one optional member, `compilesReadableIdsLeafFor(objectName)`: the engine's answer for whether the driver serving an object compiles a `ReadableIds` leaf. An implementation without it keeps satisfying the interface, and gets no arm.
+  - `@objectstack/core` gains eleven value exports. Moved from `@objectstack/plugin-audit`, which keeps its own exports with their signatures: `PARENT_OBJECT_NAME_RE`, `doorServedParentObjects`, `namedParentObjects`, `enumerateParentObjects`, `parentProbeClassOf`, `planParentReads`. New: `PRIMARY_RECORD_READ_OBJECTS`, `PRIMARY_RECORD_READ_MAX_CHAIN_DEPTH`, `derivesReadFromPrimaryRecord`, `judgePrimaryRecordParents`, `withheldPrimaryRecordParents`. Their types come with them.
+  - The exported `SharingEngine` of `@objectstack/plugin-sharing` gains six optional members, the ones the arm asks of the engine: `registry`, `hasObjectMiddleware`, `resolveEffectiveDatasource`, `compilesReadableIdsLeafFor`, `aggregate`, `getDriverForObject`. An engine double written before this change still satisfies it.
+- ce00944: fix(plugin-sharing): a background pass that did not finish says so in its run history
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The background job `sharing_passed_dates_recompute` brings sharing-rule access in step when a unit membership or position assignment date passes. A run that could not finish, or that could not recompute some people, is now stored in the job run history (`sys_job_run`, and `last_status` on `sys_job`) as `degraded` with a reason, where it read `success` before. The reason gives counts and names no person and no rule; the server log names them, as before. The next run repeats what is left, and a run that does all of its work reads `success`.
+- f6708fb: feat(security)!: a business unit membership counts within its dates
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — the published skills name business units in lists and teach neither the membership rows nor their dates; `content/docs/permissions/administrator-guide.mdx` carries the rule
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or export is removed or re-shaped, and no stored row is converted: every sharing rule, queue, approval step and delegated scope parses and names its unit as before. What narrows is which rows of `sys_business_unit_member` count; whose date is wrong is the deployment's own data, corrected by hand -->
+  
+  **BREAKING** a membership of a business unit (`sys_business_unit_member`) whose **Effective To** has passed, or whose **Effective From** has not come, no longer counts anywhere: it answers as if the row were deleted. The period is half-open, from Effective From until Effective To, and an empty date is open.
+  
+  **Where a person stops being in the unit outside the dates:**
+  
+  - a sharing rule to `business_unit` or `unit_and_subordinates`, and a queue with such a member: what it shares, who may read and take what is parked in it, and whom an assignment rule (`least_loaded`, `round_robin`) hands a record to;
+  - a `department` approver: the people asked by a request opened from then on. A step nobody can answer keeps the answer it had for an empty unit: an administrator decides it;
+  - delegated administration: a delegate gives a position or a permission set only to people whose membership in the delegated range counts today, and a position held without a unit is delegated in the units its holder belongs to today;
+  - the primary unit on the user (`primary_business_unit_id`).
+  
+  **What stays:**
+  
+  - an approval request that is open keeps its approver: reassign it if somebody else should decide;
+  - a delegate still removes the assignments and direct grants of a person whose membership ended;
+  - a sharing rule or a queue that names a position follows the assignment's `valid_from` / `valid_until`, as before.
+  
+  **When a date passes with no write**, a background pass in `@objectstack/plugin-sharing` follows it within about five minutes, for the records a sharing rule gave and for the primary unit. It is the job `sharing_passed_dates_recompute` on the `job` service, on one node of a cluster. It recomputes the people whose date passed since its last run, for unit memberships and position assignments, and nobody else; a run that failed or did not happen is caught up. Everything else above asks the dates when it is asked. Saving a date that has passed takes the shared records away before the save returns. Without a job service the dates are followed at each start, and the server log says so.
+  
+  **Before upgrading**, look at the memberships that have ended or not begun, and correct a date that is wrong: its person loses what the unit gives at the first start on this version. `os migrate record-depth` gives their number, and names the people among them who own records.
+  
+  `@objectstack/core` exports the rule as `isUnitMembershipActive`, with `UNIT_MEMBERSHIP_DATE_COLUMNS` and the type `UnitMembershipDates`. A plugin that reads `sys_business_unit_member` itself to decide who is in a unit should ask it.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [f4c6c63]
+- Updated dependencies [1bd5051]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [083506e]
+- Updated dependencies [a937aa7]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [86b723c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [cafae93]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [e616fe4]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [990ea57]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [ab638f6]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [4cd75c6]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [0edc6b8]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [7501e72]
+- Updated dependencies [d7b6513]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [833cac3]
+- Updated dependencies [60f8e95]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [506a279]
+- Updated dependencies [d343cb9]
+- Updated dependencies [3e8be7e]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [2ee1d2a]
+- Updated dependencies [b535805]
+- Updated dependencies [f2eaa80]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [6d3fb10]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [d7e803b]
+- Updated dependencies [1e5f496]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e72f157]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [5e79c27]
+- Updated dependencies [3e5f0cd]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [0d4831a]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [adbcc00]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [51f1c12]
+- Updated dependencies [e21af03]
+- Updated dependencies [180bb1f]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [7e8e1cc]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [f578e5a]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [ee23720]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [f1f1e20]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [182aafa]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [20ff6ac]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [e585d33]
+- Updated dependencies [e30cff2]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [362f7cf]
+- Updated dependencies [71704b6]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [97702d7]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [c2b1503]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [34b7990]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [f6322df]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [19f2f4e]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [36852d6]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [60f248b]
+- Updated dependencies [6c6b627]
+- Updated dependencies [649db08]
+- Updated dependencies [349cb3b]
+- Updated dependencies [8b9cd06]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [051b187]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [e3ee4b9]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [502fe49]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [5c21b38]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [d5bf2dd]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [27d33fd]
+- Updated dependencies [f530f22]
+- Updated dependencies [3a0d234]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [3185502]
+- Updated dependencies [4c6936e]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [346fb90]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [ea61347]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [e4e1730]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [03d28e4]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [ba52057]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [0acf8ae]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [bcd97e5]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [af0356e]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [e766a5c]
+- Updated dependencies [e766a5c]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [b6a8577]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [f413c43]
+- Updated dependencies [8b5b150]
+- Updated dependencies [040773e]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [ef2d465]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bf6ae59]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [35f3285]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [2f93895]
+- Updated dependencies [7514e6b]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [c868d22]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [202afe1]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [b7a139a]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [e7c29eb]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

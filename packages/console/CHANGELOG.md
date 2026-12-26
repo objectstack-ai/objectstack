@@ -1,5 +1,193 @@
 # @objectstack/console
 
+## 19.1.0
+
+### Minor Changes
+
+- cd1ebf5: feat(ui): a menu entry for an object that has no label of its own shows the object's plural label ("Companies"), not its singular ("Company")
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  Who sees it: everyone using an app whose menu lists an object without writing a `label` for it. Both `npm create objectstack` templates (Starter and Blank) do that, and so does an app built from a blueprint.
+  
+  - **Before:** an unlabelled `{ type: 'object', objectName: 'x_company' }` menu entry showed the object's `label`, "Company", while the list page it opens was titled "Companies". A new Starter project's menu read Company / Contact / Article / Task / Note.
+  - **Now:** the entry shows the object's `pluralLabel` ("Companies"), or its `label` when the object declares no `pluralLabel`. The plural shown is the one the server serves for the viewer's language: when that language's translation bundle translates the object's `label` but not its `pluralLabel`, the entry shows the untranslated plural as authored, the same text the list page title already shows. Translate `pluralLabel` in the bundle to localise it. A new Starter project's menu reads Companies / Contacts / Articles / Tasks / Notes, with no change to the template. An entry that names a view with no label of its own shows the same plural. The ⌘K command palette's menu rows, `nav:menu` and the Studio's menu preview show the same text. Rows that stand for one record keep the singular: a recent record on Home, a recent record in the command palette and a record in the favourites list still say "Contact".
+  - **`@objectstack/spec`.** The `label` description of a navigation item now says so: an absent label shows the view's label for an entry that names a labelled view, else the object's plural label (`pluralLabel`, else `label`), else the dashboard's, report's or page's label. The view, dashboard, report and page cases are unchanged.
+  - **`@object-ui/types` and `@object-ui/layout`.** The TSDoc of `NavigationEntryItem.label` and of the `NavTargetLabelResolver` contract names the same ladder: an object target answers with its plural label.
+  - **Unchanged:** a `label` you write is shown as written. Nothing is stored: rename an object's `pluralLabel` and the menu shows the new name on the next load.
+  
+  Nothing to do on upgrade. To keep the singular in a menu, write the entry's `label`.
+- 6b56f3e: fix(lint): a dashboard date filter bound to a field that is not a date or datetime field is refused at publish; Studio's Date row offers date fields only, and every filter row stores the field publish reads
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-date-filter-field-not-date-refused -->
+  
+  A dashboard date filter compares its field against a date window. Bound to a select, number or relationship field, the widget's query matched no row, so the tile read zero with no error, and save and publish both accepted it. A `text` field holding fixed-width ISO date text (`2026-09-19`) counts the right rows today, because that text orders like the calendar; it is refused from this release too, because the rule reads the declared type.
+  
+  - **Refused by `dashboard-filter-field-unknown`.** The rule already refused a filter field that does not exist. It now also refuses a date filter (the built-in `dateRange`, or a `globalFilters` entry of `type: 'date'`) whose effective field has a declared type other than `date` or `datetime`. The effective field is the dashboard's `dateRange.field` (or `created_at`) or the widget's `filterBindings` re-target. Publish answers `422 INVALID_METADATA` with the rule id; a draft save still saves and its diagnostics report the same verdict; `os validate` reports it as an error finding under the rule id. A field with no declared type is not judged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, the field picker of the Date row (and of any date-typed global filter) lists only the dataset's `type: 'date'` dimensions; other rows still list every dimension. Every row now stores the object field a dimension reads (its `field`, else its name), not the dimension's name, so a value Studio offers is one publish accepts: before, a dimension named apart from its field (`close_quarter` over `close_date`) was stored by name and publish refused it as an unknown field. Two dimensions over one field are one option.
+  
+  To fix a refused dashboard, point the binding at a date or datetime field (`filterBindings: { dateRange: 'signed_on' }`), re-type a `text` field that holds ISO date text to `date` (or `datetime`; saving the object with the new type answers 409 `destructive_change` until the save is forced, and `os migrate plan` lists no column change for it, so the column stays textual), or opt the widget out (`filterBindings: { dateRange: false }`). A refused `dateRange.field` on the dashboard takes the same fix: name a date or datetime field there.
+- 4bfc1f4: fix(lint): a dashboard number filter bound to a non-numeric field, and a text filter bound to a field that holds no text, are refused at publish; Studio's filter rows offer the fields their filter type can compare, judged on the object field's declared type
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-number-filter-field-not-numeric-refused, ui-dashboard-text-filter-field-holds-no-text-refused -->
+  
+  A dashboard `globalFilters` entry of `type: 'number'` sends an equality with the number typed, and one of `type: 'text'` searches its field for the text typed. Save, publish and `os validate` judged only that the bound field exists, so both were accepted on a field they cannot compare.
+  
+  - **A number filter on a non-numeric field is refused by `dashboard-filter-field-unknown`.** Over a text or option field the engine compared the number as text, so `5` matched the stored `"5"` and never `"5.0"`; over a boolean field the widget's query was refused; over a date, time, relationship, autonumber or JSON field it compared a value the field never holds. The numeric types are `number`, `currency`, `percent`, `rating`, `slider`, `progress` and `summary`.
+  - **A text filter on a field that holds no text is refused by the same rule.** The engine refuses a text search (`INVALID_FILTER` 400) on a numeric, boolean, date, datetime, time or structured-JSON field, so the widget failed to load whenever the filter held a value. A text, option, relationship, autonumber or file field passes; the judgement is the engine door's own (`filterOperatorFieldTypeFit`).
+  - Both are judged on the effective field: the filter's `field`, or the widget's `filterBindings` re-target, dotted paths included. Publish answers `422 INVALID_METADATA` with the rule id; a draft still saves and its diagnostics report the same verdict; `os validate` reports an error finding. A `formula` field, a field with no declared type, a `select` or `lookup` filter and a filter with no `type` are not judged.
+  - **A date filter on a `textarea` (or any other text-stored) field** no longer says the widget reads zero: like a `text` field, it may hold ISO date text that the window matches by text order. The verdict is unchanged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, each row offers the dataset dimensions whose object field its filter type can compare: the Date row date and datetime fields, a number row numeric fields, a text row fields that hold text; a select or lookup row every dimension. The type is the object field's declared type, which is what publish reads, so a dimension with no declared type over a date field is now offered on the Date row, and a dimension declared `date` over a `time` field is not. Until the object's fields load, the dimension's own type decides.
+  
+  To fix a refused dashboard, point the binding (or the filter's `field`) at a field of the right type (`filterBindings: { amount: 'revenue' }`), give the filter the type that compares its field (`type: 'text'` over a text field, `type: 'number'` over a numeric one), or opt the widget out (`filterBindings: { amount: false }`).
+
+### Patch Changes
+
+- 5092b5b: feat(spec,plugin-detail): a related list inside a page card can drop its own card with `variant: 'bare'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `record:related_list` takes `variant: 'card' | 'bare'`, the words `object-metric` already uses for the same choice. `card` is what the list has always drawn, and it stays the default. `bare` drops the list's own outline, fill and side inset, so a list placed inside a `page:card` no longer reads as a box in a box: its title and its table line up with the card's other content. It holds in every state of the list (rows, empty, load failed) and at phone width.
+  
+  ```ts
+  {
+    type: 'page:card',
+    properties: {
+      title: 'Members',
+      children: [{
+        type: 'record:related_list',
+        properties: { objectName: 'sys_member', relationshipField: 'organization_id', variant: 'bare' },
+      }],
+    },
+  }
+  ```
+  
+  A panel in the record page's related column and the enlarged tab keep their own look and do not read the key. Nothing changes for a page that does not set it.
+- 6cd9a00: perf(console): a full load of an app page downloads the app's metadata bundle once, not twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console's `index.html` asks the app's metadata bundle during parse, by the app segment in the URL, which is the app's package id (`/apps/app.objectstack.hotcrm/…`). The console then asked the same bundle by the app's name (`crm_enterprise`), which only the app list knows. The two URLs differed, so the parse-time answer was never used and every full load downloaded the bundle twice (720 KB each on HotCRM).
+  
+  Now the console keeps, per app segment it entered, the name it asked the bundle under (`localStorage` key `os:boot:app-bundle`, at most 20 segments). The next load's parse-time read asks by that name and the console adopts its answer: one bundle request per full load. The first load of a segment, a segment that is the app's own name, and blocked storage ask as before. A stale entry costs one request, never a wrong answer: the console only adopts a parse-time read for the exact same URL and headers. The key is cleared on sign-out with the rest of the user's client state.
+  
+  Revalidation is unchanged by this release. Measured on local Chromium against `examples/app-crm`, a warm reload and a load after a browser restart revalidated the bundle and the translations through the browser's HTTP cache (`If-None-Match` → `304`), before and after this change. A reload on staging that downloaded the bundle again (`200`) was not reproduced locally; it is re-measured there after this release.
+  
+  Nothing to do on upgrade.
+- d802299: perf(console): the Studio entry buttons read a slim package list the browser revalidates, instead of downloading every manifest on every page load
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A new read, `GET /api/v1/packages/summary`, answers the installed-package list cut to what an entry gate needs: each row's `manifest.id`, `manifest.name`, `manifest.scope`, `manifest.namespace` and the server's `writable` verdict, kernel packages included, in the full list's own row nesting. It is declared as `ListPackageSummariesResponseSchema` in `@objectstack/spec/api`. It has the read gate of `GET /api/v1/packages` (`studio.access` or `setup.access`; a refused caller gets `403` with or without a validator) and refuses any query parameter `400 VALIDATION_ERROR`.
+  
+  The answer carries `Cache-Control: private, no-cache` and a weak `ETag` that is the hash of the answer being sent; a request whose `If-None-Match` names it is answered `304` with no body. Because the hash covers the answer itself, any change to these members (a package installed, removed or turning read-only, by a client or by a server-side producer such as an agent) changes the validator. No registry counter goes on the wire.
+  
+  The console's app → Studio entries (the app bar's Edit app, the sidebar's Design, a page's Edit in Studio) and a shared list view's "Save to this view" now read this summary with `cache: 'no-cache'` instead of the full `GET /api/v1/packages` with `no-store`. On a hosted tenant the full list was 605 KB per full page load; the summary is a few KB, and a reload whose list has not changed answers `304`. The console's own package writes still drop the held list. Studio's package pages and every other reader keep the full `GET /api/v1/packages`, unchanged.
+  
+  Nothing to do on upgrade.
+- dc975f3: perf(console): Setup's installed-apps page asks the server how many items belong to no package, instead of downloading every writable metadata type whole
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A new read, `GET /api/v1/meta/_loose-counts`, answers per metadata type how many items belong to no package: `counts` holds one `{ type, count }` for every type that takes a runtime write, a zero included, and `uncounted` names each type whose list could not be built or that the caller may not list. It is declared as `GetLooseItemCountsResponseSchema` in `@objectstack/spec/api`, mounted by the REST server behind `metadata.endpoints.maintenance`, and answered in the shared `{ success, data }` envelope. A count is the number of rows the caller's own `GET /api/v1/meta/:type` list holds that are bound to no package and are not a record the platform registered, so an item the caller may not open is not in it. The read has the admission of every `/meta` route and refuses any query parameter `400 VALIDATION_ERROR`. A metadata store that is down answers `503`, never a zero.
+  
+  `isLooseMetadataItem` and `isPackageLessMetadataItem`, the reading of one served item the counts and the console's "Loose" lists share, are exported from `@objectstack/spec/api` and `@objectstack/spec/browser-safe`.
+  
+  The "N items belong to no package" banner on Setup's installed-apps page now asks this read once, after the page's own list has loaded. It used to read the type list and then one whole list per writable type. The banner, its numbers and its links are unchanged. A type the console hides rows of (`view`) is still read as a list when it has a loose item.
+  
+  Nothing to do on upgrade.
+- fe438f7: fix(console): a dashboard filter whose options come from data can be searched past the first 1,000 values
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard filter with `optionsFrom` reads at most 1,000 distinct values. An object with more offered the first 1,000 and said nothing about the rest, so those values could not be picked.
+  
+  - **A list that fills its 1,000 options now opens with a search box that asks the server.** The search stays within the filter's own `optionsFrom.filter`. It matches the text the list shows: a text field anywhere in the text, a lookup or a user by the related record's name, a select by its options' labels, a number exactly, a date by year, month or day.
+  - **A list whose text the server cannot search says that it is cut.** That is a `labelField` that is a formula, a time, a structured value or a field with several values. Its search box covers the options it loaded.
+  - A value picked from the search, or one that comes from a default, keeps its label when it is outside the first 1,000.
+  - A list that fits in one read is unchanged: the same control and the same single request.
+- bf2df78: fix(console): a dashboard filter written without a type takes its type from the field it is bound to
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dashboard `globalFilters` entry may omit `type`. The dashboard then drew a text box whatever the bound field was and searched the field for the text typed, so on a date field every widget failed to load (`INVALID_FILTER` 400), and on a number or yes/no field every widget read zero or failed to load.
+  
+  - **The control and the query now follow the bound field's declared type.** A numeric field (`number`, `currency`, `percent`, `rating`, `slider`, `progress`, `summary`) gets a number input compared for equality, a `date` or `datetime` field the date-range control, a `boolean` or `toggle` field a select of Yes and No (or the filter's own `options`, when they name exactly `true` and `false`). Every other field keeps the text box, as before.
+  - While the field's definition is being read, a placeholder stands for the control, and a widget the filter's default applies to waits rather than send the wrong query. A definition that cannot be read keeps the text filter, and the browser console names the filter when it holds a value.
+  - When widgets bind one filter to fields of different classes (`filterBindings`), the control stays a text box and each widget reads the text typed for its own field.
+  - A `defaultValue` is read for the field: `'5'` on a number, a preset name such as `'last_7_days'` or a day on a date, `true` on a yes/no field. A default the field cannot be compared with is not applied, and the browser console says so.
+  
+  A filter that declares its `type` is unchanged, and nothing that published before is refused.
+- c1b94e0: fix(service-analytics): charts, reports and dashboard filters grouped by a lookup show the related record's name when that name is a formula.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dataset grouped by a lookup to an object titled by a formula (a contact's full name, for example) labelled each group with the stored record id. The analytics service now reads the title from the related records, once for all the groups, as the person asking. A title that person may not read on the record is still not shown: the group keeps the id. A record whose title is blank keeps its id too.
+  
+  `pickDisplayField` answers the record's title field by the same rule as every other screen (`resolveDisplayField` in `@objectstack/spec/data`), and never the platform's own `queue` column. Its answer can now be a `formula` field, which an aggregate cannot group by.
+  
+  A dashboard filter over such a lookup lists the names as well. When it holds more options than one read brings back, the search box covers the options that were loaded and says that there may be more, because the server cannot search a formula.
+- 9ff8a75: fix(plugin-charts): a page chart bound to an object names its lookup groups by the related record's title, however many groups it has.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart placed on a page with `objectName` and `aggregate`, grouped by a lookup, showed the stored record id when the related object's title is a formula, such as a contact's full name. It also showed ids for any lookup once the chart had several hundred groups, because the names were asked for in one request whose address the server refuses (HTTP 431).
+  
+  `resolveGroupByLabels` now names a group as every other screen does: by the lookup's own `displayField`, then the related object's `nameField`, then the title derived from its fields. An object that declares a `nameField` and also has a `name` field is therefore labelled by its `nameField`. The names are read 200 records at a time, and a read that fails leaves ids on its own groups only.
+  
+  Charts bound to a dataset are not changed: the server labels those.
+- 96aa58c: fix(plugin-grid): a list grouped by a lookup names its groups however many there are.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Above about 600 groups the console asked for the names of all groups in one request, the server refused its address as too long (HTTP 431), and every group header showed a stored record id. The names are now read 200 records at a time, and a read that fails leaves ids on its own groups only.
+- 8f7505f: fix(plugin-charts): a page chart bound to an object names the people it is grouped by, and a click opens the group that was clicked.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart placed on a page with `objectName` and `aggregate`, grouped by a person field (`user`), showed stored user ids, because the names were read for `lookup` and `master_detail` fields only. A `tree` field was skipped the same way. All four reference types are now named by the related record's title.
+  
+  A click on such a chart opens the records of the clicked group also when another group has the same name. It used to find the stored id by the name, so with two accounts of one name the first bar opened the second one's records. A treemap tile and a sankey node now tell a click handler which of two equal names was clicked (`categoryId`), as the other chart types did already.
+  
+  Rows that share a label are now told apart on the category axis of every bar, line, area, combo and radar chart, also of charts bound to a dataset:
+  
+  - The tooltip shows the hovered row's own number. It used to show the first row's number for every row of that label.
+  - A chart of exactly two rows with the same label has a tooltip, and a click on it opens the clicked group. It had no tooltip, and a click opened every record.
+  - A radar draws one spoke for each of them, not one for all.
+  
+  With `interaction.brush`, a click reports the identity and the value of the clicked row also after the start of the range was moved.
+- 0bc7408: fix(app-shell): the dashboard editor stops offering Gauge, Solid gauge and Bullet as card types.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard draws these three types as a plain number: no dial, no bar, no target. A person who picked one got the same card as KPI Metric. They are left out of the Add card picker and of the Type list of a selected card, in the dashboard editor and in Studio, until a dashboard draws them.
+  
+  A dashboard that already has such a card is unchanged. The card shows its number as before, its Type list still shows the stored type, and the type is written only when a person picks another one. The three types stay valid in dashboard metadata.
+- fbbf451: fix(components): in the advanced filter, a record picker with several records chosen says how many in the reader's language.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A condition on a record field with "In" or "Not in" showed "2 selected" in English in every language, and the button that clears the choice carried the same text for a screen reader. Both now use the words the list already uses to count selected records, with the plural forms of each language.
+
 ## 19.0.0
 
 ### Patch Changes

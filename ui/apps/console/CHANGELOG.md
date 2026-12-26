@@ -1,5 +1,1410 @@
 # @object-ui/console
 
+## 19.1.0
+
+### Minor Changes
+
+- cd1ebf5: feat(ui): a menu entry for an object that has no label of its own shows the object's plural label ("Companies"), not its singular ("Company")
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  Who sees it: everyone using an app whose menu lists an object without writing a `label` for it. Both `npm create objectstack` templates (Starter and Blank) do that, and so does an app built from a blueprint.
+  
+  - **Before:** an unlabelled `{ type: 'object', objectName: 'x_company' }` menu entry showed the object's `label`, "Company", while the list page it opens was titled "Companies". A new Starter project's menu read Company / Contact / Article / Task / Note.
+  - **Now:** the entry shows the object's `pluralLabel` ("Companies"), or its `label` when the object declares no `pluralLabel`. The plural shown is the one the server serves for the viewer's language: when that language's translation bundle translates the object's `label` but not its `pluralLabel`, the entry shows the untranslated plural as authored, the same text the list page title already shows. Translate `pluralLabel` in the bundle to localise it. A new Starter project's menu reads Companies / Contacts / Articles / Tasks / Notes, with no change to the template. An entry that names a view with no label of its own shows the same plural. The ⌘K command palette's menu rows, `nav:menu` and the Studio's menu preview show the same text. Rows that stand for one record keep the singular: a recent record on Home, a recent record in the command palette and a record in the favourites list still say "Contact".
+  - **`@objectstack/spec`.** The `label` description of a navigation item now says so: an absent label shows the view's label for an entry that names a labelled view, else the object's plural label (`pluralLabel`, else `label`), else the dashboard's, report's or page's label. The view, dashboard, report and page cases are unchanged.
+  - **`@object-ui/types` and `@object-ui/layout`.** The TSDoc of `NavigationEntryItem.label` and of the `NavTargetLabelResolver` contract names the same ladder: an object target answers with its plural label.
+  - **Unchanged:** a `label` you write is shown as written. Nothing is stored: rename an object's `pluralLabel` and the menu shows the new name on the next load.
+  
+  Nothing to do on upgrade. To keep the singular in a menu, write the entry's `label`.
+- 476ab74: feat(ui): a type scale and light status colours as design tokens, in both theme sheets and the SDUI token table
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - Type scale 30 / 24 / 16 / 14 / 12 / 11 / 10 px. The first five are Tailwind's own `text-3xl`, `text-2xl`,
+    `text-base`, `text-sm` and `text-xs`; the two steps below now have names, `text-2xs` (11px, 14px line) and
+    `text-3xs` (10px, 14px line), in place of `text-[11px]` / `text-[10px]`. `text-3xs` is for dense framework UI only.
+  - Two prose line heights for 14px and 12px text that wraps to two or more lines (descriptions, callouts, help text),
+    where Chinese reads dense at the single-line 20px / 16px: `leading-sm-prose` (22px) and `leading-xs-prose` (18px),
+    written as `text-sm leading-sm-prose` / `text-xs leading-xs-prose`. Single-line UI keeps 20 / 16; the seven sizes
+    and their own line heights are unchanged.
+  - Status pairs, one per tone (`neutral`, `info`, `success`, `warning`, `danger`): `--TONE-subtle` (background) and
+    `--TONE-subtle-foreground` (text), a pale tint with dark text in the light theme and a deep tint with light text in
+    the dark theme; the classes are `bg-TONE-subtle` and `text-TONE-subtle-foreground`. Every pair's text clears 4.5:1
+    on its background and on the page and card surfaces, in both themes.
+  - An `--info` / `--info-foreground` fill beside `--success` and `--warning`, and `@object-ui/components`' own sheet
+    now carries `--success` / `--warning` too, so `bg-success`, `bg-warning` and `bg-info` draw where only the library
+    sheet is loaded. The existing `--success` / `--warning` values are unchanged.
+  - Page metadata (`responsiveStyles`) may now write `var(--font-size-3xl)` … `var(--font-size-2xs)` with their
+    `var(--line-height-…)` pairs, `var(--line-height-sm-prose)` / `var(--line-height-xs-prose)`,
+    `hsl(var(--TONE-subtle))`, `hsl(var(--TONE-subtle-foreground))` and `hsl(var(--info))` without an unknown-token warning. The 10px step is not offered to page metadata.
+  - `@objectstack/lint` exports the token table as `SDUI_DESIGN_TOKENS`; a test holds it and both theme sheets equal.
+  - `@object-ui/cli`: the generated app's `src/index.css` declares the same new `@theme` tokens (status fills,
+    status pairs, `text-2xs` / `text-3xs`, `leading-sm-prose` / `leading-xs-prose`) and their light and dark values,
+    so those classes compile in a generated app.
+  - Nothing existing is restyled: no current usage moves to the new tokens.
+- 6b56f3e: fix(lint): a dashboard date filter bound to a field that is not a date or datetime field is refused at publish; Studio's Date row offers date fields only, and every filter row stores the field publish reads
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-date-filter-field-not-date-refused -->
+  
+  A dashboard date filter compares its field against a date window. Bound to a select, number or relationship field, the widget's query matched no row, so the tile read zero with no error, and save and publish both accepted it. A `text` field holding fixed-width ISO date text (`2026-09-19`) counts the right rows today, because that text orders like the calendar; it is refused from this release too, because the rule reads the declared type.
+  
+  - **Refused by `dashboard-filter-field-unknown`.** The rule already refused a filter field that does not exist. It now also refuses a date filter (the built-in `dateRange`, or a `globalFilters` entry of `type: 'date'`) whose effective field has a declared type other than `date` or `datetime`. The effective field is the dashboard's `dateRange.field` (or `created_at`) or the widget's `filterBindings` re-target. Publish answers `422 INVALID_METADATA` with the rule id; a draft save still saves and its diagnostics report the same verdict; `os validate` reports it as an error finding under the rule id. A field with no declared type is not judged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, the field picker of the Date row (and of any date-typed global filter) lists only the dataset's `type: 'date'` dimensions; other rows still list every dimension. Every row now stores the object field a dimension reads (its `field`, else its name), not the dimension's name, so a value Studio offers is one publish accepts: before, a dimension named apart from its field (`close_quarter` over `close_date`) was stored by name and publish refused it as an unknown field. Two dimensions over one field are one option.
+  
+  To fix a refused dashboard, point the binding at a date or datetime field (`filterBindings: { dateRange: 'signed_on' }`), re-type a `text` field that holds ISO date text to `date` (or `datetime`; saving the object with the new type answers 409 `destructive_change` until the save is forced, and `os migrate plan` lists no column change for it, so the column stays textual), or opt the widget out (`filterBindings: { dateRange: false }`). A refused `dateRange.field` on the dashboard takes the same fix: name a date or datetime field there.
+- 4bfc1f4: fix(lint): a dashboard number filter bound to a non-numeric field, and a text filter bound to a field that holds no text, are refused at publish; Studio's filter rows offer the fields their filter type can compare, judged on the object field's declared type
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-number-filter-field-not-numeric-refused, ui-dashboard-text-filter-field-holds-no-text-refused -->
+  
+  A dashboard `globalFilters` entry of `type: 'number'` sends an equality with the number typed, and one of `type: 'text'` searches its field for the text typed. Save, publish and `os validate` judged only that the bound field exists, so both were accepted on a field they cannot compare.
+  
+  - **A number filter on a non-numeric field is refused by `dashboard-filter-field-unknown`.** Over a text or option field the engine compared the number as text, so `5` matched the stored `"5"` and never `"5.0"`; over a boolean field the widget's query was refused; over a date, time, relationship, autonumber or JSON field it compared a value the field never holds. The numeric types are `number`, `currency`, `percent`, `rating`, `slider`, `progress` and `summary`.
+  - **A text filter on a field that holds no text is refused by the same rule.** The engine refuses a text search (`INVALID_FILTER` 400) on a numeric, boolean, date, datetime, time or structured-JSON field, so the widget failed to load whenever the filter held a value. A text, option, relationship, autonumber or file field passes; the judgement is the engine door's own (`filterOperatorFieldTypeFit`).
+  - Both are judged on the effective field: the filter's `field`, or the widget's `filterBindings` re-target, dotted paths included. Publish answers `422 INVALID_METADATA` with the rule id; a draft still saves and its diagnostics report the same verdict; `os validate` reports an error finding. A `formula` field, a field with no declared type, a `select` or `lookup` filter and a filter with no `type` are not judged.
+  - **A date filter on a `textarea` (or any other text-stored) field** no longer says the widget reads zero: like a `text` field, it may hold ISO date text that the window matches by text order. The verdict is unchanged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, each row offers the dataset dimensions whose object field its filter type can compare: the Date row date and datetime fields, a number row numeric fields, a text row fields that hold text; a select or lookup row every dimension. The type is the object field's declared type, which is what publish reads, so a dimension with no declared type over a date field is now offered on the Date row, and a dimension declared `date` over a `time` field is not. Until the object's fields load, the dimension's own type decides.
+  
+  To fix a refused dashboard, point the binding (or the filter's `field`) at a field of the right type (`filterBindings: { amount: 'revenue' }`), give the filter the type that compares its field (`type: 'text'` over a text field, `type: 'number'` over a numeric one), or opt the widget out (`filterBindings: { amount: false }`).
+- 30fc2db: An app can name an approval step's approver groups in each language.
+  
+  On a step that needs approval from every group (`behavior: 'per_group'`), the approval request showed each group's key, such as `finance`, in every language. The flow translations now take a name for it:
+  
+  ```ts
+  flows: { expense_signoff: { approvals: { signoff: { label: '签批', groups: { finance: '财务' } } } } }
+  ```
+  
+  The request then shows that name on the group's tally and beside each approver. The server serves it as `decision_progress.groups[].label`; `group` and `pending_approver_groups` keep the key, and a group with no translation shows as the flow writes it. `os validate` refuses a name for a group the step's approvers and fallback approvers do not carry, and `os i18n check` lists the groups still to translate. The groups an `expression` approver forms from departments, positions or teams (`resolveAs`) are known only when the request opens, so they have no key and show as before.
+  
+  Studio's list of views names each view's type in the reader's language, where it showed the stored word, such as `grid`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 4c00cd9: feat(automation)!: a flow can go on after a failed step
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-error-strategy-continue-removed, flow-error-strategy-continue-retired -->
+  
+  `errorHandling: { strategy: 'continue_on_error' }` records a failed node and goes on down its ordinary out-edges, instead of ending the run.
+  
+  **BREAKING** accept-set narrowing: `flow.errorHandling.strategy: 'continue'` is refused in new metadata. It was accepted and never read, so such a flow stopped at the failed node.
+  
+  - **FROM → TO.** `strategy: 'continue'` → `strategy: 'continue_on_error'` for a flow that should go on, or `strategy: 'fail'` for one that should stop, which is what it did.
+  - **The one-line fix.** Write one of the two. `os migrate meta --from 19.0` lists the affected flows, and `--write` writes `'fail'`, so nothing a flow does changes.
+  - **A stored flow keeps running, and keeps stopping.** The conversion `flow-error-strategy-continue-removed` (protocol 19, retired from the load path) reads the old word as `'fail'`, and its notice names the flow. The flow's settings in Studio say that the setting never took effect and ask for a choice. Saving another change to the flow does not switch it over and does not answer for its owner: the old word stays stored until someone chooses. `os migrate meta --stored --apply` writes `'fail'` and names each flow in its report. A package duplicate, or a package installed as an unmanaged copy, takes such a flow with `'fail'`, so Studio does not ask on the copy.
+  - **Before you choose to go on**, read the nodes that follow a possible failure. They have never run in that case, and they may write records or send messages.
+  - **Loops, branches and batches.** The other items of a `loop` or a `map` go on. In a `loop` or `parallel` body the failed item's remaining nodes run too. A failed `map` item's result is `{ $status: 'failed', $itemRunId }`, and the node's `count` leaves it out. A failure in the `try` region of a `try_catch` still goes to its `catch`.
+  - **What later nodes read.** `$error` and `{{ <nodeId>.error }}`, as on a `fault` path. The variable the failed node should have set is unset, also one with a declared `defaultValue`, so in a loop it never holds the previous item's record and no decision takes a default for an answer. A node whose formula or text needs that value fails too, so nothing is sent with a blank. The flow's own `successMessage` or `errorMessage`, and the message of an `end` that refuses, is left out when it names such a value.
+  - **What still ends the run.** A `decision` or an edge condition that cannot be evaluated; an approval, a screen, a wait or another pausing node that could not open; a failed node of any type with a `label` on an out-edge, since it picks the way; a guard refusal; an `end` that refuses; a node type no installed plugin provides; and a failure inside an open transaction. A `fault` edge is followed first in every case where it was before.
+  - **The run's status.** It is `completed`, and `summary.failed` counts the failed nodes. Studio's run list and the Flow Runs page now show "Completed, failed steps: 2" in amber. That applies to every completed run with failed nodes, those a `fault` edge or a `try_catch` handled included.
+  - **Unchanged.** `'fail'` (the default) and `'retry'`.
+
+### Patch Changes
+
+- d5966cd: feat(approvals): a request from another organization names its organization in the inbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A platform administrator's inbox lists the requests that other organizations route to the platform administrators. Each such row now names its organization. The approvals list and the request by id serve `organization_name` (the organization's name) on a row outside the reader's current organization, and never on a row of the reader's own organization. The console shows that name beside the time on the bell's Approvals tab and on Home's To-do card (on its own line under the title), and beside the requester on the full-page inbox and in its detail header.
+  
+  Before, such a row looked like any other, and nothing said that approving it acts in another organization. The console could not name the organization itself, because a platform administrator is usually not a member of it. `ApprovalRequestRow` gains the optional `organization_name`. No metadata changed. Nothing to migrate.
+- 3c36c35: fix(metadata-protocol): the doc list lists the environment's own doc beside the packages that ship its name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `GET /api/v1/meta/doc` (and `getMetaItems({ type: 'doc' })` on both faces) left out the environment's own doc when
+    one or more enabled packages ship a doc of the same name, while `GET /api/v1/meta/doc/NAME` serves that doc first.
+    The list now holds it beside each package's doc, under the environment's envelope: no `_packageId` or
+    `_packageVersion`, and its own `_provenance`, as the by-name read serves it.
+  - Each package's doc of the name keeps its own body and envelope in the same list. A list scoped to a package
+    (`?package=X`) is unchanged, and every other type keeps leaving such an entry out.
+  - The MCP docs tool `read_package_doc`, called with no `package`, now answers the environment's own page of a name
+    that one or more installed apps also ship, as `GET /api/v1/meta/doc/NAME` does; before, it answered the app's page
+    beside one app and refused with a 400 beside two. With no environment page, a name two or more apps ship is still
+    refused until `package` names one, and the refusal names only those apps. A search hit for the environment's page
+    reads back as that page.
+  - A book that belongs to a package shows that package's own doc of a name, not the environment's doc of the same
+    name: `resolveBookTree` (and so `GET /api/v1/meta/book/NAME/tree`) and the Console docs sidebar leave the
+    environment's doc out of a group's derived members, its `...` rest, an explicit `group` placement and the
+    Uncategorized group wherever one of the book's packages (the book's own, or a group's `package`) ships a doc of that
+    name, whatever order the groups come in. A page a group pins, by name or as `{ doc }`, still resolves to the group's
+    package's doc first, then the environment's, then the last listed. The environment's doc still appears in a book none
+    of whose packages ships that name. For a book that names no package, `resolveBookTree` and the tree route resolve it
+    as before, and the tree's response shape is unchanged; the Console sidebar reads such a book one doc per name, as
+    the next bullet says.
+  - The Console docs sidebar now reads a name several docs share as one doc, the way the book tree route does: the
+    group's package's doc, else the environment's, else the last listed, so the sidebar and the tree route list the
+    same pages.
+- b75a578: fix(console): the owner the first-run wizard creates lands in Setup; the timezone help no longer names the hidden organization field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The first-run wizard (`/setup` on a deployment with no owner yet) used to send the new owner to `/`, where the landing order opened a product app or the workbench. It now opens Setup, the first thing an administrator of a brand-new instance needs. Every other sign-in keeps the landing order.
+  - Settings → Localization → Default timezone: the help no longer says the Organization record's Timezone field does not change it. That field is hidden from every form, so the sentence named something the administrator cannot see. All eleven languages.
+- 312b9ef: fix(i18n): App Studio's access message names Setup → Access & Sharing → Permission Set Grants, the entry's name after the Setup menu regrouping
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 9b7cedc: fix(console): first-run copy and accessibility on Installed Apps, the marketplace and settings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator's first run through Setup met developer words and a few small defects. This change fixes these:
+  
+  - **Installed Apps** is now the page title, matching the menu. It replaces "Packages", and the description and search say "apps".
+  - The **uninstall confirm** names the app ("HotCRM") instead of its package id, and its Uninstall button is drawn as destructive.
+  - A **marketplace card** is now a real link. It opens in a new tab on a middle or modified click and takes keyboard focus as a link. Before, it was a `div` with a click handler.
+  - The **install confirm** names a suggested permission set by its label instead of its machine name (`crm_user`). Once the runtime has said which language the samples load in, it counts the samples for that language, using the seed loader's rule. Before, it said only "depends on the language used at install".
+  - The **"installed without a compatibility check" notice** names the app and says it in plain words, with no `engines.protocol` or protocol version. The install note's object list names each object by its label instead of `sys_activity`.
+  - The **toast close button** is announced in the reader's language ("关闭通知" / "Close notification"), not sonner's English "Close toast".
+  - The settings page's **unsaved-changes bar** sticks to the bottom of the settings pane instead of spanning the viewport, so it no longer covers the sidebar's account footer.
+- 6a0b696: fix(settings): plain phone help, full-width punctuation in the Chinese settings pages, and a translated page for a settings address that does not exist
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Three things a Chinese administrator met on the settings pages of a fresh instance:
+  
+  - **Company phone help.** It opened with "E.164 recommended" although the field takes any text. It now says what the field is, that any format is accepted, and recommends the country code with an example, naming E.164 after that. In the manifest and all 11 settings packs.
+  - **Chinese punctuation.** The Simplified and Traditional Chinese settings packs used half-width commas, colons, semicolons, brackets and quotes inside Chinese sentences. They now use the full-width forms. Examples, codes and option labels such as `(UTC+08) 上海` are unchanged, and no wording changed.
+  - **A settings address that names no page.** Opening `/system/settings/organization` (or any other mistyped address) printed the server's English diagnostic, `No settings manifest registered for namespace 'organization'.` The console now shows a card in the reader's language saying no settings page has that name, with a way back. It reads the `404 UNKNOWN_NAMESPACE` answer by its status and code; any other failure still shows the server's sentence. New keys `console.settingsView.notFoundTitle` and `console.settingsView.notFoundBody` in every console language.
+- 942e6de: feat(spec): two more first-load names on `@objectstack/spec/browser-safe`; the console's eager readers of `@objectstack/spec/ui` read zod-free names, or load the schema where they already wait or before they render
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `DASHBOARD_DATE_RANGE_DEFAULT_RANGE`, the preset a dashboard's `dateRange` takes when it names none, and `matchesInlineLocaleMap`, the schema-free verdict of `InlineLocaleMapSchema`. Each is the same object `@objectstack/spec/ui` serves, and the entry's built graph still links no `zod`.
+  - **One declaration.** `DashboardSchema`'s `dateRange.defaultRange` default reads the new constant. `InlineLocaleMapSchema` is built from the key grammar declared beside `matchesInlineLocaleMap`, and a test holds the two verdicts equal over a corpus that covers every arm. Both new modules ship beside the `*.zod.ts` files that import them.
+  - **The console.** `isInlineLocaleMap` asks `matchesInlineLocaleMap`. The dashboard date-range default, the `action:group` location list (`PAGE_COMPONENT_ACTION_LOCATIONS`), `ACTION_LOCATIONS`, the AI chat component ref, the view round-trip keys, the view filter group test and the record highlights count are read from `@objectstack/spec/browser-safe`. A form's redirect verdict (`FormViewSchema`) and an action's declared `preflight` judgement (`ActionSchema`) load their schema with `import()` after the step they already wait on, so `checkSubmitRedirectUrl`, `resolveSubmitRedirect`, `judgeActionPreflight` and `resolveParamDialogCompanion` now return promises.
+  - **Schemas a render parses with load at boot, off the first load.** A page element's and a navigation entry's API binding (`ElementApiDataSourceSchema`), the AI inquiry page's copy (`AiChatNavParamsSchema`) and the list state a URL carries (`ViewFilterRuleSchema`, `ListViewSchema`, `GroupingConfigSchema`) are judged while a component renders. Those schemas now sit behind one module of `@object-ui/react` loaded with `import()`, which the console starts loading at boot. New on `@object-ui/react`: `loadSpecUiRenderSchemas`, `loadedSpecUiRenderSchemas`, `useSpecUiRenderSchemas` and `useSpecUiRenderSchemasWhen`, the hooks suspending until the schemas have loaded, and `judgeElementApiDataSourceWith`, the API-binding verdict with the schema handed in (it replaces `judgeElementApiDataSource`, retired in its own changeset). A node without an API binding, navigation without one, and an AI inquiry entry without `params` never wait; a list page, and anything that does need a schema, may show its route's loading placeholder for one chunk load on a cold first visit. Each value is still judged by the same schema before anything is shown.
+  - No schema, parse, accepted value, default or refusal text changes, and no validation is dropped.
+- 76ea6ac: perf(ui): the console's first load no longer carries `@objectstack/spec/data`, `@objectstack/spec/security` or zod through the formula engine; `current_user.can(...)` waits for its adapter instead of answering from an unbound scope
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `celAuthoring` loaded `@objectstack/formula` with `import()` and handed the whole namespace on. The console's first load imports the same module statically, so the namespace kept every formula export on every page load. It now reads `validateExpression`, `introspectScope`, `inferExpressionType` and `ExpressionEngine` one by one, and loads `inferFormulaReturn` from `@objectstack/formula/formula-return`. Nothing the editors show changes; if that entry fails to load, the other four keep working, the currency stamp is skipped (as it is for an engine that does not offer it), and the console says so once.
+  - `ExpressionProvider` binds `current_user.can(object, verb)` and `hasCapability(name)` through `toEvalPermissions` from `@objectstack/formula/eval-permissions`, loaded with `import()`. The console starts that load at boot (`loadEvalPermissionsAdapter`, exported by `@object-ui/app-shell`). The console holds its shell behind the permissions loading fallback until the adapter has landed too (`EvalPermissionsAdapterGate`, exported by `@object-ui/app-shell`, mounted directly under `MePermissionsProvider`), so no gate is withheld, opened or reported in that window; a failed load shows the error splash with its Retry, and is loaded again by that Retry or by the next mount. A mount with no such gate suspends to the nearest `<Suspense>` while a binding is owed, and throws a failed load to the nearest error boundary. With no permissions answer to bind, nothing waits.
+  - `@objectstack/objectql` imports `toEvalPermissions` from `@objectstack/formula/eval-permissions`. Nothing it does changes.
+- f4df3a1: feat(spec): more first-load names on `@objectstack/spec/browser-safe`; the formula engine and the console read them there, and the api answer schemas load when an answer arrives
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `PACKAGE_SLOTTED_METADATA_TYPES`, `isPackageSlottedMetaType`, `RECORD_LOCKS_MAX_RECORD_IDS`, `RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`, `RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE`, `FILTER_OPERATORS`, `RETIRED_FILTER_OPERATORS`, `asciiCaseInsensitiveContains`, `matchesLikePattern`, `crossFieldComparisonVerdict`, `nextUtcCalendarDay`, `wallClockToUtcMs`, `zonedWallClockToUtcMs`, the four work-calendar refusal codes and weekday fields, `OBJECT_PERMISSION_VERB_NAMES` and `resolveObjectPermissionVerb`, with their result types. Each is the same object its home subpath serves, and the entry's built graph still links no `zod`.
+  - **One declaration, moved.** The LIKE and case-folding text matchers and the filter operator vocabulary left `filter.zod.ts`, the object permission verbs left `permission.zod.ts`, and three api constants left `record-lock.zod.ts`, `record-page.zod.ts` and `protocol.zod.ts`. Each moved unchanged into a zod-free module beside it, and the old module re-exports it, so every existing import keeps working and gets the same object. The six new modules ship beside the `*.zod.ts` files that import them.
+  - **`@objectstack/formula`** reads its zod-free spec values from `@objectstack/spec/browser-safe`. `matchesFilter` names its `INVALID_FILTER` code as a typed constant instead of reading it off the error-code schema. Four parses still read a spec schema synchronously (`normalizeExpression`, the `Expression` checks, `toEvalPermissions`, and the currency read of `inferFormulaReturn`), so the engine still reaches zod.
+  - **The console.** Where an api answer is already awaited (the impersonation banner, stopping an AI turn, the metadata client's list, layered and references reads, the public form's thank-you fields and native push registration), the answer schema is loaded with `import()` at the parse, and the same schema still judges the answer. A small module per package holds those schemas, and only `import()` reaches it. The console build gives the `data-objectstack` one a chunk of its own, because the `data-adapter` group would otherwise place it in that eager chunk. Constants these modules read (feed vocabularies, sortability reasons, record lock and timeline constants, dashboard date-range presets, field key guidance) come from `@objectstack/spec/browser-safe`.
+  - A metadata list loads its schemas only when the answer carries flow registrations or change times to judge. If they cannot load, the list still answers with its items and leaves those two maps out, the same as an entry it cannot judge.
+  - No schema, parse, accepted value, default or refusal text changes. At every other site, a load that fails is handled the same way as a failed request.
+- d4ff527: perf(ui): the console's first load reads the `system` and `kernel` names and the client's value imports through `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`system/i18n-resolver.ts` is zod-free.** Its page-component walk now reads `PAGE_COMPONENT_SLOT_POSITIONS`, a frozen list in the new `ui/page-component-slot-positions.ts` that a test pins equal to `pageComponentSlotPositions()` (the zod derivation stays the authority; `conversions/walk.ts` reads the same list). The resolver's first-load names (`translateFlow`, `resolveMetadataFormLabels`, `resolveBundleLocale`, `resolveLocaleAmong`, `resolveFlowApprovalStepLabel`, `resolveFlowScreenFieldOptions`, `FLOW_SCREEN_FIELD_COPY_KEYS`, `TRANSLATABLE_METADATA_TYPES`, with the `FlowScreenFieldLike` and `FlowScreenFieldOptionLike` types) are re-exported on `./browser-safe`.
+  - **Kernel names on `./browser-safe`:** the address grammar (`ENVIRONMENT_ADDRESS_SEGMENT`, `NAMESPACE_PATTERN`, `NAMESPACE_POSITION_LITERALS`), `customizationNamespace`, `isOverridableMetadataType`, `FIELD_SUMMARY_WITHOUT_OPERATIONS`, `checkFieldCompleteness`, `listMetadataCreateSeedTypes`, and three new zod-free names: `isManifestPackageId` (the manifest `id` pattern as a predicate, pinned to `ManifestSchema.shape.id` over a corpus), and `METADATA_PROTECTION_FIELD_KEYS` / `OVERRIDE_DECLARATION_FIELD_KEYS` (frozen key lists, each pinned equal to its zod shape's keys).
+  - **`WELL_KNOWN_CAPABILITY_KEYS`** now lives in the zod-free `api/well-known-capability-keys.ts` (pinned to `WellKnownCapabilitiesSchema.shape`); `./api` re-exports the same object, and `./browser-safe` serves it too.
+  - **`@objectstack/client`** takes its spec values (`isFilterAST`, `WELL_KNOWN_CAPABILITY_KEYS`, the address grammar, the data-event type lists) from `./browser-safe`; its other spec imports are `import type`. The realtime event schemas stay a static `./api` import for now.
+  - **ui:** first-load readers of `./system` and `./kernel` take those values from `./browser-safe`. The override-declaration parse in the Studio loads `OverrideDeclarationSchema` on demand, so `overrideDraftBody` and the in-place metadata save body are now async (every caller awaits them).
+  - No schema, parse, accepted value, default or refusal text changes.
+- 4bdc4d4: perf(ui): the remaining ui value imports of zod-free spec helpers read `@objectstack/spec/browser-safe`, and a lint guard keeps them there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **ui imports switched.** Every ui source file that value-imported a name `@objectstack/spec/browser-safe` serves from another spec entry (`@objectstack/spec`, `/ui`, `/data`, `/kernel`, `/shared`) now takes exactly those names from `./browser-safe`; its other spec imports stay where they were, and a declaration left holding only types became `import type`. Same objects, so no behaviour changes. The console's app shell is among them and ships in `@object-ui/console`.
+  - **Guard.** The ui lint config refuses such an import in ui source (tests and stories excepted). The name lists are derived from `packages/spec/src/browser-safe/index.ts` when the config loads, never copied, and a type-only import is never refused.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 3018e1d: Account and sign-in pages from the owner walkthrough (#40303), and the invitation page's brand colour (#40877):
+  
+  - Profile: saving your name, applying a cropped photo and removing the photo each show a success toast, like every settings form.
+  - Invitation page: names the person who invited you by their name (from the public invitation preview), falling back to their email.
+  - Invitation page: takes the brand colour set in Setup › Branding as its primary colour, the same rule as the sign-in pages, so the colour no longer changes at set-password. `@object-ui/app-shell` now exports that rule (`authBrandPrimary`, `AUTH_BRAND_PRIMARY_CLASSES`, `servedAuthBrandPrimaryProps`); the console's sign-in layout reads it from there.
+  - Register page with self sign-up closed: the title reads "Registration is by invitation" instead of "Create an account" (new key `auth.register.byInvitationTitle`).
+  - Forgot-password page on a deployment that sends no mail: says so before you submit, instead of promising a link.
+  - New keys `profile.avatar.updated` and `profile.avatar.removed`.
+  
+  Clause-②: yes (widening: new `@object-ui/app-shell` exports and new i18n keys)
+  Metadata-protocol: none
+- b8fc821: fix(console): the 「Get started n/m」 count appears once, at its full value, instead of growing in place after each page load
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The administrator's first-run checklist draws a row only after that row's reading has answered. The console used to hand the checklist out as soon as the settings answered, and the other readings arrived a moment later: who else is in the organization, whether an AI assistant is connected, the first app, and the first record. So after every full page load, the sidebar pill drew a partial count and then corrected it, for example 0/2 then 1/4. Two pages open at the same moment could read differently.
+  
+  The checklist now waits until every reading it will draw has settled, meaning it answered or it failed. A reading that fails still leaves its row out, as before. Once the count has appeared, later re-reads (an assistant connected, a localization save) update it in place. They never take the pill away. The rule for when a row counts as done is unchanged (ruling 7625098430).
+- 819c4d7: fix(branding): the brand colour is named for what it colours, and the sign-in pages follow it
+  
+  Clause-②: yes (widening: `@object-ui/app-shell` exports `getServedBrandColor`)
+  Metadata-protocol: none
+  
+  Setup › Branding's colour read 「主题色」 / "Accent colour", which an owner took for the system's colour; a save that changed nothing in the console then looked broken.
+  
+  - `@objectstack/service-settings`: the `accent_color` setting is labelled "Browser and sign-in colour" (「浏览器与登录页颜色」, and in every built-in language), its help says what it colours, and it sits after the logo. The key is unchanged, so stored values and the runtime config's `brandColor` keep working.
+  - `@object-ui/app-shell`: `getServedBrandColor()` answers the brand colour the runtime served, or `undefined` when it served none (`getBrandColor()` keeps its default).
+  - `@object-ui/console`: the sign-in, sign-up and password pages, which belong to no app, take the served brand colour as their primary colour (button, links, brand tile, glow), lifted for dark mode, with a contrasting text colour. Nothing else is re-coloured, and with no brand colour the pages are unchanged. A colour setting nobody saved now shows an empty swatch instead of black.
+- c32703e: fix(console): signing in with the wrong account returns to the identity provider's sign-in form instead of stopping on a refusal page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Under direct sign-in, an environment's identity provider can refuse the account a person signed in with: the account is not a member of the environment's organization (`not_member`), or its invitation is not accepted yet (`invitation_pending`). The sign-in page used to stop on a refusal page there, and its retry button started the same sign-in again, so the provider handed the same account straight back. Now the page starts the direct sign-in door again with `prompt=login`, which the door forwards to the provider, and the provider shows its sign-in form so the person can choose another account.
+  
+  - **Once per refusal.** If the person picks the refused account again, the page holds on the refusal sentence as before; its button starts the sign-in again with `prompt=login` when pressed. The tab remembers whether its last start carried the prompt; a tab that cannot store that note holds on the refusal instead of restarting.
+  - **Never toward a SAML provider.** The door refuses `prompt` on a SAML provider with a JSON `400`. The page restarts only when the server reports no usable enterprise SSO (`features.sso` not `true`), because then the door can start only an `oidcProviders` entry. With enterprise SSO usable, the page keeps today's refusal page.
+  - The retry address no longer carries the refusal's `objectstack_error_reason` back to the page.
+  
+  No configuration changes and nothing to migrate.
+- 6eca305: fix(approvals): after a send-back and a resubmission, the approval page and the inbox show the resubmitted values as submitted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Before this, a request at a later round (or a later step) showed the values of the run's first submission as "As submitted", and marked the resubmitted values as "Changed", as if someone had edited the record after submitting it. The inbox row's figure and the amount sort also used the first submission's value.
+  
+  - **Request page.** "As submitted" now draws, for each field, the value the record held when THIS request opened (the request's `opening_reading`). A field the opening reading does not hold, such as a formula or a summary, is drawn from the run's start copy (`payload`) as before. "Changed" marks only an edit made after this request opened. A display name the service resolved for the first submission's value is no longer drawn beside a different value.
+  - **Inbox.** A row's figure and the amount sort read the same value. The service's formatted text for the figure is kept only while it still names that value.
+  - A request served no opening reading (a reader the service withholds it from, or a request that could not read its record) is drawn from `payload` alone, as before. Nothing is stored or served differently: `payload` is still the run's start copy.
+- 1fbe7cf: feat(console): an empty instance's sign-in page leads to the first-run owner wizard, never under a walled tenancy posture
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  On a deployment nobody has an account on yet, the sign-in page's "Create the owner account" now opens the first-run owner wizard at `/setup` instead of the generic register form. The lead and its "Set up this deployment" copy are drawn only while the server reports no owner, and never under a walled tenancy posture (`group`, `isolated`), where the first registrant is not promoted; there the card reads "Sign in to your account" (the pack's existing `auth.login.title` / `description`) and welcomes nobody back. The register page draws its owner copy under the same rule and keeps its ordinary sign-up copy under a walled posture. `/setup` follows the same rule: under a walled posture a fresh deployment's `/setup` is the platform-settings deep link, not the wizard, and nothing is decided before the posture is read.
+  
+  `@object-ui/app-shell` now exports `postureHasOrgWall`, the console's one spelling of the walled-posture rule, so the console's sign-in page and `/setup` read the same predicate the shell already uses.
+- 7e95101: feat(auth): the sign-in page continues into an administrator's forced password change, so the temporary password is typed once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A person whose administrator created or reset their account with a temporary password used to sign in with it and then meet a full-screen form that asked for the same temporary password again. Now `LoginForm`, after a password sign-in, reads the session once; when it reports `PASSWORD_RESET_REQUIRED` the form asks for the new password (twice) right there and sends the password just typed as the current one, to the same change-password endpoint. The server's rule is unchanged: a password change still proves the current password.
+  
+  - The password just typed is held in memory for that step only. It is dropped when the change succeeds, when the person chooses "Sign out instead", and when the page is left, and it is never written to browser storage.
+  - The step's checks and refusals read as the full-screen form's do: matching passwords, the served length rule, a new password different from the temporary one, and the same sentences for a wrong current password and a length refusal.
+  - Everyone who reaches the posture another way keeps today's full-screen form: someone coming back later, signing in another way (single sign-on, a verification code), or with two-factor sign-in on. An expired password is not this step either.
+  - `LoginForm` calls `onSuccess` once the session has been read, and after a forced change once it has been made. A host that reacts to the session instead of `onSuccess` can follow the sign-in through the new `onSignInStepChange` prop and hold its own work until the form lets go. The console's sign-in page does this.
+  - `LoginFormLabels` gains the `forcedPasswordChange*` members, and `@object-ui/i18n` carries their `auth.login.*` keys in every language.
+- ed65545: fix(console): a changed settings switch stays on screen on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a Setup settings page, a switch row whose value was changed carries a Modified badge, the default value, Reset to default and the scope beside its label. On a phone that line did not wrap, so it pushed the switch past the right edge of the screen, where it could not be tapped. The line now wraps under the label and the switch keeps its place on the right. On a wide screen the row looks the same, with a little more room between the description and the switch.
+- c3fb445: fix(console): a default currency locked by use reads as locked on its own field, not only in the banner
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup → Localization says "Default currency locked: USD" at the top while an exchange rate or a home-currency amount uses the currency, but the Default currency field did not say the same. Right after a currency was chosen, the field still looked editable, and an edit was refused only at Save. Once the server had recorded the currency in the database, the field was disabled but read "Locked by env", which names the wrong reason.
+  
+  While the server says the currency is in use, the field is now disabled, carries a "Locked while in use" badge in the style of the environment one, offers no Reset, and points at the notice at the top of the page, in all 11 languages (two new keys in the published `@object-ui/i18n` pack, `inUseLockBadge` and `inUseLockNote`). It is editable again once nothing uses the currency, unless the server has already recorded it. Other settings on the page save as before while the lock is on. A pinned currency that the server has not recorded yet keeps its "Locked by env" badge. Nothing to migrate.
+- 23085e9: fix(studio): a Chinese-speaking admin's first package reads in Chinese in Studio and Installed Apps
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  What an admin saw in a zh-Hans Console while building a first package, and what each place shows now:
+  
+  - **Package type.** The New Package dialog's 类型 select and the Installed Apps detail panel showed the raw value (`app`). Every package type the spec declares now has a Chinese label (应用, 插件, 模块, …); English keeps the value.
+  - **Empty lists.** Studio lists read 「暂无 对象 条目」 and 「点击上方"新建"创建第一个 对象。」, with the spaces English puts around the type name. They read 「暂无对象」 and 「点击上方"新建"创建第一个对象。」 now.
+  - **No project packages.** Studio's lists and the metadata directory said "No project packages installed" in English in every language. The title and its explanation are translated now (two new Studio catalogue keys, en and zh).
+  - **Tab title.** Every Studio page's browser tab read only the product name. It reads `App Studio — ObjectOS` (`应用搭建 — ObjectOS` in Chinese) now, the shape Console pages use, and gives the previous title back when you leave Studio.
+  
+  Nothing an author writes changes.
+- 7a29068: fix(console): a Studio page whose builder chunk fails to load no longer leaves a blank screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `/studio` pages load their builder on demand. When the browser aborted that download, the page went blank and stayed blank until a manual reload. Studio now reloads the page once by itself in that case; if the builder still cannot load, or anything else goes wrong while Studio renders, it shows the Console's usual "something went wrong" screen with Try again and Go home, instead of an empty page.
+- 58bc56b: fix(console): the sign-in card welcomes nobody back on a deployment with sign-up turned off and no account yet
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment started with sign-up turned off (`OS_DISABLE_SIGNUP`) that nobody has an account on yet, the sign-in card greeted the first visitor with "Welcome back". The sign-in page now asks the server whether the deployment has an account even when sign-up is off, and while it has none the card reads "Sign in to your account" with its usual description, as it already did under a walled tenancy posture. Sign-up stays off: no sign-up link and no owner path are offered. A deployment that has accounts keeps "Welcome back", and so does a page whose question to the server failed.
+- 3c938b2: fix(console): a record created from a dialog opens on the organization's time zone and currency
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A create form that an action opens in a dialog (a lookup's "Create new", such as creating a working calendar from the calendar picker in Setup › Holidays & Workday Swaps) now opens a required Time Zone field on the organization's zone, and a record-currency field on the organization's currency, the same as a direct create. These dialogs are drawn beside the page rather than inside it, so they never received the signed-in user's regional defaults and opened those fields blank. The defaults are now read once for every page under Home and the apps, and every dialog those pages open sees them. Dates in those dialogs also render in the served zone. No prop or metadata changed. Nothing to migrate.
+- b547023: fix(console): an audit log row about an object that is not available says its values are not shown
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In Setup → Audit Log, the detail drawer of a create, update or delete row about an object the console is not served, whose before and after values the ledger did not serve either, now says so under "Change payload": the object is not available in this environment, so the values recorded on the row are not shown, and they remain stored in the audit log. It used to draw no Change payload at all, the same as a row that recorded nothing. Rows whose values are served, rows narrowed to no field, rows about a served object and rows of other actions are drawn exactly as before; nothing is shown while the console is still reading its objects. New key `console.system.auditLog.valuesNotShown` in every language pack. No prop or metadata changed. Nothing to migrate.
+- f53f5a6: feat(console): a Linked Accounts page where a person links and unlinks their own sign-in methods
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The Account app's Linked Accounts entry now opens a page instead of the `sys_account` list (framework ADR-0166 D5). It lists every way the signed-in person can sign in:
+  
+  - Their password, shown as "Password". It is not a linked account, so it has no Unlink button; the password is managed on the profile page.
+  - Each identity linked to their account, with an Unlink button. Unlinking asks first, naming the method and the account. The last way in is not offered. A session older than the server's fresh age is asked to sign in again, and the page says nothing changed.
+  - Each sign-in method the deployment serves that they have not linked, with a Link button. Linking goes to that service to confirm and comes back to the page, whether it was linked or refused. A refusal is said on the page.
+  
+  The page also reads `?link=<provider id>`. It asks the person whether to link that method, and the link starts only when they press the button. An empty `?link=` points at the list. A method the deployment does not serve says no link was started, and the value is not shown.
+  
+  A sign-in refused with `signup_disabled` (the method is linked to no account here and signing up through it is off) now has its own sentence on the login page. When the address names a method the deployment serves, the sentence names it, and after the person signs in another way the console takes them to Linked Accounts to link it. When that method is the only way in, the sentence says to ask an administrator.
+  
+  `@object-ui/auth` adds `listLinkedAccounts`, `unlinkAccount` and `linkSocialAccount` to the client and the auth context (optional members, supplied by `createAuthClient`), the `LinkedAccount` and `LinkSocialAccountOptions` types, `CREDENTIAL_PROVIDER_ID`, `LINK_PROVIDER_PARAM` and `refusalReturnURL`. `SocialSignInButtons` now sends a refused sign-in back with the pressed provider as `?link=`. `@object-ui/i18n` adds the page's copy and the three `signup_disabled` sentences in all eleven language packs.
+- 0814ebe: feat(ui): Setup's settings pages draw their title in a centred content column under the 48px bar (ADR-0167 D1, D3, D7)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A hand-built console page that stands in for a settings or landing page is now a column page, like a metadata `utility`, `home` or `app` page. The console page header is its 48px bar: the page's icon and name as plain text, never a heading, then the page's actions and the button group, sticky while the page scrolls. The page's title is its one `h1`, drawn first in a centred column at 24px with a 32px line (20px with a 28px line below 768px, the same `.page-title` rule the page renderer uses), with the description at 14px in the muted colour under it and any kind badge beside it. The column's content box is 720px for a form and 960px for a page that holds a table. Side padding is 16px below 768px and 24px from 768px up. A phone draws no bar: the title is the page's only name and the page's actions sit in a row under its description.
+  
+  `@object-ui/app-shell` exports the frame as `ConsoleColumnPage` (props `ConsoleColumnPageProps`, widths `ConsoleColumnPageWidth`): the console page header's props plus `width` (`720` or `960`), `children`, `bodyClassName` and `footer`.
+  
+  The pages now on the frame: Settings and each settings namespace, Profile, Preferences, Integrations & APIs, the mobile app, notification settings, linked accounts, Slack, connector connections, connector credentials, public forms, datasources and packages. Setup's list pages (an object's records, a metadata type, positions, permission sets) keep the header's Setup posture, unchanged.
+  
+  What changes on these pages:
+  
+  - **The page's name is on screen twice from 768px up**: small, as plain text, in the bar, and as the title in the column. A phone shows it once.
+  - **The content is narrower or wider than before.** Each page had its own width (672px to 1152px, several full width); it is now 720px or 960px, centred.
+  - **Tests that found one of these pages by the header's `h1`** find the column's `h1` instead; the header holds no heading on these pages.
+- 5092b5b: feat(spec,plugin-detail): a related list inside a page card can drop its own card with `variant: 'bare'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `record:related_list` takes `variant: 'card' | 'bare'`, the words `object-metric` already uses for the same choice. `card` is what the list has always drawn, and it stays the default. `bare` drops the list's own outline, fill and side inset, so a list placed inside a `page:card` no longer reads as a box in a box: its title and its table line up with the card's other content. It holds in every state of the list (rows, empty, load failed) and at phone width.
+  
+  ```ts
+  {
+    type: 'page:card',
+    properties: {
+      title: 'Members',
+      children: [{
+        type: 'record:related_list',
+        properties: { objectName: 'sys_member', relationshipField: 'organization_id', variant: 'bare' },
+      }],
+    },
+  }
+  ```
+  
+  A panel in the record page's related column and the enlarged tab keep their own look and do not read the key. Nothing changes for a page that does not set it.
+- 0bcb6f3: fix(ui): the light theme's neutral status background is one step darker, so a gray badge keeps its fill on a hovered table row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The light value of `--neutral-subtle` moves from `#f1f1f5` (`240 16.7% 95.3%`) to `#e5e5ec` (`240 15.6% 91.2%`), in the component library's stylesheet, the console's stylesheet and the stylesheet the `objectui` CLI generates for the app it serves and builds from a schema, so the three stay equal. Against a hovered table row (`#f6f6f9`) the gray badge's fill reads 1.16:1 instead of 1.04:1, and 1.25:1 instead of 1.13:1 against white; its text (`#475569`, unchanged) reads 6.04:1 on the new fill. The dark theme, the other four tones and the text colour are unchanged.
+- ee187f0: fix(console): a Studio page whose builder could not load offers Refresh instead of a Try again that cannot work
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a Studio page's builder still could not be downloaded after its one automatic reload, the "something went wrong" screen offered Try again, which could never succeed: the failed download is remembered until the page reloads, so the same error came straight back. For a failed download that screen now offers Refresh, which reloads the page and lets it retry the download once more by itself. Any other error keeps Try again and Go home.
+- f63dcab: feat(setup): Access & Sharing opens Positions and Permission Sets directly; the Position Members, Permission Set Grants and directory-hub entries are gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's Access & Sharing group now reads Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details (in Chinese 访问总览 / 岗位 / 权限集 / 共享规则 / 共享明细), as the approved phase-1 design draws it. Positions and Permission Sets open their lists directly, behind the same `studio.access` gate the directory had; the four-tile "Positions and Permissions" hub is no longer an entry, and capabilities are listed in Studio and on a permission set's system-functions tab only.
+  
+  The Position Members and Permission Set Grants entries are removed for every administrator, including one who holds `setup.access` but not `studio.access`. Who holds a position is that position's Members tab; who carries a permission set is the set's Usage tab, where a personal grant asks for an expiry and a reason. The old grants page, which asked for neither, no longer renders a grant control. Two generic paths still grant without them: the permission matrix editor at environment scope and the generic user-permission-set list; the server-side check for those is a later change.
+  
+  Old addresses keep working and replace the history entry, so Back does not loop:
+  
+  - `…/component/security/position-holders?position=NAME` opens NAME's Members tab; with no position, the positions list.
+  - `…/component/security/permission-set-assignment?set=NAME&package=PKG` opens NAME's Usage tab with `?package=` carried; with no set, the permission-set list.
+  - `…/component/security/access-directory` opens the positions list.
+  
+  Studio's link from a position or a permission set to its people in Setup now opens the Members or Usage tab directly. The removed navigation ids (`nav_access_directory`, `nav_position_holders`, `nav_permission_set_assignment`) are tombstoned in the Setup translation bundles; the new ones are `nav_access_positions` and `nav_access_permission_sets`.
+  
+  App Studio's access refusal now sends the reader to Setup → Access & Sharing → Permission Sets (each language in its own words: 系统设置 → 权限与共享 → 权限集, …) instead of the removed grants entry. The Setup app's guides (access, go-live) and the permissions docs name the Positions and Permission Sets entries, and the position's Members tab or the set's Usage tab, where they named the removed entries.
+- 09b3c34: fix(auth): an OIDC sign-in request with `prompt=login` shows the sign-in form, even to a browser already signed in as another account
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A client that sends `/oauth2/authorize?…&prompt=login` asks the provider to sign the person in again. Two things stopped that from happening when the browser already held a session:
+  
+  - **The host's environment-access gate judged the old session first.** On a cloud-managed provider the gate refused a session of the wrong account before the provider read `prompt`, so the person was sent back to the client refused instead of to the sign-in page. A request whose every `prompt` names `login` now goes to the sign-in page unjudged: the provider hands out no code on that pass. The pass that does hand out the code, after the new sign-in, carries no `prompt=login` and is judged as before. A request that also names `request_uri` or `request` is judged as before.
+  - **The Console sign-in page replayed the request at once.** With a session present it sent the signed request straight back to the provider, `prompt=login` still in it, and the provider sent it back: the page and the provider bounced and the form never showed. The page now shows its form while the session is older than the signed request (the provider's `ba_iat` stamp, compared with when the session was created, both on the server's clock), and replays the request with `login` taken out of `prompt` once a newer session exists — after the form's sign-in, or after a social or SSO sign-in that comes back to the page.
+  
+  A request without `prompt`, or whose `prompt` does not name `login`, is handled exactly as before. Nothing an author can write changes.
+- 46787a7: fix(console): the first-run checklist asks for invitations only when the viewer's role may list them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A platform administrator who is a plain member of the active organization sent
+  `GET /api/v1/auth/organization/list-invitations` on every console page, and the server refused it with a 403: the
+  checklist is shown on a platform capability, while the server judges the invitation list on the role in the
+  organization. The checklist now asks who is here (members and invitations) only for a role that may list invitations:
+  owner, admin and delegated admin. While the role is still being read it waits, and for any other role, or a role that
+  could not be read, it settles with the "Invite colleagues" row left out, as it did after the refusal. The requests an
+  owner sends are unchanged.
+  
+  `@object-ui/app-shell` now exports `canListInvitations(role)`, the predicate its own Invitations page already used.
+- 5acb0c1: fix(app-shell): a page's row-table draws the object grid's compact 36px rows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `row-table` block on a page drew its rows with the base table's spacing, about 52px a row under a 48px header, while an object list beside it draws compact 36px rows under a 36px header. The block now draws the list's compact row: every body cell, the row-actions cell included, takes the grid's compact cell classes (36px floor, 12px side inset, 14px text) and every header cell the grid's compact header (36px, 12px text). Badge chips and the row-actions menu stay vertically centred. On a phone, a row still grows to fit text that wraps and the row-actions menu's 44px touch target.
+  
+  `@object-ui/plugin-grid` exports the classes as `OBJECT_GRID_COMPACT_CELL_CLASS` and `OBJECT_GRID_COMPACT_HEAD_CLASS`, from the package root and from the side-effect-free `@object-ui/plugin-grid/core` subpath. The object grid's own compact row reads the same cell class, so the grid's rendered classes do not change. Nothing an author can write changes.
+  
+  `@object-ui/console` takes the new module into its `plugin-grid-core` chunk group in `vite.config.ts`, so the eager shell still does not pull the whole grid chunk into every first load; no behaviour of the console changes.
+- 07e90f6: fix(invitations): on a deployment that sends no mail, the copied invite link and the invitee's no-mail page name the one step left, Add to Organization Directly
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Where no mail is configured, an admin hands an invitee the link from **Copy Invite Link**. The invitee can sign up through it, but cannot verify the address, so cannot accept: the copied link carries no mailbox proof. The way in was already there, a platform administrator's **Add to Organization Directly** on the invitation, but nothing on either side said so.
+  
+  - The **Invite link** result dialog of `sys_invitation.copy_invitation_link` now says: if this server sends no mail, a platform administrator opens the invitation and chooses Add to Organization Directly after the person signs up, and the person signs in again. It no longer says that anyone who opens the link "can accept" it. Translated in every shipped locale.
+  - The console's verify-email page on a no-mail deployment, when the arrival came through an invitation link, now says the invitation can't be accepted here and names that administrator step, instead of the generic "create or admit your account" line. Two new strings, `auth.verifyEmail.noDeliveryInvitationTitle` and `auth.verifyEmail.noDeliveryInvitationDescription`, in every shipped language. Any other arrival reads as before.
+  
+  - The Setup app's go-live manual says the same, in en and zh: the copied link can be used by anyone who opens it, and on a no-mail server a platform administrator chooses Add to Organization Directly.
+  
+  The admitted person gets in by signing in again where signing in does not need a verified address, as under the default `invite_only` posture; the self-hosting guide says so and points to Create User for the other postures.
+  
+  No route, prop or metadata key changed. Nothing to migrate.
+- e269b84: fix(console): the first-run checklist leaves out "Invite colleagues" where the host does not offer the platform's invitation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An administrator on a host that sets `offerInviteUserAction: false` still saw "Invite colleagues" on the first-run checklist, and its button opened a Users page with no invitation on it. The row is now drawn only where the `sys_user` object the server serves offers `invite_user`, and the progress counts only the rows drawn. On every other deployment the row is unchanged. If that object cannot be read, the row is left out, as it already is when the members or invitations cannot be read.
+  - The `@objectstack/plugin-auth` README now documents `offerInviteUserAction` and its default.
+- 6cd9a00: perf(console): a full load of an app page downloads the app's metadata bundle once, not twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console's `index.html` asks the app's metadata bundle during parse, by the app segment in the URL, which is the app's package id (`/apps/app.objectstack.hotcrm/…`). The console then asked the same bundle by the app's name (`crm_enterprise`), which only the app list knows. The two URLs differed, so the parse-time answer was never used and every full load downloaded the bundle twice (720 KB each on HotCRM).
+  
+  Now the console keeps, per app segment it entered, the name it asked the bundle under (`localStorage` key `os:boot:app-bundle`, at most 20 segments). The next load's parse-time read asks by that name and the console adopts its answer: one bundle request per full load. The first load of a segment, a segment that is the app's own name, and blocked storage ask as before. A stale entry costs one request, never a wrong answer: the console only adopts a parse-time read for the exact same URL and headers. The key is cleared on sign-out with the rest of the user's client state.
+  
+  Revalidation is unchanged by this release. Measured on local Chromium against `examples/app-crm`, a warm reload and a load after a browser restart revalidated the bundle and the translations through the browser's HTTP cache (`If-None-Match` → `304`), before and after this change. A reload on staging that downloaded the bundle again (`200`) was not reproduced locally; it is re-measured there after this release.
+  
+  Nothing to do on upgrade.
+- 4d9adbb: perf(console): the organization list, the active member row, the auth config and the caller's regional defaults are asked at parse time on a full load
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a full reload of a signed-in console these reads left only after the first wave of boot reads had answered and the console had rendered far enough to ask, a whole extra round trip on a slow link. They need nothing from that wave, so `index.html` now asks them during parse, beside the existing early reads, and the console adopts each answer instead of asking again:
+  
+  - **`GET /api/v1/auth/organization/list`, `GET /api/v1/auth/organization/get-active-member` and `GET /api/v1/auth/config`** go into the existing early-read slot, spelled as the auth client's bearer fetch sends them, and that fetch now adopts a matching read under the same rules `createAuthenticatedFetch` already applies (same URL and headers, once, within a minute, never across a signed-out session). The member row is asked only when an active organization is stored, and is dropped unless the session names that same organization. The config is asked on the shell's routes.
+  - **`GET /api/v1/auth/me/localization`** leaves at parse time on every signed-in boot, not only a device's first visit. With a stored language choice it states the language the console booted in and leaves at once; otherwise it waits for discovery, as the first-visit read always did. `LocalizationFetchProvider`'s first attempt takes it when it is the same request, and asks again at once if it failed.
+  
+  Anything that differs costs the console one request of its own, never a different answer. Storage usage and the preference rows are still asked by the console: the first waits on the admin answer, the second on the keys the mounted surfaces need.
+- ceb4163: fix(console): the audit log names import jobs and setting changes by their labels, not by their api names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — the sibling title faces object-ref and sharing-rule-ref are taught nowhere in skills/**, only in content/docs/data-modeling/field-types.mdx, where this PR teaches setting-ref in the same way; the face names a settings key on a platform object's title field, so an app author has no use for it
+  
+  In Setup → Audit Log, the Record column of an import job's rows now reads the label of the object that was imported into ("Task"), and a setting change reads the setting's label as its settings page shows it, in the reader's language ("Fiscal year start", "财年起始月"). Before, those rows read `showcase_task` and `fiscal_year_start` while the rows around them read real names. Nothing is stored or migrated: the labels are looked up when the row is drawn, so a renamed object or a translated setting reads right on old rows too.
+  
+  How it works: a record whose title field declares a `widget` face is titled through that face wherever the console points at it, as the phone card and the record heading already did. `sys_import_job.object_name` declares the existing `object-ref` face. `sys_setting.key` and `sys_platform_setting.key` declare a new face, `widget: 'setting-ref'`, with `dependsOn: ['namespace']`: it names a settings key within the row's namespace from the settings manifest list (`GET /api/settings`) and translates it the way the settings pages do. A key no manifest the reader may read declares is drawn as the key, muted; if the list cannot be read, the stored key is drawn as before.
+- 54aad1d: fix(console): one line under a settings group header
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a Setup settings page with groups (AI Building, AI agents and others), two divider lines sat between a group's title and its first setting. The group header no longer draws a line of its own, so the list's divider alone separates the header from the first setting, on a wide screen and on a phone. A page that opens with a group still shows no line above the group title.
+- d802299: perf(console): the Studio entry buttons read a slim package list the browser revalidates, instead of downloading every manifest on every page load
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A new read, `GET /api/v1/packages/summary`, answers the installed-package list cut to what an entry gate needs: each row's `manifest.id`, `manifest.name`, `manifest.scope`, `manifest.namespace` and the server's `writable` verdict, kernel packages included, in the full list's own row nesting. It is declared as `ListPackageSummariesResponseSchema` in `@objectstack/spec/api`. It has the read gate of `GET /api/v1/packages` (`studio.access` or `setup.access`; a refused caller gets `403` with or without a validator) and refuses any query parameter `400 VALIDATION_ERROR`.
+  
+  The answer carries `Cache-Control: private, no-cache` and a weak `ETag` that is the hash of the answer being sent; a request whose `If-None-Match` names it is answered `304` with no body. Because the hash covers the answer itself, any change to these members (a package installed, removed or turning read-only, by a client or by a server-side producer such as an agent) changes the validator. No registry counter goes on the wire.
+  
+  The console's app → Studio entries (the app bar's Edit app, the sidebar's Design, a page's Edit in Studio) and a shared list view's "Save to this view" now read this summary with `cache: 'no-cache'` instead of the full `GET /api/v1/packages` with `no-store`. On a hosted tenant the full list was 605 KB per full page load; the summary is a few KB, and a reload whose list has not changed answers `304`. The console's own package writes still drop the held list. Studio's package pages and every other reader keep the full `GET /api/v1/packages`, unchanged.
+  
+  Nothing to do on upgrade.
+- 89effc9: fix(console): four phone-width fixes: the checklist dialog's count, the Studio inspector header, toasts over the page title, and a source page's title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The first-run checklist dialog keeps its "N of 4 done" count clear of the dialog's close button below 640px wide. The focused close button's ring used to cover the last letters of the count.
+  - In Studio, the inspector header (a column's, a field's and the other inspectors that draw their own header) wraps its move-up, move-down and close buttons below the kind badge when the panel is too narrow for both, instead of drawing them over the badge. Below 640px each of those buttons is a 44px touch target.
+  - On a phone (below 600px wide) a toast now appears at the bottom of the screen, above the bottom bar, instead of at the top, where it covered the top bar and the page title under it, such as a record's name. From 600px up nothing changes. While a right-side drawer is open, toasts still clear the drawer's header as before.
+  - A source page (`kind: 'html'` or `'react'`) whose type is `record`, or that declares no type, now shows its label as the page title on a phone. It had no title there; from 768px up the console header already showed it, and still does, once. No metadata changed. Nothing to migrate.
+- 71a6fcc: perf(i18n, console)!: the organization management pages' strings load on demand, off the English pack every page load pays for
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  The keys only the organization management pages read left the language packs (all eleven) for a new lazy namespace, `@object-ui/i18n/namespaces/organization`: `organization.tabs.*`, `organization.members.*`, `organization.invitations.*` (bar `expiresAt`), `organization.settings.*`, `organization.accept.*`, `organization.backToList`, `organization.notFound` and `organization.notFoundDescription`. One partial pack per platform locale table tag, fetched when one of those pages mounts (one organization's Members, Invitations and Settings pages, their layout, and the invitation page) and merged into the page's i18next instance. Call sites are unchanged. Each page renders under a frame that shows a skeleton until its strings are in, never English in a translated console nor a raw key.
+  
+  The rest of `organization.*` is read outside those pages and stays in the packs: `roles`, `errors`, `viewPlans`, `pendingInvitations`, `invitations.expiresAt`, `current` and `switcher` (the workspace switcher, role labels, the create dialog and the organizations list).
+  
+  Every string is still in every language and no text changed: `@object-ui/i18n/locales` (the all-packs door) hands out each language complete, its pack merged with every namespace catalogue.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold the moved keys. A `t()` call that names one still compiles, since its key is a `string`. A component outside the console's organization management pages that reads one of those keys calls `useOrganizationNamespace()` (from `@object-ui/i18n/namespaces/organization`) and renders it once the answer is `ready`; code that reads the catalogue objects directly reads them from `@object-ui/i18n/locales`, whose languages are complete.
+- 3316260: fix(app-shell): `current_user.organizationId` answers in the console what it answers on the server
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A condition that reads `current_user.organizationId` (or `user.` / `ctx.user.` / `os.user.organizationId`) is now evaluated in the console with the organization the session is active in, or `null` when none is active or nobody is signed in. The server already bound this member; the console did not, so the condition failed to evaluate there and an action gated on it was hidden for everyone. The value follows a switch to another organization without a reload.
+  
+  `buildExpressionUser(user, activeOrganizationId?)` takes the active organization id as a new, optional second argument. A caller that passes the user alone still compiles and gets `organizationId: null`; to bind the real value, pass `useAuth().session?.activeOrganizationId` and list it in the memo's dependencies.
+  
+  The condition builder in Studio offers `user.organizationId` beside `user.id`, `user.email` and `user.isPlatformAdmin`. No metadata changed. Nothing to migrate.
+- c3fb445: fix(console): the restore refusal for a record deleted mid-approval says the delete ended that approval
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Restoring a record from the recycle bin is refused with `RESTORE_APPROVAL_CANCELLED` when the record was deleted while its approval was in progress. The console said "and that approval was cancelled", while the server says "and the delete ended that approval": such a delete can also leave the approval abandoned, and then nothing was cancelled. The console now says what the server says, in all 11 languages. The error code, the translation key (`recycleBin.refusal.approvalCancelled`) and the rest of the sentence are unchanged. Nothing to migrate.
+- 86e3be6: feat(console): a control-plane host can show times in each viewer's own time zone
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host that serves `viewerTimeZone: true` in `GET /api/v1/runtime/config` makes the Console render every instant in the viewer's browser time zone instead of the zone `GET /api/v1/auth/me/localization` answers. It is meant for the cloud control plane, which has no workspace time zone and whose customers span zones. Currency and locale stay the served ones, and a `{today}` the Console itself resolves follows the zone shown. Values that must match the server keep the organization's zone, which `useLocalization()` now also answers as `organizationTimezone`: the zone a create form pre-fills in a required time-zone field, and the day an exchange-rate preview uses.
+  
+  No other host changes: without the key, a workspace or environment Console renders in the workspace's time zone, else the deployment's default, as before. The `datetime` display contract in `@objectstack/spec` now names this one exception. `@object-ui/app-shell` exports `isViewerTimeZoneDeclared()`.
+- 8eeee52: Clause-②: no
+  Metadata-protocol: none
+  
+  `DATEFORMAT` names a moment by the same clock as the `datetime` column, and a job's next runs are the times it really runs at (objectstack#42609).
+  
+  - `DATEFORMAT` prints a value with a time in the display zone: the workspace's time zone, else the deployment's default, else UTC. It used the browser's zone, so a page could show `05:04` in a sentence and `1:04 pm` in a table for one moment. On a host that shows each viewer their own zone, it still prints the viewer's. A date-only value prints as before, and so does everything `DATEADD` and `DATEDIFF` answer.
+  - Studio reads a job's cron expression in the job's own `timezone`, or `UTC` when it declares none, as the scheduler does. It was read in the browser's zone, so the listed next runs were not when the job runs.
+  - Studio reads the served time zone, locale and currency, as every app page does. It never asked for them, so its times followed the browser's clock. Dates, times, numbers and amounts in Studio's previews and record lists now follow the workspace's settings. A flow's run history, an agent's runs and background status, the time a spent AI allowance frees up on an agent's Test run tab, and a job's next runs show the workspace's zone on the 12-hour clock the `datetime` column draws. An agent's run now shows its year and seconds too.
+  - An expression already on the page that names `DATEFORMAT` is evaluated again when the zone arrives, so a slow answer leaves no text on the browser's clock. Every other node is left alone.
+- dc975f3: perf(console): Setup's installed-apps page asks the server how many items belong to no package, instead of downloading every writable metadata type whole
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A new read, `GET /api/v1/meta/_loose-counts`, answers per metadata type how many items belong to no package: `counts` holds one `{ type, count }` for every type that takes a runtime write, a zero included, and `uncounted` names each type whose list could not be built or that the caller may not list. It is declared as `GetLooseItemCountsResponseSchema` in `@objectstack/spec/api`, mounted by the REST server behind `metadata.endpoints.maintenance`, and answered in the shared `{ success, data }` envelope. A count is the number of rows the caller's own `GET /api/v1/meta/:type` list holds that are bound to no package and are not a record the platform registered, so an item the caller may not open is not in it. The read has the admission of every `/meta` route and refuses any query parameter `400 VALIDATION_ERROR`. A metadata store that is down answers `503`, never a zero.
+  
+  `isLooseMetadataItem` and `isPackageLessMetadataItem`, the reading of one served item the counts and the console's "Loose" lists share, are exported from `@objectstack/spec/api` and `@objectstack/spec/browser-safe`.
+  
+  The "N items belong to no package" banner on Setup's installed-apps page now asks this read once, after the page's own list has loaded. It used to read the type list and then one whole list per writable type. The banner, its numbers and its links are unchanged. A type the console hides rows of (`view`) is still read as a list when it has a loose item.
+  
+  Nothing to do on upgrade.
+- 6a146d7: perf(app-shell,console): the Setup settings pages no longer download every metadata list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Opening a settings page (All settings, Company information and the other settings forms) waited for the whole `object`, `page`, `report` and `dashboard` metadata lists and used nothing from them. It now asks for none of them, on a direct load and when it is opened from inside the app. The page, the sidebar and the command palette show what they showed before.
+  
+  A host that adds its own routes to an app (`DefaultAppContent`'s `extraRoutes` and `extraRoutesNoApp`) can do the same: declare what the route's element reads on the route, as `handle={{ metadataReads: [] } satisfies AppRouteHandle}`, with the new type `AppRouteHandle` from `@object-ui/app-shell`. A route that declares nothing waits for all four lists, as before.
+- b62c970: feat(console): the loading screen says the environment is waking up, and its connection errors are translated
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - When the loading screen with the logo has been up 5 s and no boot step has landed, one muted line appears under the progress bar: "Waking up your environment — the first open can take about half a minute…". It stays until the page draws. A boot that moves within 5 s never shows it.
+  - The frame drawn before the application code arrives shows the same line when this browser last opened the console in English or Simplified Chinese; otherwise it stays silent until the application draws the line in the reader's language.
+  - The sentences under "Cannot connect to server" (how long the console waited, a refused request, an answer that could not be read) are now in the reader's language. They were English everywhere.
+  - New language-pack keys, in all 11 packs: `console.wakingEnvironment`, `console.error.notAnswering`, `console.error.notAnsweringStatus`, `console.error.refusedStatus`, `console.error.unreadable`.
+- f4c32f6: Object lists and record pages download much less schema code before their first paint (objectstack#42813)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Console**: a list or record page no longer waits for the `zod` schemas that only a later step needs. A list waits for the schemas its address is checked with only when the address or its draft carries a filter, sort or grouping. The schema that checks a redirect after a form is submitted loads at the submit, and the one that reads a bulk action's per-row answer loads with that answer. Each check reads the same schema as before. The permission schema, and the view and expression schemas it reaches, still load on every page.
+  - **`@object-ui/plugin-form`**: if the schema that checks an authored redirect cannot load after a record was saved, the form reports the redirect as refused. The record stays saved.
+  - **`@object-ui/plugin-grid`**: if the schema that reads a bulk action's per-row answer cannot load, the result says the answer could not be read. It is never shown as a full success.
+  - **New on `@objectstack/spec/browser-safe`** (each the same object its home subpath serves; the entry still links no `zod`):
+    - `headingsOf`, `stripBodyTags` and `BodyHeading`
+    - `canServeApiOperation`, `resolveInjectedSystemColumns`, `isInlineRowFormOffered`, `platformProvisionsStorage` and `isAggregateCompatibleWithFieldType`
+    - `resolveUserActionTransfer`, `expandViewContainer`, `deriveColumnSummary`, `isColumnSummaryCompatibleWithFieldType` and `listViewGroupOrderColumn`
+    - `EXPLAIN_BATCH_MAX_RECORD_IDS`, `SECTION_HEADING_COUNT_HOLE`, `SECTION_GROUPS_REMAINDER`, `isSectionGroupsRemainder`, `bulkConfirmTemplateRoots` and `BULK_CONFIRM_COUNT_ROOT`
+    - the types `InjectedSystemColumnName`, `InjectedSystemColumnPlan` and `UserActionTransferResolution`
+  - **New names**, on their home subpath and on `browser-safe`:
+    - `CLOCK_TIME_VALUE_PATTERN` (`/data`), the pattern a `time` value is judged by
+    - `isSnakeCaseIdentifier` (`/shared`), which answers what `SnakeCaseIdentifierSchema` answers
+    - `LIST_VIEW_DECLARED_KEYS` (`/ui`), the keys `ListViewSchema` declares
+    - `LIST_VIEW_DEFAULT_PAGE_SIZE` (`/ui`), the default of `pagination.pageSize`
+    - `RECORD_QUICK_ACTIONS_LOCATIONS` (`/ui`), the values of `RecordQuickActionsLocationSchema`
+  - No schema, accepted value, default or refusal text changes.
+- fe438f7: fix(console): a dashboard filter whose options come from data can be searched past the first 1,000 values
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard filter with `optionsFrom` reads at most 1,000 distinct values. An object with more offered the first 1,000 and said nothing about the rest, so those values could not be picked.
+  
+  - **A list that fills its 1,000 options now opens with a search box that asks the server.** The search stays within the filter's own `optionsFrom.filter`. It matches the text the list shows: a text field anywhere in the text, a lookup or a user by the related record's name, a select by its options' labels, a number exactly, a date by year, month or day.
+  - **A list whose text the server cannot search says that it is cut.** That is a `labelField` that is a formula, a time, a structured value or a field with several values. Its search box covers the options it loaded.
+  - A value picked from the search, or one that comes from a default, keeps its label when it is outside the first 1,000.
+  - A list that fits in one read is unchanged: the same control and the same single request.
+- fbdc7e2: fix(ui): a refreshed chart keeps its series order, a number that opens the record lines up with its header, and three smaller faults
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Charts.** A chart on screen that gains a series on a refresh draws it in its declared place, in the bars and in the legend. Before, it came last until the page was reloaded. The chart is redrawn from the start when its set of series or their order changes, so a zoomed range resets then; new values for the same series leave it as it is.
+  - **Lists.** A number column that carries the record link draws its value at the right, under its header. An authored `align` on such a column is followed too.
+  - **Metadata lists** in Setup and Studio: a search that matches nothing no longer adds "Click New above to create the first …".
+  - **API Console.** The example body of an object's create and update calls uses the object's own fields: the required ones first, with a slot to fill where a record id is needed. Read-only, computed, hidden and system fields are left out. Before, every object was offered `name`.
+  - **New Package.** The Advanced section stays open while a package ID is typed in it. Before, it closed as soon as the text was a valid ID, at `com.ex`.
+  
+  Nothing to migrate.
+- b31205a: fix(runtime,mcp,plugin-approvals,console): four places say what the server does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - MCP `list_actions` marks a packaged action an administrator turned off with `unavailable: { code: 'ACTION_DISABLED', reason }`, the refusal `run_action` already answered. The action was listed as if it could run.
+  - The console's "Saved views for … could not be loaded" warning is taken down when the signed-in console goes away, so after a session ends it no longer covers the sign-in card.
+  - The shared-record page names the hidden fields in words ("Internal Notes"), as it names every other field with no label, and no longer by machine name.
+  - A decision refused through an approval link is logged as a warning with the request and the reason. The page says only that nothing was recorded.
+  
+  The query documentation now says where records with no value land in a sort on each database. No metadata changed. Nothing to migrate.
+- 5ceb916: fix(console): the first-run checklist shows a default currency that is in use as locked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The organization basics form in the first-run checklist drew Default currency as an ordinary editable field while the Setup → Localization page said it was locked, so an administrator learned only at Save that the change is refused.
+  
+  While the server says the currency is in use, the field in this form is now disabled, carries the same "Locked while in use" badge as the Localization page, and shows the server's sentence about what uses it and when it can change again. The other fields in the form still save. The field stays editable while nothing uses the currency, and while it is in use but not set yet.
+- 92188f1: fix(console): a disabled account's social or single sign-on reads that the account is disabled, not that the link expired
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a disabled account signed in with a social provider or single sign-on, the login page said the sign-in link had expired and to try again, although every retry is refused the same way. It now shows the sentence the password sign-in already shows: the account is disabled, and an administrator can enable it again. The technical details under the banner are unchanged.
+- 1ed43a2: Signing out of the wrong account on an invitation comes back to that invitation when the sign-out goes through an identity provider (objectstack#42893).
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `useAuth().signOut` and the auth client's `signOut` accept `{ returnTo }` (the new exported type `SignOutOptions`): the page the person who signs in next goes on to, when the sign-out leaves the app through the identity provider's logout. It is an in-app path without the SPA basename, such as `/accept-invitation/ID`; anything else is dropped. The address sent to the provider does not change, since a provider redirects only to an address registered with it: the tab keeps the path for at most ten minutes and reads it once.
+  - `useAuth()` serves it on the return as `signOutReturnTo`, with `clearSignOutReturnTo()` for the page that takes it over. The sign-in pages open with it as `?redirect=`, and the Console's root goes to it after a sign-in through `afterSignOut: 'identity-provider'`.
+  - **Sign out and switch account** on the accept-invitation page passes its own address. The one-step link in the invitation mail is not kept across the trip: the person signs in or signs up, then accepts.
+  - A sign-out without `returnTo` sends and returns as before.
+- 66e358a: fix(console): an open dialog keeps what was typed when the session renews, and opens at its final width
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An open create or edit dialog could go blank while someone was typing in it. When any API answer carried a renewed session token, the console read the session again, treated the unchanged person as a new one, reloaded their organization list and redrew the whole page, so the dialog came back empty. A renewal for the same person now leaves the page as it is. A person whose fields changed, or a different person, is still taken as before.
+  
+  The New and Edit dialogs, and a create or edit an action opens, also opened narrow and widened a moment later on any object with more than six fields, because the dialog counted its fields only after reading the object's definition. The console already holds that definition when it opens the dialog and now hands it over, so the dialog has its final width from the first paint. `ModalForm` gains an optional `objectDef` prop for this; a host that does not pass it sees no change. No metadata changed. Nothing to migrate.
+- bf2df78: fix(console): a dashboard filter written without a type takes its type from the field it is bound to
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dashboard `globalFilters` entry may omit `type`. The dashboard then drew a text box whatever the bound field was and searched the field for the text typed, so on a date field every widget failed to load (`INVALID_FILTER` 400), and on a number or yes/no field every widget read zero or failed to load.
+  
+  - **The control and the query now follow the bound field's declared type.** A numeric field (`number`, `currency`, `percent`, `rating`, `slider`, `progress`, `summary`) gets a number input compared for equality, a `date` or `datetime` field the date-range control, a `boolean` or `toggle` field a select of Yes and No (or the filter's own `options`, when they name exactly `true` and `false`). Every other field keeps the text box, as before.
+  - While the field's definition is being read, a placeholder stands for the control, and a widget the filter's default applies to waits rather than send the wrong query. A definition that cannot be read keeps the text filter, and the browser console names the filter when it holds a value.
+  - When widgets bind one filter to fields of different classes (`filterBindings`), the control stays a text box and each widget reads the text typed for its own field.
+  - A `defaultValue` is read for the field: `'5'` on a number, a preset name such as `'last_7_days'` or a day on a date, `true` on a yes/no field. A default the field cannot be compared with is not applied, and the browser console says so.
+  
+  A filter that declares its `type` is unchanged, and nothing that published before is refused.
+- 614322a: fix(plugin-auth, console): the refusal of a default password is shown in the reader's language
+  
+  Clause-②: yes (widening) — widened face: `details.cause: 'dev_seed_password'` on two plugin-auth refusals; `refusalText` and `refusalSentence` exported from `@object-ui/auth`; two new keys in `@object-ui/i18n`, `auth.login.errors.defaultPasswordChoice` and `auth.login.errors.defaultPasswordSignIn` (its TranslationKeys and all eleven locale packs)
+  Metadata-protocol: none
+  
+  A server outside development mode refuses the development seed password, when someone signs in with it and when someone chooses it. The console showed the server's English sentence for both in every language, because each refusal shares its error code with others.
+  
+  Both refusals now carry `details: { cause: 'dev_seed_password' }` beside their unchanged status, code and message. The console reads that cause and shows a localized sentence in all 11 languages: on sign-in and the forced password change that follows it, sign-up, forgotten and reset password, set password, first-run setup, an invitation accepted with a new password, the expired-password screen and the profile page. A client that reads only the code sees no change.
+  
+  `refusalText(error, messages)` and `refusalSentence(error, messages)` are now exported from `@object-ui/auth`: they look up `CODE:cause` first, then `CODE`. The phone sign-in, phone reset and one-step invitation calls of its client now carry the refusal's `details` on the thrown error, as the other calls already did.
+- 10f8e9b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A page that is already open waits while its environment starts, instead of showing an error (objectstack#43217).
+  
+  - When the server answers a read with its declared "starting, nothing was executed" answer (`503` with `retryable: true` and `retryAfterSeconds`), the data adapter sends the read again after that many seconds, for up to 60 seconds. The list, record or dashboard then loads with no click. A read is a `GET`, or a `POST` to a route that only reads (a record page, an object query, a dataset query or its batch). Writes are never sent again.
+  - After 10 seconds of waiting the console shows one line above the page: "Waking up your system — the first open can take about half a minute…". On a phone it shows there too.
+  - After 60 seconds the line reads "The system cannot be reached right now", with a Retry button and the server's error code behind "Details". Retry waits again and then reloads the data of every view, without reloading the page.
+  - The texts of a starting environment say "system", in all 11 languages: these two lines, the same line on the loading screen, and the notice of a save that was not submitted ("The system is starting up, so this save was not submitted. …").
+  - Every other answer (401, 403, 404, 400, a `503` without those fields) is shown at once, as before.
+  - New in `@object-ui/data-objectstack`: the connection state `waking`, `getEnvironmentStartFailure()`, `retryEnvironment()` and the constant `ENVIRONMENT_START_BUDGET_MS`. A `Record` keyed by every `ConnectionState` needs an entry for `waking`. `autoReconnect: false` turns the waiting off.
+- ec24f6b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A save made while the environment is still starting says so, and keeps what was typed (objectstack#43218).
+  
+  - When the server answers a save with its declared "starting, nothing was executed" answer (`503` with `retryable: true` and `retryAfterSeconds`), the form stays open with every value, the save button is offered again, and a warning in the form reads: "The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "Save" again in a moment." It names the form's own button ("Create", "Submit"). Nothing is sent again by itself.
+  - The same is said by record forms, form pages, a record page's edit mode, a field edited in place, a line items panel, a list cell, and the fill-in dialog for required fields.
+  - A save that got no answer (a dropped connection, a timeout), a plain `503` and every other refusal read as before: the server may have written those, or gave its own reason.
+  - New in `@object-ui/react`: `isNotExecutedAnswer(error)` tells that answer apart, and `notExecutedSaveMessage(error, t, { button })` returns the sentence, or `null` for any other failure. A custom save surface can ask it about the error of its write before its own error handling.
+- 9286f26: fix(console): the first-run checklist's "Invite colleagues" row leads to an action the host offers, and the checklist fits a phone screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a cloud-managed environment (`OS_CLOUD_MANAGED=1`) the "Invite colleagues" row had an "Invite" button that opened a Users page with no invitation on it, because `invite_user` is hidden there. The row now reads the visibility rules of the served `sys_user` actions: where `invite_user` is hidden and `add_sso_user` is offered to the signed-in administrator, the button says "Add User". Where neither is offered, the row is left out. On every other deployment the row is unchanged.
+  - On a short screen the checklist popover grew past the top edge, so its title and close button could not be reached. It now stays within the space the screen has, and its rows scroll between a fixed title and a fixed footer.
+- 5e4bbec: fix(console): a server that is still starting no longer signs the person out
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Opening the console asks the server whether the stored sign-in is still good. A server that was starting answered 503, and the console read that as a refusal: it removed the sign-in and opened the sign-in page. Now a 5xx, 408 or 429 answer, a network error, and no answer within 10 seconds keep it. The loading screen stays while the console asks again, for about a minute, and nothing is shown as signed in before the server confirms it. A 401, any other refusal, and a 200 that names no user still remove the sign-in, on the later checks too.
+- 27fb557: Clause-②: no
+  Metadata-protocol: none
+  
+  More pages show times by the workspace's time zone instead of the browser's (objectstack#43356).
+  
+  - These now read the same moment as the lists and Setup pages beside them: when a person's Slack account was linked, since when the runtime is connected to the cloud, a flow run's start, when an approval request was submitted, the times and day headings of the AI conversation list, the day a file was attached, and the times in a record's change history.
+  - On an organization's Members and Invitations pages, the day a person joined and the day an invitation ends are the organization's day, so they can differ by one from the day shown before. The zone is read again when one of these pages makes an organization active that the session was not in, the first one included.
+  - Those two days, and the day of an older approval request or AI conversation, are now written as list columns write a date (`Jan 1, 2027`).
+  - In locales written on a 24-hour clock, the times to the second use the 12-hour clock of the `datetime` columns.
+  - The list of your organizations and the page that accepts an invitation open before an organization is chosen, so they stay in the browser's time zone.
+- c1b94e0: fix(service-analytics): charts, reports and dashboard filters grouped by a lookup show the related record's name when that name is a formula.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dataset grouped by a lookup to an object titled by a formula (a contact's full name, for example) labelled each group with the stored record id. The analytics service now reads the title from the related records, once for all the groups, as the person asking. A title that person may not read on the record is still not shown: the group keeps the id. A record whose title is blank keeps its id too.
+  
+  `pickDisplayField` answers the record's title field by the same rule as every other screen (`resolveDisplayField` in `@objectstack/spec/data`), and never the platform's own `queue` column. Its answer can now be a `formula` field, which an aggregate cannot group by.
+  
+  A dashboard filter over such a lookup lists the names as well. When it holds more options than one read brings back, the search box covers the options that were loaded and says that there may be more, because the server cannot search a formula.
+- 4764c90: fix(app-shell): two apps with the same name are two apps in the sidebar, the app menus and the command palette
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two packages may each ship an app of one name, and each opens at its own address (`/apps/PACKAGE_ID`). The console knew the open app by its name alone. At the second app's address the sidebar showed the first app's name and menu, the app menu checked both rows, and choosing the other app did nothing.
+  
+  The open app is now the app and its package. The sidebar shows the name and menu of the app the address names, one row is checked in the app menu, the switcher and the phone's app list, and each row opens its own app. The command palette marks one app as current, the empty report index lists the other app, a Home tile shows its own last-opened time, and signing in again returns to the app that was open last.
+  
+  `/apps/NAME`, where several apps share the name, opens the one that no package id opens, since the name is its only address. Without such an app it opens the first, as before. An app whose name nobody shares behaves as before at both of its addresses, and what the browser or the server stored under its name is still read.
+- 9ff8a75: fix(plugin-charts): a page chart bound to an object names its lookup groups by the related record's title, however many groups it has.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart placed on a page with `objectName` and `aggregate`, grouped by a lookup, showed the stored record id when the related object's title is a formula, such as a contact's full name. It also showed ids for any lookup once the chart had several hundred groups, because the names were asked for in one request whose address the server refuses (HTTP 431).
+  
+  `resolveGroupByLabels` now names a group as every other screen does: by the lookup's own `displayField`, then the related object's `nameField`, then the title derived from its fields. An object that declares a `nameField` and also has a `name` field is therefore labelled by its `nameField`. The names are read 200 records at a time, and a read that fails leaves ids on its own groups only.
+  
+  Charts bound to a dataset are not changed: the server labels those.
+- 69e3681: fix(console): a person already signed in is told when a sign-in was refused, whatever the reason
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A sign-in that is refused comes back to the login page with an `error` code. A person who was already signed in was sent on to the console at once, and unless the code was one of a few, nothing said that the sign-in had been refused. `invalid_client`, a sign-in service that does not know the system, is one such code.
+  
+  The page now stays for every code. It says that something stopped the sign-in, that the person is still signed in here and to tell the administrator if it happens again. The code and the server's description are under "Technical details", and one button, "Go to my account", leads on. An address the sign-in service refused keeps its own sentence.
+  
+  Unchanged: a refused account link is still told on the page the person lands on, `signup_disabled` still goes to Linked Accounts, an OAuth or mobile sign-in hand-off still goes first, and a person who is not signed in reads the same sentence as before above the sign-in form.
+  
+  The two new texts are translated in all eleven languages.
+- 5df8614: perf(i18n, plugin-grid, console)!: the import wizard's strings load when it opens, off the English pack every page load pays for
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  `grid.import.*` left the language packs (all eleven) for a new lazy namespace, `@object-ui/i18n/namespaces/grid-import`: one partial pack per platform locale table tag, fetched when the import wizard opens and merged into the page's i18next instance. `ImportWizard` (`@object-ui/plugin-grid`) waits for it itself, so a host opens it as before. Until the strings are in, the dialog shows the object's label over a skeleton, never English in a translated console nor a raw key; strings that cannot be fetched are said once, with a Retry. Once drawn, the wizard keeps the person's file and mapping through a language switch.
+  
+  Every string is still in every language and no text changed: `@object-ui/i18n/locales` (the all-packs door) hands out each language complete, its pack merged with every namespace catalogue.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold `grid.import`. A `t()` call that names one of its keys still compiles, since its key is a `string`. A component of your own that reads one calls `useGridImportNamespace()` (from `@object-ui/i18n/namespaces/grid-import`) and renders it once the answer is `ready`; code that reads the catalogue objects directly reads them from `@object-ui/i18n/locales`, whose languages are complete.
+- 4caf21e: fix(console): a visitor to a public form that is missing or switched off reads a sentence, not JSON
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Opening the published link of a public form that is switched off or never existed (`/forms/SLUG`) showed the server's JSON not-found answer as the whole page. The link now redirects to the public form page, which says in the visitor's language: "This form does not exist or no longer accepts responses." A visitor who submits a form that was switched off after they opened it reads the same sentence instead of the server's English text, and what they typed stays on the page. The sentence is the same for a missing form and a switched-off one, so the link still does not tell which it was.
+  
+  The form API is unchanged: it answers `404 FORM_NOT_FOUND` as before, a `429` on the link is still passed through, and an app that serves a path under `/forms/` itself keeps it. The language packs gain one text, `publicForm.unavailable`.
+- bdb1d9e: fix(console): the package chooser opens the document of a package that has no app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two or more packages ship a document of one name, the "Choose a package" page linked each of them inside the package's app. For a package that ships documents and no app, or whose app the reader cannot open, that link showed "App not available". It now opens the document in the documentation portal.
+  
+  - `/docs/PACKAGE/NAME?package=PACKAGE` is new and opens that package's own document, with or without an app. Use it to link to one package's document when another package may ship the same name.
+  - `/apps/PACKAGE/docs/NAME` keeps working where the reader can open the package's app, and the chooser still uses it there.
+  - Who may read a document is unchanged: the server decides, and a refused reader sees the same refusal.
+- 96aa58c: fix(plugin-grid): a list grouped by a lookup names its groups however many there are.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Above about 600 groups the console asked for the names of all groups in one request, the server refused its address as too long (HTTP 431), and every group header showed a stored record id. The names are now read 200 records at a time, and a read that fails leaves ids on its own groups only.
+- 8f7505f: fix(plugin-charts): a page chart bound to an object names the people it is grouped by, and a click opens the group that was clicked.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart placed on a page with `objectName` and `aggregate`, grouped by a person field (`user`), showed stored user ids, because the names were read for `lookup` and `master_detail` fields only. A `tree` field was skipped the same way. All four reference types are now named by the related record's title.
+  
+  A click on such a chart opens the records of the clicked group also when another group has the same name. It used to find the stored id by the name, so with two accounts of one name the first bar opened the second one's records. A treemap tile and a sankey node now tell a click handler which of two equal names was clicked (`categoryId`), as the other chart types did already.
+  
+  Rows that share a label are now told apart on the category axis of every bar, line, area, combo and radar chart, also of charts bound to a dataset:
+  
+  - The tooltip shows the hovered row's own number. It used to show the first row's number for every row of that label.
+  - A chart of exactly two rows with the same label has a tooltip, and a click on it opens the clicked group. It had no tooltip, and a click opened every record.
+  - A radar draws one spoke for each of them, not one for all.
+  
+  With `interaction.brush`, a click reports the identity and the value of the clicked row also after the start of the range was moved.
+- 84e8da9: feat(app-shell): the page bar and the sidebar's first row are one 48 px line
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  From 768 px up, the page bar of a list page and of a column page is 48 px high, its bottom line included, and the docked sidebar's first row has the same height and the same line, so the two lines meet. The app's name, the collapse button and the page's title stand on one centre line. A record's first row, on its page and in the record drawer, and the headers of the comments panels are 48 px too, and so is the bar of the list's loading skeleton. Before, the page bar and the comments headers were 44 px, a record's first row was 40 px, and the sidebar's head had no line.
+  
+  In the sidebar's second row, search and the bell are 28 px high and both have a border; the search text is 14 px. The bell's count is smaller and hangs outside the corner, so 「9+」 no longer covers the bell. The accessible name still carries the full counts.
+  
+  Widths below 768 px do not change. Neither do the headers of the Setup pages that draw the two-line header.
+  
+  New export: `PAGE_BAR_HEIGHT` in `@object-ui/components`, the class each of these bars reads. A host that draws its own page bar can read it to stay on the line.
+- b8a60f3: fix(app-shell): dashboards, reports and the approvals inbox have the list page's 48 px bar
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  From 768 px up, the header of a dashboard, a report and the approvals inbox is the bar a list page has: 48 px high, a 16 px icon, the title at 14 px and buttons 28 px high. Its bottom line now meets the line under the sidebar's first row. Before, the header was 53 px with an 18 px title and buttons up to 36 px, so the title and the buttons moved when you went from a list to a dashboard. The title is still the page's one `h1`. The other pages that draw the same header change with it: the reports list, an authored page with no centred column, the interface list, the object data page, AI Approvals, Flow Runs, the Audit Log, Applications and the marketplace.
+  
+  The page's description is behind an info icon beside the title. It opens on hover, on keyboard focus and on a tap, and Escape closes it. A page with no description has no icon.
+  
+  While you edit a dashboard, "Saved changes apply to everyone at once" stays in the bar beside the Editing badge.
+  
+  Widths below 768 px do not change. Neither do the Setup pages that draw the two-line header.
+- c1d3ada: fix(ui): with two apps of one name, Publish and the Applications page act on the app you chose
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Two packages may each ship an app of one name. The console's menus already tell the two apart; these places now do too:
+  
+  - **Publish** in the bar of an unpublished app names the open app's package. Before, the server refused the request, because the name alone did not say which app it was for, so neither app could be published from the bar.
+  - **Setup → Applications**: ticking a card, its delete confirmation and the bulk Enable and Disable now belong to that card's app. Before, ticking one ticked both, and the bulk action changed only the app listed last, which could be the one you did not choose. Set as default takes the default away from the other app of the same name, so two apps are no longer both the default.
+  - **Edit** on a card opens and saves that card's app. The link carries `?package=` when the name is shared. Before, both cards opened the app listed first.
+  
+  An app whose name no other app has behaves as before, its requests and links included.
+  
+  `@object-ui/app-shell` also exports `appAddressSegment`, `isSameApp` and `sharesAppName`, the readings its own menus use for "which app is this": an app is its name and its package.
+- 15bd69c: feat(components,app-shell): the desktop sidebar's menu rows and group labels are 28 px high
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  From 768 px up, every one-line menu row and group label of an open sidebar is 28 px high, so more of the menu fits on the screen: rows were 32 px in an app's menu, the workbench and Setup, and 36 px in Studio's. Text, icons and the 4 px between rows keep their size, and a row's badge and its menu button stay centred. Editing the menu keeps the same height, and so do the grey rows drawn while the console starts. The phone's rows, the collapsed icon rail and the two-line account row do not change. The height is one rule in `@object-ui/components`' `sidebar-fixes.css`, part of the published `style.css`; nothing to change on upgrade.
+- 87ff483: fix(i18n): one English translation no longer turns an app written in another language English for its own readers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
+  
+  The languages a label is looked up in now depend on what the package that owns it declared:
+  
+  - **The package has no `i18n` block of its own.** Its labels read in the reader's own language, else as the author wrote them. Another app's `i18n`, or the fallback language the deployment assumes, no longer counts for it. An item that belongs to no package reads the same way.
+  - **The package declares `i18n`.** Nothing changes: the reader's language, then the deployment's fallback, then the authored text.
+  
+  This holds everywhere a label is read: `GET /api/v1/meta/...`, write refusals, notifications, emails, approvals, activity summaries, analytics labels, upload and share pages, and the sentences of flows, hooks and actions.
+  
+  **What else changes for a package without `i18n`:** a reader whose language has no translation now sees the authored text where the English translation used to answer, so a Japanese reader of that Chinese app reads Chinese. To keep the fallback, declare the language the app is written in: `i18n: { defaultLocale: 'zh-CN', supportedLocales: ['zh-CN', 'en'], fallbackLocale: 'en' }` in `objectstack.config.ts`. List every language you translate into: only the listed ones are offered. The platform's own packages declare none and are written in English, so their object labels answer English, not the deployment's fallback, to a reader whose language they do not ship.
+  
+  In the console, switching the interface language without a reload now shows the same labels as after a reload. Before, column headers and options could stay in the language used earlier in the page.
+  
+  New for code that reads labels: `II18nService.getPackageSourceLocale` and `setPackageSourceLocale` (optional; a provider without them keeps the old lookup), `itemTranslateOptions` and its companions in `@objectstack/spec/system`, `recordPackageSourceLocales` in `@objectstack/core`, and the optional `fallbackFlows` in the answer of `GET /api/v1/i18n/locales`.
+- 0bc7408: fix(app-shell): the dashboard editor stops offering Gauge, Solid gauge and Bullet as card types.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard draws these three types as a plain number: no dial, no bar, no target. A person who picked one got the same card as KPI Metric. They are left out of the Add card picker and of the Type list of a selected card, in the dashboard editor and in Studio, until a dashboard draws them.
+  
+  A dashboard that already has such a card is unchanged. The card shows its number as before, its Type list still shows the stored type, and the type is written only when a person picks another one. The three types stay valid in dashboard metadata.
+- 5204657: feat(ui): a list asks for the related fields it shows, not for whole related records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A list with a customer column brought the whole customer record for every row. The table now asks each related record for its id, its name, a person's picture, the currency code an amount takes from its parent, and the related columns the list shows. Names, pictures, currency signs and group headers stay as they are.
+  
+  - **One read per object**: the fields are worked out per related object, not per column. An owner, a creator and an editor ask for the same fields, so the server still reads the user object once.
+  - **Whole records, as before**, until the related object's definition has loaded, when that definition does not say how a record is named, and when the server refuses one of the fields by name. The board, calendar, map, gallery, timeline, Gantt and tree views ask for whole records too; leaving the table for one that draws the same rows reads them once more.
+  
+  New public surface, all additive: `QueryParams` takes `$expandFields` (`{ account: { object: 'account', fields: ['id', 'name'] } }`) beside `$expand`, and `DataSource` an optional `peekObjectSchema(objectName)`, the definition when it is in hand. A data source that knows neither is asked, and answers, as before. `ObjectStackAdapter` sends such a read to `POST /data/:object/query`. `@object-ui/types` exports `ExpandedRecordFields`; `@object-ui/core` exports `relatedReadFields`, `carriesRelatedFields` and `definitionsInHand`, and the type `RelatedReadFieldsInput`.
+- e5996e8: fix(console): the actions of an app can be reached on a phone in Setup, Applications
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a phone, the five buttons of every app in Setup, Applications (Open, Edit, Disable, Set as default, Delete) were drawn past the right edge of the screen, and the page did not scroll to them. An app with a very long description did the same on a desktop.
+  
+  The list now stays inside the screen. On a phone each app shows its buttons on a line under its name, and they, the app's checkbox and the bulk Enable and Disable buttons are 44 px touch targets. From 640 px up the page looks as it did.
+- aaebe54: fix(ui): dialogs, selects, tabs, menus, the phone back arrow and `US$` read right to left in Arabic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The close button of a dialog and a side sheet sits at the end of the title's line. It covered the title's first word.
+  - Select fields, tabs with everything inside them, menus, sub-menus, radio groups and sliders read right to left, and the arrow keys move the way the page reads. A language change reaches them without a reload.
+  - The back arrow in the phone headers of a list, a record and the comments page points right.
+  - A money value and a money field show `US$`, not `$US`, and so for every symbol that starts with Latin letters (`CA$`, `CN¥`). The text on screen holds one invisible left-to-right mark after the symbol; stored values, exports and the cell copy do not.
+  
+  A left-to-right console looks the same as before.
+  
+  `@object-ui/components` exports `TextDirectionProvider`. An app that mounts its own `I18nProvider` puts it once, right inside that provider; without it the Radix controls stay left to right, as before.
+  
+  `@object-ui/core` and `@object-ui/i18n` export `keepCurrencySymbolOrder(text)`, for code that formats money with `Intl` itself. `formatDisplayNumber` and `formatCurrency` already apply it, and it changes right-to-left money text only.
+- a7632e3: fix(auth, console): a person whose account is refused twice at sign-in reads why instead of getting the sign-in form again and again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Under direct sign-in, an identity provider can refuse an account that is not a member of the environment's organization, for example after the person was removed from it. The page sends that person to the provider's sign-in form once, so they can choose another account, and stops on the reason when the account is refused again. On a browser that had held a session, it never stopped: the tab's note that the form had been shown was swept away with the ended session's data before the page read it, so every refusal looked like the first, until the sign-in limit answered "too many sign-ins".
+  
+  The note now survives that sweep. It holds `1` and nothing about a person, and a sign-in that works drops it, so a later refusal in the same tab goes to the sign-in form once again.
+- fbbf451: fix(components): in the advanced filter, a record picker with several records chosen says how many in the reader's language.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A condition on a record field with "In" or "Not in" showed "2 selected" in English in every language, and the button that clears the choice carried the same text for a screen reader. Both now use the words the list already uses to count selected records, with the plural forms of each language.
+- 9034380: fix(i18n): every customer text says "system", not "environment", and the account pages have one word for an account
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The texts of the console that a customer reads say "system" (「系统」), in all 11 languages: the marketplace and its install dialog, creating an organization, the AI credits, the sign-in refusals, the time zone notice and others. An organization has exactly one system, so a text that spoke of several environments, or of a production environment, now speaks of the one system.
+  - "Environment" stays where a developer or an operator reads it: environment variables, a change that reaches another environment by a command, a code plugin that a hosted runtime does not run.
+  - Sign-in, sign-up, the profile and the invitation pages say 「账户」 throughout in Chinese and "аккаунт" in Russian. They mixed two words for one thing.
+  - No key is added or removed.
+  - The English sentences that the console, the fields and the sign-in page keep in their own code say the same as the language pack.
+- 17cede1: fix(ui): in Arabic, the icons, notes and search box of the approvals, audit log and flow run pages stand on the right side of their text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The icons of the approve, reject, refresh and run buttons keep the same gap to the label as in English.
+  - In an approval's row, the object's name, the record and the amount follow each other in reading order, with a gap between them.
+  - The magnifier of the approvals search box stands at the start of the box and its clear button at the end; the clear button no longer lies on the typed text.
+  
+  A left-to-right console looks the same as before.
+- 791d80c: fix(i18n): a package written in another language than the deployment is read by its own language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a deployment written in Chinese, a package that declares its text is Japanese (`i18n: { defaultLocale: 'ja' }`) and ships only an English translation showed its Japanese text to a Chinese reader, and its English text to a Japanese one. The reader was compared with the language of the deployment.
+  
+  `itemTranslateOptions` (`@objectstack/spec/system`) now compares the reader with the language the package that owns the item declares, and with the deployment's when the i18n service cannot say what a package declared. So that Chinese reader gets the English translation and the Japanese reader the text as written. Object, field, option, view, app, flow, hook and action texts follow it, as do the labels named in notifications, approvals, e-mails and refusals. A translation in the reader's own language still answers first. A package written in the deployment's language and a package that declares none are read as before.
+  
+  The language is that of the package that owns the item, for every text in it. A field another package adds or patches, and a text a `.custom` package overrides, are compared with the owner's language too, also when the package that wrote them declares another one.
+  
+  The Console's flow labels follow the same rule. `GET /api/v1/i18n/locales` gains an optional `flowSourceLocales`: the language of each flow of `fallbackFlows` whose package is written in another one than `sourceLocale`, by flow name. It is absent when there is none, and says nothing about a flow outside `fallbackFlows`. `sourceLocale` is unchanged. `flowsResolveOptions` (`@object-ui/i18n`) takes the flow's name as an optional third argument: pass it, and the options carry that flow's language. The fallback language is still fetched only when a flow on the page reads it.
+- b316e6d: fix(console): documentation that failed to load opens by itself after Retry (#44398)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a system took more than a minute to wake up, a documentation page said "Failed to load documentation". Pressing Retry in the notice above it took the notice away once the system answered, but the page kept the failure until it was reloaded. An article, a manual, the list of all documentation and its search now read again by themselves after Retry. Only what had failed is read again: an article that had loaded stays as it is.
+- d2a348a: fix(ui): in Arabic, the controls inside an input box stand at the end of the text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The full-screen button and the character counter of a long text stand on the left of the box, where the text ends. They lay over the first letters.
+  - The eye of a password, the percent sign and the buttons of a date or time stand on the left too. They stood on the right, before the text.
+  - The sign of a currency and the magnifier of a search box stand on the right, where the reading begins, with room for them. They stood at the far end.
+  
+  A left-to-right console looks the same as before.
+- 96e9a0e: fix(ui): in Arabic, more icons, counts and notes keep their gap on the side of the text beside them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console, in 153 more source files:
+  
+  - The gap between an icon and its label lies between the two. It lay on the icon's other side.
+  - A count, a time or a button that belongs at the end of its row stands there, and so does the person's own message in the chat.
+  - The line and the indent of a nested list in these files are on the side the page is read from.
+  - A switch that is on keeps its thumb inside the track, now on the left. The thumb left the track to the right. Studio's two on/off switches for flows draw their own thumb and are not changed.
+  
+  Some screens still have the old gaps; a later change turns those. A left-to-right console looks as before.
+- d56e22e: fix(console): the first-run checklist bar on Home is readable on a phone and on a narrow page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With two steps or fewer left, Home's first-run checklist is one line. On a phone that line squeezed the step names to one character or one word per line, half under their own buttons. A bar with too little room for one line now puts the title and the close button on the first line, each step on a line of its own with its button at the end, and "Show completed" last. Its buttons are 44px high on a phone. Where one line fits, as at 1440px, the bar looks as before; in a right-to-left language its two side paddings are no longer swapped.
+- d93cd11: fix(console): a settings slider that declares no step moves finely enough for its range
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A slider with no declared `step` moved by 1, so Temperature on the AI settings page (0 to 2) could only be set to 0, 1 or 2. It now moves by 0.1. A range narrower than 5 moves by the largest power of ten that gives it at least five steps; a wider one still moves by 1, and a declared `step` still wins.
+  
+  Only the control changes. The save enforces a step only where the settings manifest declares one, so 0.15 is still accepted for Temperature.
+- 7c35bb7: In a right-to-left language such as Arabic, the left and right keys and the edges you drag work the way the page reads: the tiles of "All apps", a dashboard's cards, the rows of a Gantt chart, a form's fields in Studio, a carousel, the width of the chat panel, of Studio's right-hand panel and of a table's columns, and a swipe over the calendar. The switches of Studio's flows keep their thumb inside the track, the fade of a tab row is on the side with more tabs, and code, commands and error details keep their left-to-right order. A date range in a list's filter line is now written with a dash instead of an arrow, in every language. In Studio, the Align list of a text block has a first entry, Default, that takes a chosen side away. Everything else in left-to-right languages looks and works as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- a16825c: fix(console): the docs portal states a refused, missing or failed page in the session language (#44738)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  These pages of the docs portal said the following in English whatever the session language was. They now follow the session language, in every built-in language pack:
+  
+  - the reader (`/docs/BOOK/DOCUMENT`): the heading of a refused document, the heading and sentence of one that is not installed, and the heading of one that failed to load;
+  - a single name under the portal (`/docs/NAME`): the heading of a refusal, and the heading and sentence when no book or document has that name;
+  - a book's landing: the sentence of a book with no documents, and the heading and sentence of a book that is not installed.
+  
+  The reason the server gives for a refusal or a failure is shown as served. When a failed load carries no reason, the reader and the "All documentation" page show the translated heading alone and no longer repeat it in English.
+  
+  `@object-ui/i18n` gains seven keys under `help`: `docAccessDenied`, `docNotFoundTitle`, `docNotFoundDescription`, `bookNotFoundTitle`, `bookNotFoundDescription`, `bookOrDocNotFoundDescription` and `bookEmpty`.
+- 7249664: Approvals inbox: the Request and Requester columns keep a readable minimum width in a narrow window
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With the sidebar open in a window about 1044 px wide, the approvals table squeezed the Request column until Chinese text wrapped a few characters per line. Request and Requester now have a minimum width, like Record already had, so the table scrolls sideways and the Approve and Reject buttons stay in view. From a 928 px card up the table still fits without scrolling.
+- 0a77556: fix(console): a form's red banner stops naming a field once it is filled in
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a refused submit, on a public form or an in-app form page, the banner above the buttons kept naming the missing fields until the next submit. It now names only the fields still to answer and goes away with the last one, and the matching toast is dismissed at the first answer. A wizard step likewise stops showing as refused. A refusal that names no field keeps its banner until the next submit.
+- 95c0e8c: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(console): the audit log says what a row changed in words
+  
+  Setup's audit log printed a change as two blocks of JSON, with API field names and record ids. A row's drawer now lists each changed field by its label, before and after: people and linked records by name, a select value by its label, amounts and dates as the record shows them. A created and a deleted record read the same way, and the stored JSON stays one click away.
+  
+  The list no longer has an IP address column, which was blank for every data change. The address now sits under the actor on the rows that carry one, such as a sign-in, and in the drawer only for the kinds of event that record one.
+- e93e5da: fix(auth): the account doors refuse in the language of the console, not in English
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Four account refusals read English in every console language: a verification link that no longer works ("Invalid token"), a wrong current password on the profile page ("Invalid password"), an invitation for somebody who is already a member, and a new user whose email address is taken ("User already exists."). In the ten other shipped languages they now read as a sentence in that language, and so do the other refusals these four doors answer.
+  
+  The server adds the sentence as `userMessage` beside the refusal's `code` and `message`, in the language the request's `Accept-Language` states. Status, `code` and `message` are unchanged. A request in English, or in a language that is not shipped, gets the answer it got before. A code without a sentence still shows the server's `message`.
+  
+  In those ten languages, a wrong password on the change-password form now says that the current password is the wrong one, because the form also asks for a new one. The expired-password screen and the two-step setup show the same sentence.
+- 656b4c1: fix(console): lists, field controls and record pages say in the reader's language what they said in English
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  These texts were written in English for everyone. They now come from the language packs, in every language the console ships. A component used without a language provider keeps its English.
+  
+  - **Lists.** Naming, adding and removing a filter tab, a filter bar with no field, the bar of selected records outside the grid, the row height button, the names of the cells of an import preview, the gallery's loading line, and the notice of a list the reader may not see.
+  - **Field controls.** Location, signature, QR code, tags, picked people and capabilities, the default title of the record picker, and the word a list cell shows for a stored vector or grid. The read-only QR code button now reads "Show QR code", as the editable one was already named. The two buttons of the location control wrap on a narrow screen, where the longer German words ran out of the card.
+  - **Record pages.** The notices of a block the reader may not see, an empty history, the count of fields a new record filled in, and the send button of a reply.
+  - **Pages around them.** A block that failed to draw or is still loading, an action that failed without a reason, the dismiss button of a notification, a shared record's banner, and the login sentence for an email domain with no SSO provider. `LoginForm` takes that sentence as the new optional label `ssoNoProviderText`, and shows it in place of the server's English answer for such a domain.
+  - **Studio.** The words around an item's history, layers, details drawer, type actions, Quick Find and filter bar editor, in Chinese. Studio itself speaks English and Chinese, so other languages read English there, as in the rest of Studio.
+  
+  Some English changes with it:
+  
+  - The row height button writes "Compact" and "Extra tall" instead of the stored `compact` and `extra_tall`.
+  - A block or a page that is still loading reads "Loading…" without its technical name, the gallery reads "Loading records…", and loading lines end in `…` instead of three dots.
+  - The bar of selected records reads "3 selected" as the grid's does, and one character of a QR code is counted in the singular.
+  - A gallery record opens under the title "Record Detail" instead of "Gallery Item", and the record picker is titled "Select record" instead of "Select Record".
+  - An action chain that failed without a reason reads "Action failed" instead of "Chain failed".
+  - In Studio, the lock badge no longer names a decision record, and the button of the details drawer reads "Open full page".
+  
+  Nothing to migrate.
+- be1d933: fix(auth, console): the auth client's requests state the language chosen in the console, not the browser's
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The auth client's requests carried the browser's `Accept-Language`. In a Japanese console on an English browser, a refusal the page has no words of its own for, such as a new password that was used recently, was shown in English. Every request `createAuthClient` sends to an API path now states the language on `<html lang>`, by the same rule `createAuthenticatedFetch` follows: an `Accept-Language` the caller set stays, and a page that names no language adds no header. A language switch applies from the next request.
+  
+  Whatever else the server words from a request's language on these routes follows too: a reset or verification mail to a person who has saved no language of their own, and the texts a host puts in the public auth config.
+  
+  The console's early boot reads of the organization list, the member row and the auth config state the same language, so the boot sends as many requests as before.
+- 8504339: fix(console): the audit log can be read on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a phone the Object column of the audit log was squeezed until its words broke after every character, and the record and the actor were cut off at the edge. Below 768 px each row now stacks: the object and the action, the record, then who did it and when. The table on a wider screen is unchanged.
+- 63e1601: fix(console): the documentation page of an app follows the session language, and a failed load is not called missing documentation (#45077)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The documentation page of an app (`/apps/APP/docs`) said three things in English whatever the session language was: the article count on each card, the sentence for an app with no documentation, and the link under it. They now follow the session language. The link reads "All documentation", the words the sidebar already uses for that link.
+  - When the list of documents failed to load, a single name under the portal (`/docs/NAME`) said that no book or document with that name is installed, and the documentation page of an app said that the app ships no documentation. Both now say that the documentation could not be loaded, with the reason the server gave.
+  
+  `@object-ui/i18n` gains one key under `help`: `appHasNoDocs`.
+- a19eb90: fix(sharing): a record opened by a share link shows a quantity with its unit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **The unit beside the number.** A shared record drew `4` and `BOX_12`. It now draws `4 Box of 12`, and the field that holds the unit's code shows the unit's name. A quantity with one fixed unit (`unitMode: 'fixed'`) shows it too.
+  - **One new optional member in the answer.** Each field in the answer of `GET /share-links/:token/resolve` (`ShareLinkFieldDisplay` in `@objectstack/types`) may carry `unit: { code, label? }`: the unit this record's value is in, and its name in the request's language. Only a quantity and a field that holds a unit code carry it. A client that does not read it is unaffected.
+  - **Nothing the link does not share.** When the unit field is redacted, masked, or one the link's owner may not read, the quantity carries no `unit` and the page shows the number alone. An organization's own unit is named only when the link's owner may read the organization's units; a retired unit, or one without a readable name, shows its code.
+  - **`@object-ui/fields` exports `QuantityFace`**, the component that draws a quantity in a unit the caller already knows, without reading the units.
+- 3666405: The console shows the name, not the internal id or the stored value, where it knows the name.
+  
+  - **Hover text.** Where a person, record, object, approver, queue, setting or sharing rule is named, its tooltip no longer shows the id behind the name: on the approval request page and inbox, the lists of approval requests, approval actions and record shares, the audit log and the header of any record page. The tooltips on a flow's step kinds and trigger in Studio no longer show stored values such as `record_change`. An id still shows where nothing names it.
+  - **Flow runs** lists each flow by its label, in the reader's language where the app translates it. The machine name appears only when two flows share a label.
+  - **Datasources.** The built-in database is called "Default database" in the reader's language, and a datasource says it is "defined in code" or "added here". `GET /datasources` no longer invents the label `Default` for a host that gave none.
+  - **Notification delivery** lists the recipient by name. A delivery to an address with no user shows it in the new computed field `recipient_address`.
+  - **Knowledge sync state** names each source by its label, kept in the new field `source_label`. The row of a source registered before this release gets it at the next start, and a label changed later is written as soon as the source is registered again.
+  - **Studio** names the object in the list of views. The description of the attachments permission no longer names `sys_attachment`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- ae4490d: fix(console): the docs portal says that something is missing only when it knows that it is (#45429)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The sidebar of the documentation pages said "No articles match" with nothing in its search field, for an app without documentation and when the list of documents had failed to load. It now says so only for a search. With no manual to list, it shows neither the sentence nor the search field.
+  - When the list of manuals, or the read of one name, failed, `/docs/NAME` said that no book or document with that name is installed, and the documentation page of an app without listed documents said that the app ships none. Both now say that the documentation could not be loaded, with the reason the server gave. Documents that were listed still open. A name that is really missing is still reported as not installed.
+  - `GET /meta/TYPE/NAME?layers=true` words the refusal of a manual in the language of the request for a reader without a session, as the plain read does.
+- a3dbfa9: fix(console): a documentation page hears a Retry that comes before its own failure (#45733)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A documentation page reads again after Retry in the notice above it. It listened only once it had drawn "Failed to load documentation", so when the system answered Retry while the page's own read was still failing, the page stayed failed until it was reloaded. It now listens from the start: a Retry that arrives during a read is kept until that read ends, and a failed read is then asked once more. What was read stays as it is.
+- fcb51ad: fix(mobile): a page no longer loses its script files in Chrome 160 and earlier while the service worker answers them from its cache
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Chrome, Edge and other Chromium browsers up to version 160, a page could now and then lose some of its script files, although the server was fine and the files were in the browser's cache. It then showed "Failed to fetch dynamically imported module", stayed blank, or left out a part. The cause is a Chrome defect, fixed in Chrome 161 ([crbug.com/587018903](https://crbug.com/587018903)).
+  
+  The Console's service worker, and every worker that `getServiceWorkerSource()` generates, now answers these files in a way that the defect does not reach. In the affected versions a page takes about 60 ms longer. Chrome 161 and later, Firefox and Safari are not affected and work as before. You have nothing to change: the next build carries the new worker.
+- 9a8401c: A restored flow run no longer shows a form it will not read, and a resume says when the values sent were not used.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  When a flow calls another flow with a form, and a step after that call fails, an operator can restore the run. It then holds the answers given before. It used to show the called flow's first form again, empty. A person who changed an answer there was told that all went well, and the change was lost.
+  
+  - **Screen read.** `GET /api/v1/automation/:name/runs/:runId/screen` shows no form for such a run. It answers `404` with `details.readyToContinue: true`: resume the run with an empty body. A caller who may not see the run's form gets the plain `404`, as for any run without one.
+  - **Resume.** It goes on with the answers kept, as before. When the request carried values, the answer lists the names of those that were not used in `unusedAnswer` (`variables`, `output`, `branchLabel`). The same is said when a run goes on past a called flow or a batch item that was cancelled. `unusedAnswer` is absent in every other case.
+  - **Console.** The form dialog says when what was entered was not used. "Continue run" on the Flow Runs page asks the server what the run waits for now: it opens that form, or continues the run when nothing is asked.
+  - **MCP `resume_run`** continues a restored batch too, under the same access checks as before. It used to refuse one with `409`.
+  - **An approval given on the called flow's form, for a run restored before the approval arrived,** continues the run as before when it is the form the call first showed, and the answer now names the approved values that were not used. An approval given on any other screen is refused with `409`, as before, and a restored batch refuses every resume that names a screen, approved or not.
+  - **In process.** `IAutomationService.getSuspendedScreen` answers `null` for such a run, and the new optional `isSuspendedRunReadyToContinue(runId, screenNodeId?)` tells it from a run that waits on something else, and with a screen's id also whether the called flow first showed that screen. The check a door hands along with a resume (`RESUME_SUPPLIED_ADMISSION`) is now asked when the resume carries no value too; it then gets empty `variables` and `output`.
+  
+  A run that waits for a real answer, restored or not, shows its form and takes the answer as before.
+  
+  To give another answer than the one kept, start the flow again.
+- d30abea: In a right-to-left language such as Arabic, a side drawer (a record opened over a list, the inbox, a chart's records, Studio's history) now opens from the left, the end of the page, and the menu on a phone opens from the right. The slide, the edge you drag to change a drawer's width, the swipe that opens the phone menu and the short notices that keep clear of an open drawer follow. A drawer whose `side` or `drawerSide` you wrote as left or right stays on that side in every language. Left-to-right languages look and work as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- b1c9ff5: fix(console): an audit or activity row served without its recorded details says "Details not shown for now"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record write's row that the server serves without its before/after values (an audit-log row with neither `old_value` nor `new_value`, an activity row with neither `summary` nor `metadata`) now says so instead of drawing an empty line, a guessed "updated", or nothing at all. The notice reads "Details not shown for now", in all eleven console languages, and is read from the served row alone: no API or protocol member changes.
+  
+  - Audit log (Setup): the table row carries the notice under its object, and the drawer reads "The values recorded on this row are not shown for now. They remain stored in the audit log." in place of the Change payload. The drawer used to say the row's object "is not available in this environment", and only when the console's object list lacked it; the sentence now names no cause, and shows for every such row.
+  - The audit log's entry page (`sys_audit_log` record page): the banner over such a row reads the same cause-neutral sentence.
+  - Record page: the activity stream keeps such an entry (an audit entry used to be dropped) and reads the notice on its line, or where the values sit on an activity row paired with it; such an entry is not folded into a run of edits. The history tab reads the notice in place of the entry's summary and changes.
+  - The organization's activity feed (the bell's Activity tab, Home's activity card, the activity panel) keeps such a row, which it used to drop for saying nothing, and reads the notice.
+  
+  `@object-ui/core` exports the two readings, `auditRowDetailsWithheld` and `activityRowDetailsWithheld`; `FeedItem` gains an optional `detailsWithheld`. A row whose columns are present (stored empty as `null`, or emptied for a reader served no field of the record) is served as before, with no notice.
+- 787ef21: fix(console): the Console reads book patterns and reach as the server does
+  
+  Docs navigation reads a book group's `include` pattern with `*` as its only wildcard,
+  every other character literal, and lets a public book's rules, its `...` rest and a doc's
+  own `group` placement reach only the docs owned as the book is owned; any other doc
+  appears in a public book only where a group pins its exact name.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 9bf5f38: fix(console): sign-in pages go on only to a path inside the app, and a password change signs out the other devices
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The Console's sign-in, sign-up and set-password pages, and the callbacks they hand to single sign-on and email verification, now read the address to go on to by one rule: a path inside this app. Any other address goes to the Console home. `@object-ui/auth` exports that rule as `isInAppPath`, for a host that builds its own sign-in page.
+  
+  The change-password form on the profile page, the forced change at sign-in and the expired-password screen show a **Sign out other devices** box. It is ticked to start with, and the change then ends the account's other sessions. Clear it to keep them for that change. The person stays signed in, in the organization they were working in. `LoginFormLabels` gains the optional `forcedPasswordChangeSignOutOthersLabel`, and the locale packs gain the box's label under `auth.login` and `auth.passwordChange`.
+  
+  No metadata changed. Nothing to migrate.
+- 3919e54: perf(console): an unfinished first-run checklist is drawn from the last answers instead of ten reads on every page load
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An unfinished first-run checklist no longer sends its reads again on every full page load. The administrator's browser keeps each answer (settings, colleagues, connected assistant, first record) and draws the "Get started" count from it. A question is asked again when the list is opened, after a change made in this browser to what decides the row, or once its answer is ten minutes old. A first record that was created is not asked again.
+  
+  An organization's Members and Invitations pages, and the page that authorizes an AI assistant, now announce what they changed, as the record pages do, so the count follows an invitation or an authorization made there.
+- 83c8326: fix(console): the first-run checklist sends none of its reads on a full page load while it stands aside
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An administrator who hid the first-run checklist on this device, or whose checklist has every row done, no longer pays for its reads on every full page load. Before, the console still read the settings list, localization, mail and AI settings, members, invitations, the connected assistants and API keys, and the first-record activity after first paint, only to draw nothing in the sidebar or on Home.
+  
+  - The console now remembers on the device, per organization, user and capability set, that the checklist stood aside (local storage key prefix `os:first-run-checklist-stood-aside`), and reads nothing until the administrator reopens it from the account menu's Initial setup item. Opening that item reads every row, and the dialog shows a loading line until the reading is in.
+  - A changed capability set reads again. A reopened checklist with a row no longer done brings the sidebar pill back.
+  - A device that holds only an earlier hide record reads once on its next load, then remembers.
+  
+  Nothing to migrate.
+- c21e757: fix(rest): the undo of a background import runs in the background, shows its progress, and can be run again after it was cut off
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - **What was wrong.** `POST /data/import/jobs/:jobId/undo` reverted every row inside the request: 400 rows took almost three minutes on a remote database, with no sign of progress. When the request was cut off, each later undo reported the records already deleted as failures, and the job could never read as undone.
+  - **A long undo now answers before it ends.** The route waits about three seconds. An undo that has ended by then answers as before. A longer one answers `success: false, running: true` with the counts so far and goes on in the background. ⚠️ A caller that waited for the whole undo in one request now has to poll, whenever the undo takes longer than those three seconds: read `GET /data/import/jobs/:jobId` until `undo.state` is not `running`; `revertedAt` is set once every row is reverted.
+  - **New response keys, all optional.** `running` on the undo answer. `undo` on the job's progress, results and history rows: `state` (`running`, `interrupted`, `finished`), `startedAt`, `total`, `processed`, `deleted`, `restored`, `failed`; on progress and results also `failures` and `unrecorded` once the undo is not running.
+  - **One undo at a time.** While one runs the job is not `undoable`, and a second request starts nothing and answers how far it got.
+  - **An undo that was cut off can be run again.** What is reverted is recorded as it goes. An undo whose server went away reads `interrupted` once a caller has polled it for about two minutes, or at its first read after 15 minutes, and undoing again goes on with the rows that remain.
+  - **The server keeps answering while an undo runs.** On SQLite an undo used to hold every other request until its last row.
+  - **A created record that no longer exists counts as undone,** not as a failure. It is not counted in `deleted`.
+  - **Console.** The import history and the cancelled-import screen show how far an undo is, follow one started elsewhere, and say when one was cut off.
+  - Rows are still reverted one at a time, each under the object's hooks, permissions, record locks and recycle bin.
+- e14bd11: fix(console): the invite dialogs stop saying no email goes out once mail is set up, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who sets up mail in Setup and then opens Invite User (or Resend Invitation) in the same tab now sees the dialog without the "no email will go out" notice. Before, the notice stayed until the page was reloaded: the console read the deployment's auth config (`features`) once per signed-in stretch, so a change the server already served did not reach the action predicates and notices.
+  
+  - `@object-ui/auth`: `AuthClient` gains an optional `refreshConfig()`, which drops the cached `GET /config` answer and reads it again; the client from `createAuthClient` implements it. `AuthContextValue` gains an optional `refreshAuthConfig()`: it resolves with the new answer and gives `getAuthConfig` a new identity, so every effect keyed on it reads the new answer. A hand-built client or context without them keeps working as before.
+  - `@object-ui/console`: the settings page calls `refreshAuthConfig()` after every successful save, clear or action, on any namespace (the sign-in doors and other served flags move the same way). A failed re-read keeps the answer the console holds. A load or a refused save reads nothing new.
+  
+  Nothing to migrate.
+- 5df8614: fix(console): the login page says so when the sign-in service refuses a system's address
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A sign-in service refuses to sign a person in to a system whose address it does not accept (one that is not HTTPS, or not registered for that system) and opens its own login page with `error=invalid_redirect`, or with `error=invalid_request` and a description that begins "Redirect URI must use HTTPS". Two things went wrong there.
+  
+  A person already signed in at the sign-in service was sent on at once and the reason was dropped. Where the console then opened the same system, the sign-in started over, and after a few rounds the person read "Too many sign-ins were started from this network just now". The page now stays, says that the sign-in service does not accept the address of the system, that trying again will not help and to tell the administrator, and offers one button, "Go to my account".
+  
+  A person not signed in read "the sign-in link expired or was already used. Please try again." They now read the same true sentence above the sign-in form.
+  
+  `invalid_request` with any other description, or none, is not a refused address (an identity provider's own refusal, or a callback without a code) and is shown as before.
+  
+  The code and the server's description are under "Technical details" in both cases, as text. The three new texts are translated in all eleven languages.
+- 33e8b13: fix(mcp)!: the MCP delete tools refuse an AI service account acting on nobody's behalf
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer the MCP delete_record and delete_records tools give an AI service account acting for itself, a runtime call with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the MCP `delete_record` and `delete_records` tools, for an AI service account acting for itself only. No switch restores the old behaviour.
+  
+  ADR-0151 D3 rule 3 (an AI service account never confirms for itself) now holds at both MCP delete tools, on the HTTP and the stdio transport. A call from an AI service account acting for no person (`principalKind: 'agent'`, no `onBehalfOf`) is refused whatever it sends, `confirm: true` included: `428 ACTION_CONFIRMATION_REQUIRED` with `details.reason: 'service_account'`, the refusal `run_action` gives such an account, and nothing is read or deleted. `delete_records` answers it with no `preview`. Both tools' descriptions and the served `SKILL.md` (and the Console's download of it) say so.
+  
+  Unchanged: a person, and an agent acting for a person, keep the `confirm: true` gate as before; REST `DELETE /api/v1/data/...` is outside it, for the account too.
+  
+  For a bridge implementer: `McpDataBridge` gains the optional member `callerPrincipal()`, answering the admitted principal's `principalKind` and `onBehalfOf` (`McpCallerPrincipal`, exported). The runtime's HTTP bridge and the stdio bridge supply it. The delete tools fail closed without it: on a bridge that omits it, or answers `undefined`, both refuse every call `501 NOT_IMPLEMENTED` and delete nothing.
+  
+  An unattended job that deleted records over MCP on an AI service account's key is now answered with that refusal: a person deletes the records, or an agent acting for that person (an OAuth-connected client) deletes them with `confirm: true`.
+- 7fdd5e5: fix(console): a record form draws a `referenceVia` pointer pair as the record it names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Console's record forms, such as a task's or a note's form, draw a pointer pair (an object-name field plus a record-id field declaring `referenceVia`) as the record it names instead of two raw text boxes, and an editor clears the pair with one control. The Console bundle keeps the new pointer-pair code in the same form chunk as the rest of the record form, so the form still loads as one piece.
+- 06b8015: fix(i18n): a Traditional Chinese reader of a Simplified Chinese app reads the Chinese text, not the English translation
+  
+  Clause-②: yes
+  Metadata-protocol: semantic
+  
+  An app that declares its text is written in Simplified Chinese and has an English translation showed English to a `zh-TW` or `zh-HK` reader, because the fallback language was looked up before the text the author wrote.
+  
+  The declared source language (`i18n.sourceLocale`, else `i18n.defaultLocale`) now also answers readers of the same language in another script or region: `zh-TW` for `zh-CN`, `fr-CA` for `fr`, `pt-PT` for `pt-BR`, `en-GB` for `en`. They read, in order:
+  
+  1. their own language's translation (a `zh-TW` or `zh-Hant` bundle still wins),
+  2. the declared fallback, only when it is that same language,
+  3. the text as the author wrote it.
+  
+  Nothing is converted between scripts: ship a `zh-Hant` bundle to serve Traditional Chinese text. A reader of another language still reads the declared fallback before the authored text. A text the author left empty stays empty for these readers, as it already does for a reader of the source language itself.
+  
+  The sentences of flows, hooks and actions follow the same rule. A reader of the source language itself also gets them as written now: before, a sentence with no translation in that language was answered in the fallback language.
+- 66889f8: perf(i18n, console)!: the strings of the Linked accounts, Connector connections and Public forms pages load on demand, off the English pack every page load pays for
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  Three groups that one page each reads left the language packs (all eleven) for a new lazy namespace, `@object-ui/i18n/namespaces/settings-pages`: `linkedAccounts.*` (the account app's Linked accounts page), `connectorConnections.*` (Setup's Connector connections page) and `publicFormsSetup.*` (Setup's Public forms page). One partial pack per platform locale table tag is fetched when one of those pages opens and merged into the page's i18next instance. Call sites are unchanged. Each page shows a skeleton until its strings are in, never English in a translated console nor a raw key, and says so with a Try again when they cannot be fetched.
+  
+  Every string is still in every language and no text changed: `@object-ui/i18n/locales` (the all-packs door) hands out each language complete, its pack merged with every namespace catalogue.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold the moved groups. A `t()` call that names one still compiles, since its key is a `string`. A component outside those three pages that reads one of those keys calls `useSettingsPagesNamespace()` (from `@object-ui/i18n/namespaces/settings-pages`) and renders it once the answer is `ready`; code that reads the catalogue objects directly reads them from `@object-ui/i18n/locales`, whose languages are complete.
+- 1d00aef: Studio keeps its builder mounted while you move between a package's pages
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Moving between a Studio section page (`/studio/<package>/overview`) and a type
+  list (`/studio/<package>/metadata/<type>`) used to tear the whole builder down
+  and build it again, and every move read the packages, the metadata types and the
+  diagnostics again. The builder now stays mounted for as long as the package is
+  the same: it sends those reads once, and the left menu keeps its scroll position
+  and its search text. A page that reads the package list for itself still does.
+  
+  - Opening another package still starts clean: the builder is new for each
+    package. A base package and its customization package count as one.
+  - The Pending changes sheet closes when the section changes.
+  - The create form of one metadata type is never reused for another type.
+  - What a page writes shows around it at once: deleting or resetting an item,
+    copying a flow or a permission set, and adding a picklist option update the
+    menu's counts and the Overview without a reload.
+  - On a phone, a properties panel left open closes when the section changes.
+  - `StudioPillarRedirect` takes a new optional `area` prop, for the addresses
+    under `metadata/`, where there is no old pillar to redirect.
+- @objectstack/sdui-parser@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

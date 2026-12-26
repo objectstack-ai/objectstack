@@ -1,5 +1,1224 @@
 # @object-ui/plugin-charts
 
+## 19.1.0
+
+### Minor Changes
+
+- 14a5c9d: Clause-②: no
+  Metadata-protocol: semantic
+  
+  fix(ui): a split chart on a page opens the records of the clicked segment
+  
+  A chart on a page that opens its own drawer and is split by a second dimension listed the records of the whole category, or of the whole chart when it named no `xAxisKey`, under the name of the one segment that was clicked. The drawer now lists that category and that series by their stored values, so two customers of one name open their own records, and the segment without a value opens the records without one.
+  
+  **What changes for a `drillDown.filter` you wrote.** It is still used as it is, but on such a chart `${event.category}` and `${event.series}` now give it the stored values, which is what the records are compared with. Before, they gave the labels, which match no lookup and no option whose label differs from its value. If your filter compares a field with the label, write `${event.categoryLabel}` and `${event.seriesLabel}` instead. A title still shows the labels under either name.
+  
+  **A click that names no series** (beside the bars, or on a funnel stage) opens nothing when that filter reads `${event.series}` or `${event.seriesLabel}`. Before, the condition was dropped and the drawer listed records of every series. A filter that reads the category alone opens as before.
+  
+  The descriptions of `drillDown` and `drillDown.filter` in `@objectstack/spec`, `@object-ui/types`, `@object-ui/core` and the component manifest now say this. No key is added or removed, and a chart with one grouping is unchanged.
+- cda8802: feat: a grid grouping level can name its own heading and empty-group word; an object-bound count chart draws whole-number ticks
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `grouping.fields[]` entries (`GroupingFieldSchema`) accept two optional, presentation-only keys, each a string or an inline locale map: `label`, the level's heading shown beside each group's value (default: the field's label), and `nullLabel`, the heading of the level's empty group (default: the grid's own empty word, "Empty"). Use them when one field means something narrower in one grid than its label says, for example `{ field: 'client_id', label: 'OAuth client', nullLabel: 'No client' }`. The groups, their order and their counts are unchanged. The grid draws both, whether it groups the rows in hand or the server groups them. Nothing an author already wrote needs a change.
+  
+  A chart bound to an object through `aggregate: { function: 'count' }` now draws its value axis in whole numbers (0, 1, 2, 3), as a dataset-bound count chart already did. Before, a small daily count read 0, 0.75, 1.5, 2.25, 3. A `sum`, `avg`, `min` or `max` chart keeps its decimal ticks.
+
+### Patch Changes
+
+- 00459f8: fix(plugin-charts): a chart whose data read fails says a short localized sentence, not the developer error
+  
+  Clause-②: yes (widening) — widened face: three new `chart.*` keys in @object-ui/i18n (its TranslationKeys and all eleven locale packs)
+  Metadata-protocol: none
+  
+  A chart whose data read failed showed the thrown error's message, with API paths, source file names and the filter the request carried, under the English title "Failed to load chart data" in every language. The failure box now shows a localized title and one sentence for the kind of failure: the chart's settings do not match its data (a refused request, a missing dataset or object), no access, signed out, or the data is temporarily unavailable. It stays an alert, distinct from the "No data yet" state. The full error is still logged to the browser console.
+  
+  `@object-ui/i18n` adds `chart.loadFailed`, `chart.loadFailedConfig` and `chart.loadFailedUnavailable` to every built-in pack. No metadata changed. Nothing to migrate.
+- 88d7dbc: fix(ui): a fourth chart series has its own colour, legends and pivots follow the option order, and a Text block keeps its line breaks
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Charts.** A chart that names no colours gives each series, up to ten, a colour of its own. Before, the fourth series was drawn in the first one's colour.
+  - **Legends** list their entries in the order the chart draws them, not by name. On a dashboard's donut or column chart over a select field, that is the order the field declares its options in: Low, Medium, High, Urgent.
+  - **Pivot tables** draw their rows and their columns in the declared option order too, then the values the field does not declare, then the empty one. A widget with an `options.sortBy` keeps that order.
+  - **The Text block** (`element:text`) draws a line break where its content has one. In Studio, the hint in its empty Content field shows the formatting the block draws: bold, italic and links.
+  
+  Nothing to migrate.
+- fbdc7e2: fix(ui): a refreshed chart keeps its series order, a number that opens the record lines up with its header, and three smaller faults
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Charts.** A chart on screen that gains a series on a refresh draws it in its declared place, in the bars and in the legend. Before, it came last until the page was reloaded. The chart is redrawn from the start when its set of series or their order changes, so a zoomed range resets then; new values for the same series leave it as it is.
+  - **Lists.** A number column that carries the record link draws its value at the right, under its header. An authored `align` on such a column is followed too.
+  - **Metadata lists** in Setup and Studio: a search that matches nothing no longer adds "Click New above to create the first …".
+  - **API Console.** The example body of an object's create and update calls uses the object's own fields: the required ones first, with a slot to fill where a record id is needed. Read-only, computed, hidden and system fields are left out. Before, every object was offered `name`.
+  - **New Package.** The Advanced section stays open while a package ID is typed in it. Before, it closed as soon as the text was a valid ID, at `com.ex`.
+  
+  Nothing to migrate.
+- b3682da: fix(approvals,ui): five surfaces that showed an internal name or English to an end user now speak the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The approval timeline's system notes no longer name `excludeSubmitter`, `fallbackApprovers` or `onEmptyApprovers`. They say what the step does ("this step does not let the submitter approve their own request"), in all eleven languages. The notes of requests already open read the new words too.
+  - An empty dashboard widget or chart names its dataset or object by its label (`Source: Time utilization`), never by its name. With no label to show, the source line is left out.
+  - The avatar field's button and size hint are translated.
+  - The AI chat's record chip shows a placeholder while the record is read, then the record's name. A record that cannot be read is named by its object's label. The internal `object · id` pair is no longer the chip's text.
+  - A live state-machine block whose rule has no `label` is titled "Lifecycle of" its object, instead of the rule's name.
+- 9ff8a75: fix(plugin-charts): a page chart bound to an object names its lookup groups by the related record's title, however many groups it has.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart placed on a page with `objectName` and `aggregate`, grouped by a lookup, showed the stored record id when the related object's title is a formula, such as a contact's full name. It also showed ids for any lookup once the chart had several hundred groups, because the names were asked for in one request whose address the server refuses (HTTP 431).
+  
+  `resolveGroupByLabels` now names a group as every other screen does: by the lookup's own `displayField`, then the related object's `nameField`, then the title derived from its fields. An object that declares a `nameField` and also has a `name` field is therefore labelled by its `nameField`. The names are read 200 records at a time, and a read that fails leaves ids on its own groups only.
+  
+  Charts bound to a dataset are not changed: the server labels those.
+- 8f7505f: fix(plugin-charts): a page chart bound to an object names the people it is grouped by, and a click opens the group that was clicked.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart placed on a page with `objectName` and `aggregate`, grouped by a person field (`user`), showed stored user ids, because the names were read for `lookup` and `master_detail` fields only. A `tree` field was skipped the same way. All four reference types are now named by the related record's title.
+  
+  A click on such a chart opens the records of the clicked group also when another group has the same name. It used to find the stored id by the name, so with two accounts of one name the first bar opened the second one's records. A treemap tile and a sankey node now tell a click handler which of two equal names was clicked (`categoryId`), as the other chart types did already.
+  
+  Rows that share a label are now told apart on the category axis of every bar, line, area, combo and radar chart, also of charts bound to a dataset:
+  
+  - The tooltip shows the hovered row's own number. It used to show the first row's number for every row of that label.
+  - A chart of exactly two rows with the same label has a tooltip, and a click on it opens the clicked group. It had no tooltip, and a click opened every record.
+  - A radar draws one spoke for each of them, not one for all.
+  
+  With `interaction.brush`, a click reports the identity and the value of the clicked row also after the start of the range was moved.
+- aaebe54: fix(ui): dialogs, selects, tabs, menus, the phone back arrow and `US$` read right to left in Arabic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The close button of a dialog and a side sheet sits at the end of the title's line. It covered the title's first word.
+  - Select fields, tabs with everything inside them, menus, sub-menus, radio groups and sliders read right to left, and the arrow keys move the way the page reads. A language change reaches them without a reload.
+  - The back arrow in the phone headers of a list, a record and the comments page points right.
+  - A money value and a money field show `US$`, not `$US`, and so for every symbol that starts with Latin letters (`CA$`, `CN¥`). The text on screen holds one invisible left-to-right mark after the symbol; stored values, exports and the cell copy do not.
+  
+  A left-to-right console looks the same as before.
+  
+  `@object-ui/components` exports `TextDirectionProvider`. An app that mounts its own `I18nProvider` puts it once, right inside that provider; without it the Radix controls stay left to right, as before.
+  
+  `@object-ui/core` and `@object-ui/i18n` export `keepCurrencySymbolOrder(text)`, for code that formats money with `Intl` itself. `formatDisplayNumber` and `formatCurrency` already apply it, and it changes right-to-left money text only.
+- eb9a15b: fix(ui): a chart keeps two customers of the same name apart
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When two records have the same name, for example two customers called Acme, a chart split by customer drew one series for both and left one of the two numbers out, on a dashboard and in a report. In a pie, bar or funnel by customer both were drawn, but a click on the second one opened the records of the first.
+  
+  Each record now has its own series, legend entry, bar or slice, and a click opens the records of that customer only. The two still read alike.
+  
+  For developers: `buildChartSeries` and `findChartSeriesRow` take an optional `bucketRows`: the rows to key groups by, from `datasetBucketRows`. The dashboard chart, the report chart and the dataset-bound `object-chart` pass it. The label is still what the chart draws. An answer without the stored values draws what it drew before, and the console now says when a second value for one mark is left out.
+- 30643f2: In a right-to-left language such as Arabic, more of the console keeps its spacing on the side it is read from: icons stand clear of their labels, counts and buttons move to the end of their row, a search box keeps its room under the magnifier, and the dots of an approval's history sit on their line. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 7fa69ef: fix(ui): an empty dashboard widget no longer reads as if its data were missing
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A widget, a pivot or a chart with no rows said "No data yet" and "This widget loaded successfully and its query returned no records yet." On a list of exceptions, where empty is the good answer, that read as a fault. It now says "Nothing to show" and "There is nothing here at the moment.", in all eleven languages.
+- fc2ef30: feat(ui): a measure's `format` can leave out the zeros at the end
+  
+  Clause-②: yes (widening) — widened face: a new `optionalDecimals` export (with its `PatternDecimals` type) in @object-ui/core
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #44628
+  
+  A measure's `format` can now mark decimals as optional, with zeros in brackets, the way the numeral pattern language writes them. They are drawn only when the number has them.
+  
+  | `format` | 12 | 10.785 | 0.123456 |
+  |:---|:---|:---|:---|
+  | `0,0.00000` (as before) | `12.00000` | `10.78500` | `0.12346` |
+  | `0,0.[00000]` | `12` | `10.785` | `0.12346` |
+  | `0,0.00[000]` | `12.00` | `10.785` | `0.12346` |
+  
+  It holds for a percent (`0.[00]%`), for a measure with a `currency` and for a `$` in the pattern, in report and dashboard tables, their totals, KPI tiles and the CSV export of a report. The `format` of a chart axis, and an axis that shows a percent measure, follow the same rule.
+  
+  **What changes for an existing app.** A pattern with one pair of brackets after the point was accepted before and drawn as if the brackets were not there: `0,0.[00]` showed 12 as `12.00`, and shows it as `12` now. To keep the zeros, delete the brackets: `0,0.00`. A pattern without brackets draws exactly what it drew.
+- 46ebda4: fix(ui): chart grid lines and slice gaps follow the theme
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In dark mode the grid lines of bar, line, area, combo, scatter and radar charts, and the gaps between pie, donut and funnel segments, were drawn in the chart library's near-white defaults. Grid lines now use the theme's border colour and the gaps use the card's background colour. In light mode slice gaps stay white, and grid lines take the same light grey as every other border.
+- c6a8b5e: fix(console): a chart that cannot draw everything says so in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A chart that leaves rows out, moves an axis or has nothing to draw writes one sentence that says why. That sentence was English for everyone. It now comes in every language the console ships, and names the fields and settings as before.
+  
+  - **Charts.** The notes under a plot, the sentences in place of one, and the notices for a chart type the chart does not draw. English reads as before. The words are fetched when a chart first needs one, so the console's first page does not grow. Also the notice of a chart with no data source, the default title of its record drawer, and its loading line for a screen reader, which now reads "Loading chart…" like the loading line of a chart view.
+  - **Gantt chart.** The loading line, which now ends in `…` instead of three dots, and the word before a failure message.
+  
+  A component used without a language provider keeps its English.
+  
+  Nothing to migrate.
+- f94e8a6: fix(ui): the chart hover band and the radar axis line follow the theme
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In dark mode the band or line behind the hovered category, on bar, line, area, combo, scatter and radar charts, and the radar's radius line were drawn in the chart library's near-white default. They now use the theme's border colour, as the grid lines do. In light mode they take the same light grey as every other border.
+- d45da1f: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(ui): a dataset chart on a page lists the records the clicked bar counts
+  
+  A chart on a page that is bound to a dataset with one grouping and opens its own drawer listed every record of the object when it named no `xAxisKey`. With one, the bar without a value, and any grouping whose name differs from its field, listed none. A click now finds the bar's stored value and field in the dataset's answer, as a dashboard does.
+  
+  Also on a chart split by a second grouping:
+  
+  - A measure with its own filter, or a dataset with one, lists only the records that measure counts.
+  - The bar without a date lists the records without a date. Before, the list was refused.
+  - A chart filter on a field of a related record (`project.name`) reaches the list. Before, the list was refused.
+  - A bar that no list can match opens nothing and says why in the console. One example is a measure calculated from other measures. Before, it listed records under the bar's name that the bar does not count.
+  
+  A `drillDown.filter` you wrote is used as before, and a chart over an object without a dataset is unchanged.
+- f94e8a6: fix(ui): a tap on a chart opens the bar that was tapped
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a touch screen the first tap on a bar, line or area chart opened nothing, and every tap after it opened the records of the category tapped before. A tap now opens the category it lands on, the first time and every time. A tap outside the plot opens nothing. Mouse clicks open what they opened before.
+- 00680db: fix(ui): a radar chart shows its category names whole on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a narrow card the names at the sides of a radar chart were cut: "Urgent" read "rgent" and "Medium" read "Medi". The radar now draws smaller to make room for them, down to half its usual size. A name too long even then ends in an ellipsis, and its full text shows in the tooltip. A radar whose names already fit looks as before.
+- 98725f2: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(ui): the drawer of a dataset chart on a page is headed by the clicked group, and opens without an `objectName`
+  
+  On a page, a click on a chart bound to a dataset with one grouping opened a drawer headed with the measure's machine name, such as "Backlog × task_count". It now says "Backlog", as on a dashboard. When the chart draws several measures, the heading adds the label of the clicked one.
+  
+  A dataset chart that names no `objectName` now opens the records of the dataset's own object. Before, a click opened nothing. An `objectName` you wrote still wins. When the dataset's answer names no object, the chart is no longer shown as clickable.
+  
+  A `drillDown.title` you wrote reads the same values as before, and a chart over an object without a dataset is unchanged.
+- 4ec3216: On a dataset chart with one grouping, an authored `drillDown.filter` compares the stored value of the clicked group, as the chart contract says.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `${event.category}` gave the drawn name there, so a click on "High" asked for records whose priority is "High" where `high` is stored, and the list came back empty. It is now the stored value: an option's value, or the id of a related record. The drawn name stays `${event.categoryLabel}`. For the group without a value, the filter reads "has no value", where it compared the text "(None)".
+  
+  If you wrote a filter that compares the drawn name with `${event.category}`, for example against a field that stores the name, use `${event.categoryLabel}` instead.
+  
+  A date group still gives its bucket key (`2026-11`), which no date equals: leave `filter` out for it. A chart over an object is unchanged. On a chart with two groupings, a group without a value now also works under `$ne`, which lists the records that have a value; that click used to open nothing.
+- 63a5c35: fix(ui): a click on a chart over an object lists the records the bar counts (#45268, #45269, #45270)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **The group without a value lists the records without a value.** A click on it, on an `object-chart` or an `object-pivot`, listed every record: its condition was a bare `null`, which a list request drops. It is now `{ $null: true }`, with `drillDown.filter` left out, with one that reads `${event.category}` (or a pivot's `${event.rowKey}` / `${event.colKey}`), and beside the chart's own filter.
+  - **A day, week, month, quarter or year lists the records of that range.** The clicked bar's key (`2026-11`) was compared with the date and the server refused it. The list is now asked for the range the bar was counted over: days on a `date` field, the bucket's UTC instants on a `datetime` field. A group with an `alias` filters by the field it groups, not by the alias.
+  - **The drawer's heading says the clicked group.** With several measures it adds the clicked one by its label; a measure without a label of its own is left out, so a column name such as `count` is not read out. A month reads as on the axis (`Nov 2026`). An authored `drillDown.title` reads the same values as before.
+  - **The group without a value has a name on the chart, `(None)`.** On a chart grouped by a date the axis left that group out but still drew its bar, so every bar stood under the next group's date.
+  - A click beside every bar opens nothing. It listed every record.
+  
+  New exports: `bucketKeyToCalendarRange` and the type `BucketGranularity` on `@objectstack/spec/browser-safe`, and with `BUCKET_GRANULARITIES`, `isBucketGranularity` and `bucketDateKey` on `@objectstack/spec/data`. They moved there from `@objectstack/core`, which still exports all five. `DrillDefaults` in `@object-ui/core` takes an optional `categoryCondition`, the list condition a clicked category stands for.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key changes; every stored chart and pivot keeps its meaning -->
+- 9a9b120: fix(plugin-charts,plugin-dashboard,service-analytics): a click on a bar of the comparison period lists that period's records, and a chart group with an alias reads the same on the axis
+  
+  Clause-②: yes (widening): a dataset answer gains the optional member `compareDrillRanges`
+  Metadata-protocol: added
+  
+  - On a chart that compares with the period before or the year before, a click on a bar of that earlier period lists the records the bar counts, and the heading names the period. A chart over an object listed the current period's records. A dataset chart on a dashboard opened nothing.
+  - `POST /analytics/dataset/query` answers `compareDrillRanges` for a selection with `compareTo`: per row, the date ranges its `<measure>__compare` numbers counted, shaped as `drillRanges`. A caller that does not read it sees no other change.
+  - A chart over an object with two empty groups (no value, and an empty text) matches each with its own group of the earlier period.
+  - A chart group with an `alias` shows the month name or the option's label on the axis, as the same group does without one. It showed the stored value.
+- 5f2f43f: fix(metadata-protocol,plugin-charts): a grouped query cuts its days, weeks and months in the organization's time zone
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  Ruling-ref: https://github.com/objectstack-ai/objectstack/issues/45463#issuecomment-8064482388
+  
+  <!-- adr-0087: registered object-query-date-groups-in-the-organization-zone -->
+  
+  **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. `POST /data/:object/query` with a `dateGranularity` over a `datetime` field cut its groups on UTC days. It now cuts them on the days of that zone, for every caller: a page chart over an object, the client SDK, and any program that calls the door. **Figures at the edge of a day, week, month, quarter or year move to the neighbouring group. The total over all groups does not change.** A query that cuts its groups with `having` or `limit` can keep other groups than before.
+  
+  - The filter of the same query already read its days in that zone. In Asia/Shanghai, a query for December put a record of December 1, 06:00 in November; it is in December now, as on a dataset chart.
+  - A click on a group of a page chart lists the records of the same days.
+  - In a zone other than UTC only PostgreSQL groups in the database. On SQLite, MySQL, MongoDB and the memory driver the engine reads the matching rows and groups them in memory, as a dataset chart does there.
+  
+  Unchanged: an effective zone of `UTC`, an anonymous request, a `date` field, `engine.aggregate` called without a `timezone` (UTC), and the MCP tool `aggregate_records` (UTC unless the call names a zone).
+  
+  ## Migration
+  
+  A chart or a program that means the organization's own calendar needs no change. A program that corrected the UTC groups by the offset itself drops the correction. A program that keeps figures it read earlier reads them again.
+- 31a0ff8: fix(ui): a chart's tooltip prints a value in the format of its measure
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Pointing at a bar over a percentage showed the stored `0.288`, while the axis and the table read `28.8%`. The tooltip now prints the value as the table of the same measure does: a percentage, an amount with its currency and decimals, a quantity with its decimals. This holds for every chart family that has a tooltip, treemap and sankey included, and a combined chart prints each series by its own measure.
+  
+  A value of 0 is shown as a value like any other. A chart whose measure declares no format and no currency shows the same number as before.
+- 6a5061d: The list behind a dashboard number holds exactly the records the number counts when the filter says "has no value" as `null`.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A widget filter such as `{ $or: [{ read_on: null }, { read_on: { $lte: '{30_days_ago}' } }] }` was counted as written, but the list that opened on a press left the whole `$or` out and showed more records. The same happened to a `null` that stood alone or inside `$and`. The drill now hands the list `{ $null: true }` for each of them, on a number, a table row, a chart mark, a pivot cell and a report. "Open in list" carries a lone "has no value"; it is not offered for an `$or`, which a list address cannot say, where it used to open the wider list.
+  
+  A pivot block, and a chart that plots its own rows, no longer drop such a condition of an object filter from their own read either, so their figures can become smaller and agree with their list.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [0516b23]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [812132f]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [f6d2af5]
+- Updated dependencies [a9f5739]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [d4ffd37]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [7a16dad]
+- Updated dependencies [c3fb445]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [a8e3037]
+- Updated dependencies [cb7760f]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [c027080]
+- Updated dependencies [6abe06b]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [1360a4b]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [60780c1]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [ee18ed0]
+- Updated dependencies [110694e]
+- Updated dependencies [b35a9d6]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [007b1a9]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [9619945]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [6b7df39]
+- Updated dependencies [bca373b]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [dba4d70]
+- Updated dependencies [103b16a]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [f86f67b]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [d05e5fb]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [0c5bab1]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [89effc9]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [71a6fcc]
+- Updated dependencies [b19ac40]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [f93119d]
+- Updated dependencies [c3fb445]
+- Updated dependencies [458ccfb]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [58b9d31]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [afdcdac]
+- Updated dependencies [014117c]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [3bdcd8d]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [f301adc]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [96bca2c]
+- Updated dependencies [25393fa]
+- Updated dependencies [c230c02]
+- Updated dependencies [4e088bf]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [ed8bd91]
+- Updated dependencies [582782b]
+- Updated dependencies [00459f8]
+- Updated dependencies [e32ed74]
+- Updated dependencies [8eeee52]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [c2033b3]
+- Updated dependencies [66abe4e]
+- Updated dependencies [05ebd63]
+- Updated dependencies [dc975f3]
+- Updated dependencies [a8aaf76]
+- Updated dependencies [1ea3c26]
+- Updated dependencies [e0cb389]
+- Updated dependencies [b62c970]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [19b4de6]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [fb94413]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [3c31cb5]
+- Updated dependencies [17ba366]
+- Updated dependencies [88d7dbc]
+- Updated dependencies [9979d54]
+- Updated dependencies [b2322c1]
+- Updated dependencies [dc42ca6]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [2371607]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [1fe112f]
+- Updated dependencies [b3682da]
+- Updated dependencies [9065a76]
+- Updated dependencies [a5b1b38]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [00f9c42]
+- Updated dependencies [efe1d9f]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [0358dd3]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [bf2df78]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [677b3be]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [062f668]
+- Updated dependencies [367769f]
+- Updated dependencies [92e2394]
+- Updated dependencies [44a1375]
+- Updated dependencies [5f34098]
+- Updated dependencies [614322a]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [5ee600a]
+- Updated dependencies [a2c00fb]
+- Updated dependencies [e5cc244]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [ec24f6b]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [758efbb]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [8890abb]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [4dd48ec]
+- Updated dependencies [6ef57c3]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [487fc60]
+- Updated dependencies [4cb9b3f]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [8337d07]
+- Updated dependencies [0caacc9]
+- Updated dependencies [81803f3]
+- Updated dependencies [c813b5f]
+- Updated dependencies [97684d7]
+- Updated dependencies [11090b8]
+- Updated dependencies [342db2c]
+- Updated dependencies [f0812d9]
+- Updated dependencies [a76e012]
+- Updated dependencies [a6861cc]
+- Updated dependencies [64b5f1f]
+- Updated dependencies [708e3d5]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [88c26d7]
+- Updated dependencies [40c91db]
+- Updated dependencies [cfa291a]
+- Updated dependencies [a935603]
+- Updated dependencies [a3285a8]
+- Updated dependencies [996b87e]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [03cd218]
+- Updated dependencies [69e3681]
+- Updated dependencies [bd2873e]
+- Updated dependencies [5df8614]
+- Updated dependencies [4caf21e]
+- Updated dependencies [60f46a9]
+- Updated dependencies [21b4e54]
+- Updated dependencies [86fe3b8]
+- Updated dependencies [5574993]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [84e8da9]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [15bd69c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [f29e1e2]
+- Updated dependencies [17281cc]
+- Updated dependencies [502e36c]
+- Updated dependencies [c09d011]
+- Updated dependencies [3f09aa6]
+- Updated dependencies [e3c9022]
+- Updated dependencies [b32b214]
+- Updated dependencies [40cd543]
+- Updated dependencies [a4dd9a2]
+- Updated dependencies [772a91c]
+- Updated dependencies [d25f662]
+- Updated dependencies [dc9c3ef]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [5204657]
+- Updated dependencies [d5e607e]
+- Updated dependencies [7cc2127]
+- Updated dependencies [e079194]
+- Updated dependencies [d5185e9]
+- Updated dependencies [aaebe54]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [177d11c]
+- Updated dependencies [73d3aac]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [246e1eb]
+- Updated dependencies [fbbf451]
+- Updated dependencies [63063ea]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [eac60f3]
+- Updated dependencies [54e88d4]
+- Updated dependencies [07dc478]
+- Updated dependencies [ad418b6]
+- Updated dependencies [c4d1431]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [9034380]
+- Updated dependencies [43ae7ad]
+- Updated dependencies [70ad9bd]
+- Updated dependencies [59c24ef]
+- Updated dependencies [94840c9]
+- Updated dependencies [cbc872e]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [6d8c585]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [5448a40]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [e394e45]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [1afb2f9]
+- Updated dependencies [74e9da4]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c4fed06]
+- Updated dependencies [785186a]
+- Updated dependencies [c8334ee]
+- Updated dependencies [411ea66]
+- Updated dependencies [f355c0b]
+- Updated dependencies [d2a348a]
+- Updated dependencies [96e9a0e]
+- Updated dependencies [29396c0]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [1b28f12]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [eb9a15b]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [93b6c79]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [016dc43]
+- Updated dependencies [c558a51]
+- Updated dependencies [636929d]
+- Updated dependencies [4769c7a]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [e0c2230]
+- Updated dependencies [5d92428]
+- Updated dependencies [7c35bb7]
+- Updated dependencies [30643f2]
+- Updated dependencies [ea93364]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [08b245e]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fd8f314]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [b5a02a9]
+- Updated dependencies [6416d84]
+- Updated dependencies [9237d30]
+- Updated dependencies [a16825c]
+- Updated dependencies [6fae3be]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [eb64894]
+- Updated dependencies [9aac550]
+- Updated dependencies [3eb45cc]
+- Updated dependencies [8504339]
+- Updated dependencies [f8eef33]
+- Updated dependencies [3da872c]
+- Updated dependencies [b835b1f]
+- Updated dependencies [f64bbce]
+- Updated dependencies [0b554e2]
+- Updated dependencies [efe525e]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [5998194]
+- Updated dependencies [ff5d97f]
+- Updated dependencies [944c69e]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e93e5da]
+- Updated dependencies [5ac5d59]
+- Updated dependencies [c6a8b5e]
+- Updated dependencies [656b4c1]
+- Updated dependencies [f13a7c2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [1bd9587]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [977fdce]
+- Updated dependencies [fdcb011]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [f773048]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [ef788eb]
+- Updated dependencies [2e991bc]
+- Updated dependencies [d5b8664]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [de7094d]
+- Updated dependencies [5810116]
+- Updated dependencies [6bed16d]
+- Updated dependencies [fcdeae8]
+- Updated dependencies [727fbf1]
+- Updated dependencies [70d523f]
+- Updated dependencies [d0f2958]
+- Updated dependencies [558f355]
+- Updated dependencies [96eda54]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [63e1601]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [bde4f09]
+- Updated dependencies [2449f54]
+- Updated dependencies [52b2a5f]
+- Updated dependencies [a04f8f0]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [f59fee4]
+- Updated dependencies [aac8660]
+- Updated dependencies [dbf85d6]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [e8fa0c2]
+- Updated dependencies [0ae426c]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [288686b]
+- Updated dependencies [cc200cc]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [3c266d4]
+- Updated dependencies [11a7f80]
+- Updated dependencies [4d6a521]
+- Updated dependencies [a01dbb3]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [94405d0]
+- Updated dependencies [257d2b9]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [28417c3]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [1076dc3]
+- Updated dependencies [8464273]
+- Updated dependencies [c8815bc]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [cce5f1d]
+- Updated dependencies [11ecb86]
+- Updated dependencies [7ee0352]
+- Updated dependencies [017c5ab]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [d8c67a5]
+- Updated dependencies [b3d02b5]
+- Updated dependencies [ad93d41]
+- Updated dependencies [6d44f72]
+- Updated dependencies [6f64f7d]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [219f9b5]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [29b95a0]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [277ca22]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [3715283]
+- Updated dependencies [655b00b]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [3920095]
+- Updated dependencies [103cf20]
+- Updated dependencies [6a5061d]
+- Updated dependencies [93c2c77]
+- Updated dependencies [23b7133]
+- Updated dependencies [0f52bbb]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [ab763bc]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [d30abea]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a07b84c]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [9bf5f38]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [e448052]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [fdb397f]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [5df8614]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [cb3f246]
+- Updated dependencies [1162f53]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [a48a98a]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [3979923]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [ed51ad9]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [f50bca4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [66889f8]
+- Updated dependencies [78a35e7]
+- Updated dependencies [d6fa595]
+- Updated dependencies [5097ce0]
+- Updated dependencies [a11c438]
+- Updated dependencies [1a9e484]
+- Updated dependencies [cd578a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [ba58c95]
+- Updated dependencies [32be872]
+- Updated dependencies [85ff3dc]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [6698810]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/types@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

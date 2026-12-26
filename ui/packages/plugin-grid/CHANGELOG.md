@@ -1,5 +1,2161 @@
 # @object-ui/plugin-grid
 
+## 19.1.0
+
+### Minor Changes
+
+- cda8802: feat: a grid grouping level can name its own heading and empty-group word; an object-bound count chart draws whole-number ticks
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `grouping.fields[]` entries (`GroupingFieldSchema`) accept two optional, presentation-only keys, each a string or an inline locale map: `label`, the level's heading shown beside each group's value (default: the field's label), and `nullLabel`, the heading of the level's empty group (default: the grid's own empty word, "Empty"). Use them when one field means something narrower in one grid than its label says, for example `{ field: 'client_id', label: 'OAuth client', nullLabel: 'No client' }`. The groups, their order and their counts are unchanged. The grid draws both, whether it groups the rows in hand or the server groups them. Nothing an author already wrote needs a change.
+  
+  A chart bound to an object through `aggregate: { function: 'count' }` now draws its value axis in whole numbers (0, 1, 2, 3), as a dataset-bound count chart already did. Before, a small daily count read 0, 0.75, 1.5, 2.25, 3. A `sum`, `avg`, `min` or `max` chart keeps its decimal ticks.
+
+### Patch Changes
+
+- 02487c5: fix(ui): views whose filter, sort or date binding names a field a disabled package withholds load their records
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  When a package that adds a field to an object is disabled, the served object leaves the field out and lists it under `_withheldFields`, and the data API refuses any read that names it (`400 INVALID_FIELD`). A view saved while the package was on can still name that field. Before, such a view failed: a calendar whose filter, sort or start date named the field showed an error instead of events, and a standalone kanban, gallery, gantt, timeline, map or grid whose authored filter or sort named it showed no records; a grid's export failed the same way.
+  
+  Each of these views now reads its records without the comparisons and sort entries that name a withheld field, and keeps the rest of its filter and sort. A calendar whose start or end date field is withheld reads without a date window on that field, and a calendar that opens on its first or next record (`initialDate: first_record` / `next_record`) opens on today when its start date field is withheld. A list view whose kanban lane, calendar, gallery, timeline, gantt or map binding names a withheld field says so in its notice line, as it already did for the filter and sort. A gantt search leaves the withheld field out of its search fields; when every search field it names is withheld, it sends the term without search fields, so the server searches its default fields. A kanban asked to page its lanes whose lane field is withheld reads its records in one query instead of one query per lane. The view's saved definition is not changed: enabling the package again brings the field back into every read.
+  
+  `@object-ui/core` exports the helpers the views share: `withoutWithheldFilterFields`, `withoutWithheldSort`, `omitFilterFieldsNamed` and `viewBindingFieldRefs`. No prop or metadata changed. Nothing to migrate.
+- 149c4cb: fix(plugin-grid): a list card's percent value is plain text, and a card that follows `highlightFields` spreads into columns when it is wide
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list card (the phone list, a related tab's card face) draws a percent part of its subtitle as its percentage alone, through the field's own `percentDisplay: 'plain'` face: the same number the table prints, without the table's progress bar. A formula or summary that returns a percent is drawn the same way. Before, the card drew the percent column's table cell, a progress bar plus the value, inside the subtitle line.
+  
+  A card that follows the object's `highlightFields` (or a related list's card fields) now reads its own width. On a card box about 32rem wide or more (for example a record preview's related tab) the highlighted values sit in columns across the card, each column with its field label small and grey above its value, and the amount is the last column, right-aligned and bold under its field label. A text, date, select or lookup value, which the phone line shows without a label, gets its label above it in the wide column only. A zero percent or an empty value shows a grey dash in its column and is left out of the narrow phone line, so every card of the list keeps the same columns. On a phone the card keeps its wrapped subtitle line with the amount at the bottom right. Cards that do not follow `highlightFields` keep their one-line layout.
+- ea79a94: fix(plugin-grid): a record pointer to an object the viewer has no read path to sends no record read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list grid's record pointer cell (a `referenceVia` pair, such as the audit log's Record column) no longer reads the records of an object the viewer cannot read through the data API: one whose object-level `read` the permissions policy denies, or one whose effective operation set leaves `list` out, such as an object declaring `enable.apiEnabled: false` (`sys_jwks`, `sys_sharing_rule_backfill`). Before, the cell sent that read on every visit, the server answered `404 OBJECT_API_DISABLED`, the browser logged an error, and the row read "Object · record unavailable".
+  
+  The cell now draws the target object's icon and label, without a link, with the record id as the tooltip. Pointers to readable objects are read as before, one batched read per object for the page. No prop or metadata changed. Nothing to migrate.
+- f4df3a1: feat(spec): more first-load names on `@objectstack/spec/browser-safe`; the formula engine and the console read them there, and the api answer schemas load when an answer arrives
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `PACKAGE_SLOTTED_METADATA_TYPES`, `isPackageSlottedMetaType`, `RECORD_LOCKS_MAX_RECORD_IDS`, `RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`, `RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE`, `FILTER_OPERATORS`, `RETIRED_FILTER_OPERATORS`, `asciiCaseInsensitiveContains`, `matchesLikePattern`, `crossFieldComparisonVerdict`, `nextUtcCalendarDay`, `wallClockToUtcMs`, `zonedWallClockToUtcMs`, the four work-calendar refusal codes and weekday fields, `OBJECT_PERMISSION_VERB_NAMES` and `resolveObjectPermissionVerb`, with their result types. Each is the same object its home subpath serves, and the entry's built graph still links no `zod`.
+  - **One declaration, moved.** The LIKE and case-folding text matchers and the filter operator vocabulary left `filter.zod.ts`, the object permission verbs left `permission.zod.ts`, and three api constants left `record-lock.zod.ts`, `record-page.zod.ts` and `protocol.zod.ts`. Each moved unchanged into a zod-free module beside it, and the old module re-exports it, so every existing import keeps working and gets the same object. The six new modules ship beside the `*.zod.ts` files that import them.
+  - **`@objectstack/formula`** reads its zod-free spec values from `@objectstack/spec/browser-safe`. `matchesFilter` names its `INVALID_FILTER` code as a typed constant instead of reading it off the error-code schema. Four parses still read a spec schema synchronously (`normalizeExpression`, the `Expression` checks, `toEvalPermissions`, and the currency read of `inferFormulaReturn`), so the engine still reaches zod.
+  - **The console.** Where an api answer is already awaited (the impersonation banner, stopping an AI turn, the metadata client's list, layered and references reads, the public form's thank-you fields and native push registration), the answer schema is loaded with `import()` at the parse, and the same schema still judges the answer. A small module per package holds those schemas, and only `import()` reaches it. The console build gives the `data-objectstack` one a chunk of its own, because the `data-adapter` group would otherwise place it in that eager chunk. Constants these modules read (feed vocabularies, sortability reasons, record lock and timeline constants, dashboard date-range presets, field key guidance) come from `@objectstack/spec/browser-safe`.
+  - A metadata list loads its schemas only when the answer carries flow registrations or change times to judge. If they cannot load, the list still answers with its items and leaves those two maps out, the same as an entry it cannot judge.
+  - No schema, parse, accepted value, default or refusal text changes. At every other site, a load that fails is handled the same way as a failed request.
+- 4bdc4d4: perf(ui): the remaining ui value imports of zod-free spec helpers read `@objectstack/spec/browser-safe`, and a lint guard keeps them there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **ui imports switched.** Every ui source file that value-imported a name `@objectstack/spec/browser-safe` serves from another spec entry (`@objectstack/spec`, `/ui`, `/data`, `/kernel`, `/shared`) now takes exactly those names from `./browser-safe`; its other spec imports stay where they were, and a declaration left holding only types became `import type`. Same objects, so no behaviour changes. The console's app shell is among them and ships in `@object-ui/console`.
+  - **Guard.** The ui lint config refuses such an import in ui source (tests and stories excepted). The name lists are derived from `packages/spec/src/browser-safe/index.ts` when the config loads, never copied, and a type-only import is never refused.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- da28b1c: fix(import-users): a user that already exists is refused on the dry run too, and identity row errors read in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `POST /auth/admin/import-users`: a row whose user already exists now answers `code: USER_ALREADY_EXISTS` with `field: email` (or `phone_number` under `matchBy: phone`), on the import and on a dry `insert` alike. Before, the import answered the generic `IMPORT_ROW_FAILED` with better-auth's English sentence, and the dry run counted the row valid. `upsert` is unchanged.
+  - The import wizard reads the identity import's row codes (`INVALID_EMAIL`, `INVALID_PHONE`, `NO_IDENTITY`, `PHONE_NOT_ENABLED`, `INVITE_REQUIRES_EMAIL`, `EMAIL_SERVICE_REQUIRED`, `USER_ALREADY_EXISTS`) as its own localized sentences, labelled with the column they refuse, and no longer repeats a server refusal of an email cell its own check already flagged.
+  - An email cell the wizard refuses reads "Not a valid email address" (new `grid.import.invalidEmail`) instead of "Invalid email" built from the raw field type; `grid.import.invalidType` is kept, no longer read (it shipped in `@object-ui/i18n`; retiring it is a separate change). Seven new `grid.import.*` keys in every language pack.
+- 07f2676: fix(console): the list selection bar follows deleted rows and keeps Change Owner for one record; the phone field drops its US sample placeholder
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Deleting the one selected record from the selection bar (or a selected record disappearing on a re-read) now clears it from the selection, so the bar no longer reads "1 selected" over a list with nothing ticked.
+  - One selected record on a list page offers the built-in Change Owner beside its own Edit and Delete, as two or more selected records do.
+  - A phone field with no authored `placeholder` draws none, instead of the US-format sample `(555) 123-4567`.
+- 9da2e1e: fix(studio): the sharing-rule list names its object by label, and a phone's card face draws the host's label cells as the table does
+  
+  Clause-②: no
+  Metadata-protocol: none
+- a9f5739: feat(console): a person who may delete only their own records is offered Delete on them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A permission set that grants `allowDeleteOwn` and not `allowDelete` let its holders delete the records they own, and the Console showed them no Delete. It shows it now, on those records and on no other:
+  
+  - **The record page** offers Delete on a record the person owns, as before with the server's own answer for that record. The delete goes to the recycle bin and the message offers Undo to a person who may restore what they deleted.
+  - **A list and a related list** offer it in the menu of the person's own rows. The list asks the server for the owner of each row even where no column shows it.
+  - **The bulk Delete** acts on the person's own records among the selected ones, and says before it runs how many are not theirs and will be skipped; where none is theirs it says only that and cannot be run. Over "select all matching" it stays in the bar, off, with the reason. The tooltip that gives the reason of any action that is off now wraps, where a long one was cut off in that bar.
+  
+  Two repairs that also reach a person with `allowDelete`: Undo on a record page brings the page back with its Edit and Delete, where both stayed away until a reload; and the dialog of a bulk Delete that skips records is titled and run by "Delete" in the reader's language, not by the English word and "Run", and says "2 records will be deleted." with what is skipped under the list of records.
+  
+  Which records offer Delete does not change for a person with `allowDelete`. No Delete comes from this grant on a detail object that its master controls, or on an object whose records have no `owner_id`.
+  
+  For developers: `@object-ui/core` exports `ownRowDeleteOf`, `deletesOwnRowsOnly` and `ownRowDeleteField`, the one answer all of these read. `data-table` reads a host-supplied `isRowDeletable(row)`, which can only take the row Delete away. It is a function and so has no form in metadata: a `data-table` node that authors `isRowDeletable` is now refused by that name, where the key was ignored before. The sentences are the new keys `grid.bulk.skippedNotOwned`, `grid.bulk.confirmDelete` and `grid.bulk.deleteNotOverAll`, in all eleven languages.
+- e7bb065: fix(plugin-grid): a phone card titled by a reference or faced name field names the record, not the stored id
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the phone breakpoint a list draws each row as a card titled by the object's name field. When that field stores a pointer, the card printed the stored value: on Setup › Sharing Details (`sys_record_share`, whose name field `recipient_id` draws through the `recipient-picker` face) every card read as a raw user id while the desktop table named the user. The card title now draws a name field that is a record reference (`lookup`, `master_detail`, `tree`, `user`, `owner`), a `referenceVia` pointer, or a text field whose `widget` gives it a face of its own through that field's face, the way the table cell does. The reference in the title is plain text, not a link: tapping the card still opens the card's own record. A plain text name field keeps its stored text.
+- c678858: fix(ui): a standalone view says when it leaves out a filter or sort on a field a disabled package withholds
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, a view reads its records without the filter comparisons and sort entries that name that field, because the data API refuses the name. A list view already says so in a notice line above its records. A kanban, calendar, gallery, gantt, timeline, map or grid placed on its own (a page or dashboard element) left them out silently, so it showed more records than its filter selects, or in a different order, and nothing on screen said why.
+  
+  Each of these views now draws the list view's notice line, in the same words, naming the fields its own read left out; a kanban also names a lane field it cannot page on. The line is not drawn when the package is enabled, and not drawn by a view whose records come from a list view, which draws its own. What the view reads is unchanged.
+  
+  `@object-ui/core` exports `withheldNamesLeftOut` (the withheld names a read leaves out of a filter, sort and other references) and `NO_WITHHELD_NAMES_LEFT_OUT`; `@object-ui/components` exports `WithheldFieldsNotice`. No prop or metadata changed. Nothing to migrate.
+- d6ea164: feat(console): members delete their own tasks and notes through the owner's delete doors
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member holds no delete permission on tasks and notes, so the console offered them no Delete on a task or note they wrote. It now offers Delete on the member's own tasks and notes and sends it to the owner's delete door, `DELETE /api/v1/work/tasks/:id` or `/api/v1/work/notes/:id`. This applies to the record page's menu, a list row's menu and the list's selection. Another member's row still offers no Delete, and the door refuses it if it is asked anyway. A caller who has the delete permission deletes through the data door as before, and so does everyone on any other object. The confirmation says the delete cannot be undone, which is true: these rows never enter the recycle bin.
+  
+  What is added, with nothing existing removed or re-typed:
+  
+  - `@objectstack/client`: `client.work.tasks.delete(id)` and `client.work.notes.delete(id)`. Each resolves to `{ id, deleted: true }`. A refusal rejects with the door's `code` and `httpStatus`: `PERMISSION_DENIED` / 403 for another member's row, and `RECORD_NOT_FOUND` / 404 for a row the caller cannot read. The `WorkApi`, `WorkOwnRowDoor` and `WorkRowDeleteResult` types are exported.
+  - `@object-ui/core`: the affordance-to-grant map adds the rows `recordDeleteOwn`, `rowDeleteOwn` and `listBulkDeleteOwn`, each asked of the create grant. It also adds `OWN_ROW_DELETE_DOORS`, `resolveOwnRowDelete` and `ownsOwnRowDoorRow`. `recordDelete.run` takes an optional `deleteOwn` dependency, which sends every row of the request through the door.
+  - `@object-ui/app-shell`, `@object-ui/plugin-grid` and `@object-ui/plugin-list` read these rows; their public exports do not change.
+- d606018: fix(ui): a kanban keeps its lane totals, and standalone views name every field they leave out, while a package whose field they use is disabled
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, the data API refuses any read that names the field. A kanban placed on its own (a page or dashboard element) asked its lane totals and swimlane counts with its full filter, so when the filter named such a field those reads were refused and the lanes showed no totals. They now leave that comparison out, as the board's own record read already does, and a board whose lane field is withheld asks for no lane totals.
+  
+  The notice line a standalone kanban, calendar, gallery, gantt, timeline or map draws now also names a withheld field the view itself is bound to (a calendar's or timeline's start date, a map coordinate, a gallery cover, a kanban's card fields and similar), and a gantt or grid names a withheld field in its `searchableFields`, as the list view's notice already does. The view's saved definition is not changed: enabling the package again brings everything back.
+  
+  No prop or metadata changed. Nothing to migrate.
+- 7006365: Clause-②: no
+  Metadata-protocol: none
+  
+  A list's phone card now shows the name of a person or record in its body lines and title when the view shows no column for that field. The card reads the object's highlight fields and its name field whether or not a column shows them, but the list only asked the server to resolve the references among its shown columns, so a task's assignee on the "Assigned to Me" list read as a raw user id with the unresolved marker. Both the list's fetch and the grid's own fetch now resolve those fields as well. A reference the reader is not allowed to see still shows the restricted face, not the id.
+- 9405c19: fix(plugin-chatbot): a result table in a chat answer lays out by the room it has, and its phone card keeps every column
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A result table inside a chat answer now picks its layout from the width of its own box, not the window: below 768 px of its own width it draws the card rows, with the compact card pager. Measured at a 1440 px window: in the chat panel docked beside the page the table's box is 367 px; it used to draw the wide table there, showing two of five columns with the rest behind a sideways scroll and a pager whose labels wrapped, and now draws cards. In the chat filling the window the box is 638 px; it used to draw the table with the fifth column cut off at the right edge, and now draws cards too. No chat layout measured gives the table 768 px, so in the chat the table layout is drawn only by a box at least that wide.
+  
+  Each card of such a table shows every column the answer asked for: the record's title, then the other columns on the card's summary line, which wraps. Before, a card showed only the first two other columns, so on a phone the fifth column of a five-column answer was dropped.
+  
+  The warning a refused `data-table` part logs is now development only in the Console's production build too; before, it was logged in production as well.
+  
+  `@object-ui/plugin-grid`: `ObjectGrid` takes a new host prop, `cardShowsEveryField`. With it, the card's summary line draws every field of the card's body (`cardFields`, else `highlightFields`, else the shown columns) but the title, the amount and the status, instead of the first three (two for shown columns). Absent, nothing changes. It is a host prop, never authored metadata.
+- fde89f6: fix(plugin-grid): every card of one list draws one layout, whatever each row's status reads
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A grid card that follows `highlightFields` (or a host's `cardFields`, such as a result table in a chat answer) spreads its fields into labelled columns once it is wide enough. That width used to be measured on the card's text block, beside the row's own status chip and actions menu, so a card whose chip read a longer word ("Qualified") could fall under it while its neighbours ("New") spread: one table showed two layouts. Measured in the chat filling a 1440 px window, whose answer table is 638 px wide.
+  
+  The width is now the card's own, which every card of one list shares, so all of them spread or none do. A card spreads once its inner width reaches 36rem (576 px), where it used to be 32rem of the narrower text block; the extra room covers the actions menu the card also holds, so the columns keep about the room they had. A phone's cards keep the one-line summary.
+- 171530a: feat(spec)!: a relationship field's `relatedListColumns` retires; a related list's columns are the parent's `relatedLists` entry `columns`, the placing field group's `tableColumns`, or the bringing package's `place` entry
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41416
+  
+  <!-- adr-0087: registered field-related-list-columns-to-parent, field-related-list-columns-retired -->
+  
+  **BREAKING** FROM `field.relatedListColumns` on a `lookup` or `master_detail` field TO the parent's layout: the `columns` of the parent's `relatedLists` entry `{ list, columns }` (the list's tab, and the body table a field group places), the `tableColumns` of the parent's field group that places the child (a table with no tab), or, when the parent is in another package, `place: [{ list, columns }]` on the child package's `objectExtensions` entry for the parent. Which columns a child's list shows on the parent's page is the parent's layout, not the relationship's (ruling on #41407). The field names are unchanged. No switch restores the field key.
+  
+  - **Refused.** `relatedListColumns` is a `retiredKey()` tombstone: authoring it fails `tsc` and the parse, with a prescription naming the three parent keys, at `os validate`, `os build` and `os lint`. It was removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-related-list-columns-to-parent`; `os migrate meta --from 19.0` and built artifacts):
+    - Columns equal to the child's `highlightFields`, led by its name field (the columns the list derives anyway), are deleted: the list draws the same columns without them.
+    - Parent in the same package: the columns go on the parent's entry for the list (`list` is the child, or `<child>.<field>` when the child has several relationships to the parent). Where the parent declares no `relatedLists`, or declares `'*'`, the entries are written in front of `'*'` in the default order, with the lists around them named bare, so none of the lists the package carries moves. Other packages' tabs can still move, and the notice names how: a list placement another package writes on the parent with no anchor stands right before `'*'`, so it now comes after the lists named there; a parent that declared no `relatedLists` now declares them, so the list placements other packages write on it start to apply; and a list of another package's child that this package does not carry stays at `'*'`, after the lists named ahead of it, even where that package registers first. A bare entry becomes `{ list, columns }`; an entry that already has `columns` keeps them. A bare entry that names several lists of one child, one of which carries columns, is split into one `<child>.<field>` entry per list, in field order, at its position, so each list keeps its own columns. Where the stack's own extension of a child it defines redeclares one of its relationship fields, the extension's definition is the one served, at the place the child declares the field: its columns move, the list keeps that place among the child's lists, and the columns on the replaced definition, which never showed, are deleted with a notice.
+    - Where the parent lists other entries but no `'*'` and not this list: a table a field group of the parent places takes the columns as that group's `tableColumns` (unless it declares its own), since naming it would add a tab; a list another package brings gets an entry where the record page draws it, after the named tabs and before a trailing approvals / activity-stream run, with the other such lists ahead of it named bare; any other list is not drawn, so its columns are deleted with a notice.
+    - Parent in another package: the columns go on the child package's `objectExtensions` entry for the parent as `place: [{ list, columns }]` (on the extension that already places the list, else the first one, created when missing; a new placement has no anchor, so it stands at the end of the parent's named tabs, ahead of other packages' lists no entry names; an existing placement's own `columns` stand; a bare placement naming several lists of a child the package defines is split the same way; one naming another package's child, to which the package's extension adds the lookup, is refused at `defineStack` and not applied, so it is left as it is (its own `columns` too, which never apply) and the columns go on a `<child>.<field>` placement of their own, written before it). They apply where the parent declares `relatedLists` and no entry there only covers the list (an entry naming the bare child, for a `<child>.<field>` placement, keeps its own display and leaves the placement's columns unapplied); where it declares none, its tab draws the child's derived columns. The notice says both.
+    - Stored object rows read together convert as one batch, so a stored child row's columns land on the stored parent row by the rules above. A built artifact, or a stored row whose parent is not read beside it, deletes the key with a notice. Until the stored pass has run, the metadata save door refuses a save of a stored child row that still carries the key (`409 RESOURCE_CONFLICT`), as it does for the other keys the pass moves off a child; only two shapes, judged from the child row alone, do not hold the save: columns equal to the derived set, and a relationship that derives no list. Every other one holds it, whether the pass then moves the columns or deletes them because of the parent (a code-defined parent, a parent `relatedLists` that does not draw the list or is not a list, a parent entry or placing group with its own columns, a draft child whose parent has only an active row). A malformed parent `relatedLists` keeps the key in sources with a TODO.
+  - **Readers.** The record page no longer reads the FK key (`deriveRelatedLists`): a list's columns are its parent entry's, else derived. The lint's object-field-refs rule no longer walks the retired position; `related-list-column-unknown` keeps judging the parent entry's columns.
+  - **Studio.** The field form no longer offers the key (all 11 locales). The object form's `relatedLists` entries and field-group repeater carry the columns.
+  - **Platform objects.** `sys_team_member`'s two lookups lose their columns; `sys_team` and `sys_user` declare them on their `relatedLists` entries instead. `sys_user`'s entry is written as the conversion writes it: the lists the user page draws before Teams are named ahead of it and `'*'` closes the list, so no tab of a page that derives the user's lists moves.
+  - **Webhooks.** `sys_webhook`'s Recent deliveries list declares its columns (event, status, response code, attempts, last update) on its `relatedLists` entry, and the delivery's `webhook_id` lookup no longer carries them. The list shows the same columns.
+  - **Served object schema.** A `relatedLists` entry's `columns` are read on the child object the entry names, as a placing field group's `tableColumns` are, so column names a caller can't read stay withheld, as before. Where the caller's access to the child can't be determined, the entry is served without `columns` and its tab shows the child's derived columns.
+  - **Comments and tests only.** `@object-ui/plugin-detail`, `@object-ui/plugin-grid` and `@object-ui/types` change comments. `@objectstack/metadata-core`'s FLS classification and the SQL driver's column map keep the key, because a stored body may still carry it until it is converted.
+  
+  Fix: move the columns onto the parent:
+  
+  ```ts
+  // FROM — on the child object
+  fields: { account: { type: 'lookup', reference: 'account', relatedListColumns: ['name', 'status', 'total'] } }  // invoice
+  // TO — on the parent
+  relatedLists: [{ list: 'invoice', columns: ['name', 'status', 'total'] }, '*']                                  // account
+  ```
+- 5acb0c1: fix(app-shell): a page's row-table draws the object grid's compact 36px rows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `row-table` block on a page drew its rows with the base table's spacing, about 52px a row under a 48px header, while an object list beside it draws compact 36px rows under a 36px header. The block now draws the list's compact row: every body cell, the row-actions cell included, takes the grid's compact cell classes (36px floor, 12px side inset, 14px text) and every header cell the grid's compact header (36px, 12px text). Badge chips and the row-actions menu stay vertically centred. On a phone, a row still grows to fit text that wraps and the row-actions menu's 44px touch target.
+  
+  `@object-ui/plugin-grid` exports the classes as `OBJECT_GRID_COMPACT_CELL_CLASS` and `OBJECT_GRID_COMPACT_HEAD_CLASS`, from the package root and from the side-effect-free `@object-ui/plugin-grid/core` subpath. The object grid's own compact row reads the same cell class, so the grid's rendered classes do not change. Nothing an author can write changes.
+  
+  `@object-ui/console` takes the new module into its `plugin-grid-core` chunk group in `vite.config.ts`, so the eager shell still does not pull the whole grid chunk into every first load; no behaviour of the console changes.
+- ceb4163: fix(console): the audit log names import jobs and setting changes by their labels, not by their api names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — the sibling title faces object-ref and sharing-rule-ref are taught nowhere in skills/**, only in content/docs/data-modeling/field-types.mdx, where this PR teaches setting-ref in the same way; the face names a settings key on a platform object's title field, so an app author has no use for it
+  
+  In Setup → Audit Log, the Record column of an import job's rows now reads the label of the object that was imported into ("Task"), and a setting change reads the setting's label as its settings page shows it, in the reader's language ("Fiscal year start", "财年起始月"). Before, those rows read `showcase_task` and `fiscal_year_start` while the rows around them read real names. Nothing is stored or migrated: the labels are looked up when the row is drawn, so a renamed object or a translated setting reads right on old rows too.
+  
+  How it works: a record whose title field declares a `widget` face is titled through that face wherever the console points at it, as the phone card and the record heading already did. `sys_import_job.object_name` declares the existing `object-ref` face. `sys_setting.key` and `sys_platform_setting.key` declare a new face, `widget: 'setting-ref'`, with `dependsOn: ['namespace']`: it names a settings key within the row's namespace from the settings manifest list (`GET /api/settings`) and translates it the way the settings pages do. A key no manifest the reader may read declares is drawn as the key, muted; if the list cannot be read, the stored key is drawn as before.
+- 014117c: feat(console): a record opened from a list starts loading when the pointer goes down on its name, not after the click
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Opening a record from a list used to send the record page's first request only after the click had navigated, so on a slow link the fields painted one full round trip after the click. The list now starts that same request earlier:
+  
+  - **At the press.** A primary pointer going down on a record's name in a list asks the record page's first request at once; the click that follows opens the page, whose own request joins the one already on the wire, so one request goes out per open. A modifier press (a new tab) asks nothing.
+  - **On a hover.** A mouse that rests on a record's name for 150 ms asks it too. A mouse sweeping over a list keeps at most one such request on the wire: the newest row it rests on waits and goes once the one out answers, and a row it already left is not asked.
+  - **The record page's code** loads while a list is idle, so the first record opened from a list does not wait for it.
+  
+  A list that opens nothing (navigation off, a list-only object) and one that opens records in a new tab ask nothing. Phones are unchanged (a record's name is not a link there). On a touch screen 768 px or wider a finger press on a name asks too, as a mouse press does; when that press turns into a scroll instead of an open, it has cost one read. Hover asks only for a mouse.
+  
+  For renderer hosts: `RelatedRecordActionsValue` gains an optional `anticipateRecordOpen(objectName, recordId, intent)` member that the grid's record link calls with `'press'`, `'hover'` or `'leave'`; and a data source's optional `prefetchRecordPage` may now answer a promise that settles, never rejecting, once its read has answered. Hosts and data sources that leave either out behave as before.
+- 44f7ebc: fix(plugin-grid): an `object-grid` draws its `label` as its title above its rows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A page that stacks several `object-grid` blocks, each with a `label`, showed no title for any of them: the label reached the table only as a small muted caption under its last row, and a grid with no records drew none at all, so a reader could not tell the tables apart.
+  
+  The label is now drawn as the grid's title, above its description and rows, in the style a chart's title takes: on the table, on the phone's card list, while the table loads and over an empty grid. An inline per-locale map draws the reader's language, as before, and a page bundle's translation of the label is drawn the same way. The title also names the grid's region for assistive technology. The caption under the rows is gone, so the label is drawn once. The deprecated `title` key, read only when `label` is absent, is drawn the same way.
+  
+  A grid with no `label` (and no `title`) draws no title and looks as it did.
+- 92bdd8e: fix(ui): a grouped list sends no flat row query, and reads the comment counts once per page of groups
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A list view grouped by a field asks the server for its groups and for one page of rows per open group. It sent two more kinds of request that nothing on screen needed. `ListView` first sent the flat query of the same view and mounted the grid only after that answered, then drew none of its rows. And the comment dots asked for the counts again each time one more group's rows arrived. With five groups that answer at different times, the list now sends the group query, five row pages and one comment-count read. The row pages and the group query are unchanged, and so is every request of an ungrouped list and of a board.
+  
+  `ListView` now takes its empty state, its error panel and its busy marks for such a list from the grid's own answer. The toolbar's Refresh and `refreshTrigger` now ask the groups and their rows again; before, they repeated only the flat query, so a grouped list did not change. The csv / json file the list writes itself, over a data source with no `exportDownload`, reads its rows when the reader exports.
+  
+  `ObjectGrid` gains the optional runtime prop `hostedFetch` for a host that leaves the fetch to the grid: a refresh signal, and a callback that tells how the load stands. `onRowGroupsChange` is now called once every open group's page has answered, instead of once per group. Nothing to migrate.
+- f4c32f6: Object lists and record pages download much less schema code before their first paint (objectstack#42813)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Console**: a list or record page no longer waits for the `zod` schemas that only a later step needs. A list waits for the schemas its address is checked with only when the address or its draft carries a filter, sort or grouping. The schema that checks a redirect after a form is submitted loads at the submit, and the one that reads a bulk action's per-row answer loads with that answer. Each check reads the same schema as before. The permission schema, and the view and expression schemas it reaches, still load on every page.
+  - **`@object-ui/plugin-form`**: if the schema that checks an authored redirect cannot load after a record was saved, the form reports the redirect as refused. The record stays saved.
+  - **`@object-ui/plugin-grid`**: if the schema that reads a bulk action's per-row answer cannot load, the result says the answer could not be read. It is never shown as a full success.
+  - **New on `@objectstack/spec/browser-safe`** (each the same object its home subpath serves; the entry still links no `zod`):
+    - `headingsOf`, `stripBodyTags` and `BodyHeading`
+    - `canServeApiOperation`, `resolveInjectedSystemColumns`, `isInlineRowFormOffered`, `platformProvisionsStorage` and `isAggregateCompatibleWithFieldType`
+    - `resolveUserActionTransfer`, `expandViewContainer`, `deriveColumnSummary`, `isColumnSummaryCompatibleWithFieldType` and `listViewGroupOrderColumn`
+    - `EXPLAIN_BATCH_MAX_RECORD_IDS`, `SECTION_HEADING_COUNT_HOLE`, `SECTION_GROUPS_REMAINDER`, `isSectionGroupsRemainder`, `bulkConfirmTemplateRoots` and `BULK_CONFIRM_COUNT_ROOT`
+    - the types `InjectedSystemColumnName`, `InjectedSystemColumnPlan` and `UserActionTransferResolution`
+  - **New names**, on their home subpath and on `browser-safe`:
+    - `CLOCK_TIME_VALUE_PATTERN` (`/data`), the pattern a `time` value is judged by
+    - `isSnakeCaseIdentifier` (`/shared`), which answers what `SnakeCaseIdentifierSchema` answers
+    - `LIST_VIEW_DECLARED_KEYS` (`/ui`), the keys `ListViewSchema` declares
+    - `LIST_VIEW_DEFAULT_PAGE_SIZE` (`/ui`), the default of `pagination.pageSize`
+    - `RECORD_QUICK_ACTIONS_LOCATIONS` (`/ui`), the values of `RecordQuickActionsLocationSchema`
+  - No schema, accepted value, default or refusal text changes.
+- 27e6408: A grouped list's group header reads its figures as the column footer does (#42846).
+  
+  - A sum, average, minimum or maximum over a progress, percent, currency or fixed-decimals column is drawn in the column's own form and the reader's locale: "Avg: 50%" and "Sum: US$200,000.00", where the header said "avg: 50" and "sum: 200000". An amount whose currency is a field of the record is drawn in the currency of the group it stands in.
+  - The calculation's name is the footer's word in the reader's language, "Earliest" and "Latest" over dates included.
+  - Over rows the grid holds whole, an empty cell is no value, as it already was in the footer and in the server's figures: it does not lower an average or win a minimum, and a group with no value shows a dash and not 0. `useGroupedData` answers `null` there.
+  - On a phone, figures that do not fit beside the group's name go below it, each one whole.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- fbdc7e2: fix(ui): a refreshed chart keeps its series order, a number that opens the record lines up with its header, and three smaller faults
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Charts.** A chart on screen that gains a series on a refresh draws it in its declared place, in the bars and in the legend. Before, it came last until the page was reloaded. The chart is redrawn from the start when its set of series or their order changes, so a zoomed range resets then; new values for the same series leave it as it is.
+  - **Lists.** A number column that carries the record link draws its value at the right, under its header. An authored `align` on such a column is followed too.
+  - **Metadata lists** in Setup and Studio: a search that matches nothing no longer adds "Click New above to create the first …".
+  - **API Console.** The example body of an object's create and update calls uses the object's own fields: the required ones first, with a slot to fill where a record id is needed. Read-only, computed, hidden and system fields are left out. Before, every object was offered `name`.
+  - **New Package.** The Advanced section stays open while a package ID is typed in it. Before, it closed as soon as the text was a valid ID, at `com.ex`.
+  
+  Nothing to migrate.
+- b2322c1: Four small faults of a list, from the 19.1.0 release check (#42846).
+  
+  - The footer of a `progress` column reads as its cells do: a sum, average, minimum or maximum has its percent sign ("Avg: 47%"), on a page and over the whole set.
+  - A filter on a yes/no field that holds a value which is neither, such as `maybe`, is shown as it was written, on its chip and in the filter panel. The chip said "No", and the panel drew the row as unfilled.
+  - The question before deleting the view a list opens on says so, and names the view the list opens on instead for everyone who has not pinned another. Nothing is made the default. The new sentence is `console.objectView.deleteDefaultViewConfirm`, in every language pack.
+  - "Add view" says that the new view takes the open view's own filter and sort: the box "Include the current filters and sort" is offered for them too, on by default, not only for unsaved ones. With the box off the new view has neither, and a quick filter that the open view turns on by itself starts off.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- aef95d2: fix(ui): kanban swimlanes and gallery sections draw a grouping level's own heading and empty-group word
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `grouping.fields[]` entry's `label` and `nullLabel` were drawn by the grid only. A kanban now draws `label` beside each swimlane's title and `nullLabel` as the title of the swimlane of cards with no value, and a gallery draws both in its section headers, each level its own. Both take a string or an inline locale map. For example `{ field: 'client_id', label: 'OAuth client', nullLabel: 'No client' }`. A view that sets neither key looks as it did: the value alone, "Uncategorized" on a kanban and "(empty)" in a gallery. The groups, their order and their counts do not change.
+  
+  `@object-ui/core` exports the resolver the three surfaces share: `groupingLevelLabel`, `groupingLevelEmptyLabel`, `groupingLevelOf` and the type `GroupingLevelText`.
+- 7430353: fix(plugin-grid): a list's card is no longer headed by the record id when the object has no name field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a phone, and in a chat answer's table, each row is a card with a title. For an object whose name field is `id`, which the server also sets on an object whose only field fit to be a title is its own `id`, the card printed that id as its largest text. Such a card is now titled by its first shown column, and that column is not repeated below. An `id` column counts last, so it heads a card only when nothing else is shown. A real name field and a host's `cardTitleField` title the card as before, and the record page heading is unchanged.
+  
+  A first column that heads a card now reads as its table cell does: a date is formatted and an option shows its label, where an object with no name field used to print the stored value. A phone number, an email, a web address and rich text stay their stored text, and a file or an image is its name, so a tap on the title opens the record.
+  
+  A checkbox or switch on a card now has its field's label beside it.
+- 5df8614: perf(i18n, plugin-grid, console)!: the import wizard's strings load when it opens, off the English pack every page load pays for
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  `grid.import.*` left the language packs (all eleven) for a new lazy namespace, `@object-ui/i18n/namespaces/grid-import`: one partial pack per platform locale table tag, fetched when the import wizard opens and merged into the page's i18next instance. `ImportWizard` (`@object-ui/plugin-grid`) waits for it itself, so a host opens it as before. Until the strings are in, the dialog shows the object's label over a skeleton, never English in a translated console nor a raw key; strings that cannot be fetched are said once, with a Retry. Once drawn, the wizard keeps the person's file and mapping through a language switch.
+  
+  Every string is still in every language and no text changed: `@object-ui/i18n/locales` (the all-packs door) hands out each language complete, its pack merged with every namespace catalogue.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold `grid.import`. A `t()` call that names one of its keys still compiles, since its key is a `string`. A component of your own that reads one calls `useGridImportNamespace()` (from `@object-ui/i18n/namespaces/grid-import`) and renders it once the answer is `ready`; code that reads the catalogue objects directly reads them from `@object-ui/i18n/locales`, whose languages are complete.
+- 73b1846: fix(plugin-grid): the import wizard applies a saved mapping by itself only to a file it can read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an object has exactly one saved import mapping, the wizard's mapping step opens with it applied. It did so for any file. A file with none of the mapping's source columns then failed on every row with "This field is required", although the automatic column matching would have mapped it.
+  
+  - The mapping is now applied by itself only when the file has at least one of its source columns, and every required field it fills (for an update or upsert, every field of its match key) still has a source. Otherwise the step opens on automatic matching. This is decided for each file loaded, until the user chooses a mapping or the manual matching by hand.
+  - When a mapping is picked for a file that lacks some of its columns, the step names each missing column. Next is held only when a required field, or the match key of an update or upsert, has no source left. An upsert without its match key would have created a new record for every row.
+  - A header that differs from the mapping's source only in letter case or outer spaces is sent under the mapping's own spelling. The preview already showed such a column as mapped, but the server looks a source up by its exact spelling and dropped it.
+  
+  No prop or metadata changed. Nothing to migrate.
+- 60f46a9: fix(ui): a table that sorts the rows it holds sorts a select or radio column in the order of its options
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The server sorts a `select` or `radio` field in the order its options are declared. The console still sorted by the stored code wherever it orders rows it already holds, so one priority column could read Low, Medium, High, Urgent on a list and High, Low, Medium, Urgent on a dashboard table.
+  
+  These now follow the declared order too, reversed when descending, with a value the options no longer list and then an empty one last in both directions:
+  
+  - a table over rows it holds: a grid with inline rows or with groups it builds itself, and the dashboard's `object-data-table`;
+  - a related list that is not read page by page;
+  - the sections of a gallery grouped by such a field.
+  
+  A `data-table` column that lists `options` sorts in the order of that list. Other columns sort as before.
+  
+  New public surface, all additive: `@object-ui/core` exports `compareByOptionOrder`, `optionRanksOf`, `singleChoiceOptions` and the type `OptionRanks`.
+- 96aa58c: fix(plugin-grid): a list grouped by a lookup names its groups however many there are.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Above about 600 groups the console asked for the names of all groups in one request, the server refused its address as too long (HTTP 431), and every group header showed a stored record id. The names are now read 200 records at a time, and a read that fails leaves ids on its own groups only.
+- e3c9022: On an object's list with rows selected, the search panel (⌘K / Ctrl+K) leads with the actions of the selection bar and runs them on those rows.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The group is named for the count, and each row says how many records are selected. It holds every action the selection bar draws, its More menu included, in the bar's order, with the same label, icon, disabled reason, confirmation and parameter dialog. With nothing selected there is no such group.
+  - The input shows a chip with what the rows act on: the number of selected records on a list, the record's name on a record page.
+  - The "Current page" group is now "This record" on a record page and "Current view" on a list, where "Add view" stands before the favorites entry. The input's hint reads "Search, or type what you want to do…", and the footer says that the arrow keys select.
+  - `@object-ui/components` adds `useReportListSelection` and `useListSelection` with the type `ListSelection`, and `createDrawnActionsStore` with the type `DrawnActionsStore`.
+  - `@object-ui/i18n`: `console.commandPalette` adds `thisRecord`, `currentView`, `selectedRows`, `onSelectedRows`, `selectionChip` and `moveHint` in every pack. `currentPage` stays in the packs; the panel no longer reads it.
+- a4dd9a2: feat(ui): a list column that names a field of the related record is requested through its lookup, so it no longer fails the list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `<lookup>.<field>` (`customer.industry`) names one field of the record a lookup points at. `os validate` refuses it on a list column, and this change leaves that verdict alone. What changes is what the console asks the server for when a column has the form.
+  
+  Before, the dotted name went into the request as written, the data API refused it, and the whole list showed an error. Now every surface that builds a request from a column list (list view, grid and its groups, kanban and gallery cards, related lists, dashboard tables) asks for the lookup, selected and expanded, and never sends the dotted name. Such a column is not offered as a sort, asks the server for no footer calculation, and is dropped with its lookup when the reader may not read the lookup. An export asks for the related column itself.
+  
+  A dotted column that starts at a field which cannot be followed (a list of records, a person, a structured value) or that crosses two relationships is left out of the request instead of failing it. A list without a dotted column sends the same request as before.
+  
+  `@object-ui/core` exports the reader the surfaces share: `parseRelatedColumn`, `columnRequestField`, `columnRequestFields` and the type `RelatedColumn`. `buildExpandFields` reads through it too. Nothing to migrate.
+- 772a91c: feat(plugin-grid): a list column that shows a field of the related record says when that field no longer exists
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **To a person who may edit lists** (they hold `manage_metadata`), a column such as `account.segment` whose field was deleted or renamed on the related object is headed "Account › Segment (field no longer exists)", in the list, in the short list of a page block and in the field lists, in every console language. A phone card draws no empty field, so it shows neither the column nor the words. They can hide or remove it there.
+  - **To anybody else** the column is not drawn. The server leaves a field a person may not read out of the definition it serves them, so the console cannot say whether the field is gone or withheld, and it says neither. Before, the column stood empty under a name made from the field's machine name.
+  - Where the server does not report the person's capabilities, nothing changes. A field a switched-off package adds is not called gone, and neither is the related record's `id`.
+  
+  **For hosts:** `RelatedColumnFace` of `@object-ui/plugin-grid` gains `header(own?)`, the header a list draws for the column, by the view's own label when it gives one.
+- d25f662: feat(plugin-grid): a list column can show a field of the related record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: follow-up owed — #44059
+  
+  A list view that names a field of a related record as a column (`account.industry` on a deal list) now draws it. Before, the column was requested and its cells showed a dash.
+  
+  - **Header**: both labels in the reader's language, 「Account › Industry」, unless the column carries its own label.
+  - **Cell**: drawn by the related field's own type: option colour and translation, date, percent, an amount in the related record's currency. It is read-only: no editor, no paste, no fill. The column menu shows both sort entries disabled, with the reason.
+  - **Blanks**: an empty field and a missing related record draw the usual empty cell. A related record the reader may not read says "No access". The server answers a deleted record's id the same way, so a lookup that still names a deleted record says "No access" too.
+  - **Permissions**: a reader who may not read the lookup, the related field or the related object gets no such column.
+  - **Phone cards, and the compact and short lists of a page block**, draw the column too. On a phone card a related number or amount stands under its label, and never in the card's amount slot, which stays the record's own.
+  - **Refresh**: saving the related record in the console reads the list again in place.
+  
+  An export leaves out a column whose related field no longer exists and names it where the list draws it, as it does the columns the reader may not export; every other related column is in the file under its own header (#43831).
+  
+  New for hosts: `TableColumn` takes `cellValue`, a reader for a value that does not stand on the row under `accessorKey`, and `sortDisabledReason`. `useDataInvalidation` takes a list of object names. `@object-ui/core` exports `readRelatedCell` and `relatedColumnTargets`, and `RelatedColumn` carries `target`. `@object-ui/plugin-grid` exports `useRelatedColumns`, `RelatedColumnCell`, `relatedCellValue` and `relatedRecordRefused`.
+- dc9c3ef: feat(plugin-list): add a field of the related record from the list's column picker
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: follow-up owed — #44059
+  
+  In a list's **View settings → Add column**, a lookup's row now opens to the fields of the record it points at, and one click adds one as a column (「Account › Industry」). A search finds these fields too, under 「Fields of related records」. The column is kept as every other added column is: in the list's unsaved changes until the reader saves the view, their own views included. Hiding it takes it off again.
+  
+  - Offered are the fields the reader may read, through a lookup the reader may read. A field that is a reference itself, a field its object declares hidden, and a lookup that holds several records or points at a user are not offered.
+  - The related objects' definitions are read when the reader opens the picker, not with the list.
+  - **Color by field** no longer lists a related column: it never coloured a row.
+  
+  Two cell saves on one row in quick succession, the first of them a new related record, no longer show "No access" in the related columns until the list has read the row again.
+  
+  The wide toolbar (`compactToolbar: false`) keeps its short tick list and does not offer related fields.
+  
+  New for hosts: `@object-ui/plugin-grid` exports `useRelatedFieldChoices`. `ListView`'s `onAddedFieldsChange` can now hand over a dotted name (`account.industry`), which the host appends to `schema.columns` like any other.
+- 4d55b0a: feat(rest, ui)!: the export of a list carries its related columns
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is the `fields` parameter of one request door, and the names it refuses now gave a column that was empty in every row, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** `/data/:object/export` refuses a dotted name in `fields` that is no related column, such as a misspelt field, a lookup of several records or a path of two relationships: `400 INVALID_FIELD`, which names it. It answered 200 with a column that was empty in every row. For a name that is not declared, the 400 goes to a caller who may read every field of the object it is looked up on (the related object for a field, the exported one for a lookup); everybody else gets an empty column. No switch restores the old behaviour. Fix: leave the name out of `fields`, or correct it to `<lookup>.<field>`.
+  
+  `GET` and `POST /data/:object/export` take `<lookup>.<field>` in `fields`: one field of the related record, such as `fields=name,account.industry`. The form is the one a list column takes: a `lookup` or `master_detail` that holds one record and does not point at a user, then a declared field of that record which is not itself a reference.
+  
+  - **csv and xlsx** head the column with both labels in the language of the request (`Account › Industry`) and write the value as the related field's own type is written: option labels, dates, yes / no words, and the option colour in xlsx. **json** carries it under its dotted name.
+  - **A related record the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
+  - **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written, and names it in `error.details.column`. So does `<lookup>.id`, unless the related object declares an `id` field of its own.
+  - **A name this caller may not see is answered like a name that is not there** (ADR-0106), a lookup and a related field alike: with an empty column. In csv and xlsx it is headed by the lookup's label, or its name in words where the caller may not read the lookup, then by the field's name in words (`account.tax_no` gives `Account › Tax no`); json carries the name as written. Where the security service gives no answer on what the caller may read, the name counts as one the caller may not see. Where the service raises a fault instead, the request fails, with `503 SERVICE_UNAVAILABLE` and no file; a fault that the service itself answers as a no gives the empty column.
+  - **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). The column it names is always one the caller may read. The lookup column itself, which writes the related record's name, needs nothing more than before.
+  - **An object whose own API settings switch its export off gives no related column either.** With `enable.apiEnabled: false`, or `enable.apiMethods` that leave the export out, the file is refused with the answer a direct export of that object gives (`404 OBJECT_API_DISABLED`, `405 OBJECT_API_METHOD_NOT_ALLOWED`), and the answer names the column.
+  
+  The data routes ask the API key rule of every object name in the address.
+  
+  The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. An export that names no related column is unchanged. These columns are left out of the file, and a notice names them:
+  
+  - columns of an object the user may read but not export, or whose export is switched off;
+  - a column whose field the related object no longer declares, or whose field is a reference itself;
+  - a dotted column that is no related one: its first half is not declared, holds several records or points at a user, or it crosses two relationships. Such a column was sent and came back empty, or was dropped without a word.
+  
+  When no column is left, no file is made and the list says why. A column whose related object the list has not read yet is sent; the file then has it, empty when there is nothing to show, or a refusal of it is said in the reader's language.
+  
+  An export that fails after being run from the "Import / Export" menu of a list is now said on a toast: the menu has closed by then, so its message was not seen.
+  
+  `@object-ui/core` exports `columnExportFields`, the columns a list hands the export door and the ones it leaves out, by why; `columnsLeftOutText`, which says that in the reader's words; `relatedColumnRefused`, which reads it off the door's refusal; `EXPORT_NOTICE_MS`, how long the notice stays; and the types `RelatedExportPermissions`, `RelatedFieldKnown` and `RelatedColumnsLeftOut`.
+- 5204657: feat(ui): a list asks for the related fields it shows, not for whole related records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A list with a customer column brought the whole customer record for every row. The table now asks each related record for its id, its name, a person's picture, the currency code an amount takes from its parent, and the related columns the list shows. Names, pictures, currency signs and group headers stay as they are.
+  
+  - **One read per object**: the fields are worked out per related object, not per column. An owner, a creator and an editor ask for the same fields, so the server still reads the user object once.
+  - **Whole records, as before**, until the related object's definition has loaded, when that definition does not say how a record is named, and when the server refuses one of the fields by name. The board, calendar, map, gallery, timeline, Gantt and tree views ask for whole records too; leaving the table for one that draws the same rows reads them once more.
+  
+  New public surface, all additive: `QueryParams` takes `$expandFields` (`{ account: { object: 'account', fields: ['id', 'name'] } }`) beside `$expand`, and `DataSource` an optional `peekObjectSchema(objectName)`, the definition when it is in hand. A data source that knows neither is asked, and answers, as before. `ObjectStackAdapter` sends such a read to `POST /data/:object/query`. `@object-ui/types` exports `ExpandedRecordFields`; `@object-ui/core` exports `relatedReadFields`, `carriesRelatedFields` and `definitionsInHand`, and the type `RelatedReadFieldsInput`.
+- aaebe54: fix(ui): dialogs, selects, tabs, menus, the phone back arrow and `US$` read right to left in Arabic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The close button of a dialog and a side sheet sits at the end of the title's line. It covered the title's first word.
+  - Select fields, tabs with everything inside them, menus, sub-menus, radio groups and sliders read right to left, and the arrow keys move the way the page reads. A language change reaches them without a reload.
+  - The back arrow in the phone headers of a list, a record and the comments page points right.
+  - A money value and a money field show `US$`, not `$US`, and so for every symbol that starts with Latin letters (`CA$`, `CN¥`). The text on screen holds one invisible left-to-right mark after the symbol; stored values, exports and the cell copy do not.
+  
+  A left-to-right console looks the same as before.
+  
+  `@object-ui/components` exports `TextDirectionProvider`. An app that mounts its own `I18nProvider` puts it once, right inside that provider; without it the Radix controls stay left to right, as before.
+  
+  `@object-ui/core` and `@object-ui/i18n` export `keepCurrencySymbolOrder(text)`, for code that formats money with `Intl` itself. `formatDisplayNumber` and `formatCurrency` already apply it, and it changes right-to-left money text only.
+- 2642b60: feat(plugin-grid): an import file's department column is matched to a business unit or department field
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The import wizard's automatic mapping now reads the headers `Department`, `Dept`, `Business Unit`, `部门`, `所属部门`, `部門`, `所屬部門` and `业务单元` as one meaning, so a file with one of them is matched to a field named with another. The person importing can still change the mapping.
+  
+  A field passed to the wizard can carry `wholeHeaderOnly: true`: it is then matched by itself only to a header that is its name, its label or a synonym. The user import sets it on **Business Unit**, so a `Business Address` column stays unmapped.
+- c492f82: fix(ui): in Arabic, the last rows and lists stand on the right side: the grid's export menu, the gantt's context menus, the datasource page and Studio's status chip
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The icons of the grid's row height button and export menu, of the datasource page's buttons and of the change history's Revert button keep the same gap to the label as in English.
+  - The entries of the gantt's three context menus start at the right.
+  - In the list of an agent's earlier batches, each head stands over its column.
+  - On a card of the flow canvas, the step's name stands beside its icon.
+  - The read-only mark at the end of a Studio tab row folds to its icon only when the row has no room for its text. It was folded at every width.
+  
+  A left-to-right console looks the same as before.
+- 75748cd: fix(ui): in Arabic, the icons of the list, board, view and comment menus stand on the right side of their text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The icons in the menus of a list row, a list cell, a board lane, a view tab and a comment stand at the row's edge with the same gap to the label as in English.
+  - The tick of the default view stands at the far end of its row, and the magnifier of the view manager at the start of its search box.
+  - The toolbar of a comment opens at the far end of the comment, clear of the author's name.
+  - A view tab keeps its padding and the gap to its menu button on the right sides.
+  
+  A left-to-right console looks the same as before.
+- 4df4d5b: Clause-②: no
+  Metadata-protocol: none
+  
+  An import column that belongs to a field the import does not offer stays unmapped.
+  
+  The import's mapping step leaves out the fields the person may not write. A
+  column of such a field was then matched by itself to an offered field with a
+  similar name: in the user import, "Employee Number" went to "Phone Number".
+  With phone sign-in off every row failed; with it on, employee numbers such as
+  `100-236` were saved as phone numbers. (A column of digits only was not
+  matched.) The step now reads the object's own fields, and a column that
+  resembles a field that is not offered more than any offered one is skipped,
+  also when its header is in another language than the interface. On a tie the
+  offered field keeps the column. The person can still map it by hand, and saved
+  mappings and templates work as before.
+- 5448a40: fix(console): a record locked by its status is labelled "Locked" and no longer "Closed"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object that declares `closedStates` can lock a document in any status, such as a confirmed order. The Console labelled that record "Closed", which people read as a status it does not have. The label now says "Locked". Its tooltip, the greyed Edit, the notice on an edit form and the reason a list cell gives all say that the record can't be changed or deleted in its current status, as the server's refusal does. All eleven languages are changed. The translation keys (`detail.lockedClosed`, `detail.lockedClosedTooltip`, `grid.readOnlyReason.closedLocked`) keep their names, so a deployment's own translation of them still wins.
+- f70d090: feat(import): the import wizard offers the parts of an address
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A file holds an address in several columns, and only a saved mapping could send them to the parts of an address field. Now the wizard's column step lists the parts beside the field ("Mailing Address › City"), so a person can map each column by hand.
+  
+  - **Matched by itself** when a column is headed by the part (`mailing_address.city`, "Mailing Address City"), or by the part's own label ("City") where the object offers one address and no field takes the column.
+  - A field is mapped whole or by its parts, not both. A required address is satisfied by any of its parts.
+  - **The import API** takes the same keys without a saved mapping: a renamed column, a column header or a JSON row key `mailing_address.city`. The parts become one value by the rule a saved mapping follows. Before, each such row failed as an unknown field. An import that fills the address both whole and by part is refused before any row, and both columns are named.
+  - The import template's instructions give those column headings for an address.
+- c4fed06: fix(ui): a unit reads by its name, not its code, in every list, phone card and record page
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **An organization's own unit shows its name in a related list and on the record page.** A page that loads the record's organization together with the record drew the unit's code (`BOX_12`, or `15.00 JIN1` beside a quantity). It now draws the name (`Box of 12`, `15.00 Jin`). The unit always comes from the record's own organization: another organization's unit with the same code is never shown in its place.
+  - **The unit field beside a quantity shows its name.** A quantity with `unitMode: 'record'` reads its unit from another field of the record. That field had no unit setting of its own, so a list or a record page drew `KGM` next to `8.40 kilogram`. It now draws `kilogram`, as the form does. A field that declares its own `unitConfig` is unchanged.
+  - **Phone cards.** The cards a related list draws on a phone, and the line under the title of a record page on a phone, show the unit's name. A quantity on those cards now shows its unit too (`8.40 kilogram`, where the card drew `8.40`), as the table does.
+  - **What stays the same.** A retired unit and a code nobody knows still show the code. Sorting, filtering, inline editing, copying and exporting still use the stored code.
+  - **New in `@object-ui/core`.** `withObjectUnitCode(field, name, objectFields)` returns the field as a unit code field when a quantity of the same object points at it, for code that draws a field itself.
+- 785186a: fix(ui): a list beside the chat shows what the assistant changed, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant changed a record of the list beside the chat, the list kept the old value until the page was loaded again. Now the list reads its rows once when a turn is over, or when a write approved in the chat or on the approvals page has run. The rows stay on screen while it reads, and only a row that differs is drawn again, so scroll position, selected rows and an unsaved cell edit stay. A turn that changed nothing moves nothing; grouped lists, paged boards and Gantt charts, which read for themselves, show their usual refresh state for a moment. A browser tab nobody looks at reads once when the reader is back.
+  
+  If the assistant changed the row whose cell is being edited, that row stays as it was until the edit is over, its save and any question on the way included, also when it no longer matches the list's filter. Saving asks about the conflict instead of writing over the assistant's change: a cell save is now guarded by the version of the row the edit began on, whatever the list has read since.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/core`: `ActionWrite`, handed to every `subscribeActionWrites` listener. `announceActionWrite({ reread: true })` asks lists on screen to read again; with no argument it means what it meant.
+  - `@object-ui/react`: `useRereadAsked`, and `OpenRowEditsContext`, `createOpenRowEdits` (`OpenRowEdits`), by which a table tells its list which rows have an edit under way.
+  - `@object-ui/types` and `@object-ui/plugin-grid`: `onRowSave`, of a `data-table` and of `ObjectGrid`, is handed a fourth argument, `startedOn`, when the table has taken a newer row since the edit began. A handler that guards its own write sends the version of `startedOn ?? row`, or of `row` when that newer row is from its own save.
+  - `@object-ui/components`: `confirmCommit` of a table's `cellSelection` is handed the row the edit began on as a fourth argument.
+- 96e9a0e: fix(ui): in Arabic, more icons, counts and notes keep their gap on the side of the text beside them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console, in 153 more source files:
+  
+  - The gap between an icon and its label lies between the two. It lay on the icon's other side.
+  - A count, a time or a button that belongs at the end of its row stands there, and so does the person's own message in the chat.
+  - The line and the indent of a nested list in these files are on the side the page is read from.
+  - A switch that is on keeps its thumb inside the track, now on the left. The thumb left the track to the right. Studio's two on/off switches for flows draw their own thumb and are not changed.
+  
+  Some screens still have the old gaps; a later change turns those. A left-to-right console looks as before.
+- 29396c0: fix(ui): in Arabic, table heads stand over their columns and frozen columns hold the side the table is read from
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The head of a table column stands over the column's text, the head of an amount column over its figures. They stood at the opposite end. This holds for lists, pivot tables, time sheets, trees and most tables of Setup and Studio. Dashboard tables, dataset reports, the related lists of a record, the compact list and the other tables of Setup and Studio follow in a later change.
+  - The check boxes, the first column and the row's actions stay in view when a wide table scrolls sideways, and the shadow that says "more columns this way" lies on the left, where they are. It lay over the check boxes.
+  - Dragging the edge of a column outward makes it wider. It made it narrower.
+  - A tab strip that does not fit fades at the end where more tabs wait.
+  - The week view's hours stay in view, and the bar of an event over several days runs on into the next day and is resized from its last day's end.
+  
+  A left-to-right console looks the same as before.
+- 51016a3: fix(import): the import template can be imported through a saved mapping
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  The import template writes the header of a required column with a mark, `Code *`. A saved import mapping looks its source columns up by their exact names, so `Code` was not found in the platform's own template. The import door refused every row with "Code is required". In the import wizard the mapping was left out without a word, or, picked by hand, held Next with "no Code column".
+  
+  - A saved mapping now reads `Code *` as its source `Code` when the file has no column named `Code`. The exact name always wins, and a mapping whose own source ends in ` *` reads that column as before.
+  - The import wizard matches such a header the same way: it applies the only mapping to a filled template by itself, and a mapping picked by hand no longer holds Next.
+  - `IMPORT_REQUIRED_HEADER_MARK` in `@objectstack/spec/data` (and in `@objectstack/spec/browser-safe`) is the mark: the template writes it, and the import door and the wizard read it where a saved mapping is applied.
+  
+  A changed meaning, which is why this is declared `semantic`: `fieldMapping[].source` used to name one header only. On upgrade, an imported file that has `Qty *` and no `Qty` now fills the target of the source `Qty`, where the field was left unwritten before. To keep such a column out, rename it in the file. The same holds for a pulled record that has `Qty *` and no `Qty`, on a pull that is not already refused because its source has no `Qty` at all.
+  
+  Nothing to migrate. A mapping whose source names differ from the column labels is still not applied to the template; the wizard matches those columns by itself.
+- 3c29e75: fix(import): "Validate data" no longer refuses a blank that a hook of the app fills when the row is saved
+  
+  The check before an import runs no hook, so it refused a row whose blank unit or required field a `beforeInsert` hook fills, and the import then saved that row. Where a hook the app declares runs before the write (`beforeInsert` or `beforeUpdate` for the object or for `*`, with automations on), a blank is now a warning on an accepted row. The import button offers the row, and the wizard names the fields the app may fill.
+  
+  - Only a blank moves: `required`, `ERR_UNIT_CODE_REQUIRED` and `ERR_CURRENCY_CODE_REQUIRED` go from the row's `errors` to its `warnings` under the same code. A wrong value and an author's own validation rule are refused as before.
+  - An object without such a hook reports a blank as before. A hook registered in code by a plugin does not count.
+  - `ObjectQL.validate`, `validateData` and the `validate` of `@objectstack/verify` give the same answer. A test that expects `valid: false` for a blank field of an object with a `before` hook now reads `valid: true` and finds the field in `warnings`.
+  
+  Clause-②: yes
+  Metadata-protocol: none
+- 4769c7a: fix(ui): a record page beside the chat shows what the assistant changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant changed the record on screen, the page beside the chat kept the old values until a reload, and an edit made from them was refused as a conflict. When the assistant's turn ends, the page now reads its record once more, in the background, and refreshes only when the record changed. A turn that changed nothing on the record moves nothing on the page. An open edit and typed lines are kept: the page waits until they are saved or cancelled, and saving a field over the assistant's change asks which value to keep.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/react`: `useOpenRowEdit(recordId, underway)`, with which an editor tells the list or the record page around it that an edit is open. `createOpenRowEdits({ ofRecordPage: true })` makes a record page's own register, and `OpenRowEdits.ofRecordPage` says whose it is.
+- e0c2230: A value typed in a list cell that makes another field required now opens the fill-in dialog, as a picked or pasted value already did.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The text, number and multi-line cell editors stage every keystroke, so the commit was compared with the value staged a moment before and read as no change: nothing was asked, and the server refused the save. A typed value is now compared with what the cell held when its editor opened. Typing back to the stored value, a commit without a change and Escape still ask nothing.
+  
+  While the list asks, or reads the record to know whether it must, the new value stays in its cell with the "Saving…" mark, for a typed, a picked and a pasted value alike. It is written when nothing has to be asked, and also when the reader leaves the list before the dialog could open; the server then judges it, and a refusal is not shown. Cancel in the dialog takes back the value asked about and nothing else: the cell shows what it held before. If that is an earlier value not saved yet, it is saved then, after its own check if that had not finished; a value the server had refused comes back with its error. Leaving the list while the dialog is open sends nothing more from that cell. Save in the dialog writes the new value, and an earlier refused value of that cell is not sent again.
+  
+  Two changes that both ask are asked about one after the other; the first one used to be dropped. Of two values given to one cell, the last one is written, whichever is checked first, unless it is cancelled.
+- 7c35bb7: In a right-to-left language such as Arabic, the left and right keys and the edges you drag work the way the page reads: the tiles of "All apps", a dashboard's cards, the rows of a Gantt chart, a form's fields in Studio, a carousel, the width of the chat panel, of Studio's right-hand panel and of a table's columns, and a swipe over the calendar. The switches of Studio's flows keep their thumb inside the track, the fade of a tab row is on the side with more tabs, and code, commands and error details keep their left-to-right order. A date range in a list's filter line is now written with a dash instead of an arrow, in every language. In Studio, the Align list of a text block has a first entry, Default, that takes a chosen side away. Everything else in left-to-right languages looks and works as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 30643f2: In a right-to-left language such as Arabic, more of the console keeps its spacing on the side it is read from: icons stand clear of their labels, counts and buttons move to the end of their row, a search box keeps its room under the magnifier, and the dots of an approval's history sit on their line. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 7808e32: fix(core)!: an import no longer reads "0,755" as 755
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or published type changes and no stored row is converted; what narrows is which text an import cell may spell a number with -->
+  
+  **BREAKING** for a file whose text cells write a comma after a leading zero, shipped as `patch`: no key an author writes changes.
+  
+  A comma in a number cell groups thousands, and a group of thousands never begins with 0. `0,755`, `-0,755`, `00,755` and `012,345` were read as 755, -755, 755 and 12345, so a sheet with decimal commas stored a thousand times too much and nothing said so. Such a cell is now refused with `invalid_number`, as `12,5` already was. This holds for number, currency and percent fields, for an amount beside a unit or currency code, and for a number used as a match key or an `id`, on the dry run and on the import. The wizard's preview marks the same cells, and the import template's instructions say so.
+  
+  Unchanged: `1,250` is read as 1250, and a cell the spreadsheet stores as a number is read as that number.
+  
+  Fix: write `0.755` for a decimal, or `755` and `12345` without the leading zero.
+- 412c4ec: fix(ui): a board's lane totals a quantity only inside one unit, and names the unit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **A lane of one unit names it.** The total of a lane (`kanban.summarizeField`) over a quantity with `unitMode: 'record'` was a bare number (`32.50`). It now shows the unit's name (`32.50 kilogram`), also when no card shows the quantity.
+  - **A lane of more than one unit shows no total.** The lane added 20 jin, 12.5 jin and 6.8 kilogram to `39.30`. It now leaves the total out, as a list's footer does. The same holds for a lane where a quantity names no unit.
+  - **The statistic at a lane's foot.** `kanban.summary` with `sum`, `avg`, `min` or `max` over such a quantity drew nothing, because the server refuses a figure over mixed units. It now draws the figure of each lane of one unit.
+  - **Counts on a board over a lookup field.** On such a board that totals a quantity of this kind, the same refusal also took the lanes' record counts. They are back.
+  - **Amounts in each record's own currency.** An amount with `currencyMode: 'record'` follows the same rule: `$30.00` on a lane of one currency, no total on a lane of several.
+  - **What stays the same.** A quantity with a fixed unit, a plain number and an amount in one currency total as before.
+- 5998194: fix(grid): an action run once for all selected rows shows its own success message (#44799)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An `execution: 'aggregate'` action whose answer has no `succeeded` or `failed` list ended on "Succeeded 2 / 2", and the message the action wrote was lost. The result step now shows the message the same action shows on one record (`toast.answerPath`, `outcomeMessages`, `successMessage`), in the selected language, and a declared `resultDialog` opens. An answer that reports each record keeps its counts, with the message under them. An action with neither a message nor a dialog keeps the count.
+  
+  `ActionContext.reportsSuccess` asks the runner to hand the composed message back as `ActionResult.successReport` instead of showing it as a toast.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key changes; existing metadata shows more than before -->
+- 656b4c1: fix(console): lists, field controls and record pages say in the reader's language what they said in English
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  These texts were written in English for everyone. They now come from the language packs, in every language the console ships. A component used without a language provider keeps its English.
+  
+  - **Lists.** Naming, adding and removing a filter tab, a filter bar with no field, the bar of selected records outside the grid, the row height button, the names of the cells of an import preview, the gallery's loading line, and the notice of a list the reader may not see.
+  - **Field controls.** Location, signature, QR code, tags, picked people and capabilities, the default title of the record picker, and the word a list cell shows for a stored vector or grid. The read-only QR code button now reads "Show QR code", as the editable one was already named. The two buttons of the location control wrap on a narrow screen, where the longer German words ran out of the card.
+  - **Record pages.** The notices of a block the reader may not see, an empty history, the count of fields a new record filled in, and the send button of a reply.
+  - **Pages around them.** A block that failed to draw or is still loading, an action that failed without a reason, the dismiss button of a notification, a shared record's banner, and the login sentence for an email domain with no SSO provider. `LoginForm` takes that sentence as the new optional label `ssoNoProviderText`, and shows it in place of the server's English answer for such a domain.
+  - **Studio.** The words around an item's history, layers, details drawer, type actions, Quick Find and filter bar editor, in Chinese. Studio itself speaks English and Chinese, so other languages read English there, as in the rest of Studio.
+  
+  Some English changes with it:
+  
+  - The row height button writes "Compact" and "Extra tall" instead of the stored `compact` and `extra_tall`.
+  - A block or a page that is still loading reads "Loading…" without its technical name, the gallery reads "Loading records…", and loading lines end in `…` instead of three dots.
+  - The bar of selected records reads "3 selected" as the grid's does, and one character of a QR code is counted in the singular.
+  - A gallery record opens under the title "Record Detail" instead of "Gallery Item", and the record picker is titled "Select record" instead of "Select Record".
+  - An action chain that failed without a reason reads "Action failed" instead of "Chain failed".
+  - In Studio, the lock badge no longer names a decision record, and the button of the details drawer reads "Open full page".
+  
+  Nothing to migrate.
+- 7a55063: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  fix(rest): a background import cut off by a server restart ends, and can be undone
+  
+  A background import whose server restarted in mid-run read `running` for good, kept the rows it had written and could not be undone. Now the import routes end such a job once a server has seen its row stand still for two minutes, or at the first read when it was last written 15 minutes ago: `status` is `failed`, `error` says how far it got, and the new optional `code` is `IMPORT_JOB_INTERRUPTED`, for a client that words the reason itself. A job that another server is still running is not ended, as long as the clocks of the two servers are less than 15 minutes apart. A worker whose write of the job row fails repeats it and imports no further row until it is stored, and stops by itself after 90 seconds.
+  
+  The undo log is written while the rows are, so an import that was interrupted, or that stopped on a fatal error, can be undone. After a hard stop, what the import changed in the up to 200 rows being written at that moment may be missing from the log, when it updates records or creates them under ids from the file. The undo then reverts what it knows, answers `success: false` with the new optional `unrecorded` (`fromRow`, `toRow`), and does not mark the job as undone; the import dialog names those rows. Records created under new ids are always in the log. The limit of 5,000 rows for an import that can be undone is unchanged.
+  
+  A cancelled job sets `completedAt`, and can be undone, once its worker has stopped, not at the moment of the cancel.
+  
+  `runImport` takes three new options: `undoLog`, the log to fill in, `onBeforeCreate`, called with the ids the import gives a batch of new records before it is written, and `shouldStop`, asked before each row.
+  
+  The audit log leaves out the changes of an import job's `undo_log`: the worker stores it again at every batch. The records an import writes, and the job's status and counts, are recorded as before.
+- dd42fd6: fix(ui): the row colors of a list show on its cards on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view's `conditionalFormatting` and `rowColor` colored the table rows on a desktop, and the cards the same list draws on a phone stayed plain. Each card, in a plain and in a grouped list, now carries the style of its record's rule, with the precedence of the row: a rule's style over `rowColor`. Small text on a colored card is drawn in a color that reads on it, and a rule that sets a hex background and no text color gets dark or white text, whichever reads better. A ticked card keeps its selection border over the color.
+- b4b3fb8: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  One import file can bring a document together with its lines, such as an order with its products (objectstack#44963).
+  
+  - A `mapping` takes `children`: one child object, with the columns of a line. Each row of the file is one line, and the columns of the mapping's own `fieldMapping` name the document it belongs to. The file may repeat the document on each row, or write it once above its lines.
+  - A document and its lines are written in one transaction, whole or not at all. When a row is wrong, nothing of its document is written, the other rows of the document name the row at fault, and the import goes on with the next document.
+  - In `upsert` and `update` mode a stored document is found by its `upsertKey`, and the lines of the file replace its stored lines (`absentLines: 'delete'`). A document the app has closed for changes is refused and stays as it is.
+  - The report of such an import has two more counts, `documents` and `lines`, on the response, on the job and in `sys_import_job.document_counts`.
+  - `defineStack` refuses a mapping whose lines object is not a `master_detail` of the document, or whose columns do not exist. A database that cannot undo a write answers `501 NOT_IMPLEMENTED`.
+  
+  A mapping without `children` imports as before.
+- ef788eb: feat(plugin-grid): the import wizard offers a saved mapping that brings documents with their lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  One file can bring a document together with its lines through a mapping with `children`. The import wizard now lists such a mapping under Saved mapping and offers its template by the mapping's name. The preview shows the columns of both objects and says that the lines of the file replace the stored lines of a document that is stored already. After Validate data, and in the result, the wizard counts documents and lines, and names each refused document with its rows and the reason of the row at fault. Download failed rows holds every row of a refused document, so that the corrected file brings it whole.
+  
+  The import of a related list does not offer such a mapping, because it writes the parent record in every row.
+  
+  `DataSource.downloadImportTemplate` takes an optional `mappingName`. `ImportRecordsResult` and `ImportJobProgressInfo` name the optional `documents` and `lines` counts the server answers. Nothing to migrate.
+- 96eda54: fix(ui): a rule's fill colors the whole row of a list, and its text reads on it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On the desktop table a `conditionalFormatting` rule with a background colored the row only from its first free column on: the frozen cells (checkbox, title, pinned actions) kept the table's own surface. In the dark theme the text on a pale fill stayed near white and could not be read. The fill now covers the whole row, and a rule that sets a hex or `rgb()` background and no text color gets dark or white text, whichever reads better, on the table row as on the phone's card. Status and record chips keep their own text colors on it, a neutral chip on the phone's card included. A hovered, selected or opened row shades the fill instead of hiding that state under it.
+- 4f1e653: fix(ui): after a refused bulk action the object list page shows the current values
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A bulk action that runs once for all ticked rows can change some of them and then be refused. Its result window says that the list shows the current values when it is closed, but on an object list page nothing was read again: the changed rows stayed in the list with their old values, and ticked. Closing the window now reads the list again, as after a success. The same holds for a run whose answer cannot be read or leaves rows unconfirmed, and for an action of the selection bar that opens no window. A row that is still in the list stays ticked; a row that left it is no longer counted in the bar.
+- 9aee2ff: fix(ui): the import dialog says in the user's language that a background import was interrupted
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A background import that a server restart cuts off ends `failed` with `code: 'IMPORT_JOB_INTERRUPTED'`. The import dialog showed the server's English sentence in every language. It now shows its own, in all 11 languages: the import was interrupted, at least how many of its rows were processed, and that the rows written so far stay. When the dialog's History list offers Undo for that import, a second sentence says that the import can be undone and how.
+  
+  - The sentence now also stands above the failed rows of such an import, which said nothing about the interruption before.
+  - A failed job with no `code`, or with another one, shows its `error` as before.
+  - **`@object-ui/types`**: `ImportJobProgressInfo` declares `code`, which the server already sent.
+  - **`@object-ui/i18n`**: two new keys, `grid.import.importInterrupted` and `grid.import.importInterruptedUndo`.
+- dbf85d6: fix(ui): moving the stage, a deleted line, a link and a field edited in place follow the record page's unsaved changes
+  
+  Clause-②: yes (widening) — `GridCellSelection` takes an optional `isRecordGone`, `InlineEditProvider` an optional `record`, and `@object-ui/react` exports `draftHoldsChanges`
+  Metadata-protocol: none
+  
+  These places did not follow the rule that a record page's actions wait while it holds changes nobody has saved:
+  
+  - **The stage.** `record:path` with `allowStageChange` and the stage menu beside the record's name could still move the record. Their stages are now off, with the reason, until the page has saved or cancelled.
+  - **A refused cell whose line is then deleted** kept the page's actions off with nothing left on the page to save or cancel. The edit now goes with its record, whoever deleted it. A line that is only on another page or filtered out keeps its edit.
+  - **A cell typed while its own row was still being saved** was lost without a question when the page was left before it was sent. Leaving now asks.
+  - **A link of an authored page** (an `a` block) asked twice before leaving. It asks once, whether its address is written with a leading slash or without.
+  - **A field edited in place** was dropped without a question. Leaving by a link, a menu, a shortcut, an action that opens an address, or by closing or reloading the tab now asks. The browser's Back and Forward do not ask, as before. A value typed back to the stored one is no change: it holds nothing and asks nothing. A record opened in a panel over the page, from a board or a calendar on it, is compared with its own stored values, not with the page's.
+- a01dbb3: fix(ui): the related lists of a record page beside the chat show what the assistant changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant added, changed or removed a related record and left the record on screen alone, the page beside the chat kept its old related lists until a reload. When the assistant's turn ends, the page now compares what it shows with what the server holds, and refreshes the parts that differ: a related list, the number on a closed tab, a card of the reference rail, a line grid. The other parts stay as they are, and a turn that changed nothing moves nothing on the page.
+  
+  The page asks its record and its related lists in one request, the one it opens with. A list the reader sorted, filtered or scrolled on, and a line grid, send their own query again to compare.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/react`: `useRelatedReader(reader)`, with which a part of a record page that shows related records lets the page ask whether it still shows what the server holds; `RelatedReadersContext` and `createRelatedReaders()`, the page's side of it; `sameRelatedRows(shown, read)`, which tells whether two answers show the same list. The types are `RelatedReader`, `RelatedReaders` and `RelatedRows`.
+  
+  Nothing to migrate.
+- 3666405: The console shows the name, not the internal id or the stored value, where it knows the name.
+  
+  - **Hover text.** Where a person, record, object, approver, queue, setting or sharing rule is named, its tooltip no longer shows the id behind the name: on the approval request page and inbox, the lists of approval requests, approval actions and record shares, the audit log and the header of any record page. The tooltips on a flow's step kinds and trigger in Studio no longer show stored values such as `record_change`. An id still shows where nothing names it.
+  - **Flow runs** lists each flow by its label, in the reader's language where the app translates it. The machine name appears only when two flows share a label.
+  - **Datasources.** The built-in database is called "Default database" in the reader's language, and a datasource says it is "defined in code" or "added here". `GET /datasources` no longer invents the label `Default` for a host that gave none.
+  - **Notification delivery** lists the recipient by name. A delivery to an address with no user shows it in the new computed field `recipient_address`.
+  - **Knowledge sync state** names each source by its label, kept in the new field `source_label`. The row of a source registered before this release gets it at the next start, and a label changed later is written as soon as the source is registered again.
+  - **Studio** names the object in the list of views. The description of the attachments permission no longer names `sys_attachment`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 94405d0: feat(ui): select a range of cells in a list, copy it to a spreadsheet, paste into it and clear it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Select a rectangle of cells** by dragging, with Shift+click or with Shift and the arrow keys. A click, a double-click, a link and a record chip in a cell work as before.
+  - **Copy** puts rows and columns on the clipboard, so they line up in Excel or Google Sheets.
+  - **Paste** fills a range with one copied value, or writes a block by position across several columns. A lookup or a person can be pasted when it was copied in a list. **Delete** empties a range.
+  - **What cannot be written keeps its value:** a read-only, locked or required cell, text the column cannot read, a record the server refuses, a record someone else changed after the list was read. Those cells are marked, the others are saved, and one message gives the counts and the reasons.
+  - **One Undo** takes the whole paste back. A state-machine field such as a stage asks once for the whole paste.
+  - **Copied and pasted back as itself:** a tag that holds a comma (it is copied in quotes), and a date and time in the hour a clock change repeats (it is copied with its zone).
+  - **A cell that refuses pasted text says what its column takes,** such as "This column takes a date with the year first, such as 2027-01-07."
+  - `GridCellSelection` has a new optional member, `saveRange`, and `GridCellFacts` has `textRefusal`, `toToken`, `fromToken` and `readOnlyColumn`. A host that provides no `saveRange` gets select and copy. The grid writes through `DataSource.updateRecords`, or one record at a time where the data source has none.
+  - `@object-ui/i18n` has a new entry, `./namespaces/grid-range`: the words of a range write, which a list loads once its cells can be selected.
+- 257d2b9: feat(ui): a list cell reads pasted text the way the import reads a file, and copies text a spreadsheet can read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Amounts copied from a spreadsheet can be pasted into a list cell.** `2,300.50`, `$2,300.50`, `¥5,600` and `(500)` were refused; they are now read as the import reads them. `2.300,50` is still refused, because it could be read two ways.
+  - **Dates in more year-first forms:** `2027/1/7`, `2027.1.7`, `20270107` and `2027年1月7日`. A date and time without a zone is read on the page's clock, and a day alone pasted into a date and time cell is now midnight on that clock; it was midnight UTC.
+  - **A percent is read in percentage points,** as the cell shows it and its editor takes it: `25%` and `25` are both 25%. Before, `25%` was refused, and `25` in a field that stores a fraction became 2500%. `0.25` there is now 0.25%; it was 25%. Typing over a selected percent cell opens the editor with the same reading.
+  - **Choices by the label the reader sees.** A translated label is matched, beside the declared label and the value, in the order the import matches them: the exact value first. A select with `multiple: true` takes several.
+  - **Copy writes what the cell means:** a choice by its label, `25%` for a percent, a date and time on the page's clock, a lookup by the name its cell shows (it was `[object Object]`). Pasting it back gives the same value, except for a lookup and a structured value (an address, JSON), which take no text. A choice whose label would be read back as another option is copied by its value.
+  - **Paste in the cell's menu** is now also offered on yes/no, time, rating, slider, progress and multiple-choice cells.
+  - **Refused now, and taken before:** a date and time as the browser alone could read it (`1/7/2027`, `Jan 7 2027`, `2027-01-07 9:30 AM`), JSON text in a JSON cell, a whole number past 2^53, and figures in a programmer's form (`5.`, `0x10`). The cell says the text can't go there.
+  - `GridCellFacts` has a new optional member, `toText`: what copying a cell writes. `@object-ui/fields` exports `storedFraction`, `referenceCellText` (the name a reference cell shows, as text) and the type `FieldReadPolicy`.
+- bd6ece3: fix(plugin-grid): a phone card titled by a choice field shows the option's label, not the stored code
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a phone a list draws each record as a card titled by the object's `nameField`. When that field was a choice (`select`, `radio`, `multiselect`, `checkboxes`, `tags`, or a text field with an `options` list), the title read the stored code, `plan`, where the table's cell reads the option's label, *The Plan*. The title is now drawn as the table's cell is, in the reader's language. A title of any other field is unchanged.
+- b12aad1: fix(plugin-grid): Undo after a bulk update restores what the records held
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Undo after a list's bulk update took the old values from the rows on screen. When the changed field was not loaded by the list, nothing was restored and the dialog still said "Undone — Succeeded 3 / 3". When it was a lookup column, every record was refused. The run now reads the old values from the server just before its first write, so both are restored.
+  
+  Undo is offered only when every old value of every updated record is known. After an undo, Retry on a record it could not restore tries that restore again instead of repeating the change, and a record that succeeded on Retry after the run is undone with the others.
+- 28417c3: fix(ui): a bulk update, a bulk delete and an undo show a refused record's reason in the server's words for the user
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When a bulk update or a bulk delete met a record the server refuses, such as one locked by a pending approval, the result listed it as `RECORD_LOCKED: …`: an internal code in front of a sentence written for the reader. The server sends that sentence on its own as `userMessage`; the console dropped it on the way to the dialog.
+  
+  The result now shows the refusal's `userMessage` when the server sent one, and the same text as before when it did not. This holds for a bulk update, a bulk delete, the record-by-record fallback, an undo, the built-in Delete over several selected records of a list, and the bulk delete of a related list. A hook of an app that throws a `userMessage` is shown the same way. The error CSV still keeps each failure's whole message.
+  
+  - `BulkWriteRowError` (`@object-ui/types`) has a new optional `userMessage`. An adapter that has no such words leaves it out.
+  - `declaredUserMessage` is now exported by `@object-ui/core` too. The export of `@object-ui/react` stays and is the same function.
+- 1076dc3: fix(ui): comments, attachments, tab numbers and list totals beside the chat show what the assistant changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant left the record itself alone, some parts of the record page beside the chat still kept their old content until a reload. When the assistant's turn ends, these now follow too:
+  
+  - comments, activity and attachments, which come with the one request the page already sends;
+  - the number on a closed tab whose list has a filter of its own or comes from a list view, counted again;
+  - the totals under a related list with more rows than the page has loaded, asked for again;
+  - a related list, a card of the reference rail or a line grid that failed to load, tried once more.
+  
+  A turn that changed nothing still moves nothing on the page. The comment panel also drops a comment that was deleted meanwhile, when it reads again.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/components`: `RelatedCountStore.recount(...)` counts a related list again and keeps the number on screen until the answer lands; `RelatedCountStore.isReading(...)` tells whether a read of that list is out.
+  - `@object-ui/react`: `readAgain(object?)` of `RelatedReaders` can ask only the parts that show a list of `object`.
+  
+  Nothing to migrate.
+- fd6356e: fix(plugin-grid): a cell that names another record shows the option's label when that record is named by a choice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `referenceVia` column (an approval request's record, a line of the audit log) names the record it points at by that object's `nameField`. When that field was a choice (`select`, `radio`, `multiselect`, `checkboxes`, `tags`, or a text field with an `options` list), the cell read the stored code, `plan`. It now reads the option's label in the reader's language, as a phone card titled by a choice does. A record named by any other field reads as before.
+- 11ecb86: fix(plugin-grid): Undo after a bulk update keeps what someone else changed since
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Undo after a list's bulk update wrote the old value back over any change made after the run, and counted that record as undone. It now leaves such a record as it is and lists it as not undone: "This record was changed after that action, so its latest values were kept." A later change to any field of the record counts, by a person or an automation, as it does for the Undo of a single-record action. The other records are restored as before.
+  
+  `BulkWriteResult` has a new optional member, `versions`: the version each updated record ended at, by record id. The ObjectStack adapter fills it from the server's `updateMany` answer. An adapter that leaves it out keeps working, and Undo then writes without a version, as before. Nothing to migrate.
+- b3d02b5: feat(ui): an administrator edits a column's field from its header menu
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The menu of a column's header moves the column: "Move left", "Move right". For an administrator who may author metadata it ends with "Edit field": name, description, options and default, kept in Design mode until "Save" and written for everyone. An installed app's field changes its texts alone, in its customization. A name typed over a translation is that language's.
+  - An option removed stays on the field under a `visibleWhen` that is never met, `false` or `false && (…)` around its own: records that hold it keep its value, name and color, it is offered to nobody and is no default. Added back, it has its own condition again. A line-item table names it on the line that holds it alone, and a board whose lanes are the field's options draws its lane while a card is in it.
+  - A record form and an inline editor no longer clear a value whose option was removed from the field. One the option's own condition hides is cleared as before.
+  - A column header shows the field's description on hover.
+  - `ListView` takes an optional `fieldEditing`; `GridFieldAuthoring` takes `columnMenuEntry` and `columnLabels`; `GridHeaderMenuProvider` takes `describeColumn`.
+  - `@object-ui/core` exports `isOptionWithdrawn`, `withdrawnOptionCondition`, `offeredOptionCondition` and `removedChoices`; `isValueStillOffered` takes the authored options as an optional third argument.
+- 5054946: fix(plugin-grid): a bulk update is not offered on selected records the person may not edit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `bulkActionDefs` entry with `operation: 'update'` was offered on any selection as long as the person could
+  edit the object at all, so a person who may edit only their own records could run it on other people's and have
+  every record refused. The selection bar and the selection's right-click menu now read the server's answer for
+  each selected record, the one the row menu's Edit reads: the entry is not shown when none of the selected
+  records may be edited, and when only some may, it runs on those and the dialog says how many it leaves out.
+  
+  For a host that draws them itself, `BulkActionBar` and `useBulkActionItems` take a new optional
+  `recordVerdicts`, and `useBulkActionItems` an optional `allMatchingSelected`. `recordVerdicts` has the new
+  exported type `BulkRecordVerdicts`: a function `(recordId, 'update') => boolean | undefined`, where `false`
+  leaves the record out. Left out, a bulk update is offered on every selection, as before.
+- 0089770: fix(ui): a percentage that ends on a half is rounded up, never shown a tenth too low
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A share of 23 out of 80 is 28.75 %, and at one decimal it read `28.7%`. It now reads `28.8%`, half away from zero, as every other number is rounded. The fraction was multiplied by 100 in binary, which gives 28.749999999999996, and rounded after that. The scaling now moves the decimal point of the number as it is written, so it is exact.
+  
+  - **`@object-ui/core`**: `percentDisplayValue` and `formatMeasure`: report and dashboard tables, totals and figures, the report's export, and the value axis of a chart over a percentage.
+  - **`@object-ui/fields`**: the percent cell and the percent field. The field's box shows a stored 0.07 as `7`; it showed `7.000000000000001`.
+  - **`@object-ui/plugin-grid`**: the footer's "percent filled" and "percent empty", and the text a copied percent cell puts on the clipboard.
+  - **`@objectstack/spec`**: `deriveColumnSummary` answers `percent_empty` as the empty count divided by the count. `1 − percent_filled` left a rest: 77 of 80 filled gave 0.03749999999999998. Its meaning is the same.
+  - **`@object-ui/plugin-dashboard`**: the change against the period before. A fall that ends on a half is rounded by its size, as a rise is: down 57.5 % reads 58 %. A change too small to show as a whole percent keeps its direction: up 0.4 % showed as down 0 %.
+  - **`@object-ui/plugin-form`**: the fill rate of a form's analytics.
+  
+  A value that is really below the half, such as 28.7499 %, still reads `28.7%`.
+- 8b513a1: feat(rest,plugin-list,plugin-grid): an export holds every record of the list, up to 1,000,000, each of them once, and the list says so when it holds fewer
+  
+  Clause-②: yes (narrowing) — an export whose file would be larger than 150 MB, which `limit=50000` over wide records could be, is answered `413 PAYLOAD_TOO_LARGE` and no file is made; and on a deployment with a row budget (`OS_DATA_QUERY_ROW_BUDGET`) an export of more records than the budget, unless its `limit` is within the budget, is answered `400 QUERY_ROW_BUDGET_EXCEEDED`, where it could get its first 10,000 or 50,000 rows. The published surface also widens: an export without `limit` holds 1,000,000 rows where it stopped at 10,000, a larger `limit` counts up to that number, and the exports named at the end are new.
+  Metadata-protocol: none
+  Skills-docs: updated here — content/docs/api/data-api.mdx, content/docs/api/error-catalog.mdx, content/docs/protocol/kernel/error-handling.mdx, content/docs/ui/views.mdx; no file under skills/** teaches the size of an export
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata an author writes changes and no stored row is rewritten: the limit bounds the file one export request makes, and the caller asks for fewer rows or columns -->
+  
+  **BREAKING** for a caller whose export makes a file larger than 150 MB: that request is now answered `413 PAYLOAD_TOO_LARGE` instead of a file.
+  
+  - **Who moves.** A person or a program that exports so many wide records: about 50,000 of 3 KB each. An explicit `limit` up to 50,000 got the whole file before. Without `limit` the file held the first 10,000 rows and nothing said that others were missing; now it is every row or the refusal. Export in parts, by a `filter` that matches fewer records, or name fewer columns in `fields`. The list and the grid of the Console say the same in the language of the user. There is no setting that raises the limit.
+  - **On a deployment that sets `OS_DATA_QUERY_ROW_BUDGET`**, an export of more records than the budget is now refused with `400 QUERY_ROW_BUDGET_EXCEEDED`, unless its `limit` is within the budget. Two such exports got a short file before, without a word: one without `limit`, on a budget of 10,000 or more, its first 10,000 rows; and one with a `limit` above 50,000, on a budget of 50,000 or more, its first 50,000. Export by a `filter`, or name a `limit` within the budget. A source that gives no count, such as some OData services, is also refused at exactly as many records as the budget; and when the first read of its export already reaches the budget, the file ends there and does not say that others are missing.
+  
+  A list of 12,000 records was exported as a file of 10,000 rows, and nothing said that 2,000 were missing.
+  
+  - **`GET` and `POST /api/v1/data/:object/export` without `limit`** now write every matching row, up to 1,000,000 (`EXPORT_MAX_ROWS`). They stopped at 10,000 before, and an explicit `limit` at 50,000. A caller of the API that relies on the old number writes `limit=10000`. A file of up to 10,000 rows is byte for byte the one of before; only its `X-Export-Limit` header says 1000000. A workbook of more rows has no option colours, as it had none with a larger `limit`.
+  - **One file holds at most 150 MB.** It waits in the memory of the server until it is complete, and a million rows of thirty columns with long texts are 3 GB. The door stops reading at the limit.
+  - **Records that are added while the file is written repeat no others.** After the first page the server lists the ids of all matching records once, in the order of the file, and then reads the records by id. It read them page by page before, and each record added in front moved the pages by one: 120,000 records read that way held 7,800 of them twice. A record that is deleted meanwhile, or no longer matches, is left out. Records that carry no `id` for the caller, and those of an object with an `external` binding, are read page by page as before.
+  - **A deployment with a maximum page size** keeps its exports: the reads stay within `OS_DATA_MAX_PAGE_SIZE`, also where it is below the 500 rows of one read, which refused every export before.
+  - A large export is faster where the ids are listed in one read, on a deployment without read limits: read the old way, 120,000 rows as csv take 23 seconds, and now 5.
+  - **The list and the grid say both numbers** after the download when the file holds fewer records than match, for example: "The exported file holds 500 of 12,000 records. To export the others, filter the list and export again." They say it for the 1,000,000, for a view's own `maxRecords`, and for `streaming: false`, which writes only the rows that are loaded.
+  - **A read that fails while the file is written answers its error.** The answer was a 200 with the rows so far that never ended, and the list went on exporting for ever. The server's log line for such an export names the status that was sent.
+  - **A grid that stands on a page of its own exports what it shows.** Its file held every record in the order of the view, also after a search in its own box or a click on a column header. Now the search and that order go with the export.
+  - The text of `exportOptions.maxRecords` says what 0 or absent means: every matching record, up to the most one file holds.
+  
+  New: `EXPORT_MAX_ROWS` in `@objectstack/spec/api` and `@objectstack/spec/browser-safe`; `exportRowLimit`, `exportedFewerText` and `exportTooLarge` in `@object-ui/core`; the texts `view.exportFewerRecords` and `view.exportTooLarge` in `@object-ui/i18n`.
+- 103cf20: feat(plugin-grid): on a phone, a list's cards follow that list's own columns
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **The phone cards of every table list that declares its columns change.** A card now shows what its own list is about: the first money column is the amount, the status field is the chip when a column shows it, and the next three other columns are the line under the title, in the order the table shows them. Before, every list of an object drew the same card, from the object's `highlightFields`. A column that is hidden, masked or not readable is never on the card, and the reader's own column order and hidden columns count, as in the table.
+  
+  **To change a card, order the list's `columns`.** Look at each list once on a phone after the upgrade: a list that leads with a weak column (a line number), or that puts a unit price before the total, shows that on its card.
+  
+  Unchanged: a list that declares no columns still takes its card from `highlightFields`; an object with no `highlightFields` keeps the card it had; related lists, boards and everything on a computer stay as they were. No new key, nothing to migrate. The description of a list view's `columns` in `@objectstack/spec` now states the rule.
+- ab763bc: fix(ui): an action param that borrows a field keeps the field's limits, so a percent typed as 13 is stored as 13
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A param that borrows a field (`{ field, objectOverride }`) took the field's type but not its `max`. A percent field with `max: 100` stores whole percents, and without `max` its input stores a fraction, so a typed 13 was sent as 0.13. The param now also takes the field's `min`, `max`, `scale`, `step`, `minLength`, `maxLength`, `rows`, `language`, `currencyConfig`, `unitConfig` and `valueDomain`, in the action dialog and in the selection bar's bulk dialog.
+  
+  - The action dialog marks a value outside the field's `min` / `max` / `minLength` / `maxLength` on Confirm, with the message the record form shows, and does not run the action. This holds for existing actions too: a value outside the limits ran before.
+  - A param that names a `type` of its own, different from the field's, takes none of these settings, except that one number type drawn as another keeps `min`, `max`, `scale` and `step`.
+  - An amount whose currency is set on the record (`currencyMode: 'record'`) reads the code from the dialog when the dialog collects it. While the currency is not known, in a dialog or a form, the typed amount is no longer rounded to two decimals. The home amount line of the record form is not drawn in a dialog.
+  - On a record page, a param that borrows a field of an object the open app does not list is now filled in as usual. The page asks for that one object by name before the dialog opens; before, the param was a red box and the action could not run.
+  
+  The types only gain members: `ActionParamDef` in `@object-ui/core` gains the optional members above, set by the resolver and not authorable on a param. `@object-ui/fields` gains two exports, `borrowedFieldSettings` and `missingParamOwners`.
+  
+  Values already stored are not changed. An action that ran with a percent field of `max: 100` before this release may have saved a value a hundred times too small.
+- 8368826: fix(plugin-grid): an action run on several selected rows asks `disabled` for each row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action whose `disabled` reads the record was judged once against the page when it ran on a selection. On a plain list every record was refused with "Action is disabled", or a locked record ran too; on a record page's related list the page's own record decided for every selected row.
+  
+  The selection bar now asks `disabled` for each selected record, by the rule the row menu uses. The run covers the records it does not hold for, and the dialog counts the rest as skipped, as it does for `visible`. An action with `execution: 'aggregate'` receives only the records that passed.
+  
+  When `disabled` holds for the whole selection, the button, its menu items and its command palette entry are off and show the action's `disabledReason`. A `disabled` that reads no record, such as `features.frozen`, also greys the button while it is true.
+- 4cc9fda: fix(plugin-list): the result of a bulk action that empties an object list stays until it is closed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an object list page, a bulk action on the last records of a list lost its result dialog as soon as the list was
+  read again: the list drew its empty state in the grid's place, and the dialog went with the grid. Nobody could read
+  which records failed, or press Retry. The dialog now stays, over the empty state, until the person closes it. It also
+  stays while the list is read again, and over the error panel when that read fails. The same holds for a list grouped
+  on the server, and for a grid that loads its own records (a related list, a page block) when the read after the run
+  fails. A list that is empty from the start draws its empty state as before.
+- c21e757: fix(rest): the undo of a background import runs in the background, shows its progress, and can be run again after it was cut off
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - **What was wrong.** `POST /data/import/jobs/:jobId/undo` reverted every row inside the request: 400 rows took almost three minutes on a remote database, with no sign of progress. When the request was cut off, each later undo reported the records already deleted as failures, and the job could never read as undone.
+  - **A long undo now answers before it ends.** The route waits about three seconds. An undo that has ended by then answers as before. A longer one answers `success: false, running: true` with the counts so far and goes on in the background. ⚠️ A caller that waited for the whole undo in one request now has to poll, whenever the undo takes longer than those three seconds: read `GET /data/import/jobs/:jobId` until `undo.state` is not `running`; `revertedAt` is set once every row is reverted.
+  - **New response keys, all optional.** `running` on the undo answer. `undo` on the job's progress, results and history rows: `state` (`running`, `interrupted`, `finished`), `startedAt`, `total`, `processed`, `deleted`, `restored`, `failed`; on progress and results also `failures` and `unrecorded` once the undo is not running.
+  - **One undo at a time.** While one runs the job is not `undoable`, and a second request starts nothing and answers how far it got.
+  - **An undo that was cut off can be run again.** What is reverted is recorded as it goes. An undo whose server went away reads `interrupted` once a caller has polled it for about two minutes, or at its first read after 15 minutes, and undoing again goes on with the rows that remain.
+  - **The server keeps answering while an undo runs.** On SQLite an undo used to hold every other request until its last row.
+  - **A created record that no longer exists counts as undone,** not as a failure. It is not counted in `deleted`.
+  - **Console.** The import history and the cancelled-import screen show how far an undo is, follow one started elsewhere, and say when one was cut off.
+  - Rows are still reverted one at a time, each under the object's hooks, permissions, record locks and recycle bin.
+- b67adf0: feat(list): a column header's menu filters the list by that column
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The menu a column header opens on an object's list page has a new entry, "Filter by this column". It opens the filter panel on the values of that column's field. A column that shows a field of the related record, such as "Account › Industry", has it, and so has a column of the list's own object; before, the menu could only sort and hide. The Records tab of an object in Studio has it too, and there the button that opens the menu is now called "Sort, filter and hide".
+  
+  The entry is there where the filter panel offers the field. So it is left out for a formula field, for a field of an object the data API does not list, where a view turns the filter off (`userActions.filter: false`), and on a phone. Where the reader already filters by the column, it opens that condition, and no second one is added. A condition of the view's own, the chip with the lock, cannot be changed here: beside it the entry starts one of the reader's. Escape gives focus back to the column header.
+  
+  The filter panel no longer offers a formula field of the list's own object; it already left out one of a related record. The server refuses such a condition, and the whole list with it, so every pick ended in a list that did not load. The advanced panel, the phone's panel and the filter of a related list on a record page do the same. A condition already held on such a field keeps its chip and can be removed.
+  
+  A list whose filter the server refuses because of a computed field of a related record names the one condition that field is in. Before, it named every lookup that leads to the same object. Where the lookup leads back to the listed object, such as "Parent", the list now names that condition too; before, it said that the object does not have the field.
+  
+  New for hosts: `ObjectGrid` takes `onColumnFilter`, which answers the action for a column or `undefined`, and hands it to `data-table` in the key of the same name on `DataTableSchema`. It is a function a host supplies, not metadata: the validated schema refuses it by name, as it does `onColumnHide`. `RelatedColumnFace` carries `offered` and `shortLabel`. Nothing to migrate.
+- 3af3191: feat(list): a list can be filtered by a field of the related record, such as "Account › Industry is Technology"
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The filter panel now offers the fields of the record a lookup points at, the ones "Add column" offers, under the lookup's name. Two kinds are left out, because the server does not filter by them: a formula field, and the fields of an object whose records the data API does not list. The operators and the values to pick are those of the related field. This holds for the list page, on a phone too, and for the related lists on a record page.
+  
+  "Is not", "does not contain" and "is empty" leave out the records whose lookup is empty. The panel says so, and offers the records with no related record as a condition of its own.
+  
+  The address of an object's list, and of its data page, carries such a condition, so an opened link, Back and a view a person saved for themselves show it as they do a condition on the list's own field, and it can be changed and saved again. Before, the address and the personal view dropped it.
+  
+  Three answers of the server have words of their own now. When more than 1,000 related records match, the list says which lookup's condition to narrow. When the database cannot answer such a filter, it says to remove the condition. When the related object is closed to the data API, it says that, and names the lookup whose condition to remove; before, it said that the listed object was not available. The same goes for a condition on a formula field of the related record. In all of these the filter stays open to change.
+  
+  When a condition uses a related field that was deleted, or that the reader may not see, the list opens without that condition, says so, and marks it so it can be removed. Before, the list showed an error. A view's own filter that reaches a related record through an operator is now shown in words.
+  
+  An `object-view`, which Studio's preview of a view is drawn by, sends such a condition the same way. It waits for the object's fields before it asks for the records; a view without such a condition asks as before.
+  
+  `@object-ui/core` exports the functions that read and write such a condition: `relatedConditionRow`, `lowerRelatedConditions`, `relatedConditionPaths`, `comparesDottedName` and `omitRelatedConditions`.
+  
+  The server's `400 INVALID_FILTER` for those two answers carries `details` beside its sentence: `reason` (`relation_filter_limit` or `relation_filter_unsupported`), `field`, the reference field the request named, and `limit`. `@objectstack/types` exports the reader, `relationFilterRefusal`. Code, status and sentence are unchanged. Nothing to migrate.
+- fdb397f: feat(ui): going back from a record to its list shows the last rows at once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Going back from a record to its list shows the last rows at once, at the same scroll position, and reads the list again behind them. Before, the list came back empty and loaded from the start.
+  
+  An edit, an inline edit, a bulk edit or a delete made in the same tab is already in those rows; a write whose effect on them is not known (a server action or a flow, whether or not it asks for a refresh, an import, a related record) drops them, and the list loads as before. So does a write that leaves no row to show. With no connection the last rows stay, under a line that says they could not be refreshed, with Retry. A refused read, another account, another organization and five minutes all drop them. The flat table and its phone cards are covered; grouped tables, boards, calendars and the other layouts load as before.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/types`: `DataSource.heldListReads` (`HeldListReads`, with `HeldListAsk`, `HeldListAnswer` and `HeldListMark`). `ObjectStackAdapter` implements it, and a data source without it keeps today's behaviour.
+  - `@object-ui/core`: `subscribeActionWrites` and `announceActionWrite`. `ActionRunner` announces every action that ran on the server, and the flow dialog every step it sent.
+  
+  A column figure under the rows now has its currency from the first frame.
+- cb3f246: fix(app-shell): a page opened by a `type: 'modal'` action is told which record it was opened from
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `kind: 'react'` page now has `recordContext` in its scope: `{ objectName, recordId }` of the record the action was pressed on, or `null` when it was opened from no record (the navigation, a dashboard, a list's toolbar). It holds no field values; the page reads the record through `useAdapter`. The answer comes from the pressed record and never from the address, so it is the same on the record's own page, in a drawer, in the inbox and on a row. A page that it opens in turn gets the same record. An action on a related list's row, or on a block bound to a record of its own, answers that record and not the page's.
+  
+  Before, such a page was told nothing and could only read the address, which each place writes differently and which names the message in the inbox.
+  
+  A page source that declares its own top-level `recordContext` outside the component must rename it, as with every other name in the page's scope.
+- d7e797b: fix(plugin-grid): a bulk action opens its dialog over a phone's card list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a narrow screen, where a list draws cards, a bulk action now opens its dialog, asks its input, runs and shows its result, as over the table. Before, the menu closed and nothing happened.
+  - A grid that reads its own records keeps the dialog, with its step, its values and its result, when the run empties the grid, and every grid keeps it when the phone is turned.
+  - In the dialog, a long list of failed or refused records now scrolls instead of being cut off, at every width. On a narrow screen its buttons are 44 px high and it scrolls when it is taller than the screen.
+- f50bca4: feat(ui): a related list on a record page offers Import beside New, with the parent record filled in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A related list now offers Import wherever the child object's own list page offers it: `userActions.import`, the object's effective API operations and the caller's create grant all have to allow it. `visibleWhen` and `disabledWhen` of `userActions.import` are read against the parent record. It is not offered where an imported row would not be linked to the parent, or where the page author wrote `actions: []` on the list.
+  
+  The wizard fills the relationship field with the open record on every row. The mapping step does not ask for that column, and the downloaded template leaves it out. A file that carries it anyway is checked: an empty cell or one naming the same record imports, and a row naming another record is refused with a sentence that names the row. The related list refreshes when the import ends.
+  
+  New public surface:
+  
+  - `ImportWizard` takes `fixedValues` (`ImportFixedValue[]`, exported from `@object-ui/plugin-grid`): values the opener already knows, sent on every row.
+  - `RelatedRecordHandlers` in `@object-ui/react` takes `onImport` and `importDisabled`. A host that sets neither shows no Import, as before.
+  - `downloadImportTemplate(resource, { fields })` names the template's columns. Called without `fields` it sends what it sent before.
+- 84b3355: fix(plugin-grid): a roll-up column that draws a figure aligns right, like the amounts beside it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a list and in a related list, a `summary` column (a paid total, a count of lines) was left-aligned, header and values, between right-aligned currency columns. It now aligns right when it draws a figure: always for `count`, `sum` and `avg`, and for a `min` or `max` that declares a `currencyConfig` or whose loaded rows hold numbers. A roll-up that draws a date keeps the default alignment, and a column's own `align` still wins. An `align: 'right'` written on such a column to work around this can stay or go. Nothing to migrate.
+- 6698810: fix(ui): a unit field a quantity points at is chosen in the unit picker outside the form too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `text` field that is a unit only because a quantity's `unitConfig.unitField` points at it opened the
+  searchable unit picker in a form, and a plain text box with the code everywhere else. It now opens the same
+  picker, limited to the quantity's `unitDimension` and the record's organization, in a list cell, on the record
+  page (in place, in the edit session and in the highlight strip) and in the dialog that asks for the fields a
+  change makes required. The edit session and the highlight strip also draw the picker for a field that declares
+  `unitMode: 'code'` itself, where they drew a text box. On the record page, Enter on a closed picker opens its
+  list instead of closing the editor.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [0516b23]
+- Updated dependencies [038c0ac]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [6b8f044]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [812132f]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [564d8c1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [07f2676]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [efee40a]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [f6d2af5]
+- Updated dependencies [a9f5739]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [0cb0179]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [ba3541a]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [d4ffd37]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [7a16dad]
+- Updated dependencies [c3fb445]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [0a52984]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [c026b92]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [673116b]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [a8e3037]
+- Updated dependencies [cb7760f]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [f5fbdc9]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [bcf1c62]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [c027080]
+- Updated dependencies [6abe06b]
+- Updated dependencies [3b87790]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [470e10d]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [1360a4b]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [60780c1]
+- Updated dependencies [9b4e347]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [f1b75cc]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [ee18ed0]
+- Updated dependencies [110694e]
+- Updated dependencies [b35a9d6]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [bcef343]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [007b1a9]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [78f9776]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [9619945]
+- Updated dependencies [b69b98c]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [6b7df39]
+- Updated dependencies [bca373b]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [dba4d70]
+- Updated dependencies [103b16a]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [f86f67b]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [d05e5fb]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [0c5bab1]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [89effc9]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [c4219db]
+- Updated dependencies [9b3088c]
+- Updated dependencies [71a6fcc]
+- Updated dependencies [b19ac40]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [f93119d]
+- Updated dependencies [c3fb445]
+- Updated dependencies [458ccfb]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [58b9d31]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [afdcdac]
+- Updated dependencies [014117c]
+- Updated dependencies [542cad5]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [3bdcd8d]
+- Updated dependencies [ea4f68f]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [f301adc]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [96bca2c]
+- Updated dependencies [25393fa]
+- Updated dependencies [c230c02]
+- Updated dependencies [4e088bf]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [ed8bd91]
+- Updated dependencies [582782b]
+- Updated dependencies [00459f8]
+- Updated dependencies [e32ed74]
+- Updated dependencies [8eeee52]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [c2033b3]
+- Updated dependencies [66abe4e]
+- Updated dependencies [05ebd63]
+- Updated dependencies [dc975f3]
+- Updated dependencies [a8aaf76]
+- Updated dependencies [1ea3c26]
+- Updated dependencies [e0cb389]
+- Updated dependencies [b62c970]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [19b4de6]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [fb94413]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [82b78c3]
+- Updated dependencies [3c31cb5]
+- Updated dependencies [17ba366]
+- Updated dependencies [88d7dbc]
+- Updated dependencies [9979d54]
+- Updated dependencies [b2322c1]
+- Updated dependencies [dc42ca6]
+- Updated dependencies [9ee11f3]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [c07cc44]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [2371607]
+- Updated dependencies [810b0a1]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [1fe112f]
+- Updated dependencies [2694b60]
+- Updated dependencies [b3682da]
+- Updated dependencies [9065a76]
+- Updated dependencies [a5b1b38]
+- Updated dependencies [4f69ba1]
+- Updated dependencies [78a47ce]
+- Updated dependencies [9fbe29b]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [00f9c42]
+- Updated dependencies [efe1d9f]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [ce6206c]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [0358dd3]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [05862f4]
+- Updated dependencies [bf2df78]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [95d9711]
+- Updated dependencies [677b3be]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [062f668]
+- Updated dependencies [367769f]
+- Updated dependencies [92e2394]
+- Updated dependencies [44a1375]
+- Updated dependencies [c876b20]
+- Updated dependencies [5f34098]
+- Updated dependencies [6ece3c6]
+- Updated dependencies [614322a]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [5ee600a]
+- Updated dependencies [a2c00fb]
+- Updated dependencies [e5cc244]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [ec24f6b]
+- Updated dependencies [4f6c233]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [758efbb]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [a64c7de]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [8890abb]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [4dd48ec]
+- Updated dependencies [6ef57c3]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [487fc60]
+- Updated dependencies [4cb9b3f]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [8337d07]
+- Updated dependencies [0caacc9]
+- Updated dependencies [81803f3]
+- Updated dependencies [c813b5f]
+- Updated dependencies [97684d7]
+- Updated dependencies [11090b8]
+- Updated dependencies [342db2c]
+- Updated dependencies [f0812d9]
+- Updated dependencies [a76e012]
+- Updated dependencies [a6861cc]
+- Updated dependencies [64b5f1f]
+- Updated dependencies [708e3d5]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [88c26d7]
+- Updated dependencies [40c91db]
+- Updated dependencies [cfa291a]
+- Updated dependencies [a935603]
+- Updated dependencies [a3285a8]
+- Updated dependencies [996b87e]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [e31f0d0]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [03cd218]
+- Updated dependencies [69e3681]
+- Updated dependencies [bd2873e]
+- Updated dependencies [5df8614]
+- Updated dependencies [4caf21e]
+- Updated dependencies [b7655d7]
+- Updated dependencies [c6c2519]
+- Updated dependencies [60f46a9]
+- Updated dependencies [21b4e54]
+- Updated dependencies [86fe3b8]
+- Updated dependencies [5574993]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [84e8da9]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [15bd69c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [f29e1e2]
+- Updated dependencies [17281cc]
+- Updated dependencies [502e36c]
+- Updated dependencies [c09d011]
+- Updated dependencies [3f09aa6]
+- Updated dependencies [e3c9022]
+- Updated dependencies [b32b214]
+- Updated dependencies [40cd543]
+- Updated dependencies [a4dd9a2]
+- Updated dependencies [772a91c]
+- Updated dependencies [d25f662]
+- Updated dependencies [dc9c3ef]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [5204657]
+- Updated dependencies [d5e607e]
+- Updated dependencies [7cc2127]
+- Updated dependencies [e079194]
+- Updated dependencies [d5185e9]
+- Updated dependencies [aaebe54]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [177d11c]
+- Updated dependencies [73d3aac]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [246e1eb]
+- Updated dependencies [fbbf451]
+- Updated dependencies [63063ea]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [eac60f3]
+- Updated dependencies [54e88d4]
+- Updated dependencies [07dc478]
+- Updated dependencies [ad418b6]
+- Updated dependencies [c4d1431]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [9034380]
+- Updated dependencies [ef36863]
+- Updated dependencies [17cede1]
+- Updated dependencies [75748cd]
+- Updated dependencies [43ae7ad]
+- Updated dependencies [70ad9bd]
+- Updated dependencies [59c24ef]
+- Updated dependencies [94840c9]
+- Updated dependencies [cbc872e]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [6d8c585]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [5448a40]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [e394e45]
+- Updated dependencies [6b330f7]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [1afb2f9]
+- Updated dependencies [74e9da4]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c4fed06]
+- Updated dependencies [785186a]
+- Updated dependencies [c8334ee]
+- Updated dependencies [411ea66]
+- Updated dependencies [f355c0b]
+- Updated dependencies [d2a348a]
+- Updated dependencies [96e9a0e]
+- Updated dependencies [29396c0]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [1b28f12]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [9e7787f]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [eb9a15b]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [93b6c79]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [016dc43]
+- Updated dependencies [c558a51]
+- Updated dependencies [30c2eb5]
+- Updated dependencies [636929d]
+- Updated dependencies [4769c7a]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [e0c2230]
+- Updated dependencies [5d92428]
+- Updated dependencies [7c35bb7]
+- Updated dependencies [30643f2]
+- Updated dependencies [ea93364]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [08b245e]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fd8f314]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [b5a02a9]
+- Updated dependencies [f3f8060]
+- Updated dependencies [6416d84]
+- Updated dependencies [9237d30]
+- Updated dependencies [566ec43]
+- Updated dependencies [9655cdc]
+- Updated dependencies [412c4ec]
+- Updated dependencies [a16825c]
+- Updated dependencies [6fae3be]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [eb64894]
+- Updated dependencies [9aac550]
+- Updated dependencies [3eb45cc]
+- Updated dependencies [8504339]
+- Updated dependencies [f8eef33]
+- Updated dependencies [3da872c]
+- Updated dependencies [b835b1f]
+- Updated dependencies [f64bbce]
+- Updated dependencies [0b554e2]
+- Updated dependencies [efe525e]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [5998194]
+- Updated dependencies [ff5d97f]
+- Updated dependencies [944c69e]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e93e5da]
+- Updated dependencies [5ac5d59]
+- Updated dependencies [c6a8b5e]
+- Updated dependencies [656b4c1]
+- Updated dependencies [f13a7c2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [1bd9587]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [977fdce]
+- Updated dependencies [f2fc0d5]
+- Updated dependencies [fdcb011]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [0248820]
+- Updated dependencies [f773048]
+- Updated dependencies [388f73c]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [ef788eb]
+- Updated dependencies [2e991bc]
+- Updated dependencies [d5b8664]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [851cd74]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [de7094d]
+- Updated dependencies [5810116]
+- Updated dependencies [6bed16d]
+- Updated dependencies [fcdeae8]
+- Updated dependencies [727fbf1]
+- Updated dependencies [70d523f]
+- Updated dependencies [d0f2958]
+- Updated dependencies [558f355]
+- Updated dependencies [96eda54]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [bbec728]
+- Updated dependencies [63e1601]
+- Updated dependencies [993031a]
+- Updated dependencies [0ecf406]
+- Updated dependencies [84366d7]
+- Updated dependencies [65198d8]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [bde4f09]
+- Updated dependencies [2449f54]
+- Updated dependencies [52b2a5f]
+- Updated dependencies [a04f8f0]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [3024efe]
+- Updated dependencies [3963479]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [0bbceef]
+- Updated dependencies [f59fee4]
+- Updated dependencies [aac8660]
+- Updated dependencies [dbf85d6]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [3c314a6]
+- Updated dependencies [e8fa0c2]
+- Updated dependencies [0ae426c]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [288686b]
+- Updated dependencies [edcbfba]
+- Updated dependencies [cc200cc]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [3c266d4]
+- Updated dependencies [60d46f3]
+- Updated dependencies [11a7f80]
+- Updated dependencies [4d6a521]
+- Updated dependencies [a01dbb3]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [94405d0]
+- Updated dependencies [257d2b9]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [28417c3]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [1076dc3]
+- Updated dependencies [8464273]
+- Updated dependencies [c8815bc]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [cce5f1d]
+- Updated dependencies [47c7996]
+- Updated dependencies [0a446dd]
+- Updated dependencies [11ecb86]
+- Updated dependencies [7ee0352]
+- Updated dependencies [017c5ab]
+- Updated dependencies [017c5ab]
+- Updated dependencies [7b45a49]
+- Updated dependencies [e2e1167]
+- Updated dependencies [d8c67a5]
+- Updated dependencies [b3d02b5]
+- Updated dependencies [ad93d41]
+- Updated dependencies [6d44f72]
+- Updated dependencies [6f64f7d]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [219f9b5]
+- Updated dependencies [219f9b5]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [29b95a0]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [277ca22]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [3715283]
+- Updated dependencies [655b00b]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [fcb51ad]
+- Updated dependencies [9a8401c]
+- Updated dependencies [3920095]
+- Updated dependencies [103cf20]
+- Updated dependencies [6a5061d]
+- Updated dependencies [93c2c77]
+- Updated dependencies [23b7133]
+- Updated dependencies [6f54769]
+- Updated dependencies [4815983]
+- Updated dependencies [acb1fef]
+- Updated dependencies [0f52bbb]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [ab763bc]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [3e77fec]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [d30abea]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a07b84c]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [9bf5f38]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [e448052]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [b40fe0f]
+- Updated dependencies [f981e0e]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [fdb397f]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [5df8614]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [cb3f246]
+- Updated dependencies [1162f53]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [a48a98a]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [3979923]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [ed51ad9]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [f50bca4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [66889f8]
+- Updated dependencies [78a35e7]
+- Updated dependencies [d6fa595]
+- Updated dependencies [5097ce0]
+- Updated dependencies [a11c438]
+- Updated dependencies [1a9e484]
+- Updated dependencies [cd578a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [ba58c95]
+- Updated dependencies [32be872]
+- Updated dependencies [85ff3dc]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [6698810]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/plugin-detail@19.1.0
+  - @object-ui/permissions@19.1.0
+  - @object-ui/mobile@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

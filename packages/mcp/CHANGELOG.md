@@ -1,5 +1,1122 @@
 # @objectstack/plugin-mcp-server
 
+## 19.1.0
+
+### Patch Changes
+
+- 1f0d878: fix(mcp): a disabled package's objects are no longer listed or described over stdio on a host with no protocol service
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a host that registers no `protocol` service, the stdio transport's `list_objects` and `describe_object` tools and the `objectstack://objects` resources read the metadata service's copy of each object, which cannot say its package is disabled. After an admin disabled a package, an AI client connected over stdio there still listed and described that package's objects, then had every query on them refused `404 OBJECT_PACKAGE_DISABLED`.
+  
+  That view now asks the same question the data calls ask (the engine registry's disabled-package check), so a disabled package's objects are absent from both tools and both resources on every host, and come back when the package is re-enabled. A host with a protocol service already left them out of its merged listing and is unchanged.
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 4871475: fix(spec, mcp): the reason an AI door gives for an action a cloud-managed environment withholds names that action's own alternative
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every member of a cloud-managed environment using an MCP client, or a host's in-product AI tool.
+  
+  - **Before:** every withheld invitation and membership action was marked, and refused, with one sentence ending "Make this change in the hosting organisation's console instead; a person is added to this environment in Setup → Users". That sent a member who wanted to leave, or to accept an invitation, to a console they cannot act in, and offered an alternative for creating an organization where there is none.
+  - **Now:** the sentence still opens with the deployment mode and the flag (`cloudManaged`), and closes with the action's own guidance, the same place the environment's own refusal of that door sends the reader: creating, resending or copying an invitation, or creating a local account, points to Setup → Users; admitting an invitation directly says to add the person in the hosting organisation; removing a member or changing a role points to the hosting organisation's console; leaving the organization or accepting an invitation says to ask the hosting organisation; creating or deleting an organization says it is not done here. The code and status (`409 RESOURCE_CONFLICT`) are unchanged.
+  - `@objectstack/mcp`: this release also carries, for this package's changelog, the 19.0.0 change its changelog missed: MCP `list_actions` lists the actions a cloud-managed environment withholds, marked `unavailable` with `RESOURCE_CONFLICT` and the sentence above, and `run_action` refuses them `409 RESOURCE_CONFLICT` before any confirmation is asked. A self-hosted deployment lists and runs exactly what it did before.
+- 72d796b: feat(platform-objects): an agent reads tasks and notes with the MCP record tools, under the member's own access
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`sys_task` and `sys_note` declare `enable.aiReadable: true`.** The MCP read tools (`list_objects`, `describe_object`, `query_records`, `get_record`, `aggregate_records`) now serve both objects, so an agent can answer "which of my tasks are overdue?" (`status` not `done`, `due_at` before now) or read a person's notes. What an agent is served is decided by the gates every read already runs, so it is exactly what the person's own task and note lists show them: a task they created or one assigned to them (`sys_task_assignee`), a note they created, and never another member's private task or note, by query, by id or by count.
+  
+  A task or note that names a record (`object_name` + `record_id`) is served with that pair as stored. No read tool names that record past the person's own read of it: `record_id` is not a relationship field, so `expand` refuses it (`400 INVALID_FIELD`) and a group on it carries no `__label`; the record's name is learned only by reading the record itself, as the person.
+  
+  Read only: every MCP write tool still refuses every `sys_*` object, so creating, editing or deleting a task or note stays with the console, the data API and actions that declare their own `ai.exposed`.
+  
+  A knowledge source over `sys_task` or `sys_note` is now admitted at save (a system object is searchable only when it declares the key); its hits are filtered by the searcher's permissions as for any source.
+  
+  The `@objectstack/mcp` README's `list_objects` line names the two objects. Nothing an author can write changes.
+- 67d5678: docs(skills): the platform catalog and objectstack-ask say the AI read tools serve `sys_task` and `sys_note`
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  The platform already lets an agent read tasks and notes: `sys_task` and `sys_note` declare `enable.aiReadable: true`, and a member who can read the record a task or a note points at can read that task or note. The skills still read as if neither was reachable, so "which of my tasks are overdue?" went unanswered from their guidance.
+  
+  - `objectstack-project`'s platform catalog (`references/platform-catalog.md`, regenerated): the `sys_task` row says the AI read tools (list, describe, query, get, aggregate) serve it under the caller's own access, that the raw `object_name` + `record_id` pointer never resolves past the caller's read, and that an agent writes through actions declared `ai.exposed`. Both rows name readers of the pointed record beside the creator (and, for a task, the assignee); the `sys_note` row takes the AI reads by its reference to the `sys_task` row. The intro says `list_objects` hides most system objects, since it lists these two.
+  - `objectstack-ask`, step 4 (object queries), names `sys_task` / `sys_note` as the objects that hold tasks and notes, of any owner: a query also returns other people's tasks and notes on records the caller can read, so a question about the user's own filters on assignee or owner. The entry does not grow: the line is paid for by removing three restatements in the same file. No rule is removed.
+  - `@objectstack/mcp`: the ask skill page the MCP server serves (`GET /mcp/skill`) is generated from that `SKILL.md` and carries the same text.
+  
+  Nothing an author can write changes.
+- cc2ad02: fix(mcp): `agent_prompt` serves only the platform's own enabled agents
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the set of agents the MCP agent_prompt read serves and advertises, a read with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the MCP `agent_prompt` prompt: an agent a package or an environment holds, and a platform agent declared `active: false`, are no longer served or advertised. No switch restores the old behaviour.
+  
+  The MCP `agent_prompt` prompt returned the full instructions of any agent it could read by name to anyone connected to the MCP server, a disabled agent included. Customer agents can now be built in a customer's own package, and their instructions are not meant to leave through this door.
+  
+  `agent_prompt` now serves an agent only when the platform registered it (the record carries the platform's own `_provenance: 'platform'` mark and names no package) and it is not declared `active: false`. Every other agent is not served:
+  
+  - an agent an administrator builds in a package of their own;
+  - an agent that arrives sealed in an installed package;
+  - an environment's own agent record;
+  - a platform agent declared `active: false`.
+  
+  A `prompts/get` naming one of these is refused with no instructions; where a single holder has the name, the answer is the one an unknown agent name gets, `Error: Agent "NAME" not found`. The prompt's `agentName` argument names only the agents it serves, and a server whose agents are all of the kinds above does not list `agent_prompt` at all.
+  
+  Nothing an author writes changes.
+- 83f0bcf: fix(mcp): the record and file tools' object-name refusals carry an ADR-0112 code and status
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an MCP client or agent that calls a record tool (`describe_object`, `query_records`, `get_record`, `get_record_context`, `aggregate_records`, `validate_expression`, `create_record`, `update_record`, `delete_record`, `delete_records`) or a file tool (`read_file`, `create_upload_link`) on a `sys_*` object it may not reach, or with an empty `objectName`.
+  
+  - **Before:** the tool error carried the sentence alone (`Object "sys_user" is a system object and is not exposed via MCP`, `objectName is required`), so a client had to match English prose to tell these refusals from any other failure.
+  - **Now:** both answer in the envelope every other coded tool error uses, `{ "error": { "code", "message", "status" } }`: a system object the call may not reach is `403 PERMISSION_DENIED`, the code the same refusal already carried where `query_records`' `expand`, `get_record`'s `related` and `get_record_context` reach such an object; a missing `objectName` is `400 MISSING_REQUIRED_FIELD`. The `message` is the same sentence as before. Which objects are refused is unchanged.
+  
+  A client that read the tool error's text as the bare sentence now reads it as JSON; the sentence is its `error.message`.
+- 4d8be2c: docs(ai): texts that still said skills are the only third-party AI extension now teach the ADR-0164 rule
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since ADR-0164 D1 a package may declare an agent of its own, within the authoring bounds (no platform agent name, no `surface: 'build'`, only `ask`-surface skills), for a job on one record rather than a chat. Several texts still taught ADR-0063 §2's older rule, that skills are the only thing a third party authors in the AI domain and agents are platform-only. They now say that skills stay the primary extension of the chat agents `ask` and `build`, and that a package may also declare its own agents:
+  
+  - **`os generate skill`**: the docblock of the generated `*.skill.ts` file.
+  - **`@objectstack/spec`**: the `SkillSchema` docblock.
+  - **`@objectstack/mcp` and `@objectstack/runtime`**: the comments on the skill-to-MCP-prompt projection.
+  - **Docs**: the AI Agents page heading "You extend the platform with skills, not agents" is now "…with skills, and with agents of your own" (links updated), and its passage on how agents are run no longer says to drive them from flows: a package's agent is run from the test panel on its page in Studio (ADR-0164 D4), and record triggers, picking an agent in chat and an AI step in a flow are not decided yet.
+  
+  Text only. Nothing an author can write, and nothing the platform does, changes.
+- 91158f3: fix(runtime,mcp): `run_action` refuses an action its author did not expose to AI with `403 PERMISSION_DENIED`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an MCP client, an agent, or a host door that runs an action under the `ai` posture and names an action its author did not expose to AI: an action without `ai.exposed: true`, or an action on a `sys_*` object without its own `ai.exposed: true`.
+  
+  - **Before:** the runtime's `ai`-posture action door answered both refusals `400 VALIDATION_ERROR`, a code nobody chose (it was filled in from the status), and MCP `run_action` called with an `objectName` on a system object answered the bare sentence with no code or status. `resume_run` already answered the same condition `403 PERMISSION_DENIED`.
+  - **Now:** every one of these doors answers `403 PERMISSION_DENIED` in the ADR-0112 envelope (`{ "error": { "code", "message", "status" } }`), so an agent reads an authorization verdict and stops, rather than retrying with different arguments. The sentences are unchanged.
+  
+  Unchanged: the REST `/actions` door, which never reads these two gates; the `400` refusal of an action type that cannot run headlessly (`url`, `modal`, `form`, an off-origin `api` action), which is a different refusal; and which actions are refused.
+  
+  A client that read the MCP `run_action` system-object refusal as the bare sentence now reads it as JSON; the sentence is its `error.message`.
+- 6e3ab95: feat(lint): warn when an AI-exposed action's button condition is its only guard on a record's state
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action's `visible` and `disabled` conditions hide or grey its button in the console. No door that runs the action reads them: an agent calling `run_action` over MCP, or a client calling the REST action route, runs the action whatever the condition answers. So an action exposed to AI with `visible: record.status == 'open'` still runs on a paid invoice. The behaviour of `visible`, `disabled` and `uiReadonly` does not change.
+  
+  - **`@objectstack/lint`.** A new warning, `action-visible-only-guard`, from `os validate`, `os build` and `os lint`. It is reported for an action with `ai.exposed: true` whose `visible` or `disabled` condition reads `record.FIELD` when no validation of the action's object names any of those fields. A validation counts if it names the field in `field` or `fields`, or reads it in its `condition` or `when`, including the `then` and `otherwise` of a `conditional` rule and validations added by object extensions. Any hook on the object counts as a guard, because a hook's body cannot be read without running it. Add a validation rule over the field when the action must be refused in that state. `os explain action-visible-only-guard` gives the full reasoning. The package entry also exports the rule as `validateActionVisibleOnlyGuard`, its rule id as `ACTION_VISIBLE_ONLY_GUARD` and the finding type `ActionVisibleOnlyGuardFinding`, as it does for its other authoring rules. The warning is not given when metadata is saved: the saved snapshot carries no hooks.
+  - **`@objectstack/mcp`.** `list_actions`' description now tells an agent that an action's `visible` / `disabled` condition only hides or greys its button, that `run_action` does not check it, and that the object's validations (listed by `describe_object`), its hooks or the action's own body are what refuse a call on a record's state. The `tools/list` response grows by 5 bytes (39,503 to 39,508).
+  
+  By default nothing is refused that was admitted before: the finding is a warning and the run still exits 0. Under `os validate --strict` and `os lint --strict` a warning fails the run (exit 1), so a stack with an AI-exposed action guarded only by its button condition, which passed those commands before, now fails them until a validation or hook covers the field.
+- 78eeb8f: feat(mcp): `list_actions` says on an action's own row that its button condition is display-only
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action's `visible` / `disabled` condition only hides or greys its button; `run_action` does not check it. Only the `list_actions` description said so, once for all actions.
+  
+  - **`list_actions`.** The row of an action that declares a condition now carries `displayOnlyConditions`: `['visible']`, `['disabled']` or `['visible', 'disabled']`. An agent should read the record, or ask its user, before running such an action on it. The expression itself is not listed, because it can read fields the caller is not shown. An action with no condition, or with a plain `true` / `false`, has no such member. The type is `McpActionSummary.displayOnlyConditions` (optional), and the tool's description names it. No run changes: the same calls are accepted and refused as before.
+  - **`action-visible-only-guard`.** When both `visible` and `disabled` of an action read record fields, the warning's `path` is now the action's own path (`objects[0].actions[1]`). It named only `visible` before. With one condition the path is unchanged.
+- a77f7aa: fix(mcp): a record read refused by field-level security no longer tells the agent the data "is not recorded", and the aggregate field refusal carries a `userMessage`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  What widens: (a) `@objectstack/spec` `BUILTIN_OPERATION_MESSAGES` gains `aggregate_field_not_readable` (en / zh-CN / ja-JP / es-ES); (b) an MCP record-read refusal answered 403 may now carry the existing `withheldFields` / `withheldFieldsNote` members. Dropping `notRecorded` / `ifNotRecorded` from 403 refusals is not a narrowing: it corrects a false statement (an FLS-hidden field reported as "not recorded"), and removes no capability a caller could rely on.
+  
+  Before, a member whose `salary` field is hidden by field-level security asked `aggregate_records` for `sum(salary)`, or `query_records` to filter or sort on it. The call was refused `403 PERMISSION_DENIED`, as it should be. But the refusal also carried `notRecorded` and an `ifNotRecorded` sentence telling the agent to say the data is not recorded. The data is recorded; this person may not read it.
+  
+  - **`query_records`, `aggregate_records`, `get_record`, `get_record_context` (`@objectstack/mcp`).** A refusal the data door answers `403` never carries `notRecorded` / `ifNotRecorded`: a permission refusal says nothing about what is recorded. When such a refusal names a field the caller's own schema lists but may not read (a caller exempt from schema masking, such as the built-in administrator), the refusal names it in `withheldFields`, the read path's member, with a `withheldFieldsNote` that says to call it not visible, never not recorded. A field removed from the caller's schema is still named nowhere. A refusal that is not a `403` (`INVALID_FIELD`, `OBJECT_NOT_FOUND`) carries `notRecorded` as before.
+  - **The aggregate refusal (`@objectstack/plugin-security`, and the analytics, approvals and audit gates that answer in its words).** "Field read denied: not permitted to aggregate" now carries a `userMessage` in the caller's language, as the filter and sort refusal already did. The sentence is the new catalog key `aggregate_field_not_readable` (`@objectstack/spec`, en / zh-CN / ja-JP / es-ES), and it names no field. Code, status and `message` are unchanged.
+  
+  `content/docs/ai/connect-mcp.mdx` now states the one exception to "`describe_object` lists only the fields the caller can read": a caller holding `manage_metadata`, `studio.access` or `setup.access` is served the whole definition on `describe_object` and `GET /api/v1/meta/object/:name` alike (ADR-0106 D4), while their own field permission still decides what they read.
+- 48929d6: fix(mcp): `aggregate_records` says in its description what `withheldFields` means
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A forbidden `aggregate_records` refusal can name `withheldFields`: the fields the call named that field-level security hides from the caller. `query_records` and `get_record` already say in their descriptions that such a field is hidden from the caller, not empty; `aggregate_records` now says it too, in the same sentence.
+  
+  To keep the open door's `tools/list` the same size, the description no longer lists the date buckets (`day` / `week` / `month` / `quarter` / `year`) or says "over an object". The input schema still lists the buckets as `groupBy`'s `dateGranularity` values. The tool's behaviour and its input schema do not change.
+- b2b6721: fix(mcp): the Connect an AI Assistant page fills the content area again instead of a 720px column
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An `app` page is drawn in a 720px centred column unless its `main` region declares `width: 'full'` (ADR-0167). The Connect an AI Assistant page did not, and its widget lays out the steps beside a 22rem Connected rail, so on a desktop the six assistant tiles were squeezed to a few letters a line. The page's `main` region now declares `width: 'full'`: on a desktop it fills the content area, with the title and description at the body's left edge; below 768px it is unchanged.
+- 66abe4e: fix(service-analytics): `query_dataset`'s source line states the row restriction and the date window behind the figure
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Row restriction.** Two people with different row-level access got two totals for one metric, cited by one identical `sourceLine`. The line now ends by saying that the figures cover only the records this caller may see, in the caller's language, when a row-level restriction applied to an object the answer was computed from. A caller nothing restricts is not told so. Platform records that carry a read gate of their own, such as the audit log, are always cited with that sentence, because the gate does not report whom it narrowed. In a deployment that separates organizations, the organization boundary is such a restriction.
+  - **Date window.** A window sent as `selection.timeDimensions[].dateRange` narrowed the figure and was not stated. The line now names it by the date's label, with the bounds, preset name or date tokens as sent.
+  - **Grouping.** A date dimension sent only as a window was listed under "grouped by", although the answer is not grouped by it. The line no longer says so; `provenance.dimensions` is unchanged.
+  - **Schema text.** The description of `QueryDatasetOutputSchema.sourceLine` says what the line is composed from. No key and no accepted value changed.
+  - **`@objectstack/mcp`, type documentation.** The comment on the exported `McpActionSummary.unavailable` names the edit permission among the reasons an action is marked. No type and no behavior changed.
+- b31205a: fix(runtime,mcp,plugin-approvals,console): four places say what the server does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - MCP `list_actions` marks a packaged action an administrator turned off with `unavailable: { code: 'ACTION_DISABLED', reason }`, the refusal `run_action` already answered. The action was listed as if it could run.
+  - The console's "Saved views for … could not be loaded" warning is taken down when the signed-in console goes away, so after a session ends it no longer covers the sign-in card.
+  - The shared-record page names the hidden fields in words ("Internal Notes"), as it names every other field with no label, and no longer by machine name.
+  - A decision refused through an approval link is logged as a warning with the request and the reason. The page says only that nothing was recorded.
+  
+  The query documentation now says where records with no value land in a sort on each database. No metadata changed. Nothing to migrate.
+- 3228c7a: fix(mcp): a record read of an object name that only lacks its package prefix names the object the caller can see, instead of saying the data is not recorded
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An agent that asked `query_records` for `invoice`, where the object is `billing_invoice`, was refused `OBJECT_NOT_FOUND` with an `ifNotRecorded` sentence telling it to say that this data is not recorded. It then told the user that the app holds no such data.
+  
+  - **`query_records`, `aggregate_records`, `get_record`, `get_record_context`.** When the caller can see an object whose name is the sent one with a package prefix, the refusal's `error.message` now names it and asks for the full name, and `notRecorded` / `ifNotRecorded` are left out. Up to five matches are named, shortest first; past that the message points at `list_objects`. The code and status are unchanged. The added sentence is written in the languages `ifNotRecorded` is (English, Simplified and Traditional Chinese, Japanese), chosen the same way.
+  - **What it may name.** Only names `list_objects` lists to that caller. When the only match is an object the caller may not see, the answer is the same as when there is no match.
+  - **What stays.** A name with no such match, and a field the object does not have, are answered with `notRecorded` / `ifNotRecorded` as before. So is a name whose lookup in the caller's listing fails.
+- c028a68: fix(runtime): `list_actions` lists a flow's list input as an array and its object input as an object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A flow action that declares no `params` lists its flow's inputs over MCP. An input of type `list` or `object` that no screen field collects was listed as `string`. The run takes the value as it is sent, so an AI caller that followed the list sent text, and a flow that loops over the list or reads a key of the object failed with `FLOW_FAILED`.
+  
+  - Such a `list` input is now listed as `array` and an `object` input as `object`. What the list or the object holds is not described, because a flow variable does not declare it.
+  - An input that a screen field with a type collects is listed by that field's type, as before. An action's own declared `params` are listed as before.
+  - The `type` of `FlowInputParamSummary` (`@objectstack/runtime`) and `McpActionParamSummary` (`@objectstack/mcp`) can now be `'object'`. Code that switches over every value of it needs a case for that word.
+- 3dcc5fc: feat(service-datasource): importing a remote table can state whose rows it holds, over the API, the MCP tool and in Studio
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Under the `isolated` and `group` tenancy postures every external object states its organization scope (ADR-0015 §10), and the server refuses to start with one that states none. An import had no way to say it, so an administrator who imported a table in Studio had to save the object again as metadata.
+  
+  - **`organizationScope` on the import.** `ImportObjectOpts` (`@objectstack/spec/contracts`), `POST /api/v1/datasources/:name/external/tables/:remote/import` and the MCP `import_object` tool take one new optional key. `'shared'`: every organization reads the same rows; the object is saved with `tenancy: { enabled: false }`. `{ column }`: the remote column that holds each row's organization id; it is imported as the object's `organization_id` field, so a member reads only their own organization's rows.
+  - **A shared import of a table that has its own organization column now says so.** The import saves what was stated and names that column in its `review`. A listed remote table (`RemoteTable`) carries it as the new optional `organizationColumn`, and Studio names those tables when "Shared" is picked, before anything is imported.
+  - **Refused, never dropped.** A column that is not among the imported ones, a `rename` that gives that column another name, and a value that is neither form answer 400 `EXTERNAL_IMPORT_ERROR`, and nothing is saved.
+  - **Studio asks.** Where the deployment keeps its organizations apart, the import dialog, "Import selected" and "Sync objects" ask whose data it is, with nothing preselected, and import once it is answered. Under the `single` posture nothing is asked and the request is unchanged.
+  
+  An import that leaves the key out saves the same definition as before. Where the server refuses it for stating no organization scope, the refusal names the key.
+- 9822696: A form answer that is sent twice is no longer taken as the answer to the next form of the flow.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A repeated click, a retry after a lost response or a second browser tab can send one answer twice. The first moved the run on, and the second was taken by whatever form the run showed next: a field of the same name got the earlier form's value, and a confirmation with no fields was confirmed by nobody when the answer carried no values. An answer can now name the form it is for, and it is refused once the run has left that form.
+  
+  - **REST.** `POST /api/v1/automation/:name/runs/:runId/resume` takes an optional `screenNodeId`, the `nodeId` of the `screen` the run was answered with. When the run shows another screen, or none, the answer is `409 RESUME_IN_PROGRESS`, nothing is stored and the run stays where it is. A batch whose item is still paused answers `409 RESUME_CHILD_PENDING`, as before. An empty string, `null` or a value that is not text is `400 VALIDATION_FAILED`.
+  - **Console.** It sends the id with every step. A tab still on an old step shows the current one, empty, with a notice that the earlier submission went through.
+  - **`@objectstack/client`.** `automation.resume` takes `screenNodeId` beside `inputs`. Pass `screen.nodeId` with every answer: the client keeps no screen between calls, so it does not add the id itself.
+  - **MCP `resume_run`** takes `screenNodeId` and asks the agent for it on every call. A bridge of your own receives it in the second argument of `McpActionBridge.resumeRun`.
+  - **In process.** `ResumeSignal.screenNodeId`, for code that calls `resume` on the automation service.
+  
+  A resume without the id is accepted as before, so clients of your own keep working, and keep the old behaviour until they send it.
+  
+  A server older than this release refuses the new key as unknown (`400 VALIDATION_FAILED`) and leaves the run paused. Update the server before a client that sends it. While two releases of the server run side by side, a console page of the new one can meet that answer from the old one: it shows the refusal and keeps what was typed, and trying again works once the old one is gone.
+  
+  **The protection needs different node ids in a flow and in the flows it calls.** The id names a form by its node id alone, so a late answer is still taken by the next form where that form has the same id. Studio names the nodes of every flow `node_1`, `node_2` and so on, so two flows drawn there share ids until the author changes one: give such forms ids of their own. Also not covered: a flow that comes back to the same form, and the same flow called a second time.
+  
+  Not judged: a run whose pause was restored and which keeps the result of the flow it called. It goes on with that result as before, and stores nothing of the answer.
+- 3416b8f: fix(spec,core,service-analytics,mcp): a choice field filtered by a value that is none of its options says so on the answer
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #45538
+  
+  An AI assistant that filtered a choice field by an option's label (`"Closed Won"`) instead of its stored value (`closed_won`) got a normal-looking answer: a count of 0, or with `$ne` a count of every record. `query_dataset`, `query_records`, `aggregate_records` and the preview of `delete_records` now add two members to such an answer:
+  
+  - `notAnOption`: one entry per field, with each value that is none of the field's options and, where the value names exactly one option, its `storedValue`. Where a value names none, the entry also lists the field's `options`, at most 20, with `truncated: true` when there are more.
+  - `ifNotAnOption`: one sentence on what to do, in the caller's language (English, Simplified and Traditional Chinese, Japanese).
+  
+  It is a note, not a refusal. The filter runs as sent and the figures do not change, because stored records may still hold a value the field no longer offers. Both members are absent when every value is an option, and a field the caller may not read is never named. A condition nested on a related record is not read. The confirmed `delete_records` call carries no note, only its preview does.
+  
+  `@objectstack/spec` exports `NotAnOptionSchema` and the type `NotAnOption`, and `@objectstack/core` exports the shared reading (`filterValuesNotAnOption`, `notAnOptionMembers`). These are members of an answer: there is no new key to write in an app's metadata, and nothing to change on upgrade.
+- 69d749a: docs(skills): the ask skill says what to do when a filter value is no option of its field, and stops answering from another place
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-ask`, which `GET /mcp/skill` also serves, gains four rules:
+  
+  - **A choice field is filtered by its stored value in a metric query too.** The rule stood in the object-query step only. It now stands once, for `selection.runtimeFilter` and for `where`.
+  - **`notAnOption` on an answer.** `query_dataset`, `query_records` and `aggregate_records` note a filter value that is none of the field's options and send `ifNotAnOption` beside it. The skill tells the assistant to do what that text says before it reports any figure from the answer, so a filter written with an option's label no longer ends in "0 deals won".
+  - **A platform object that records another thing is not the app's record.** When the app's accounts are not listed, the assistant says it cannot see them. It does not count `sys_user`. Tasks and notes are still answered from `sys_task` and `sys_note`, unless the app lists a task or note object of its own.
+  - **A field the question names and the object does not list.** The assistant says the data it can read does not record it, and that it may be hidden. It does not answer from a field that records another fact: a reason is not a note. A field that records the thing asked about under another label still answers. `withheldFields` is named for `aggregate_records` as well, and no other field answers in the hidden one's place.
+  
+  The file pays for part of the new text by deleting the sentence it now says once, and grows by the measured rest. Six eval cases cover the new text.
+- 3ebd94c: fix(spec,service-analytics,mcp,runtime): the filter of a metric answer names a field that no dimension reads
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — `skills/objectstack-ask` cites the answer's `sourceLine` as given, which stays true; no skill page lists the members of `provenance`
+  
+  A metric answer named a field of its filter only where a dimension of the dataset reads it, or where the field stores several values. Any other field kept its internal name, and a select value of it its stored code, in `sourceLine` and under "How this was computed": `sync_status: synced`. `query_dataset` now lists such a field in `provenance.filterFields` under its own label, with the options the filter compares, in the caller's language: `Sync Status: Synced`. A field of a related record is named by the labels along its path, joined by a dot.
+  
+  The label and the options come from the object as the caller is served it, so a field the caller is not served stays as sent, as does one whose dimension the caller may not use. A field is named only to a caller who may read it and filter on it. A field whose label would read as another field of the filter keeps its name, and no longer takes the label from the other one.
+  
+  `readFieldLabel`, which a host hands `AnalyticsService.datasetTools`, may answer one more member, `options`: the field's select options, labelled for the answer's locale. A host that leaves it out has the values named by the declared options. Nothing to change on upgrade.
+- f0c3a97: fix(objectql)!: a query names only fields its object declares
+  
+  A `where`, `orderBy`, `groupBy`, aggregation operand, aggregation `filter` or
+  aggregate `orderBy` name must be a field the object declares — its `fields` map,
+  plus `id`, `created_at`, `updated_at`. A name that is none is refused before the
+  driver runs: `INVALID_FIELD` / 400, and a sort position `INVALID_SORT` / 400 —
+  the code the engine's own sort door already answers. The engine read path and
+  the REST data door decide a name through one shared field-set resolver
+  (`@objectstack/spec/data`), so the two answer alike. The rule holds at every
+  `$and` / `$or` / `$not` level with no depth limit, and it covers a write by
+  condition (update / delete by filter) and each `expand` entry's own condition,
+  judged against that entry's target object.
+  
+  Narrowing. The aggregate field-level-security gate judges each aggregation's own
+  `filter` and the aggregate's `orderBy` by the caller's field rights, as it
+  already judges the aggregate's members. An aggregate `orderBy` that names an
+  aggregation alias equal to a field the caller may not read stays refused.
+  
+  BREAKING. FROM: a query, hook, flow or saved filter could name a field the
+  object does not declare in `where`, `orderBy`, `groupBy` or an aggregation, and
+  the answer depended on the door: `INVALID_FILTER` / 400, `INVALID_SORT` / 400 or
+  the analytics read path's own code. TO: one answer everywhere, before the
+  driver: `INVALID_FIELD` / 400, at a sort position `INVALID_SORT` / 400. A read
+  scope that names such a field is refused as `READ_SCOPE_COMPILE_FAILED` / 500,
+  the name in the operator's log only. The refusal binds every caller, a system
+  context included. An aggregation `filter` or an aggregate `orderBy` on a field
+  the caller may not read is refused by the aggregate field-rights gate. The MCP
+  data tools refuse an object held with no readable field schema. Fix: name a
+  declared field of the object (its `fields` map, or `id` / `created_at` /
+  `updated_at`) — correct a stale or mistyped name, or declare the field; for an
+  object with no readable field schema, declare its fields; for an aggregate,
+  order or filter it on a field the caller can read. A by-id read or write
+  (`where: { id }`) is unaffected, and `os validate` reports such a name in a
+  metadata-authored query (a saved filter, a view's filter) at authoring time so
+  it is caught before deploy.
+  
+  - An object that declares a field schema is judged by it, external-datasource
+    objects included. An object the registry holds with no readable field schema
+    at all cannot have a name checked against its columns, so the MCP data tools
+    (`query_records`, `get_record`, `aggregate_records`) refuse it for a
+    non-system caller, after the disabled-package and exposure verdicts; a name
+    the registry does not hold is left to the engine, which answers its existence
+    (`OBJECT_NOT_FOUND` / 404). A route that names its object in its own
+    declaration, such as a custom endpoint, is unaffected. The refusal is one
+    shared check (`@objectstack/core`) both MCP transports raise.
+  - The sign-in adapter (`@objectstack/plugin-auth`) names the sort column as the
+    object declares it: a read whose sort key comes from the auth library is
+    ordered by the column the object's schema maps that key to, so it names a
+    declared field like every other read.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: updated here
+  Security-touching: yes
+  
+  <!-- adr-0087: not-required (no-migration-prescription) this refuses a query that names a field its object does not declare, at the engine read path; it retires no authorable property, exported symbol or type, so there is nothing for an upgrade channel to transform and no migration prescription to register -->
+- 33e8b13: fix(mcp)!: the MCP delete tools refuse an AI service account acting on nobody's behalf
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer the MCP delete_record and delete_records tools give an AI service account acting for itself, a runtime call with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the MCP `delete_record` and `delete_records` tools, for an AI service account acting for itself only. No switch restores the old behaviour.
+  
+  ADR-0151 D3 rule 3 (an AI service account never confirms for itself) now holds at both MCP delete tools, on the HTTP and the stdio transport. A call from an AI service account acting for no person (`principalKind: 'agent'`, no `onBehalfOf`) is refused whatever it sends, `confirm: true` included: `428 ACTION_CONFIRMATION_REQUIRED` with `details.reason: 'service_account'`, the refusal `run_action` gives such an account, and nothing is read or deleted. `delete_records` answers it with no `preview`. Both tools' descriptions and the served `SKILL.md` (and the Console's download of it) say so.
+  
+  Unchanged: a person, and an agent acting for a person, keep the `confirm: true` gate as before; REST `DELETE /api/v1/data/...` is outside it, for the account too.
+  
+  For a bridge implementer: `McpDataBridge` gains the optional member `callerPrincipal()`, answering the admitted principal's `principalKind` and `onBehalfOf` (`McpCallerPrincipal`, exported). The runtime's HTTP bridge and the stdio bridge supply it. The delete tools fail closed without it: on a bridge that omits it, or answers `undefined`, both refuse every call `501 NOT_IMPLEMENTED` and delete nothing.
+  
+  An unattended job that deleted records over MCP on an AI service account's key is now answered with that refusal: a person deletes the records, or an agent acting for that person (an OAuth-connected client) deletes them with `confirm: true`.
+- 5ba727d: feat(spec): a registry tool's execution context says whether a person or an agent is acting
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `ToolExecutionContext` gains two optional members beside `actor`: `principalKind` and `onBehalfOf`, in the same words and value sets as `ExecutionContext.principalKind` and `ExecutionContext.onBehalfOf`. A consumer whose rule depends on who is acting (a person, an AI service account acting for itself, or an agent acting for a person) reads the kind there instead of re-deriving it from the actor's id; a context that has an actor and no kind is one whose producer did not say, never a person by default.
+  
+  `@objectstack/mcp`: the stdio bridge (`OS_MCP_STDIO_API_KEY`) now writes `principalKind` on every registry tool call that has an actor, from the kind the key's context carries (a person's key `'human'`), and `onBehalfOf` when the context carries one. An AI service account's key is `'agent'` with no `onBehalfOf`. Both are copied only when the host context carries them, never defaulted, so the values are the ones the tool-call interceptor's principal already reports for the same call. Nothing else in the context changes, and a registry that ignores the new members runs exactly as before.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [e460caf]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [da8d751]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [7dd7de8]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [a7abd48]
+- Updated dependencies [776182d]
+- Updated dependencies [8863221]
+- Updated dependencies [dc639a1]
+- Updated dependencies [1173b82]
+- Updated dependencies [019209c]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [f5090f7]
+- Updated dependencies [62c7d13]
+- Updated dependencies [262f3d2]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [b9e92a9]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [ec9d781]
+- Updated dependencies [b943379]
+- Updated dependencies [ad6f17c]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [4f13eb9]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [e616fe4]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [52779b6]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [f00e443]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [969f716]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [049557b]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [476ab74]
+- Updated dependencies [94650e7]
+- Updated dependencies [bf49cae]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [439bde1]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [6f8b480]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [61f5eee]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [eeccdaf]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [c3a8421]
+- Updated dependencies [76a5e67]
+- Updated dependencies [ecacb34]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [6e3ab95]
+- Updated dependencies [78eeb8f]
+- Updated dependencies [045a0b9]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [3403d33]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [f12bc7b]
+- Updated dependencies [cc2adeb]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [d0e97dc]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [ec4d1bc]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [c6f33b8]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [707d8ae]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [1b37ab0]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [6a80e41]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [589d701]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [172cf26]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [e9dba30]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [c986559]
+- Updated dependencies [e09b596]
+- Updated dependencies [97aae87]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [161af62]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [0caacc9]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [c28930c]
+- Updated dependencies [efe7db5]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [f0a3d3e]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [3af3191]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [cfb48f8]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [5b1e697]
+- Updated dependencies [e3af294]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [22b9932]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [98fcd6b]
+- Updated dependencies [b741593]
+- Updated dependencies [8929521]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [8182e94]
+- Updated dependencies [c14ca05]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [f3b7d2e]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [ec2bc88]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [8cfc319]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [6fc662d]
+- Updated dependencies [65c6cc7]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [7e50461]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [633a5fe]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [cee3b79]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [6756695]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [ae4490d]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [f729e62]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [6b80675]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [f413c43]
+- Updated dependencies [8b5b150]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [490bf6f]
+- Updated dependencies [7ba7692]
+- Updated dependencies [8fdd228]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [b24f51f]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [adfbca4]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [5a53ada]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [6856c69]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [2f93895]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [3ac0107]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [d4c984e]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [0b0e31f]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [82d20a8]
+- Updated dependencies [12a5f19]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [c9f9536]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [202afe1]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [2ea54c2]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [03fdce3]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [548a8d0]
+- Updated dependencies [9f96835]
+- Updated dependencies [8069d8b]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [b7a139a]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c17103c]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [b0396a2]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [557de0e]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [e7c29eb]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/lint@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

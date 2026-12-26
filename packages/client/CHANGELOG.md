@@ -1,5 +1,1103 @@
 # @objectstack/client
 
+## 19.1.0
+
+### Minor Changes
+
+- f2a3ef3: feat(service-automation): remove the rows one mapping wrote into a synced object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches a synced object's rows; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  Nobody can delete a row of a `managedBy: 'synced'` object by hand, so an organization that held such rows could never be deleted. `POST /api/v1/automation/_sync-purge` (`client.automation.purgeSyncedRows`) removes the rows one mapping wrote into one object, in the caller's current organization. ADR-0153 D4.
+  
+  - **It cannot be undone.** The rows are removed for good, with no copy in the recycle bin.
+  - It needs `setup.write`, from a signed-in person. An agent, an OAuth token and an API key are refused.
+  - An object with no organization column, and one bound to an external table, are refused: only the platform's own rows of one organization can be purged.
+  - `mapping` and `package` are the rows' `_sync_source` and `_sync_source_package` (`_env` for the environment's mapping), so it also removes the rows of an uninstalled package's mapping. `withoutPackage: true` in place of `package` removes the rows of that name with no package, whichever package's mapping wrote them.
+  - `{ object, withoutSource: true }` removes the rows that name no mapping (`_sync_source` empty): rows pulled before the platform stamped rows, and rows a script or another system write created on the object. Nothing tells the two apart, so both go, and a pull brings back only what its source still sends. The other two answers count these rows in `withoutSource`. It is refused while any pull or purge into the object is running, and drops every read position on the object in the organization.
+  - It answers `202` and removes the rows in the background; the `sys_sync_run` row it names says how it goes. It is refused, with nothing removed, while a pull of the mapping is running or when a record references a row through `deleteBehavior: 'restrict'`.
+  - The mapping's read position is dropped, so its next pull reads from the start.
+  
+  **A pull is refused while a purge of its mapping runs**: `409 RESOURCE_CONFLICT`, reason `sync_purge_running`, before anything is read. The job's next run after the purge pulls again.
+  
+  A pull that fails while it is marking deletes now leaves the number of rows it had marked in its `sys_sync_run` row's `marked_deleted_count`, which was 0, and counts the batch it had written.
+  
+  The refusal to delete an organization that owns synced rows now says that a purge removes them, and which purge for each kind of row it counted.
+- a844a80: feat(spec,client): the AI conversation schemas and `client.ai.conversations` carry the app a conversation was started in (`packageId`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The hosted AI service records the app a conversation is started in and lists conversations by app, and now the contract declares it. `AiConversationSchema`, `CreateAiConversationRequestSchema` and `ListAiConversationsRequestSchema` each gain an optional `packageId`:
+  
+  - On a conversation row it is the package id of the app the conversation was started in. It is absent, never null, when no app was recorded.
+  - On `POST /api/v1/ai/conversations` it names that app. Omitted, null or an empty string records no app, and a value that is not a package id is refused with 400 `VALIDATION_ERROR`. A well-formed value is recorded only when it is the package of an app the caller can see; otherwise it is dropped without an error and the conversation is created with no app. The response is the stored row, so read its `packageId` to know whether the app was recorded.
+  - On `GET /api/v1/ai/conversations` it lists only the caller's conversations started in that app. Omitted, every conversation is listed.
+  
+  `@objectstack/client`: `ai.conversations.create({ packageId })` sends it in the body, `ai.conversations.list({ packageId })` sends it as the `packageId` query parameter, and the returned rows carry it in their type. Every key is optional, so existing calls are unchanged.
+- e4763ed: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The deployment's one organization customization package (ADR-0146 D3) can now be created, and is held as the ADR says.
+  
+  - **Its ensure door.** `POST /api/v1/packages/ensure-organization-customization` creates the package on the first ask (`201`, `created: true`) and answers it unchanged after (`200`): id `com.objectstack.organization-customization`, namespace `org_customization` (declared, never derived), name "Organization customization", a writable, authored package in the registry and in `sys_packages`. The door reads no body and no query. It is gated like the install door: `manage_metadata`, and under a wall the platform operator alone. A package already installed under the id with another namespace is refused `409` and never adopted. The namespace held by another package is refused `422 NAMESPACE_CONFLICT`. The protocol verb is `ensureOrganizationCustomizationPackage` (`@objectstack/metadata-protocol`), and the SDK method is `client.packages.ensureOrganizationCustomization()`.
+  - **Five refused acts.** The package is never disabled, never uninstalled or deleted, never the source of a duplicate, its manifest is never edited over the API, and it is never installed disabled. Each door refuses the act `409 RESOURCE_CONFLICT` before anything is written. The protocol's uninstall guards and the install primitive refuse it too, and a durable disable record for it is not replayed at boot.
+  - **A third served verdict.** Package rows (`GET /packages`, `GET /packages/:id`) now carry `uninstallable` beside `writable` and `disableable`. It is the uninstall door's own verdict: `true` for a writable package, and `false` for a read-only one and for the organization customization package, which is writable. Offer Delete from `uninstallable`, never from `writable`. `disableable` is now `false` for that package.
+  - **Which doors admit its id.** `POST /api/v1/packages`, the ensure door and the `sys_packages` boot hydration admit the id under `com.objectstack.` only with the namespace `org_customization`. `POST /api/v1/packages` also takes only the manifest the ensure door writes, unchanged: any other name, version, type, dependency or key is refused `400`, and an install over an installed package under the id (`overwrite: true`) is refused `409` as a manifest edit. The marketplace's local install admits it too, writing an export of the package into the deployment's own (see the type-gate changeset). The publish doors, `os doctor`, a duplicate's target and the unmanaged import still refuse it, and their refusal names the ensure door. `@objectstack/metadata-core` exports the predicates (`isOrganizationCustomizationManifest`, `isInstalledOrganizationCustomizationPackage`) and the refusal sentences. The reserved-marker predicate takes `admitOrganizationCustomization`.
+  
+  "The package" always means the id AND the namespace. A package installed by hand under the id with any other namespace keeps every act it had.
+- 55f0059: feat(service-storage): Office previews are converted in the background; the preview door answers "generating" instead of holding the request
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Opening an Office file that has no PDF copy yet used to hold the request until the converter finished, up to the 25 s timeout, and everyone queued behind it waited too. The preview door now starts the conversion in the background of the process and answers at once. No released version carries the earlier shape of these routes.
+  
+  - **`GET /api/v1/storage/files/:fileId/preview/url`** answers one of two successes, declared as `FilePreviewUrlResponseSchema`: `200 { status: 'ready', url, truncation? }`, or `202 { status: 'generating', retryAfterSeconds, giveUpAfterSeconds }` while the copy is being made. Ask again after `retryAfterSeconds`; stop `giveUpAfterSeconds` after the first ask (the conversion timeout plus 15 s) and offer the download. A file that cannot be previewed is still an error answer with its `PREVIEW_*` code.
+  - **`GET /api/v1/storage/files/:fileId/preview`** has no link to redirect to while the copy is being made: it answers the new code `409 PREVIEW_GENERATING` with `Retry-After`, then the 302 as before.
+  - **`client.storage.getPreviewUrl(fileId)`** resolves to that answer, `{ status: 'ready', url, … }` or `{ status: 'generating', … }`, not to a bare string.
+  - **The file preview dialog** (`@object-ui/fields`) says it is generating the preview and asks again until the copy is there, the door refuses, or the time runs out; then it shows the busy state with its retry and the download. Closing the dialog or moving to another file stops the asking; the conversion goes on, and the next open finds the copy. `resolvePreviewUrl` may return the door's `data` as it came, `generating` included (the new `FilePreviewGenerating` type). Without that prop the dialog now reads the JSON route, not the redirecting one, so a workbook opened from a file field also says when it shows only its first rows.
+  - **One conversion per file.** `sys_file.preview_state` says `generating` while a conversion runs, so a request that lands on another process starts nothing; a stamp older than the timeout plus 15 s was left by a process that died, and the next request starts again. Two conversions run at once per process and 20 more wait; past that a request is answered `PREVIEW_CONVERTER_BUSY`. An outcome that is not recorded on the file (a busy or unreachable converter, a first timeout, a storage fault) is answered from memory for 10 s, so asking again does not send the file again each time.
+  - **A changed limit takes effect on stored copies.** A copy or a recorded failure now holds for the converter version, the page cap and, for an `.xlsx`, the row limits it was made with. Changing `OS_STORAGE_PREVIEW_MAX_PAGES`, `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` or `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` converts a file once more when it is next opened. Before, only a new converter version did.
+  - **A converter that is down no longer hides copies already made.** The converter's version is read beside requests, never while one waits, and the last version read is kept when a read fails.
+- c040c39: feat(automation): test a connector as a sync source before a mapping is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches a mapping's `connectorSource`; `content/docs/automation/jobs.mdx` and `connectors.mdx` do and are updated here
+  
+  - **A test read.** `POST /api/v1/automation/_source-trial` (SDK: `client.automation.trialConnectorSource`) reads the first page of a declared `rest` or `openapi` connector and tries its second. It answers the lists the answer holds, the fields with their types and what stops a sync from copying one, at most 20 sample records, candidates for the key and the change time, and whether every page can be read, with the `paging` block to save. With `watermark` it tests the "changed since" parameter instead. It sends reads only, at most two calls, and writes nothing but one log line. It needs a person's own session with `manage_metadata` and `setup.write`.
+  - **The connector list says more.** `GET /api/v1/automation/connectors` carries `provider` on a declared instance that is ready, and an `openapi` connector's `GET` and `HEAD` operations carry `effect: 'read'`. A flow run that calls such an operation therefore reports that the step changed nothing, where it said before that it could not count the effect.
+- ffb6be5: feat(automation): start one pull job now, outside its schedule
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches when a pull runs; `content/docs/automation/jobs.mdx` carries the door and is updated here
+  
+  A new pull job showed no data until its next scheduled run, and none at all on a deployment that runs no packaged scheduled work, which is the default. `POST /api/v1/automation/_sync-run` (`client.automation.runPullJob`) starts one job, named by its package and name. ADR-0153 D7.
+  
+  - It answers `202` with the `sys_sync_run` id once every check before the first read of the source has passed; the read goes on in the background.
+  - It needs `setup.write`, from a signed-in person. An agent, an OAuth token and an API key are refused. The organization is judged first: the job must run in the caller's current one, else `403`.
+  - The deployment's schedule switch does not govern a run started by hand; to stop a sync, disable its job. Where the switch is off the answer says so (`scheduled: false`), and `GET /api/v1/automation/_status` says it in the new `scheduledWork: { enabled, reason?, hostDisabled? }`.
+  - Where a host turned scheduled work off for the kernel (`ScheduledWorkPolicy.hostDisabledReason`), nothing starts by hand either: `409 RESOURCE_CONFLICT` with the host's reason, `details.reason` `sync_off_by_host`.
+  - A mapping that is already being pulled or purged is refused `409 RESOURCE_CONFLICT`, with `details.reason` and the run in the way as `details.runId`. A job that is switched off is refused `409`, one that runs code `400`.
+  - The run's `sys_sync_run` row keeps who asked in `requested_by`, and `trigger: 'manual'`. No `sys_job_run` row is written, and the job's `retryPolicy` and `timeoutMs` do not apply.
+  
+  `POST /api/v1/automation/_sync-purge` answers its refusals the same way now. Its `409` carries two new fields: `details.reason`, and on `DELETE_RESTRICTED` `details.references`, the records that hold the rows, which reached no client before.
+  
+  `IAutomationService` gains two optional methods, `startConnectorSourcePull` and `getScheduledWorkState`. An automation service without the first answers this door `501`.
+- dcbc9a6: feat: a batch can be sent twice under one `Idempotency-Key`, and discovery says where
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - **A key for a save.** `POST /batch`, and `POST /data/:object/batch` with `options.atomic: true`, read the header `Idempotency-Key` (8 to 128 visible ASCII characters, else 400; a request without a user is answered 400 too, because a key belongs to the user who saves). A repeat stores nothing: it answers the `id` of each record of the first save, in order, with the header `Idempotent-Replayed: true`. This holds where the driver runs a save in a short transaction (`shortTransactions: true`, off by default). Everywhere else the header is not read, as before.
+  - **Discovery.** The new capability `idempotentBatch` is `true` only where that holds. A client may repeat a save by itself only then. `transactionalBatch` is now also `true` where the driver has only short transactions; `updateMany` and `deleteMany` with `options.atomic` still answer 501 there.
+  - **SDK.** `data.batchTransaction(operations, { idempotencyKey })`, on the client and on an environment's client.
+  - **Refusals.** At the two batch doors, `409 ERR_TRANSACTION_BUSY` and `409 ERR_TRANSACTION_ENDED` carry `retryable: true` and `retryAfterSeconds`, and name no operation. There, a batch in a short transaction takes at most 50 operations; more is the existing `400 BATCH_TOO_LARGE`. An operation of `POST /batch` that would be refused with 404, 405 or 501 is answered 422 there, with its own `code`: a page that read discovery earlier would take those three as "no transactions here" and save the records one by one.
+  - **Fixed:** a save that ran into the time limit could be answered with what a check inside made of a refused read, such as "no order record has this id". It is now answered with `ERR_TRANSACTION_TIME_LIMIT`, in `ctx.api.transaction` too.
+  - **Receipts.** A short transaction is refused with 501 while the table `sys_write_receipt` is missing, also when that is found out only at the first save.
+  - **CORS.** The default lists of `@objectstack/plugin-hono-server` allow `Idempotency-Key` and expose `Idempotent-Replayed`, on every server.
+  - The new `@objectstack/core` exports `engineStoresSaveOnce`, `SHORT_SAVE_MAX_OPERATIONS` and `refusedSaveRetryAfter` are for the platform's own batch doors, like `saveUnitOf`.
+
+### Patch Changes
+
+- a26d685: fix(spec)!: an approved AI pending action whose execution fails answers the execution's own non-2xx, not a 200 with `status: 'failed'`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ai-pending-action-approve-failure-answers-http -->
+  
+  **BREAKING** narrowing of the `POST /api/v1/ai/pending-actions/:id/approve` answer and of the `IActionConfirmationService.approve` outcome. No metadata an author writes changes.
+  
+  Failures speak HTTP. An approved call whose execution fails used to answer `200` with `{ status: 'failed', error }`, so a caller that checked `res.ok` (the console's generic `api` action among them) reported the failed write as a success. It now answers the execution's own status and ADR-0112 error envelope, the same code and message the action door gives the same call: a refused write `4xx`, a crash `5xx`. `error.details` carries the execution's own details plus `pendingAction` (`{ id, status: 'failed', decided_by, decided_at }`, `ApproveAiPendingActionFailureDetailsSchema`): the approval is spent, the item is `failed`, and approving it again does not run it again. A refusal that decides nothing (another person, an API key, a lapsed item) carries no `pendingAction`. A 2xx answers `executed` or `held` only.
+  
+  - FROM `const out = await client.ai.pendingActions.approve(id); if (out.status === 'failed') show(out.error)` TO `try { await client.ai.pendingActions.approve(id) } catch (err) { if (err.details?.pendingAction) show(err.message) }`. A raw `fetch` reads `!res.ok` and `body.error.details.pendingAction`.
+  - `ApproveAiPendingActionResponseSchema`: `status` is `'executed' | 'held'`; the `error` member is retired.
+  - Hosts that implement `IActionConfirmationService`: `ActionConfirmationApproveOutcome` is now a union whose `failed` branch requires `error` and `failure` (`ActionConfirmationFailure`: `httpStatus`, `code`, `message`, `userMessage?`, `details?`). FROM `return { status: 'failed', error }` TO `return { status: 'failed', error, failure }`, copying `failure` from `dispatchAction` / `dispatchActionResume`'s `status` and `body.error` where the action door answered; where the execution threw with no door answer, a throw that declares its own status and code keeps them (`resolveThrownHttpError`, `@objectstack/types`) and only one that declares none is `500 INTERNAL_ERROR`. The approve route answers `failure.httpStatus` with an envelope whose `details` are `failure.details` plus `pendingAction`.
+  - `@object-ui/plugin-chatbot`: the in-chat approval card and the AI Approvals inbox read the failure from the non-2xx answer. The inbox says "Action failed during execution" before the server's reason. The card no longer draws a 2xx status it does not know as a success: it draws an error and does not continue the conversation. `onDecided` is typed with what it was always handed on a non-2xx: the new exported `DecisionFailureOutcome` (`{ id, status: 'failed', error }`), synthesized by the hook, beside the two wire responses.
+  
+  `os migrate meta` lists the entry `ai-pending-action-approve-failure-answers-http` for host code.
+- 90e9e2b: fix(client)!: `shares.grant` takes only what the direct-grant door accepts: no `sourceId`, and `source` is `'manual'`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the options of one SDK method changed type; no spec key, metadata or stored row is touched, and the compiler reports the break at the caller -->
+  
+  A share granted through `POST /api/v1/data/:object/:id/shares` is always a manual share. The server refuses any other `source`, and any `sourceId`, with 400 `VALIDATION_FAILED`, but the `shares.grant` options still declared `source?: string` and `sourceId?: string`. The options now declare `source?: 'manual'` and no `sourceId`.
+  
+  **BREAKING**, at compile time only. **Who moves:** TypeScript code that passes `sourceId` in the options literal of `client.shares.grant`, or a `source` whose type is wider than `'manual'` (a plain `string` variable included). Such code no longer compiles. Remove `sourceId`, and remove `source` or write it as `'manual'`. To share by rule, use `client.shares.rules.save`.
+  
+  Nothing changes at runtime. The SDK sends the options as it receives them, so a plain JavaScript or cast caller that still sends either field gets the server's 400 `VALIDATION_FAILED`, as before.
+- 6766e88: `client.approvals.getRecordLock` and `getRecordLocks` are deprecated in favour of `client.data`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Both methods answer for a pending approval request only, so a page that asks them offers edits on a closed record, and the server refuses the save. They are marked `@deprecated`, answer exactly as before, and are removed at the next protocol major (20), with the two routes they call.
+  
+  FROM: `client.approvals.getRecordLock(object, recordId)`. TO: `client.data.getRecordLock(object, id)`.
+  FROM: `client.approvals.getRecordLocks(object, recordIds)`. TO: `client.data.getRecordLocks(object, recordIds)`.
+  
+  When you move, read `lockReason`. `"approval"` is the lock the deprecated methods answer for, plus the hold between two steps of an approval. `"closed_state"` is a lock they never reported; it is also the answer when both locks hold, so a closed record with a request still pending no longer reads as in approval.
+- 564d8c1: perf(client, console): the remaining api answer schemas and the realtime event schemas load when they are needed, so `@objectstack/spec/api` leaves the console's first load
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`@objectstack/client` realtime.** The metadata, data and bulk data event schemas load with the first subscription instead of with the SDK. The poll holds buffered events until they have loaded, so every payload is still parsed by the same schema before any callback sees it, and nothing is dropped while they load. A failed load is logged and asked for again on the next tick.
+  - **The data adapter.** The dropped-fields reasons and the dataset query batch limit come from `@objectstack/spec/browser-safe`. The validate-data issue schema loads only when a write answer carries warnings; if it cannot load, the warnings are skipped with a console warning and the write still succeeds.
+  - **Draft pins in the console.** The readers of a draft's version pin (`draftPinOf`, `publishedPinOf`, `pinOfConflict` and their wrappers) take the loaded schemas as their first parameter, from `loadDraftPinSchemas()`. Called without them, they throw a `TypeError` that names `loadDraftPinSchemas`, so no pin is ever read unchecked.
+  - **Package customization and record stage reads** load their answer schemas with `import()` at the parse, through the same small per-package modules that only `import()` reaches.
+  - No schema, parse, accepted value, default or refusal text changes.
+- d4ff527: perf(ui): the console's first load reads the `system` and `kernel` names and the client's value imports through `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`system/i18n-resolver.ts` is zod-free.** Its page-component walk now reads `PAGE_COMPONENT_SLOT_POSITIONS`, a frozen list in the new `ui/page-component-slot-positions.ts` that a test pins equal to `pageComponentSlotPositions()` (the zod derivation stays the authority; `conversions/walk.ts` reads the same list). The resolver's first-load names (`translateFlow`, `resolveMetadataFormLabels`, `resolveBundleLocale`, `resolveLocaleAmong`, `resolveFlowApprovalStepLabel`, `resolveFlowScreenFieldOptions`, `FLOW_SCREEN_FIELD_COPY_KEYS`, `TRANSLATABLE_METADATA_TYPES`, with the `FlowScreenFieldLike` and `FlowScreenFieldOptionLike` types) are re-exported on `./browser-safe`.
+  - **Kernel names on `./browser-safe`:** the address grammar (`ENVIRONMENT_ADDRESS_SEGMENT`, `NAMESPACE_PATTERN`, `NAMESPACE_POSITION_LITERALS`), `customizationNamespace`, `isOverridableMetadataType`, `FIELD_SUMMARY_WITHOUT_OPERATIONS`, `checkFieldCompleteness`, `listMetadataCreateSeedTypes`, and three new zod-free names: `isManifestPackageId` (the manifest `id` pattern as a predicate, pinned to `ManifestSchema.shape.id` over a corpus), and `METADATA_PROTECTION_FIELD_KEYS` / `OVERRIDE_DECLARATION_FIELD_KEYS` (frozen key lists, each pinned equal to its zod shape's keys).
+  - **`WELL_KNOWN_CAPABILITY_KEYS`** now lives in the zod-free `api/well-known-capability-keys.ts` (pinned to `WellKnownCapabilitiesSchema.shape`); `./api` re-exports the same object, and `./browser-safe` serves it too.
+  - **`@objectstack/client`** takes its spec values (`isFilterAST`, `WELL_KNOWN_CAPABILITY_KEYS`, the address grammar, the data-event type lists) from `./browser-safe`; its other spec imports are `import type`. The realtime event schemas stay a static `./api` import for now.
+  - **ui:** first-load readers of `./system` and `./kernel` take those values from `./browser-safe`. The override-declaration parse in the Studio loads `OverrideDeclarationSchema` on demand, so `overrideDraftBody` and the in-place metadata save body are now async (every caller awaits them).
+  - No schema, parse, accepted value, default or refusal text changes.
+- d6ea164: feat(console): members delete their own tasks and notes through the owner's delete doors
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member holds no delete permission on tasks and notes, so the console offered them no Delete on a task or note they wrote. It now offers Delete on the member's own tasks and notes and sends it to the owner's delete door, `DELETE /api/v1/work/tasks/:id` or `/api/v1/work/notes/:id`. This applies to the record page's menu, a list row's menu and the list's selection. Another member's row still offers no Delete, and the door refuses it if it is asked anyway. A caller who has the delete permission deletes through the data door as before, and so does everyone on any other object. The confirmation says the delete cannot be undone, which is true: these rows never enter the recycle bin.
+  
+  What is added, with nothing existing removed or re-typed:
+  
+  - `@objectstack/client`: `client.work.tasks.delete(id)` and `client.work.notes.delete(id)`. Each resolves to `{ id, deleted: true }`. A refusal rejects with the door's `code` and `httpStatus`: `PERMISSION_DENIED` / 403 for another member's row, and `RECORD_NOT_FOUND` / 404 for a row the caller cannot read. The `WorkApi`, `WorkOwnRowDoor` and `WorkRowDeleteResult` types are exported.
+  - `@object-ui/core`: the affordance-to-grant map adds the rows `recordDeleteOwn`, `rowDeleteOwn` and `listBulkDeleteOwn`, each asked of the create grant. It also adds `OWN_ROW_DELETE_DOORS`, `resolveOwnRowDelete` and `ownsOwnRowDoorRow`. `recordDelete.run` takes an optional `deleteOwn` dependency, which sends every row of the request through the door.
+  - `@object-ui/app-shell`, `@object-ui/plugin-grid` and `@object-ui/plugin-list` read these rows; their public exports do not change.
+- 43d8b41: feat(security): Setup's position page shows what holders of the position can do, per object, computed by the server
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A position's 能做什么 / "What they can do" tab in Setup now lists, for each object, whether its holders can read, create, edit, delete, export and transfer records, the record scope for viewing and for editing, and which permission sets each grant comes from. A 「包含全体成员的权限」 / "Include what every member has" checkbox adds the sets bound to everyone and the member baseline, marked as such.
+  
+  The numbers come from one new server read, so the page and the access overview that follows it cannot disagree:
+  
+  - **`ISecurityService.describePositionObjectAccess(position, { includeEveryone? }, context?)`** (optional member, `@objectstack/spec/contracts`, with the `PositionObjectAccess` types). It takes the position's sets in force exactly as `describePositionGrants` lists them, runs them through the one effective object-permission merge (`buildEffectiveObjectPermissions`, the map `/auth/me/permissions` serves), and reads the record depth and the per-set attribution from the permission evaluator, as `explain` does. Nothing in it is a second copy of an authorization rule, and nothing about who holds the position is read.
+  - **`GET /api/v1/security/positions/:name/object-access`**, closed query set `includeEveryone` (`true` / `false`; anything else is `400 VALIDATION_ERROR`). It admits only callers holding `studio.access`, the capability the Setup access pages already ask; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`, because the answer lists objects a caller's own registry read may withhold. It answers `501` when the security service lacks the member.
+  - **`client.security.describePositionObjectAccess(position, { includeEveryone })`** in `@objectstack/client`.
+  
+  A record scope no permission set declares reads 「按对象默认」 / "Object default": the object's own default record visibility decides. The department levels carry a note that they need the enterprise edition's hierarchy resolver.
+- a509018: feat(setup): permission sets get their own list and editor in Setup
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup → 访问 → 权限集 now opens a searchable list and a page for each set, in place of the generic list and Studio's matrix.
+  
+  - **List.** Each set shows its source, the positions that use it, how many people it reaches and how many hold it as a personal exception. Sets that hold system functions, view all or modify all, delete, transfer or export carry a 高权限 tag.
+  - **Set page.** It has tabs for object permissions (with record scopes and per-field limits), system functions, record access rules, app visibility and usage. An app's set is read-only and offers 新建相似, which saves an editable copy in the app's customization package (`<app>.custom`), where Studio's 另存为新权限集 puts it too. Your own sets are edited in place. One save bar covers every tab, says how many people the change reaches at once, and asks before you leave with unsaved changes.
+  - **High-privilege guard.** A set that 全体成员 or 访客 holds cannot be saved with something that audience may not have, and the bar says what to remove. Before, such a save went through and the runtime dropped the forbidden part with only a server warning.
+  - **Server.** `GET /meta/permission?include=usage` adds `_usedByPositions`, `_holderCount` and `_directHolderCount` to each set. The positions and people are counted where the authorization resolver counts them, and the counts are `null` for a caller who may not read who holds what. `ISecurityService.describePermissionSetUsage` is a new optional member. `@objectstack/spec/security` adds `highPrivilegeBitOf`, `anchorForbiddenBitOf` and `describeAnchorBit`, which return which bit made a set high privilege. The existing `describe…` functions still return the same English sentences.
+  - **Clone door.** `POST /security/permission-sets/:name/clone` accepts an optional `description` for the copy. An empty string leaves the copy with none.
+  
+  Studio's copy flow (objectstack#41215):
+  
+  - 另存为新权限集 asks for a description, so a copy no longer carries the source's description untranslated.
+  - The menu count now includes the items the customization package adds.
+  - An open customization package is named after its app, for example 「入门应用（定制）」.
+  - The lock and copy hints are rewritten for admins, without ADR numbers, HTTP statuses or key names.
+- 7a1efc8: feat(security): Setup's access overview shows, per object, who can use it and who sees its records by default
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new Setup page, 访问总览 / "Access Overview", first under Access & Sharing, lists every object with the positions whose holders can read it (each with its people count), how many other people read it through a personal exception (「另有 N 人（个人例外）」), and its default record visibility, read-only. Objects no position reads are marked 「仅管理员」 / "Admins only" and have their own filter; what every member reads of the platform folds under 「另有 N 个系统对象」. 「按岗位查看」 and each position chip open that position's 能做什么 tab, with a crumb back to the overview, and 「查某个人能否访问」 opens the existing explain panel. The entry needs `studio.access`, as the positions directory does.
+  
+  The chips and counts come from one new server read, built on the computation behind the position page's tab, so a chip and the tab it opens cannot disagree:
+  
+  - **`ISecurityService.describeAccessOverview(context?)`** (optional member, `@objectstack/spec/contracts`, with the `AccessOverview` types). Each position's objects are `describePositionObjectAccess`'s `allowRead` rows for it. The holder counts are `describePositionGrants`' counts, served only to a caller who may read `sys_user_position`. The exception count covers people whose personal exceptions read the object while they hold none of its listed positions: the same hand-given grants the permission-set list's `directHolderCount` counts, by the same one rule (`isSystemPermissionSetGrant`), so a grant the platform maintains is in neither count. Members of the organization only, platform administrators and AI service accounts excluded, served only to a caller who may read `sys_user_permission_set`. Any count the caller may not see, or that could not be read whole, is `null`, never `0`.
+  - **`GET /api/v1/security/access-overview`**, with an empty closed query set. It admits only callers holding `studio.access`, as the per-position read does; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`. Each count is further served only to a caller who may read the rows it counts. It answers `501` when the security service lacks the member.
+  - **`client.security.describeAccessOverview()`** in `@objectstack/client`.
+  - **`describePermissionSetReach(ql, tenantId, { exceptionPeople: true })`** in `@objectstack/core` also answers, per person its `directHolders` counts who is a member, neither an AI service account nor a platform administrator, the positions they hold and the sets their personal exceptions confer, read for the whole organization in a fixed number of reads. The overview groups people by their exceptions and resolves each combination once.
+- 7a981f7: fix(recycle-bin): a record deleted while its approval was in progress is refused on restore with `409 RESTORE_APPROVAL_CANCELLED`
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A record can be deleted while its approval is pending; the approvals plugin then cancels the request with reason `record_deleted`. Restoring that record from the recycle bin brought it back still reading the in-approval status (for example `approval_status: 'pending'`), with no request left for anyone to decide, so the record could never leave that status through approval.
+  
+  The restore (`POST /api/v1/data/OBJECT/recycle-bin/ENTRY/restore`, `ObjectQL.restore`) now refuses such an entry with `409 RESTORE_APPROVAL_CANCELLED` and writes nothing; the entry stays in the bin. The refusal's `details` name the row (`object`, `recordId`), the approval's status field (`field`) and the entry (`entryId`). Every row of the entry is judged, so a detail row with its own approval refuses its master's entry too, and the Console's sentence names the record the restore would bring back. A delete that lands between two steps of an approval whose object closes on its outcome, where the decision is held back and the status still reads pending, is refused the same way. The Console shows the reason in the user's language.
+  
+  A recycle-bin entry's `deleted_at` is now the instant the delete started, before its cascade walk, rather than the instant the entry was written after the walk; `purge_after` follows it. The two differ by the walk's duration. An entry written before this release keeps the later instant, so on such an entry a cascade member whose approval the walk ended can read as ended before the delete and is not refused; the entry's root row is judged as above, and the gap closes as those entries are purged.
+  
+  Only a row that would come back reading `pending` in the status field the approval's node names (`approvalStatusField`) is refused: the platform judges only the status it writes. An approval whose node names no `approvalStatusField` is not judged, and its record restores as the delete left it. An app that keeps the approval's status in a field it writes itself leaves the record true before the delete starts, writing it back to a value that holds without the approval, such as Draft, in the `beforeDelete` of the record the delete names: the record's own when it is deleted itself; when it leaves through a cascade, the hook of the record that delete names, however many levels above it, because the recycle bin snapshots every cascade member before any member's own `beforeDelete` runs. A record the app wrote back to a non-approval value before the delete restores as before, and so does a record whose request was cancelled by an earlier delete of the same id. With no approvals plugin in the composition there is no such refusal.
+  
+  `RESTORE_APPROVAL_CANCELLED` is a new member of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and of the error-code ledger under `@objectstack/objectql`. A client that branches on the restore refusal codes adds one case; a client that does not know it treats it as one more 409 refusal. Nothing to migrate. The `@objectstack/client` `restore` JSDoc now names `RESTORE_APPROVAL_CANCELLED` among the refusal codes.
+- 099fb6a: feat(setup): "Check if someone can access" offers Export, and a personal exception shows when it ends
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Setup's "Check if someone can access" dialog now offers a fifth operation, Export (导出), after Delete. A personal exception in the answer now says when it ends: 「个人例外（至 2027-01-15）」, or 「个人例外（长期）」 when the grant has no end date. The day is the grant's last day in the organization's calendar, as the permission set's personal-exceptions list shows it.
+  
+  The explain response (`POST /api/v1/security/explain`) gains one optional, read-only output field, `layers[].contributors[].source.until`, on a `direct` source only. It is the end (`valid_until`, the exclusive bound, as an ISO-8601 instant) of the user's own window-active grant rows that confer the set in the organization explained, counted as the resolver counts them. When several rows confer the set, it is the latest end, and it is `null` when any of those rows is open-ended. It is left out when the engine did not read the user's grant rows (a principal explaining itself), could not read a bound from them, or holds the set through no row of that organization (the Default Organization's platform-standing anchor). No authorization path, no `allowed` verdict and no existing field changes.
+  
+  `client.security.explain` now types `operation` as the spec's `ExplainOperation`, so `export` type-checks. The server already accepted it.
+- 71b49c3: `client.environments.packages.upgrade` can confirm an upgrade that renames or retypes stored fields
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The hosted control plane refuses such an upgrade, when the package does not declare the rename, with `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` until the same request confirms the changes. The SDK had no way to send that confirmation, so the upgrade could not be finished through it.
+  
+  `upgrade` now takes an optional fourth argument, `{ confirmSchemaUpgrade }`. The refusal carries both things you need: `err.details.findings` says what the new version changes, and `err.details.findingSet` is the token that confirms exactly those changes. Show the findings to the person who decides, then call again with the token:
+  
+  ```ts
+  await client.environments.packages.upgrade(envId, packageId, version, {
+    confirmSchemaUpgrade: err.details.findingSet,
+  });
+  ```
+  
+  A token for other findings is refused again, with the current findings and their token. Calls that pass no confirmation send the same request and get the same answer as before.
+- ae2251f: feat(service-storage): Office files can be previewed as PDF through an optional converter; with none configured they stay download-only
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  ⚠️ Ship in the same release as the lifecycle of the derived preview PDF. This change writes PDF copies to storage; the lifecycle change deletes them with their source. A release carrying this one alone leaves copies nothing reclaims.
+  
+  Two storage routes serve the PDF copy of a Word, Excel or PowerPoint file (docx, xlsx, pptx, doc, xls, ppt):
+  
+  - `GET /api/v1/storage/files/:fileId/preview/url` answers `{ success: true, data: { url } }`; `client.storage.getPreviewUrl(fileId)` calls it.
+  - `GET /api/v1/storage/files/:fileId/preview` answers a 302 to the same link, for a browser tab.
+  
+  Both are gated as the download routes, with one difference: no anonymous caller is admitted, a public file included, so a request with no sign-in and no API key is answered `401 AUTH_REQUIRED` before anything is read. Any other caller the download refuses gets the same status, code and message. The link points at the PDF copy, inline, named after the file plus `.pdf`, for as long as the file's own download link would last.
+  
+  The first request converts the file through a Gotenberg-compatible converter and stores the PDF under `_derived/preview/<fileId>.pdf`, with no `sys_file` row of its own; later requests read the stored copy. The file name is never sent, only `source.<ext>`. Spreadsheets are converted one page per sheet.
+  
+  Configuration is the host's alone, never a `storage` setting. Each plugin option (`preview: { converterUrl, converterUsername, converterPassword, maxSourceMb, timeoutSeconds, maxPages }`, also accepted by `mountStorageRoutes` and `registerStorageRoutes`) wins over its environment variable: `OS_STORAGE_PREVIEW_CONVERTER_URL`, `OS_STORAGE_PREVIEW_CONVERTER_USERNAME`, `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD`, `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` (default 30), `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` (default 25, below Gotenberg's own 30 s; keep the converter's `API_TIMEOUT` above it) and `OS_STORAGE_PREVIEW_MAX_PAGES` (default 50). A preview converts the first pages only: conversion time follows the page count, not the file size, and a cells-only workbook under the size cap can lay out as thousands of pages. With no converter, both routes answer `404 PREVIEW_NOT_CONFIGURED` and read nothing; nothing else about storage changes. A configuration that cannot be used (credentials inside the URL, a username without a password) is reported once at start and treated as not configured.
+  
+  Each outcome a client can act on has its own code, with a `userMessage` in English or Simplified Chinese: `PREVIEW_TYPE_UNSUPPORTED` (415), `PREVIEW_SOURCE_TOO_LARGE` (413), `PREVIEW_PASSWORD_PROTECTED` (422), `PREVIEW_CONVERSION_FAILED` (422), `PREVIEW_CONVERTER_BUSY` (503), `PREVIEW_CONVERTER_TIMEOUT` (504) and `PREVIEW_CONVERTER_UNREACHABLE` (502). A password-protected file and a conversion the document itself fails (the converter's 400 or 500, or an answer that is not a PDF) are recorded in the new read-only `sys_file.preview_state` column and answered from it until the converter's version changes. A timeout is counted from sending, so it includes time the file waited in the converter's queue, and it is recorded only when it cannot have been this process's own queue: on the file's second timeout in a row with the same converter version, each with no other conversion from this process in flight at any moment. A timeout beside another conversion from the same process, or a file's first, answers `PREVIEW_CONVERTER_TIMEOUT` and is not recorded, so the next open tries again; a restart forgets the first. The remaining limit: other processes sharing one converter are invisible to each other, so a file that waited behind their work for the whole timeout on two such attempts in a row is still recorded. A busy converter (503 or 429) and one that is unreachable or answers a status not about the document (401, 404, a proxy's 502 or 504) are not recorded.
+- a6ede3e: `client.environments.packages.install` and `.upgrade` can answer all three refusals of a version that needs a person's agreement
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The hosted control plane refuses a version that asks for permissions the installation was not granted, with `409 PERMISSION_RECONSENT_REQUIRED`, until the same request agrees to them. It refuses a version that changes what access choices made in the environment cover the same way, with `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED`. The SDK had no typed way to answer either, so neither method could get past them. `install` over an older version also had no typed way to confirm renamed or retyped stored fields, which `upgrade` has.
+  
+  Both methods now take the same three options, `upgrade` as its fourth argument and `install` as a new third one:
+  
+  - `reconsent: true` agrees to the added permissions. The refusal names them in `err.details.widened`.
+  - `confirmAccessUpgrade` confirms the access changes the refusal lists in `err.details.findings`. It is the token in `err.details.findingSet` of a `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED`.
+  - `confirmSchemaUpgrade` confirms the changes to stored fields. It is the token in `err.details.findingSet` of a `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`.
+  
+  Show the person who decides what the refusal names, and once they agree, call again for the version the refusal names:
+  
+  ```ts
+  await client.environments.packages.install(
+    envId,
+    { packageId, version: err.details.version },
+    { reconsent: true },
+  );
+  ```
+  
+  A version can be refused for more than one of them, one after the other; send every answer then, each token only for the refusal it came from. The SDK never sends any of them by itself: a call without them sends the same request as before.
+- e5cc244: fix(rest,runtime,client): an environment that is still starting answers the same retry signal at every door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A host that throws `{ statusCode: 503, retryAfterSeconds: 15 }` while an environment is still starting used to reach callers as a plain `503`, or as a `500` at some routes, with nothing to say that waiting would help. The answer is now a `503` whose body carries `retryable: true`, `retryStrategy: 'retry_after'` and `retryAfterSeconds`, with the same number in the standard `Retry-After` header. The fields sit beside `code`: at the top level of the flat `/data` envelope, inside `error` in the nested one.
+  
+  These fields on a `503` mean the request was not executed, so a write may be sent again too. That is the producer's promise: do not throw this shape from code that may already have written something. A `503` for a store that cannot be read carries none of the fields, as before, and there is no new error code.
+  
+  `ApiErrorSchema` declares the three fields as optional, with no default; `retryAfterSeconds` is a whole number above zero. A body that already used one of these names with another kind of value used to parse with the key dropped, and now fails to parse. `@objectstack/client` errors carry `retryable` and `retryAfterSeconds` from either envelope. Nothing to migrate.
+- 7ecd1bd: fix(spec, rest, metadata-protocol, client): a bulk update or delete no longer overwrites a newer edit when the row names the version it read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A row of `POST /data/:object/batch` (update, upsert, delete) and of `POST /data/:object/updateMany` may now carry `expectedVersion`, the token the single-record door takes as `If-Match` or a body `expectedVersion` (typically the `updated_at` the client read). It is compared as that door compares it, in the write itself, so of concurrent requests holding one version one writes. A row whose token is stale is not written and fails with `errors[0].code` `CONCURRENT_UPDATE`, `httpStatus` 409 and the version it met in `errors[0].details.currentVersion`; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. A token is judged when its row is reached, so a second row on the same record with the same token conflicts with the first. An upsert that matches no record creates it with nothing to compare, a create ignores the token, and a row without the key runs as before. The `updateMany` types of `@objectstack/client` take the key.
+  
+  A client that already sent `expectedVersion` on these rows had it stripped and the row written; it is now judged. An empty or blank token (except on a create) is refused `400 VALIDATION_FAILED` before any row runs, as `POST /api/v1/batch` refuses it. So is a value that is not a string, a JSON `null` included, on every operation: a create that carried one used to be written. To keep an unguarded write, leave the key out. An older server still strips the key and writes unguarded.
+  
+  The single-record check is fixed for a caller inside a transaction too. On MySQL a stale `expectedVersion` could still overwrite the other user's edit when the transaction had read the record before that edit landed; it now answers `CONCURRENT_UPDATE`.
+- 088cf57: fix(rest,client,console): a list with a long filter exports its file
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An export carried its whole filter in the request address. A filter that names several hundred people or records made the address longer than the server accepts, so the export answered `431 Request Header Fields Too Large` and the member got no file.
+  
+  `POST /api/v1/data/:object/export` now takes the export's parameters in a JSON body. It is the same export as the `GET`: the same file, permission checks, audit row and refusals. A parameter takes the text the `GET` takes or its plain JSON form (`filter` as an array or object, `limit` as a number, `fields` as a list), and a shape the `GET` could not carry is refused with `400 VALIDATION_ERROR`.
+  
+  The Console's export button and `client.data.export()` use the `POST` when the query is longer than 6,000 characters. A shorter export is still the `GET` it was. No call has to change.
+  
+  `@objectstack/spec` changes no schema: the `api/export` module's text now names both doors.
+- 9aac550: feat(security): a delegated administrator is offered Remove wherever the server admits it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/security/my-delegable-scope` answers one more list, `removableAssignments`: which position assignments the caller may take away, by business unit and position. It names the units of a scope that are switched off too, where the caller may remove but not give. A position's members and holders lists in the console offer Remove from it, so a delegated administrator can clear up a business unit after it was switched off. The other lists keep their meaning, and what the server admits is unchanged.
+- 9822696: A form answer that is sent twice is no longer taken as the answer to the next form of the flow.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A repeated click, a retry after a lost response or a second browser tab can send one answer twice. The first moved the run on, and the second was taken by whatever form the run showed next: a field of the same name got the earlier form's value, and a confirmation with no fields was confirmed by nobody when the answer carried no values. An answer can now name the form it is for, and it is refused once the run has left that form.
+  
+  - **REST.** `POST /api/v1/automation/:name/runs/:runId/resume` takes an optional `screenNodeId`, the `nodeId` of the `screen` the run was answered with. When the run shows another screen, or none, the answer is `409 RESUME_IN_PROGRESS`, nothing is stored and the run stays where it is. A batch whose item is still paused answers `409 RESUME_CHILD_PENDING`, as before. An empty string, `null` or a value that is not text is `400 VALIDATION_FAILED`.
+  - **Console.** It sends the id with every step. A tab still on an old step shows the current one, empty, with a notice that the earlier submission went through.
+  - **`@objectstack/client`.** `automation.resume` takes `screenNodeId` beside `inputs`. Pass `screen.nodeId` with every answer: the client keeps no screen between calls, so it does not add the id itself.
+  - **MCP `resume_run`** takes `screenNodeId` and asks the agent for it on every call. A bridge of your own receives it in the second argument of `McpActionBridge.resumeRun`.
+  - **In process.** `ResumeSignal.screenNodeId`, for code that calls `resume` on the automation service.
+  
+  A resume without the id is accepted as before, so clients of your own keep working, and keep the old behaviour until they send it.
+  
+  A server older than this release refuses the new key as unknown (`400 VALIDATION_FAILED`) and leaves the run paused. Update the server before a client that sends it. While two releases of the server run side by side, a console page of the new one can meet that answer from the old one: it shows the refusal and keeps what was typed, and trying again works once the old one is gone.
+  
+  **The protection needs different node ids in a flow and in the flows it calls.** The id names a form by its node id alone, so a late answer is still taken by the next form where that form has the same id. Studio names the nodes of every flow `node_1`, `node_2` and so on, so two flows drawn there share ids until the author changes one: give such forms ids of their own. Also not covered: a flow that comes back to the same form, and the same flow called a second time.
+  
+  Not judged: a run whose pause was restored and which keeps the result of the flow it called. It goes on with that result as before, and stores nothing of the answer.
+- f8bd78b: fix(automation): a test read of a sync source no longer takes a failed comparison as proof that pages count from 1
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the test read; `content/docs/automation/jobs.mdx` does and is updated here
+  
+  When a test read (`POST /api/v1/automation/_source-trial`, **Test again** in Studio) names how the service pages, its last call compares page 1 with what the service sends when no page is named. If that call ran into a timeout, a rate limit, a network failure or an error of the service, the test still answered `proven` or `complete`, so a service that counts its pages from 0 could be saved and every sync left out its first page. It now answers `second_page_failed`, with the service's status where there is one: test again. The named paging still stands where the service refuses a request without the parameter, or answers it with something other than the list.
+  
+  That last call may now take up to 15 seconds even when the first two used up the test's 30, so a test takes at most 45 seconds. A service that needs just under 15 seconds a call can still be tested to the end. For one that always fails without the parameter, add page 0 to the fixed parameters as well: the test then compares page 1 with page 0. Where page 0 fails too, add page 1 instead, after checking in the service's documentation that it counts its pages from 1.
+- 9a8401c: A restored flow run no longer shows a form it will not read, and a resume says when the values sent were not used.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  When a flow calls another flow with a form, and a step after that call fails, an operator can restore the run. It then holds the answers given before. It used to show the called flow's first form again, empty. A person who changed an answer there was told that all went well, and the change was lost.
+  
+  - **Screen read.** `GET /api/v1/automation/:name/runs/:runId/screen` shows no form for such a run. It answers `404` with `details.readyToContinue: true`: resume the run with an empty body. A caller who may not see the run's form gets the plain `404`, as for any run without one.
+  - **Resume.** It goes on with the answers kept, as before. When the request carried values, the answer lists the names of those that were not used in `unusedAnswer` (`variables`, `output`, `branchLabel`). The same is said when a run goes on past a called flow or a batch item that was cancelled. `unusedAnswer` is absent in every other case.
+  - **Console.** The form dialog says when what was entered was not used. "Continue run" on the Flow Runs page asks the server what the run waits for now: it opens that form, or continues the run when nothing is asked.
+  - **MCP `resume_run`** continues a restored batch too, under the same access checks as before. It used to refuse one with `409`.
+  - **An approval given on the called flow's form, for a run restored before the approval arrived,** continues the run as before when it is the form the call first showed, and the answer now names the approved values that were not used. An approval given on any other screen is refused with `409`, as before, and a restored batch refuses every resume that names a screen, approved or not.
+  - **In process.** `IAutomationService.getSuspendedScreen` answers `null` for such a run, and the new optional `isSuspendedRunReadyToContinue(runId, screenNodeId?)` tells it from a run that waits on something else, and with a screen's id also whether the called flow first showed that screen. The check a door hands along with a resume (`RESUME_SUPPLIED_ADMISSION`) is now asked when the resume carries no value too; it then gets empty `variables` and `output`.
+  
+  A run that waits for a real answer, restored or not, shows its form and takes the answer as before.
+  
+  To give another answer than the one kept, start the flow again.
+- 83f3f17: fix(metadata-protocol): deleting a customized item removes the customization its address serves, and never a disabled package's version
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Resetting a dashboard, report, view, translation or email template while naming the package that ships it (`DELETE /api/v1/meta/:type/:name?package=ID`, Studio's reset, `os meta delete --package`) now removes the environment's own customization when that is what the package's address shows, and answers `reset: true` with a message saying so. It used to answer success and change nothing. Where the address shows something else, or the item cannot be read there, the answer is still `reset: false` and nothing is removed. So it is wherever the same delete naming no package is refused `403 NOT_OVERRIDABLE`: for a read-only package that takes customizations, `os migrate packageless-overlays` moves the row into its `<package>.custom` package, and naming that package removes it; a kernel package has none, and its row stays served.
+  
+  A delete or a draft discard that names no package no longer removes the version a disabled package stored while an enabled package ships the item: it removes the environment's own customization instead, and the disabled package's version is back when the package is enabled again.
+- c21e757: fix(rest): the undo of a background import runs in the background, shows its progress, and can be run again after it was cut off
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - **What was wrong.** `POST /data/import/jobs/:jobId/undo` reverted every row inside the request: 400 rows took almost three minutes on a remote database, with no sign of progress. When the request was cut off, each later undo reported the records already deleted as failures, and the job could never read as undone.
+  - **A long undo now answers before it ends.** The route waits about three seconds. An undo that has ended by then answers as before. A longer one answers `success: false, running: true` with the counts so far and goes on in the background. ⚠️ A caller that waited for the whole undo in one request now has to poll, whenever the undo takes longer than those three seconds: read `GET /data/import/jobs/:jobId` until `undo.state` is not `running`; `revertedAt` is set once every row is reverted.
+  - **New response keys, all optional.** `running` on the undo answer. `undo` on the job's progress, results and history rows: `state` (`running`, `interrupted`, `finished`), `startedAt`, `total`, `processed`, `deleted`, `restored`, `failed`; on progress and results also `failures` and `unrecorded` once the undo is not running.
+  - **One undo at a time.** While one runs the job is not `undoable`, and a second request starts nothing and answers how far it got.
+  - **An undo that was cut off can be run again.** What is reverted is recorded as it goes. An undo whose server went away reads `interrupted` once a caller has polled it for about two minutes, or at its first read after 15 minutes, and undoing again goes on with the rows that remain.
+  - **The server keeps answering while an undo runs.** On SQLite an undo used to hold every other request until its last row.
+  - **A created record that no longer exists counts as undone,** not as a failure. It is not counted in `deleted`.
+  - **Console.** The import history and the cancelled-import screen show how far an undo is, follow one started elsewhere, and say when one was cut off.
+  - Rows are still reverted one at a time, each under the object's hooks, permissions, record locks and recycle bin.
+- 15428bd: feat(service-automation,runtime)!: a resume supplies what the waiting step asks for
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the resume body; `content/docs/automation/flows.mdx` carries the rule and is updated here
+  
+  **BREAKING** A caller that continues a paused flow run supplies what the waiting step asks for, in data and in route. It binds every caller of `POST /automation/:name/runs/:runId/resume` and of the MCP `resume_run` tool, and host code that calls `resume` on the automation service in process. The engine's own continuations and a decision of the approvals service are not a caller's resume. A run that waits on a flow it called hands the resume to that flow's own step.
+  
+  - `inputs`: a screen takes its declared fields, an object-form screen its `idVariable`, and every other step (a `wait`, a screen with only a title or text, a plugin's pausing node that shows no screen) takes none. Any other name answers `400`, `INVALID_SCREEN_INPUT` at a screen and `INVALID_SIGNAL` elsewhere. `{}` and an empty `inputs` are fine everywhere.
+  - `branchLabel`: where any out-edge of the step carries a condition, the conditions decide the branch, and a label answers `400` `INVALID_SIGNAL`. A step whose labelled out-edges carry no condition takes one of its labels, as before.
+  - Record ids: the id sent for any field the flow reads as a record id is loaded in the caller's own scope, as a start's record ids are and as an object form's id and a `lookup` field's are. One out of reach answers `404` `RECORD_NOT_FOUND`. The same holds for a value in `output` that the flow reads as a record id under the step's id (`filter.id` as `wait_payment.order_id`, also where it is handed on to a called flow); other output is taken as it is.
+  
+  A refused resume applies nothing and leaves the run paused.
+  
+  Fix: a producer that sends data to a `wait` step moves it from `inputs` to `output`, and the flow reads it under the step's id.
+  
+  - FROM `{ "inputs": { "amount": 120 } }`, read as `amount`
+  - TO `{ "output": { "amount": 120 } }`, read as `wait_payment.amount` for a step `wait_payment`
+  
+  A producer that named a branch beside conditions sends the value the conditions read, in `output`, and leaves `branchLabel` out.
+  
+  A producer that sends the id of a record the flow then reads or writes needs read access to that record: grant its user or API key read on the object.
+  
+  A start input declared under a dotted name (`order.id`) and read as a record id is judged by that name at a start as well.
+  
+  `@objectstack/spec/contracts` exports `RESUME_SUPPLIED_ADMISSION` and `ResumeSuppliedStep`: the check a door that serves a caller puts on the `ResumeSignal`, which the engine asks at the step the resume takes.
+  
+  <!-- adr-0087: registered resume-supplies-what-the-step-asks-for -->
+- d5a63a5: fix(packages)!: reverting one commit stops and asks when an item was changed since
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches the commit revert; `content/docs/api/metadata-api.mdx` and `content/docs/api/client-sdk.mdx` carry the rule and are updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export is removed or reshaped, and no stored row is rewritten; what narrows is the answer of the per-commit revert door when an item of the commit was changed since, and the caller's remedy is one request member -->
+  
+  **BREAKING** Reverting one commit (`POST /api/v1/packages/ID/commits/COMMIT/revert`, `revertCommit`, `client.packages.revertCommit`) no longer takes away a change that was made after the commit without asking.
+  
+  FROM: the revert put every item of the commit back to what it was before the commit. If a colleague had edited one of those items in the meantime, their edit was replaced, and the answer said `success: true`.
+  
+  TO: the revert first compares every item of the commit with what the commit wrote. If an item was edited, deleted, or deleted and created again since, nothing is written and the answer is `409 COMMIT_REVERT_CONFIRMATION_REQUIRED`. It lists each such item: what it is, how it was changed, who changed it and when. A commit with no such item is reverted in one call, as before. An item is not asked about when nothing in the same revert can make its restore possible: people hold its name, another package defines the name now, or the package cannot hold it. It is listed in `failed`, or in `kept` when you choose `keep`, which needs no restore. Any other item whose restore would be refused is asked about like the rest, because an earlier item of the same revert may make the restore possible (a permission set that grants on an object the revert puts back first).
+  
+  What to do: send the request again with your choice for the whole revert.
+  
+  - `{ "laterEdits": "keep" }` keeps those items as they are and reverts the rest. The answer names them in `kept`.
+  - `{ "laterEdits": "replace" }` reverts them too. The answer names them in `replaced`.
+  
+  Send the `findingSet` of the refusal along and the revert asks again if an item was changed once more in the meantime. A revert that keeps every item answers `success: true` and records no revert commit. A save that lands while the revert runs is not replaced: that item is listed in `failed`.
+  
+  A commit recorded before this release does not say which version it wrote, and neither does a later commit for an item that someone saved again while the commit was being written. Where the history of an item still gives one answer, the revert uses it. Where it does not, the revert says that it cannot tell (`change: "unknown"`) and asks. A script that reverts such commits unattended has to send `laterEdits`.
+  
+  Rolling a package back to an earlier commit (`POST /api/v1/packages/ID/rollback`) takes the later commits back as before and does not ask. Its answer now lists the items whose later change it replaced, in `replaced`.
+  
+  In Studio, the Revert button of the commit history shows one dialog in this case, with the items, who changed them and when, and the two choices. A revert that could not put every item back now says which items were reverted and which were not, where it used to say "Revert failed: HTTP 200".
+  
+  New in `@objectstack/spec/api`: `RevertPackageCommitRequestSchema`, `CommitRevertConfirmationDetailsSchema`, `kept` and `replaced` on the revert answer, `replaced` on the rollback answer, and `writtenVersion` on each item of a listed commit (ADR-0067 D3, amended).
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b5b150]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

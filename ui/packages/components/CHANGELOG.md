@@ -1,5 +1,2127 @@
 # @object-ui/components
 
+## 19.1.0
+
+### Minor Changes
+
+- 6cb499d: feat(spec,ui): an action declares the toast tone of each outcome (`outcomeSeverity`), so bad news is no longer a green success toast
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  An `api` or `script` action that declares `outcomeMessages` may now declare `outcomeSeverity` beside it: a map from the same outcome name to one of `info`, `success`, `warning`, `error`. The toast that shows the outcome's sentence takes that tone; an outcome left out, and every action that declares no map, is shown as a success toast exactly as before.
+  
+  ```ts
+  outcomeMessages: {
+    delivered: 'Test delivered: the receiving system answered {{ result.responseCode }}.',
+    not_delivered: 'Test not delivered. Reason: {{ result.error }}',
+    sending: 'Test sent, but the receiving system has not answered yet.',
+  },
+  outcomeSeverity: { not_delivered: 'error', sending: 'info' },
+  ```
+  
+  The tone changes the toast's style only. An outcome means the work was done and says how it went, so refresh, `onSuccess`, chains, Undo and the returned result run as for any success; when the work was not done, the handler answers a refusal, which shows the failure toast and stops a chain. The console reads only the outcome name the handler answered, never another field of the answer.
+  
+  Publishing refuses a value outside the four, an entry that names no `outcomeMessages` entry, and the key wherever `outcomeMessages` is refused: on a `url`, `modal`, `flow` or `form` action, beside `resultDialog`, and beside `operation: 'update'`. `outcomeTone` is answered with the rename to `outcomeSeverity`.
+  
+  - `@objectstack/spec`: `ActionSchema.outcomeSeverity`; the `outcomeMessages` describe now calls the map result copy. The Studio action form offers the key as JSON next to `outcomeMessages`.
+  - `@object-ui/core`: the runner's success toast takes the declared tone (`declaredOutcomeSeverity`); `ActionDef` declares the key, derived from the spec.
+  - `@object-ui/components`: `action:button`, `action:icon`, `action:group` and `action:menu` forward the key to the runner. `@object-ui/types`: `UIActionSchema` declares it.
+  - `@object-ui/app-shell`: the console's error and info toasts keep the description and Undo a success toast carries, so a toned outcome loses neither; switching an action's type in Studio clears the key with `outcomeMessages`.
+  - First users: the webhook "Send Test" shows "Test not delivered" as an error toast and "still sending" as an info toast; the five invite actions show an invitation created on a server with no mail (`link_only`) as a warning toast.
+  
+  Nothing to migrate.
+- a8e3037: feat(components): `action:menu` and `action:group` draw a member's inline locale map in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  Each member of an `action:menu` or `action:group` now runs through `useActionTextLocalizer` before it is drawn and before it runs, as an `element:button` inline action does: its `label`, `confirmText`, `successMessage`, `errorMessage`, `description` and `disabledReason`, given as an inline locale map, resolve to the reader's language, so the item, the confirm prompt, the param dialog and the toast read one language. The menu's and the group's own trigger `label` resolve the same way.
+  
+  A named member is now looked up in the translation bundle too, and the bundle wins over the authored text, a plain string included: `label`, and `confirmText`, `successMessage` and `disabledReason` when the member declares them, are read at `objects.OBJECT._actions.NAME.…`, or at `globalActions.NAME.…` for a member with no `objectName`. On upgrade, a member whose `name` matches a translated action draws the bundle's text; rename the member or remove the bundle entry to keep the authored text. With no bundle entry a plain string draws as before, and a member with no `label` still has none: an icon-only inline button stays an icon, and a menu item falls back to its `name`. The members of an `action:bar`'s overflow menu are not looked up again: they keep the texts the page resolved for them.
+- 476ab74: feat(ui): a type scale and light status colours as design tokens, in both theme sheets and the SDUI token table
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - Type scale 30 / 24 / 16 / 14 / 12 / 11 / 10 px. The first five are Tailwind's own `text-3xl`, `text-2xl`,
+    `text-base`, `text-sm` and `text-xs`; the two steps below now have names, `text-2xs` (11px, 14px line) and
+    `text-3xs` (10px, 14px line), in place of `text-[11px]` / `text-[10px]`. `text-3xs` is for dense framework UI only.
+  - Two prose line heights for 14px and 12px text that wraps to two or more lines (descriptions, callouts, help text),
+    where Chinese reads dense at the single-line 20px / 16px: `leading-sm-prose` (22px) and `leading-xs-prose` (18px),
+    written as `text-sm leading-sm-prose` / `text-xs leading-xs-prose`. Single-line UI keeps 20 / 16; the seven sizes
+    and their own line heights are unchanged.
+  - Status pairs, one per tone (`neutral`, `info`, `success`, `warning`, `danger`): `--TONE-subtle` (background) and
+    `--TONE-subtle-foreground` (text), a pale tint with dark text in the light theme and a deep tint with light text in
+    the dark theme; the classes are `bg-TONE-subtle` and `text-TONE-subtle-foreground`. Every pair's text clears 4.5:1
+    on its background and on the page and card surfaces, in both themes.
+  - An `--info` / `--info-foreground` fill beside `--success` and `--warning`, and `@object-ui/components`' own sheet
+    now carries `--success` / `--warning` too, so `bg-success`, `bg-warning` and `bg-info` draw where only the library
+    sheet is loaded. The existing `--success` / `--warning` values are unchanged.
+  - Page metadata (`responsiveStyles`) may now write `var(--font-size-3xl)` … `var(--font-size-2xs)` with their
+    `var(--line-height-…)` pairs, `var(--line-height-sm-prose)` / `var(--line-height-xs-prose)`,
+    `hsl(var(--TONE-subtle))`, `hsl(var(--TONE-subtle-foreground))` and `hsl(var(--info))` without an unknown-token warning. The 10px step is not offered to page metadata.
+  - `@objectstack/lint` exports the token table as `SDUI_DESIGN_TOKENS`; a test holds it and both theme sheets equal.
+  - `@object-ui/cli`: the generated app's `src/index.css` declares the same new `@theme` tokens (status fills,
+    status pairs, `text-2xs` / `text-3xs`, `leading-sm-prose` / `leading-xs-prose`) and their light and dark values,
+    so those classes compile in a generated app.
+  - Nothing existing is restyled: no current usage moves to the new tokens.
+- 7ad933a: feat(ui): the badge takes a `tone` — neutral, info, success, warning or danger — also from page metadata
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A status chip picks its colour pair with one prop instead of a run of colour classes. `tone` is drawn from the status pair tokens (a subtle background and its text colour, light and dark), on the badge's own 12px text, 16px line, weight 500 and pill shape. When `tone` is set it alone decides the colours; `variant` keeps its meaning when it is not.
+  
+  - **`Badge` component** (`@object-ui/components`): `tone` prop, also on `badgeVariants`.
+  - **`badge` block**: a `tone` input, declared on the strict authoring face; any other word, `error` included, is refused at the parse.
+  - **`hero` block**: `statusTone` gains `info` and draws through the badge's `tone`, so its five colours are the same tokens.
+  
+  No existing badge is restyled; a page that sets neither key draws as before, except the hero status chip, whose four existing tones now use the status pair tokens instead of 15% tints of the theme colours.
+- da5a795: feat(ui): the alert block takes a `severity` — info, warning, error or success — drawn in the status colours
+  
+  Clause-②: yes (widening: the `alert` block gains an optional `severity` input)
+  Metadata-protocol: added
+  
+  An in-page notice says how serious it is with one key instead of hand-written colour classes. `severity` takes the same four words as the record banner and an action's notices, and is drawn in the status pair tokens (a subtle background and its text colour, light and dark) by one fixed map: `info`, `success` and `warning` in their own colours, `error` in the danger colours.
+  
+  - **`alert` block**: a `severity` input, declared on the strict authoring face. The tone words `danger` and `neutral` are refused at the parse; there is no alias between the two sets.
+  - When `severity` is set it alone picks the colours and `variant` is not read for them. Setting both is accepted, so a stored page that has `variant` keeps parsing when `severity` is added.
+  - `variant` gains no value. A page that sets no `severity` draws exactly as before, `variant: 'destructive'` included. A newly added alert no longer carries `variant: 'default'` by default, and the designer's input list describes `variant` as the older input and points to `severity`.
+- 94650e7: feat(ui): `utility`, `home` and `app` pages draw a centred content column with the page title inside it (ADR-0167 D2, D3, D7)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A metadata page of type `utility`, `home` or `app` is now a column page. Its title, its description and every region sit in one centred column whose content box is 720px wide, or 960px when the page holds a table anywhere in its tree (a grid, a list view, a data table, a related list, line items or a row table, a hidden tab included). The width is derived from the page's blocks; no key picks it. The renderer draws the page's `label` as the page's one `h1`, first in the column, at 24px with a 32px line (20px with a 28px line below 768px), semibold, with the `description` under it at 14px in the muted colour. A titled `page:header` in a region takes the title's place at the same size and is no longer stepped down to an `h2`. Side padding is 16px below 768px and 24px from 768px up. The title's size is one stylesheet rule, `.page-title`, in both the console sheet and the library sheet.
+  
+  The console's page route no longer draws the title or the description in its header on a column page. Its 48px bar shows the page's name as plain text, not a heading, with the actions and the button group on the right (`PageHeader` `posture="column"`, which also outranks Setup's posture). List and record pages, dashboards and reports are unchanged.
+  
+  `@object-ui/components` exports `pageColumnWidth`, `PAGE_TABLE_BLOCK_TYPES`, `PAGE_COLUMN_TYPES` and the type `PageColumnWidth`. `PAGE_TABLE_BLOCK_TYPES` names the table, pivot, grid, list-view, related-list, line-item, row-table, tree, object-view, report and timesheet blocks. The Studio page designer reads them, so its canvas is as wide as the column the page will draw.
+  
+  What changes on a page nobody edits:
+  
+  - **Region pages that narrow.** Every region page of type `utility`, `home` or `app` that does not declare `width: 'full'` on its `main` region is now drawn at 720px or 960px, down from 896px (`utility`), 1536px (`home`) or 1280px (`app`). To keep the full width, add the one existing key: `regions: [{ name: 'main', width: 'full', … }]`. A source page (`kind: 'html'` / `'react'`) keeps the cap its type had.
+  - **The title and the description are drawn inside every column page on a desktop.** Until now, from 768px up, the console's header held them and the page drew neither. A page that built its own heading from other blocks, or a source page whose source writes its own `h1`, now shows the name twice until that heading is removed or made an `h2`. The showcase's three React pages that wrote one (Task Desk, Renewals Pipeline, CRM Workbench) no longer do.
+  - **The page's name is on screen twice from 768px up**: small, as plain text, in the 48px bar, and as the title in the column. The bar stays put while the page scrolls, so it still names the page once the title has scrolled away. A phone draws no bar and shows the name once.
+- e3edde2: feat(spec): an address field can name the parts that must be filled in
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #45435
+  
+  An `address` field takes `requiredParts`, a list of the parts that must be filled in: any of `street`, `city`, `state`, `postalCode` and `country`.
+  
+  ```ts
+  ship_to: Field.address({ label: 'Ship to', required: true, requiredParts: ['street', 'city'] })
+  ```
+  
+  - An address with nothing filled in is still accepted, unless the field is `required`. Once any part is filled in, every listed part must be.
+  - A create, an import row, a public form submission, and an update that sends the address, are refused when a listed part is missing or blank: `400 VALIDATION_FAILED`, field code `required`, `constraint.missingParts`, and a message that names the part ("Ship to must include City") in English, Chinese, Japanese or Spanish.
+  - An update that leaves the address out is not checked, so a record stored before the setting was added stays editable.
+  - The record form puts a star on the listed inputs (on an optional address, once any part is filled in) and writes the error under the one left blank. Studio's field panel has a checkbox for each part. The import template says which columns a row must fill.
+  - `requiredParts` on any other field type, an empty list, and a part listed twice are refused. So are `countryCode` and `formatted`, which the address form has no input for.
+  
+  An address field that does not use the setting behaves as before.
+  
+  `@objectstack/core` and `@object-ui/core` export `missingRequiredParts`, the rule behind it.
+- dba742f: feat(ui): a lookup cell of a line is limited by the header it is entered under, as the header stands on screen
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An order line can limit its special price to the order's customer: `{ field: 'customer', operator: 'eq', value: { $record: 'order.customer' } }`. The line read the stored order. A line that was not saved yet offered every special price, and a saved line kept offering those of the old customer until the new one was saved.
+  
+  - **The header counts as it stands on screen.** A path through the line's relationship to its parent reads the parent with its changes not saved yet, on a saved line and on one started with Add. When the value changes, the picker asks again. While it is empty, the entry is left out. This holds for the lines of a master-detail entry form (a new record included) and a line's full form there, for a record page's body table in its edit state, and for `record:line_items`.
+  - **`+ New` in such a picker** opens with the header's value filled in, as it does for a value of the line itself.
+  - **`record:line_items` starts a new line on the child object's static defaults**, as the entry form and the record page's body table do. A default of a field the panel draws no column for counts in a filter too. A line that only holds defaults is not saved.
+  - **Add line in the Edit form of a parent with lines** follows a changed lookup or multi-value field of the parent at once, when the child's `create.visibleWhen` reads it.
+  - **What is not read.** A `record:line_items` whose parent is not the page's own record does not hold that parent: a saved line reads it as stored, and a new line leaves the entry out.
+  - **`@object-ui/components`** adds `FormLiveValuesContext`: a host that provides it is handed the values the form below it holds, at the start and after each change.
+  - **`@object-ui/fields`** adds `withLineHeader` and `headerFieldsRead`, for a host that edits lines under a header of its own.
+  - **`@objectstack/spec`.** The descriptions of `lookupFilters` and of an entry's `value` say what a line reads of its parent. No key and no shape changes.
+  
+  Nothing to migrate. A field that already declares a path to the parent offers fewer candidates on a new line than before: the ones that fit the header.
+- eff7a8b: feat(spec,lint): a view's filter can compare two fields of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #44628
+  
+  A filter rule's `value` can name another stored field of the same record, so a list shows the records where the two differ in the way the rule says. The query engine already compares two columns; the rule had no way to ask for it, and an app kept a third field in step by an automation instead.
+  
+  ```ts
+  // more is left to deliver than is already on order
+  filter: [{ field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } }]
+  ```
+  
+  - **`@objectstack/spec`.** Accepted with `equals`, `not_equals`, `greater_than`, `less_than`, `greater_than_or_equal`, `less_than_or_equal`, `before` and `after`, wherever a view filter rule is written: a list view's `filter`, an any-of group, a preset tab, a page block's filter. A view of an AI solution blueprint (`BlueprintView.filters`) is the exception and refuses it. A page filter stored in the old condition form that compares two fields is now rewritten into this rule by the protocol 18 conversion, with the same meaning; it used to be left as stored and reported. The name is a bare field name; a dotted path, a list of fields and `addDays` are refused with a sentence of their own. New exports: `ViewFilterFieldReferenceSchema`, `ViewFilterFieldReference`, `VIEW_FILTER_FIELD_COMPARISON_OPERATORS` and `isViewFilterFieldReference`.
+  - **`@objectstack/lint`.** The named field is judged like every filter field (`list-view-field-unknown`, `page-field-unknown`). `filter-field-comparison-refused` (error) refuses two fields the query engine cannot compare (a number with a text, a formula on either side), two amounts that are not in one currency and two quantities that are not in one unit: the comparison converts nothing. For an amount or a quantity kept in each record's own currency or unit, the hint names `currencyConfig.homeAmount` or `unitConfig.baseQuantity`; for two fixed codes, or a fixed currency against the organization's, it says to declare both the same way or to store one side converted.
+  - **`@objectstack/metadata-protocol`.** A preset tab that names a second field the object lacks is reported on the served view. A field removal or type change names the filter rules that compare the field with another; on a type change such an entry of `stillShownBy` carries no `operator`, because the pair is what stops comparing.
+  - **`@object-ui/core`.** A list held in memory no longer matches an ordering between two fields when either is empty, as the server answers (`null` used to count as 0). A filter that names a field of a disabled package as its second field is left out of the read, as one that names it first already was.
+  - **`@object-ui/components`, `@object-ui/plugin-list`.** The filter bar's pickers read such a value as nothing picked. An amount kept in each record's own currency gets no "currency is" condition beside such a rule.
+  - **`@object-ui/app-shell`.** A filter read from a link, from the list's draft or from a personal view is judged by the second field too, as it already was by the first.
+  
+  A record where either field is empty never matches an ordering, so give a number that starts empty a default of 0. A user who may not read either field is refused the list, as with any filter. The Console's filter panel shows such a rule and does not offer to write one. Nothing that was accepted before is refused, and nothing needs migrating.
+- 13d304a: fix(console): the list deep link follows the page-address rule: an address opens a dialog or a confirmation, never runs an action directly
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  - **A nav entry's `runAction` opens the action's dialog or confirmation on arrival.** Landing on an object list whose address names one of its toolbar actions (`?runAction=NAME`, which a nav `runAction` writes) opens what a press would put in front of the person first: the action's parameter dialog or its confirmation. The person still fills in the dialog or confirms, and cancelling runs nothing. An action that asks nothing first (no `params` and no `confirmText`) is not run and nothing opens; the list draws as usual, and a development build says on the console that the link opens nothing. A disabled or hidden action, and a name no toolbar action carries, open nothing. The environment list's create link is unchanged in what a person sees: the create action asks for a name, so its dialog opens as before. To keep a link that lands on an action, give the action a `confirmText` or its `params`.
+  - `@objectstack/spec`, `@object-ui/types`: the `runAction` description and its docs say what it does: it opens the action's dialog or confirmation on arrival.
+  - `@object-ui/components`: the `autoTrigger` flag that `action:button`, `action:icon` and `action:menu` consume now opens only. Each renderer builds the payload a click would hand to `execute` and executes it only when `addressOpens` answers true for that payload: `asksBeforeRunning` from core, counting the parameter dialog only when the runner has a param collection handler to show it. A host `onClick` callback is never called from the flag, and a disabled action does not open (it opens once if it becomes enabled while the flag is still set). A click is unchanged.
+  - `@object-ui/core`: exports `asksBeforeRunning(action)`, the runner's own test for whether `execute` asks before it runs (a confirmation, or a parameter dialog), and adds `ActionRunner.hasParamCollectionHandler()`.
+
+### Patch Changes
+
+- 4907260: feat: record create forms suggest an API name from the display name — `suggestFrom` is honoured by the form renderer, and Setup's queues, assignment rules, sharing rules and webhooks declare it
+  
+  Clause-②: yes (ruling 7865388791: new public exports of `@object-ui/react`; the `suggestFrom` describe changes) — contract L2 owed via the seat at the final green head
+  Metadata-protocol: none
+  
+  - **The form renderer honours `suggestFrom` (`@object-ui/components`).** On a record create form, a field that declares `suggestFrom: { field: 'label', transform: 'slugify' }` takes the slug of its source field as the person types it (`After Sales` → `after_sales`; a Chinese source through its pinyin, `维修中心` → `weixiu_zhongxin`), written as an ordinary edit of the record. It stops at the person's first edit of that field, clearing it included; a value the form opened with is kept; an edit form never suggests. It works in every placement and layout the renderer draws: a page, a dialog or a drawer; a simple, tabbed or wizard layout, where the source may be answered on an earlier step. A board (kanban) quick-add, a calendar quick create and a line-item row create a record without that form and suggest nothing.
+  - **Setup adopts it (`@objectstack/plugin-sharing`, `@objectstack/plugin-webhooks`).** The `name` of `sys_queue`, `sys_assignment_rule`, `sys_sharing_rule` and `sys_webhook` declares `suggestFrom` from its `label`, so an administrator creating one no longer types the machine name by hand.
+  - **`@objectstack/spec`:** the `suggestFrom` description now names the create surfaces that honour it and the three that do not; nothing an author writes changes. Its liveness verdict is `live`.
+  - **New on `@object-ui/react`:** `slugify` (a label as a snake_case identifier), `romanizeHan` (each Chinese word of a text as its toneless pinyin, once the dictionary has loaded), `romanizerPending`, `loadHanRomanizer`, `useHanRomanizer` and `useWhenRomanizerLands`. `pinyin-pro` is now a dependency of `@object-ui/react`; its dictionary still loads as its own lazy chunk on the first Chinese name, never on the first page load.
+  - **`@object-ui/app-shell`:** `views/metadata-admin/romanizeHan.ts` and `createDerive.ts`'s `slugify` re-export the `@object-ui/react` functions, so Studio's create doors derive exactly as before. `pinyin-pro` moves to app-shell's dev dependencies (one test mocks it).
+- 306f882: fix(fields,components,rest,service-storage): a full line of long text stops before the character counter, and a failing i18n service behind a refusal is logged
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A long text box, an HTML box and the rich text and Markdown editors with a length limit keep room at the end of each line for the character counter, also where no full-screen button is drawn. A line that filled the box ran under the counter. The room is set by the limit, never by what is typed, so nothing moves while a person types, and a box with no limit is unchanged.
+  - When the i18n service fails while a public form or an anonymous file write is refused, the server logs one warning that says so. The refusal the visitor gets is unchanged. The warning names no language tag, header or submitted value.
+- 942e6de: feat(spec): two more first-load names on `@objectstack/spec/browser-safe`; the console's eager readers of `@objectstack/spec/ui` read zod-free names, or load the schema where they already wait or before they render
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `DASHBOARD_DATE_RANGE_DEFAULT_RANGE`, the preset a dashboard's `dateRange` takes when it names none, and `matchesInlineLocaleMap`, the schema-free verdict of `InlineLocaleMapSchema`. Each is the same object `@objectstack/spec/ui` serves, and the entry's built graph still links no `zod`.
+  - **One declaration.** `DashboardSchema`'s `dateRange.defaultRange` default reads the new constant. `InlineLocaleMapSchema` is built from the key grammar declared beside `matchesInlineLocaleMap`, and a test holds the two verdicts equal over a corpus that covers every arm. Both new modules ship beside the `*.zod.ts` files that import them.
+  - **The console.** `isInlineLocaleMap` asks `matchesInlineLocaleMap`. The dashboard date-range default, the `action:group` location list (`PAGE_COMPONENT_ACTION_LOCATIONS`), `ACTION_LOCATIONS`, the AI chat component ref, the view round-trip keys, the view filter group test and the record highlights count are read from `@objectstack/spec/browser-safe`. A form's redirect verdict (`FormViewSchema`) and an action's declared `preflight` judgement (`ActionSchema`) load their schema with `import()` after the step they already wait on, so `checkSubmitRedirectUrl`, `resolveSubmitRedirect`, `judgeActionPreflight` and `resolveParamDialogCompanion` now return promises.
+  - **Schemas a render parses with load at boot, off the first load.** A page element's and a navigation entry's API binding (`ElementApiDataSourceSchema`), the AI inquiry page's copy (`AiChatNavParamsSchema`) and the list state a URL carries (`ViewFilterRuleSchema`, `ListViewSchema`, `GroupingConfigSchema`) are judged while a component renders. Those schemas now sit behind one module of `@object-ui/react` loaded with `import()`, which the console starts loading at boot. New on `@object-ui/react`: `loadSpecUiRenderSchemas`, `loadedSpecUiRenderSchemas`, `useSpecUiRenderSchemas` and `useSpecUiRenderSchemasWhen`, the hooks suspending until the schemas have loaded, and `judgeElementApiDataSourceWith`, the API-binding verdict with the schema handed in (it replaces `judgeElementApiDataSource`, retired in its own changeset). A node without an API binding, navigation without one, and an AI inquiry entry without `params` never wait; a list page, and anything that does need a schema, may show its route's loading placeholder for one chunk load on a cold first visit. Each value is still judged by the same schema before anything is shown.
+  - No schema, parse, accepted value, default or refusal text changes, and no validation is dropped.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 54774e8: feat(app-shell): a page address opens one of the page's own buttons; a hosted `/organizations?create=1` ends with the host's create dialog open
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A link can open a page's button.** `/apps/APP/page/PAGE?runAction=NAME` draws the page and then opens what a press of the `element:button` whose inline action is named `NAME` would put in front of the person first: its parameter dialog or its confirmation. The address opens, it never runs: an action that asks nothing first (no `params` and no `confirmText` with text in the reader's language, judged by the runner's own test, now exported from `@object-ui/core` as `asksBeforeRunning`) answers nothing. The name then leaves the address, so Back and a reload do not open it again; each new address carries its own request. A name no drawn button carries, a button hidden by its `visibleWhen`, and a disabled button open nothing and show nothing beyond the page. Only a page's own buttons are reachable this way, not actions declared on an object.
+  - **Hosted create-organization links open the dialog.** On a host that serves its own organizations page, an old `/organizations?create=1` link now arrives on that page with `?runAction=create_organization`, so the host's create button of that name opens its dialog. A host page without such a button simply draws. Self-hosted deployments keep the built-in organizations pages, unchanged.
+- 49a5c8c: feat(console): a first working calendar no longer starts from an empty form
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Creating a working calendar in Setup → Working Calendars now gets three helpers:
+  
+  - **Fill standard week** under Monday fills Monday to Friday with 09:00-18:00 in one click. Saturday and Sunday are left as they are. The weekdays are never filled in on their own: a calendar saved with a blank weekday still treats it as a day off, for the form and for every API, seed and import writer alike.
+  - **Code** is filled from the name while you have not typed a code of your own, for example "China Standard" gives `china_standard`. A name with characters outside the code's alphabet, such as a Chinese name, fills nothing, and you type the code yourself.
+  - **Maintained From / Through** open on the current year, 1 January to 31 December. Within 60 days of the year's end the range runs to the end of next year instead, so a new calendar does not appear under "Needs Maintenance" on the day it is made.
+  
+  Editing a saved calendar is unchanged.
+  
+  **Holidays & Workday Swaps** (`sys_work_calendar_exception`) is now named as Setup's menu names it, instead of "Calendar Exception". Its Calendar field now offers to create a calendar from the picker, so an organization entering its first holiday can make the calendar in place.
+  
+  For authors of custom forms: two field widget hints are new, `work-calendar-code` and `work-calendar-week`. Both are drawn as a plain text box everywhere except a create form, and nothing stored or accepted by the server changes.
+- a9f5739: feat(console): a person who may delete only their own records is offered Delete on them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A permission set that grants `allowDeleteOwn` and not `allowDelete` let its holders delete the records they own, and the Console showed them no Delete. It shows it now, on those records and on no other:
+  
+  - **The record page** offers Delete on a record the person owns, as before with the server's own answer for that record. The delete goes to the recycle bin and the message offers Undo to a person who may restore what they deleted.
+  - **A list and a related list** offer it in the menu of the person's own rows. The list asks the server for the owner of each row even where no column shows it.
+  - **The bulk Delete** acts on the person's own records among the selected ones, and says before it runs how many are not theirs and will be skipped; where none is theirs it says only that and cannot be run. Over "select all matching" it stays in the bar, off, with the reason. The tooltip that gives the reason of any action that is off now wraps, where a long one was cut off in that bar.
+  
+  Two repairs that also reach a person with `allowDelete`: Undo on a record page brings the page back with its Edit and Delete, where both stayed away until a reload; and the dialog of a bulk Delete that skips records is titled and run by "Delete" in the reader's language, not by the English word and "Run", and says "2 records will be deleted." with what is skipped under the list of records.
+  
+  Which records offer Delete does not change for a person with `allowDelete`. No Delete comes from this grant on a detail object that its master controls, or on an object whose records have no `owner_id`.
+  
+  For developers: `@object-ui/core` exports `ownRowDeleteOf`, `deletesOwnRowsOnly` and `ownRowDeleteField`, the one answer all of these read. `data-table` reads a host-supplied `isRowDeletable(row)`, which can only take the row Delete away. It is a function and so has no form in metadata: a `data-table` node that authors `isRowDeletable` is now refused by that name, where the key was ignored before. The sentences are the new keys `grid.bulk.skippedNotOwned`, `grid.bulk.confirmDelete` and `grid.bulk.deleteNotOverAll`, in all eleven languages.
+- 307f74f: fix(console): a list page draws one "more" menu, not two
+  
+  Clause-②: yes (widening: `@object-ui/components` exports `ActionBarHostMenuContext`)
+  Metadata-protocol: none
+  
+  A list page with toolbar actions used to draw two overflow menus side by side: the toolbar's ⋯ for the actions that did not fit (or were placed in its menu), and the page's own ⋮ for Object settings, the object's description, Import / Export and Add to favorites. An administrator had to look in both.
+  
+  - `@object-ui/components`: `action:bar` reads a new `ActionBarHostMenuContext`. A host puts its own menu entries there and the bar draws them at the end of its one overflow menu, behind a separator. With host entries the bar draws its menu even when none of its own actions land there, and still draws it when its `visible` gate hides the bar or no action is left. Without a provider the bar is unchanged.
+  - `@object-ui/app-shell`: the object list hands the ⋮ entries to the toolbar's bar and draws no ⋮ beside it. The entries, the description included, keep their test ids. A list with no toolbar action, the environment list, and the phone's top row keep their ⋮.
+- c678858: fix(ui): a standalone view says when it leaves out a filter or sort on a field a disabled package withholds
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, a view reads its records without the filter comparisons and sort entries that name that field, because the data API refuses the name. A list view already says so in a notice line above its records. A kanban, calendar, gallery, gantt, timeline, map or grid placed on its own (a page or dashboard element) left them out silently, so it showed more records than its filter selects, or in a different order, and nothing on screen said why.
+  
+  Each of these views now draws the list view's notice line, in the same words, naming the fields its own read left out; a kanban also names a lane field it cannot page on. The line is not drawn when the package is enabled, and not drawn by a view whose records come from a list view, which draws its own. What the view reads is unchanged.
+  
+  `@object-ui/core` exports `withheldNamesLeftOut` (the withheld names a read leaves out of a filter, sort and other references) and `NO_WITHHELD_NAMES_LEFT_OUT`; `@object-ui/components` exports `WithheldFieldsNotice`. No prop or metadata changed. Nothing to migrate.
+- 0bcb6f3: fix(ui): the light theme's neutral status background is one step darker, so a gray badge keeps its fill on a hovered table row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The light value of `--neutral-subtle` moves from `#f1f1f5` (`240 16.7% 95.3%`) to `#e5e5ec` (`240 15.6% 91.2%`), in the component library's stylesheet, the console's stylesheet and the stylesheet the `objectui` CLI generates for the app it serves and builds from a schema, so the three stay equal. Against a hovered table row (`#f6f6f9`) the gray badge's fill reads 1.16:1 instead of 1.04:1, and 1.25:1 instead of 1.13:1 against white; its text (`#475569`, unchanged) reads 6.04:1 on the new fill. The dark theme, the other four tones and the text colour are unchanged.
+- 1360a4b: fix(ui): the record page banner (`record:alert`) draws each severity in the same status colours as the `alert` block
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`@object-ui/plugin-detail`.** A `record:alert` banner with `severity: info | warning | error | success` now draws in the theme's status pair for that severity (`error` in the danger pair), with no outline, exactly as an `alert` block with the same `severity` does, in light and dark themes. It keeps its per-severity icon, coloured by the pair's text colour. The raw palette classes it used before are gone.
+  - **`@object-ui/components`.** The `alert` block's severity map is exported from the package root as `ALERT_SEVERITY_CLASSES`, so both surfaces read one source.
+  - No authored key, accepted value or default changes.
+- 4b1f58d: fix(fields): a placeholder email address is never shown; Setup's user list shows the principal kind
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A user with no real email address (a phone-only person, or an AI service account) is stored with a placeholder address on the reserved domain `placeholder.invalid`. The email faces of `@object-ui/fields` no longer draw it, for any object and any field of type `email`:
+  
+  - **Read cell** (lists, the record page and its highlights): a placeholder address draws as an empty value, with no mailto link and no copy button.
+  - **Form widget**: read-only, it draws as an empty value; editable, the box is empty. Only what the user types is written, so a form that leaves the field alone saves the stored address unchanged.
+  - **Display-name fallback**: a record named by nothing but a placeholder email is not named by it.
+  - **Hover tooltips**: the grid's cell tooltip and the record header highlight's tooltip carry no placeholder address.
+  
+  The test is `isPlaceholderEmail`, now exported by `@object-ui/components` (with `PLACEHOLDER_EMAIL_DOMAIN`), so the grid, the fields and the record header all read the one rule.
+  
+  Setup's user list (`sys_user`'s `all_users` view) now carries the `principal_kind` column (Person / AI Service Account), so an AI service account is told apart from a person. Its identity source still reads "Local Account".
+  
+  The stored values are not changed.
+- bca373b: fix(components): a page button's confirm dialog and success toast name the button when its action has no label of its own
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An `element:button` whose inline `action` declares no `label` now hands the action runner the button's own text, in the user's language. The confirm dialog (`confirmText`) and the param dialog (`params`) are titled with it, and the confirm button carries it. Before, such a dialog showed the generic "Confirm Action" / "Continue", or the action's machine name when it had one. The runner's default success toast changes with it, also for an action that asks nothing first: with no `successMessage` it now reads "Pause all completed" where it read "Action completed successfully", or "pause_all completed" for an action with only a `name`. So does the title of the notice a refused `flow` action opens. An action that declares its own `label` reads as before.
+- 89effc9: fix(console): four phone-width fixes: the checklist dialog's count, the Studio inspector header, toasts over the page title, and a source page's title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The first-run checklist dialog keeps its "N of 4 done" count clear of the dialog's close button below 640px wide. The focused close button's ring used to cover the last letters of the count.
+  - In Studio, the inspector header (a column's, a field's and the other inspectors that draw their own header) wraps its move-up, move-down and close buttons below the kind badge when the panel is too narrow for both, instead of drawing them over the badge. Below 640px each of those buttons is a 44px touch target.
+  - On a phone (below 600px wide) a toast now appears at the bottom of the screen, above the bottom bar, instead of at the top, where it covered the top bar and the page title under it, such as a record's name. From 600px up nothing changes. While a right-side drawer is open, toasts still clear the drawer's header as before.
+  - A source page (`kind: 'html'` or `'react'`) whose type is `record`, or that declares no type, now shows its label as the page title on a phone. It had no title there; from 768px up the console header already showed it, and still does, once. No metadata changed. Nothing to migrate.
+- f93119d: docs: the frontend pages say which create forms honour `suggestFrom`, and the page guide teaches the quiet face
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`@object-ui/components` README:** a `form` section for the field key `suggestFrom`. Record create forms honour it in a page, a dialog or a drawer, in the simple, tabbed and wizard layouts, until the person edits the field. A kanban quick-add, a calendar quick create and a line-item row do not. The form plugin page says the same.
+  - **`@object-ui/react` README:** the quiet face paragraph describes the dash and no longer names a component the package does not export.
+  - **`@object-ui/core`:** the description of `drawsQuietFace` says that the frame props handed to a block while its binding is pending are the authored values, so a `${…}` hole in one arrives as written.
+  
+  Text only. Nothing an author can write, and nothing the platform does, changes.
+- afdcdac: feat(console): a record opened from a list shows its name and the list's fields at once, before its page has loaded
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Opening a record from a list used to show an empty page until the record's own read answered, one full round trip on a slow link. The list already held the record's name and the columns it showed, so the page now draws them at once:
+  
+  - **The title and the row's fields draw immediately.** The page header names the record, and the details body shows the values of every field the list showed, from the row the list had.
+  - **Everything else shows as loading.** A field the list did not show draws a loading placeholder, never the empty dash, and no section folds away as empty while the record loads.
+  - **It is provisional.** The header and the body are marked busy (`aria-busy`) while they show the list's row, in-place editing is off, and the header's actions keep their loading state. When the record's read answers, its values replace the row's.
+  
+  A record opened any other way (a link, a refresh, a new tab, a list that showed only the id) loads as before.
+  
+  For renderer hosts: `RecordContextValue` gains an optional, display-only `provisionalData` member: values a host hands over while `data` loads. `page:header` draws the record's name from it and `record:details` draws the fields it carries, both marked provisional; nothing that acts on the record reads it. Hosts that leave it out behave as before.
+- 3bdcd8d: fix(components): a resizable layout's panels and a form's field panes open at the percentages their author wrote
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `resizable` layout's panel `defaultSize` / `minSize` / `maxSize` are authored as percentages of the group, but they reached the panel library as bare numbers, which it reads as pixels. A split whose sizes add up to 100 happened to look right, because the library scales the panels against each other; anything else did not: a `defaultSize: 30` panel beside an unsized one opened about 30 px wide, and a `minSize: 20` floor was 20 px, so the divider could be dragged until the panel all but vanished. They are now handed over as percentages, so `defaultSize: 40` opens at 40 % of the group. A form's field panes (`fieldPanes`) already resolved to percentages; they now say so explicitly with a `%` unit. A size written as a string that already carries a unit (`'240px'`) is passed through unchanged.
+  
+  No prop or metadata changed: the authored value is still a number. Nothing to migrate.
+- 4e088bf: fix(components): an `action:button` whose action declares a `defaultFromRow` param opens its prompt prefilled with the record in scope
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record-scoped `action:button` used to hand the runner the record in scope only for an `undoable` `operation: 'update'` (the Undo baseline). The console's param prompt fills a `defaultFromRow` param from that same record hand-off and from nothing else. So the button opened such a prompt empty, while the same action opened prefilled from the record page's action bar, its header and the grid's rows.
+  
+  The button now also hands over the record when its action declares a `defaultFromRow` param, so the prompt opens with the record's current value. For such a button the same hand-off also reaches the record's other readers: the server action's record id, an `api` action's `{field}` URL tokens and `recordIdParam`, and the success message's `record` now get the record the action acts on, always that record, as the record page's action bar already hands them. Beyond that button, nothing changes:
+  
+  - A button whose action declares no `defaultFromRow` param hands over exactly what it did before.
+  - A button that acts on another record (an explicit `recordId`, or a `recordIdField` naming another record) still hands over nothing, so its prompt is never filled from the wrong record.
+- ed8bd91: fix(components): an `action:icon`, `action:menu` item or `action:group` item whose action declares a `defaultFromRow` param opens its prompt prefilled with the record in scope
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  These three blocks handed the runner no record at all. The console's param prompt fills a `defaultFromRow` param from that record hand-off and from nothing else, so an icon, a menu item or a group item opened such a prompt empty on a record page or a row, while the same action opened prefilled from the record page's action bar, its header, the grid's rows and an `action:button`.
+  
+  They now hand over the record in scope (the bound row, else the record page's record) when the action declares a `defaultFromRow` param, by the same rule `action:button` uses, so the prompt opens with the record's current value. For such an action the same hand-off also reaches the record's other readers: the server action's record id, an `api` action's `{field}` URL tokens and `recordIdParam`, and the success message's `record` now get the record the action acts on. Beyond that action, nothing changes:
+  
+  - An action that declares no `defaultFromRow` param hands over exactly what it did before, nothing, including an `undoable` update (the Undo baseline stays `action:button`'s alone).
+  - An action that acts on another record (an explicit `recordId`, or a `recordIdField` naming another record) still hands over nothing, so its prompt is never filled from the wrong record.
+- 88d7dbc: fix(ui): a fourth chart series has its own colour, legends and pivots follow the option order, and a Text block keeps its line breaks
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Charts.** A chart that names no colours gives each series, up to ten, a colour of its own. Before, the fourth series was drawn in the first one's colour.
+  - **Legends** list their entries in the order the chart draws them, not by name. On a dashboard's donut or column chart over a select field, that is the order the field declares its options in: Low, Medium, High, Urgent.
+  - **Pivot tables** draw their rows and their columns in the declared option order too, then the values the field does not declare, then the empty one. A widget with an `options.sortBy` keeps that order.
+  - **The Text block** (`element:text`) draws a line break where its content has one. In Studio, the hint in its empty Content field shows the formatting the block draws: bold, italic and links.
+  
+  Nothing to migrate.
+- b2322c1: Four small faults of a list, from the 19.1.0 release check (#42846).
+  
+  - The footer of a `progress` column reads as its cells do: a sum, average, minimum or maximum has its percent sign ("Avg: 47%"), on a page and over the whole set.
+  - A filter on a yes/no field that holds a value which is neither, such as `maybe`, is shown as it was written, on its chip and in the filter panel. The chip said "No", and the panel drew the row as unfilled.
+  - The question before deleting the view a list opens on says so, and names the view the list opens on instead for everyone who has not pinned another. Nothing is made the default. The new sentence is `console.objectView.deleteDefaultViewConfirm`, in every language pack.
+  - "Add view" says that the new view takes the open view's own filter and sort: the box "Include the current filters and sort" is offered for them too, on by default, not only for unsaved ones. With the box off the new view has neither, and a quick filter that the open view turns on by itself starts off.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- b3682da: fix(approvals,ui): five surfaces that showed an internal name or English to an end user now speak the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The approval timeline's system notes no longer name `excludeSubmitter`, `fallbackApprovers` or `onEmptyApprovers`. They say what the step does ("this step does not let the submitter approve their own request"), in all eleven languages. The notes of requests already open read the new words too.
+  - An empty dashboard widget or chart names its dataset or object by its label (`Source: Time utilization`), never by its name. With no label to show, the source line is left out.
+  - The avatar field's button and size hint are translated.
+  - The AI chat's record chip shows a placeholder while the record is read, then the record's name. A record that cannot be read is named by its object's label. The internal `object · id` pair is no longer the chip's text.
+  - A live state-machine block whose rule has no `label` is titled "Lifecycle of" its object, instead of the rule's name.
+- a5b1b38: fix(ui): a date param's calendar stays off the dialog's buttons, and a record header menu entry that opens a dialog closes the menu first
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Date picker in a dialog.** The calendar popover opened below the box with nothing keeping it off the dialog's footer, so on an action's date param it covered the dialog's primary button, which took a click elsewhere to reach. In a dialog (a param dialog, a sheet, a confirm) it now opens above the box; everywhere it is collision-aware, kept 8 px off the window's edges and flipped to the other side when the preferred one has no room. A day pick still closes it.
+  - **Record header `⋯` menu.** An entry whose run opens a dialog (a confirmation, a param dialog, a declared result dialog, or a modal launch) now closes the menu on select; kept open, the menu stayed behind the dialog. A flow entry closes the menu on select too, whether or not its run pauses at a screen: its toast still reports the outcome, and a second click cannot fire it again while the first run is in flight. Any other entry still running with no dialog keeps the menu open with its row busy until it settles, as before. The approval levers in the record header's menu follow the same rule.
+  
+  Nothing an author can write changes.
+- 00f9c42: fix(fields, components): on a phone a tag's remove button and the form's own buttons are 44 px tap targets
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the `sm` width, the button that removes a tag in a `tags` field can be tapped in an area of 44 by 44 px that is part of the tag and lies over no other control. A tag is drawn 32 px high there, and a tag longer than the line wraps, so its remove button stays on the screen and the page no longer scrolls sideways. The Cancel, Reset and Submit buttons the form renderer draws are 44 px high at that width. From `sm` up nothing changes.
+- efe1d9f: fix(plugin-form, components, fields): the wizard form's step buttons and a filter value's remove button are 44 px tap targets on a phone, and a disabled tags field keeps its tags
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the `sm` width, the Cancel, Back, Next and submit buttons of a wizard form are 44 px high. In the filter builder's list of values (the `in` and `not in` operators on a field with no options), the button that removes a value can be tapped in an area of 44 by 44 px that lies over no other control, a value is drawn 32 px high and shortens its text rather than stick out of the box, and the input is 44 px high with 16 px text. From `sm` up these sizes do not change.
+  
+  A `tags` field that is disabled no longer changes at any width: its remove buttons are disabled and dimmed, and Backspace, Enter, a comma and leaving the input write nothing. Text typed before the field was disabled stays in the input.
+- 0358dd3: fix(ui): a time typed in a list filter is the time the page shows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A filter on a date-time field stored the clock a person typed with no time zone, and the server reads such a text as UTC. In a Shanghai workspace a filter from 12:30 AM started at 8:30 AM, so the list missed rows of the typed range and showed rows outside it. The filter then named a third time, read on the browser's clock.
+  
+  - **New filters.** The filter panel and the advanced filter store the instant of the time typed, in the workspace's time zone. The list, its record pages and the filter now name one time.
+  - **Saved filters.** A filter saved with no zone is sent exactly as it was saved and returns the same rows. It now shows the time the server has always used for it, in the workspace's zone, so its text can change. Enter the time again to filter by the time you meant.
+  - **Changing the field of a filter row.** A date-time value moved to a date field becomes the day it was shown on.
+  
+  `@object-ui/core` exports `zonelessDateTimeAsUtc`: it reads a date-time text that has no zone as UTC, the way the server does, and hands every other value back.
+- ec24f6b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A save made while the environment is still starting says so, and keeps what was typed (objectstack#43218).
+  
+  - When the server answers a save with its declared "starting, nothing was executed" answer (`503` with `retryable: true` and `retryAfterSeconds`), the form stays open with every value, the save button is offered again, and a warning in the form reads: "The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "Save" again in a moment." It names the form's own button ("Create", "Submit"). Nothing is sent again by itself.
+  - The same is said by record forms, form pages, a record page's edit mode, a field edited in place, a line items panel, a list cell, and the fill-in dialog for required fields.
+  - A save that got no answer (a dropped connection, a timeout), a plain `503` and every other refusal read as before: the server may have written those, or gave its own reason.
+  - New in `@object-ui/react`: `isNotExecutedAnswer(error)` tells that answer apart, and `notExecutedSaveMessage(error, t, { button })` returns the sentence, or `null` for any other failure. A custom save surface can ask it about the error of its write before its own error handling.
+- 758efbb: fix(ui): the `avatar` block draws the `shape` and `size` it declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An `avatar` accepted `shape: 'circle' | 'square'` and `size: 'sm' | 'default' | 'lg' | 'xl'`, and drew a 40 px circle whatever they said. It now draws them: `square` is a square with rounded corners, its picture and its letters included, and the sizes are 32, 40, 48 and 64 px. A `className` that sets a size or a corner still wins, and the block editor offers both as inputs.
+  
+  An avatar that sets neither looks as before. One that already sets `shape: 'square'` or a `size` other than `default` changes to what it asks for.
+- 487fc60: fix(ui): both ends of a date or time range can be read in the advanced filter
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the advanced filter, a custom range on a date or date-time field showed two boxes with icons and no dates, because both shared one narrow cell. On a time field the second box ran over the button that removes the row. A range of dates or times now takes a line of its own under the field and operator: the two boxes stand side by side where both fit, else one under the other. A single date, a relative window such as This week, and a number range look as before.
+- a935603: fix(i18n): Chinese messages set a Latin name off with a space, and only a Latin name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A Chinese message that names a thing now reads the way Chinese is typeset, whatever the name is: 「客户管理已启用」 for a Chinese name and 「HotCRM 已启用」 for a Latin one. Each side of a name is judged by the character at that edge, so 「CRM客户已启用」 has no space, and a message with two names gets each of them right. Traditional Chinese follows the same rule.
+  
+  - **It holds for every Chinese message by itself.** Where a translation puts a name directly beside Chinese characters, the space comes from the name. Before, five messages named in a list had it. A space or a quotation mark written in the translation stays as written, and a plain number or a time such as 「5分钟前」 gets no space.
+  - **The organization, marketplace and developer pages** no longer have a stray space around a Chinese name in 25 more messages, such as 「确定要退出客户中心吗？」.
+  - **`@object-ui/i18n` exports `interpolateNames(template, values)`**, for code that gets a translated sentence first and fills the names in later. It spaces names as `t()` does in Chinese. It judges by the characters, not by the language, so it is meant for Chinese sentences: a name beside Japanese kanji would get a space too. The history of a record, the dialog for a record someone else changed, and the metadata viewer use it.
+  
+  Nothing to migrate.
+- bd2873e: fix(components): in the advanced filter, one date or date and time can be read, and every control of a condition takes a 44 px tap on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  One date, or one date and time, had a cell of the condition's row, a half of it on a phone and a third on the desktop. On a phone a few letters of the value showed. It now takes the line under the condition at every width, as a range does, because the date and time was also cut in the list's filter panel and in a Studio popover. On a phone the relative-date choice, the record picker, its clear icon, the currency picker and the options of a list now take a 44 px tap, and the two boxes of a number range take a line of their own.
+- 60f46a9: fix(ui): a table that sorts the rows it holds sorts a select or radio column in the order of its options
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The server sorts a `select` or `radio` field in the order its options are declared. The console still sorted by the stored code wherever it orders rows it already holds, so one priority column could read Low, Medium, High, Urgent on a list and High, Low, Medium, Urgent on a dashboard table.
+  
+  These now follow the declared order too, reversed when descending, with a value the options no longer list and then an empty one last in both directions:
+  
+  - a table over rows it holds: a grid with inline rows or with groups it builds itself, and the dashboard's `object-data-table`;
+  - a related list that is not read page by page;
+  - the sections of a gallery grouped by such a field.
+  
+  A `data-table` column that lists `options` sorts in the order of that list. Other columns sort as before.
+  
+  New public surface, all additive: `@object-ui/core` exports `compareByOptionOrder`, `optionRanksOf`, `singleChoiceOptions` and the type `OptionRanks`.
+- 86fe3b8: fix(ui): a page opened in a dialog from a record keeps its header inside the dialog
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action on a record can open a page in a dialog. When that page had a page header, the header was drawn into the record's top bar behind the dialog: two titles, two stage tags and two Edit buttons, squeezed together. After the dialog closed, the bar showed the record's name twice. The record page and the record drawer both did this.
+  
+  The header is now drawn inside the dialog, and the record's bar does not change before, during or after it. The same holds for a `dialog`, `alert-dialog`, `sheet` or `drawer` component placed on the record page itself. A page that sets `recordChrome: false` on its header to avoid the fault keeps working and no longer needs it for that.
+- 5574993: fix(studio): the page designer no longer offers two blocks that are not built, and a page that holds one shows its app users nothing there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **The add-block picker no longer lists "Breadcrumb" (`nav:breadcrumb`) and "AI suggestion" (`ai:suggestion`).** Neither has a renderer. The page schema still accepts both, so a stored page that holds one stays valid.
+  - **The "Component Placeholder" box is drawn only on a design surface.** In the running app a type with no renderer behind its placeholder now draws nothing, where the dashed box with its technical name stood before. On the page designer's canvas the box still marks the block, so the author can select it and remove it. This holds for every type the placeholder serves, `nav:menu` and `global:search` included in a host that does not load `@object-ui/app-shell`, which renders those two.
+- 84e8da9: feat(app-shell): the page bar and the sidebar's first row are one 48 px line
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  From 768 px up, the page bar of a list page and of a column page is 48 px high, its bottom line included, and the docked sidebar's first row has the same height and the same line, so the two lines meet. The app's name, the collapse button and the page's title stand on one centre line. A record's first row, on its page and in the record drawer, and the headers of the comments panels are 48 px too, and so is the bar of the list's loading skeleton. Before, the page bar and the comments headers were 44 px, a record's first row was 40 px, and the sidebar's head had no line.
+  
+  In the sidebar's second row, search and the bell are 28 px high and both have a border; the search text is 14 px. The bell's count is smaller and hangs outside the corner, so 「9+」 no longer covers the bell. The accessible name still carries the full counts.
+  
+  Widths below 768 px do not change. Neither do the headers of the Setup pages that draw the two-line header.
+  
+  New export: `PAGE_BAR_HEIGHT` in `@object-ui/components`, the class each of these bars reads. A host that draws its own page bar can read it to stay on the line.
+- 15bd69c: feat(components,app-shell): the desktop sidebar's menu rows and group labels are 28 px high
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  From 768 px up, every one-line menu row and group label of an open sidebar is 28 px high, so more of the menu fits on the screen: rows were 32 px in an app's menu, the workbench and Setup, and 36 px in Studio's. Text, icons and the 4 px between rows keep their size, and a row's badge and its menu button stay centred. Editing the menu keeps the same height, and so do the grey rows drawn while the console starts. The phone's rows, the collapsed icon rail and the two-line account row do not change. The height is one rule in `@object-ui/components`' `sidebar-fixes.css`, part of the published `style.css`; nothing to change on upgrade.
+- c09d011: A record offers New task and New note in the search panel, and the single keys `E` (edit), `T` (new task) and `N` (new note).
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - "New Task" and "New Note" stand after Edit in the panel's "This record" group, for a user who may create one and an object whose `relatedLists` names `sys_task` or `sys_note`. The form opens with the record already linked. A record page the app declares reads the definitions of the two objects for this, beside the ones it binds.
+  - Each key shows beside its row and in the `?` sheet, and works only while its row is offered and enabled. A key does nothing with a modifier, in a text field, while a dialog is open or during an edit. On a phone the rows show no keys.
+  - A record open in a drawer or a pane over the page is now the one the panel lists and the keys act on. Before, the panel listed the page under it.
+  - `@object-ui/components` adds the hook `useRecordActionKeys` with the type `RecordActionKey`.
+  - `@object-ui/i18n`: `console.shortcuts` adds `groups.record`, `editRecord`, `newTask` and `newNote` in every pack.
+- 3f09aa6: On a record page, the search panel (⌘K / Ctrl+K) lists every action of the page's header and runs it.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The panel's "Current page" group used to offer the record's star and Edit alone. It now lists each button of the record's header, each entry of its ⋯ menu and, while an approval is pending, the approver's or submitter's actions, in the header's order.
+  - A row is the header's own entry: the same label, icon, confirmation and parameter dialog. An action the header hides is not listed. One it draws off is listed off, with the reason the header gives.
+  - Typing filters the group's rows, the favorites entry and a list's "Add view" included. They stand above the records the search finds.
+  - An authored record page with no `page:header` draws no Edit button, so the panel no longer offers Edit there.
+  - `@object-ui/components` adds the optional member `RecordHeaderState.drawnActions`, which tells a host what the record header draws, with its types `RecordHeaderDrawnActions` and `RecordHeaderDrawnAction` and the hook `useReportDrawnHeaderActions`.
+- e3c9022: On an object's list with rows selected, the search panel (⌘K / Ctrl+K) leads with the actions of the selection bar and runs them on those rows.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The group is named for the count, and each row says how many records are selected. It holds every action the selection bar draws, its More menu included, in the bar's order, with the same label, icon, disabled reason, confirmation and parameter dialog. With nothing selected there is no such group.
+  - The input shows a chip with what the rows act on: the number of selected records on a list, the record's name on a record page.
+  - The "Current page" group is now "This record" on a record page and "Current view" on a list, where "Add view" stands before the favorites entry. The input's hint reads "Search, or type what you want to do…", and the footer says that the arrow keys select.
+  - `@object-ui/components` adds `useReportListSelection` and `useListSelection` with the type `ListSelection`, and `createDrawnActionsStore` with the type `DrawnActionsStore`.
+  - `@object-ui/i18n`: `console.commandPalette` adds `thisRecord`, `currentView`, `selectedRows`, `onSelectedRows`, `selectionChip` and `moveHint` in every pack. `currentPage` stays in the packs; the panel no longer reads it.
+- d25f662: feat(plugin-grid): a list column can show a field of the related record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: follow-up owed — #44059
+  
+  A list view that names a field of a related record as a column (`account.industry` on a deal list) now draws it. Before, the column was requested and its cells showed a dash.
+  
+  - **Header**: both labels in the reader's language, 「Account › Industry」, unless the column carries its own label.
+  - **Cell**: drawn by the related field's own type: option colour and translation, date, percent, an amount in the related record's currency. It is read-only: no editor, no paste, no fill. The column menu shows both sort entries disabled, with the reason.
+  - **Blanks**: an empty field and a missing related record draw the usual empty cell. A related record the reader may not read says "No access". The server answers a deleted record's id the same way, so a lookup that still names a deleted record says "No access" too.
+  - **Permissions**: a reader who may not read the lookup, the related field or the related object gets no such column.
+  - **Phone cards, and the compact and short lists of a page block**, draw the column too. On a phone card a related number or amount stands under its label, and never in the card's amount slot, which stays the record's own.
+  - **Refresh**: saving the related record in the console reads the list again in place.
+  
+  An export leaves out a column whose related field no longer exists and names it where the list draws it, as it does the columns the reader may not export; every other related column is in the file under its own header (#43831).
+  
+  New for hosts: `TableColumn` takes `cellValue`, a reader for a value that does not stand on the row under `accessorKey`, and `sortDisabledReason`. `useDataInvalidation` takes a list of object names. `@object-ui/core` exports `readRelatedCell` and `relatedColumnTargets`, and `RelatedColumn` carries `target`. `@object-ui/plugin-grid` exports `useRelatedColumns`, `RelatedColumnCell`, `relatedCellValue` and `relatedRecordRefused`.
+- aaebe54: fix(ui): dialogs, selects, tabs, menus, the phone back arrow and `US$` read right to left in Arabic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The close button of a dialog and a side sheet sits at the end of the title's line. It covered the title's first word.
+  - Select fields, tabs with everything inside them, menus, sub-menus, radio groups and sliders read right to left, and the arrow keys move the way the page reads. A language change reaches them without a reload.
+  - The back arrow in the phone headers of a list, a record and the comments page points right.
+  - A money value and a money field show `US$`, not `$US`, and so for every symbol that starts with Latin letters (`CA$`, `CN¥`). The text on screen holds one invisible left-to-right mark after the symbol; stored values, exports and the cell copy do not.
+  
+  A left-to-right console looks the same as before.
+  
+  `@object-ui/components` exports `TextDirectionProvider`. An app that mounts its own `I18nProvider` puts it once, right inside that provider; without it the Radix controls stay left to right, as before.
+  
+  `@object-ui/core` and `@object-ui/i18n` export `keepCurrencySymbolOrder(text)`, for code that formats money with `Intl` itself. `formatDisplayNumber` and `formatCurrency` already apply it, and it changes right-to-left money text only.
+- 73d3aac: fix(components): a dialog that starts with a record header opens with no tip showing
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a dialog opens it puts the focus on its first control. In a page that starts with a record header that is the button that copies the record ID, so its "Copy record ID" tip opened over the start of the title, and the first press of Escape closed only the tip.
+  
+  The dialog now opens with no tip, and the first Escape closes it. The focus still starts on the same control, and the header's tips still open when a person moves the pointer over a button or tabs to it.
+- fbbf451: fix(components): in the advanced filter, a record picker with several records chosen says how many in the reader's language.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A condition on a record field with "In" or "Not in" showed "2 selected" in English in every language, and the button that clears the choice carried the same text for a screen reader. Both now use the words the list already uses to count selected records, with the plural forms of each language.
+- 07dc478: fix(ui): in Arabic, menu icons and ticks and a confirmation's title sit where the reader expects them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The icons of the account and help menus stand at the row's edge with the same gap to the label as in English, and the tick of the chosen language and theme stands at the row's far end.
+  - The title and the text of a confirmation start on the right from tablet width up. They started on the left.
+  
+  A left-to-right console looks the same as before.
+- c4d1431: fix(components, app-shell): a drawer at the bottom of the screen takes the keyboard focus when it opens
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `drawer` component, and an action that opens its target in a bottom drawer, left the focus on the button that opened them. Pressing Tab then walked the page behind the drawer, and a screen reader stayed on that page.
+  
+  The drawer now takes the focus itself when it opens, Tab and Shift+Tab stay inside it, and closing it gives the focus back to what opened it. No field in the drawer is focused at the start, so a phone does not raise its keyboard over the content.
+- 43ae7ad: fix(ui): in Arabic, the icons, ticks and shortcuts of shared menus and lists stand on the right side of their text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The tick of a chosen option in a dropdown list, and the tick or dot of a menu's choice row, stands at the start of its row, in the space kept for it. It stood at the far end.
+  - The icon of a menu row, a row action and an action group stands at the row's edge with the same gap to its label as in English, and a row's shortcut stands at the row's far end.
+  - The magnifier of a table's search box and of a searchable list keeps its gap to the text.
+  - The arrow of a table row's "Open" entry and the arrows of a table's pager point where the reading goes: next points left.
+  
+  A left-to-right console looks the same as before.
+- 70ad9bd: fix(ui): closing a dialog returns keyboard focus to the control that opened it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After Escape, the close button, cancel or confirm, focus went to the page body and the next Tab started at the top of the page. It now returns to the opener for:
+  
+  - a `dialog`, `sheet` or `alert-dialog` written on a page;
+  - the centred dialog, full-screen dialog and side sheet that an action opens.
+  
+  When the opener is no longer on the page, focus goes to its nearest control: first one after it, then one before it, in the closest container that is left. The parameter, confirmation and result dialogs of an action, which already returned focus, follow the same rule when their opener is gone.
+- 59c24ef: fix(ui): every panel that rises from the bottom of a phone takes the keyboard focus when it opens
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a phone or in a narrow window these panels opened with the focus still on the button behind them, so Tab walked the covered page and a screen reader stayed there: the lookup field's list, a list's sort, filter and view panels, the comment actions, the `filter-ui` drawer and the record form of an object view.
+  
+  - **Opening:** the panel itself takes the focus. No field does, so no on-screen keyboard comes up by itself; Tab goes to the first control and stays inside.
+  - **Closing:** the focus goes back to the button that opened the panel, unless the chosen action opened something that takes it, as Edit on a comment does. This holds for a panel opened from an entry of a menu, and for one in which a field focused itself. A button that is gone is replaced by its nearest neighbour.
+  
+  New export of `@object-ui/components`: `FocusedDrawerContent`, drawn in a `Drawer` in place of `DrawerContent`. It takes the same props but `onOpenAutoFocus` and `onCloseAutoFocus`, which it answers itself. `DrawerContent` is unchanged.
+- e394e45: fix(ui): six page blocks drop a disabled package's withheld field instead of erroring
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an admin switches OFF a package that adds a field to an object, the server withholds that field: any read that names it answers `400 INVALID_FIELD`. The data views (grid, kanban, calendar, gantt, map, timeline, list) already prune the withheld field from their read and show the "left out" notice. Six page blocks did not — they named the field on the wire and drew a raw error box:
+  
+  - **`object-metric`** (`ObjectMetricWidget`) and **`element:number`** — the aggregate's filter is pruned of withheld fields before the read; the notice names what was left out. When the aggregate's own field is the withheld one, the block shows the notice sentence in place of the number.
+  - **`object-tree`** (`ObjectTree`) — the query filter, column filters and cell filters drop withheld fields; the notice is drawn above the tree. When the parent (hierarchy) field is withheld, the tree shows the notice in its place.
+  - **`record:related_list`** (`RecordRelatedListRenderer`) and **`record:line_items`** (`LineItemsPanel`) — the panel's own filter and its columns drop withheld fields; the notice names them. When the master-detail relationship field the panel is built around is withheld, the panel shows the notice in its place rather than reading.
+  - **`record:reference_rail`** — a rail entry whose relationship field is withheld shows the notice on its card and issues no read for it; the other entries load as before.
+  
+  Dropping a withheld field from a filter does widen the result set — the clause that named it no longer narrows the read — so a block can show MORE records than before; the notice is what makes that widening visible, telling the reader a filter was dropped rather than letting rows appear unexplained. A withheld field is never silently ignored. The notice reuses `WithheldFieldsNotice`, and the field comes back when the package is enabled.
+- 785186a: fix(ui): a list beside the chat shows what the assistant changed, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant changed a record of the list beside the chat, the list kept the old value until the page was loaded again. Now the list reads its rows once when a turn is over, or when a write approved in the chat or on the approvals page has run. The rows stay on screen while it reads, and only a row that differs is drawn again, so scroll position, selected rows and an unsaved cell edit stay. A turn that changed nothing moves nothing; grouped lists, paged boards and Gantt charts, which read for themselves, show their usual refresh state for a moment. A browser tab nobody looks at reads once when the reader is back.
+  
+  If the assistant changed the row whose cell is being edited, that row stays as it was until the edit is over, its save and any question on the way included, also when it no longer matches the list's filter. Saving asks about the conflict instead of writing over the assistant's change: a cell save is now guarded by the version of the row the edit began on, whatever the list has read since.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/core`: `ActionWrite`, handed to every `subscribeActionWrites` listener. `announceActionWrite({ reread: true })` asks lists on screen to read again; with no argument it means what it meant.
+  - `@object-ui/react`: `useRereadAsked`, and `OpenRowEditsContext`, `createOpenRowEdits` (`OpenRowEdits`), by which a table tells its list which rows have an edit under way.
+  - `@object-ui/types` and `@object-ui/plugin-grid`: `onRowSave`, of a `data-table` and of `ObjectGrid`, is handed a fourth argument, `startedOn`, when the table has taken a newer row since the edit began. A handler that guards its own write sends the version of `startedOn ?? row`, or of `row` when that newer row is from its own save.
+  - `@object-ui/components`: `confirmCommit` of a table's `cellSelection` is handed the row the edit began on as a fourth argument.
+- 411ea66: A `dropdown-menu`, `popover`, `tooltip` or `hover-card` block whose `trigger` is a node, such as a button, now opens beside that trigger.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Before, the opened content stood outside the page, because the block never learned which element its trigger was. A `dropdown-menu` with a button did not answer a press or a key at all, and a `tooltip` or `hover-card` with a button did not open on hover.
+  - When a popover or a menu closes, the focus returns to its trigger.
+  - A `trigger` that is a list of one text works like that text alone.
+  - No metadata changes.
+- f355c0b: fix(ui): in Arabic, an arrow points the way the person moves, and the left and right keys follow it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The arrow icons for back, previous, next and "from, to", and the chevron of a closed group, point to the side the page reads to. They pointed the other way. An arrow written as a text character, such as "old → new" in a record's history, stays as it was. One rule in `@object-ui/app-shell/styles.css` and `@object-ui/components/style.css` turns them; a page that loads neither sheet keeps its arrows as they were.
+  - The left and right keys move to the cell, tab, record or file on that side: in a table, on the tab row of a record, between records and in the file preview.
+  - Dragging the edge of a record's details column outward makes it wider. It made it narrower.
+  - The heads of the compact list stand over their columns.
+  
+  A left-to-right console looks and works as before.
+- d2a348a: fix(ui): in Arabic, the controls inside an input box stand at the end of the text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The full-screen button and the character counter of a long text stand on the left of the box, where the text ends. They lay over the first letters.
+  - The eye of a password, the percent sign and the buttons of a date or time stand on the left too. They stood on the right, before the text.
+  - The sign of a currency and the magnifier of a search box stand on the right, where the reading begins, with room for them. They stood at the far end.
+  
+  A left-to-right console looks the same as before.
+- 96e9a0e: fix(ui): in Arabic, more icons, counts and notes keep their gap on the side of the text beside them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console, in 153 more source files:
+  
+  - The gap between an icon and its label lies between the two. It lay on the icon's other side.
+  - A count, a time or a button that belongs at the end of its row stands there, and so does the person's own message in the chat.
+  - The line and the indent of a nested list in these files are on the side the page is read from.
+  - A switch that is on keeps its thumb inside the track, now on the left. The thumb left the track to the right. Studio's two on/off switches for flows draw their own thumb and are not changed.
+  
+  Some screens still have the old gaps; a later change turns those. A left-to-right console looks as before.
+- 29396c0: fix(ui): in Arabic, table heads stand over their columns and frozen columns hold the side the table is read from
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The head of a table column stands over the column's text, the head of an amount column over its figures. They stood at the opposite end. This holds for lists, pivot tables, time sheets, trees and most tables of Setup and Studio. Dashboard tables, dataset reports, the related lists of a record, the compact list and the other tables of Setup and Studio follow in a later change.
+  - The check boxes, the first column and the row's actions stay in view when a wide table scrolls sideways, and the shadow that says "more columns this way" lies on the left, where they are. It lay over the check boxes.
+  - Dragging the edge of a column outward makes it wider. It made it narrower.
+  - A tab strip that does not fit fades at the end where more tabs wait.
+  - The week view's hours stay in view, and the bar of an event over several days runs on into the next day and is resized from its last day's end.
+  
+  A left-to-right console looks the same as before.
+- 016dc43: feat(ui): a new-record form shows the defaults it can work out, and keeps them current
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field whose `defaultValue` is a CEL expression, such as `today()` or a date counted from another field, used to stay empty on a new-record form until the record was saved. The form now shows the value as it opens and works it out again each time a field it reads changes, so what the person sees is what the save stores. The day is the organization's, not the browser's.
+  
+  - It applies to every create surface: the page, drawer, modal, tabbed and wizard forms, the header and the lines of a master-detail form, and new rows of a record page's line table. Edit forms do not change.
+  - A value a person typed or cleared is never replaced, and a value filled by a lookup's `lookupAutofill` wins over the computed default.
+  - The computed default of a line's field that the person may not set is stored by the server: the form shows it where the person may read it and does not send it, so it is never the reason a save is refused.
+  - Showing a default does not make the form dirty, and a line that holds nothing but computed defaults is still blank: it is not written and no total counts it.
+  - A default the form cannot work out, `NOW()` and `now()` included, stays empty with "Set automatically when saved.", as before.
+  
+  New exports: `evaluateExpressionDefault` and the types `ExpressionDefaultAnswer` and `ExpressionDefaultScope` from `@object-ui/core`, `ComputedDefaultsContext` and the types `ComputedDefaultsSource` and `ComputedDefaultsForm` from `@object-ui/components`, and `HOST_FILLED_CELLS`, `hostFilledCells`, `COMPUTED_CELLS` and `holdsNoInput` from `@object-ui/fields`.
+- c558a51: A `dropdown-menu`, `popover`, `tooltip`, `hover-card`, `dialog`, `sheet`, `drawer` or `alert-dialog` block opens when its `trigger` is an `element:button` or a `text` node.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Before, an `element:button` drew nothing of what the block puts on its trigger, so a press, a hover or a key did nothing. A `text` node did the same, unless it had a `variant`, `className` or `id`: then a tooltip opened from it. Now the content opens from both, and the focus returns to the trigger on close.
+  - An `element:button` with an `action` runs it once per press and opens the block as well. This includes a menu, which takes the press for itself and leaves the button no click: there the action runs when the press ends on the button, and not when it ends elsewhere or turns into a scroll.
+  - A `text` node as `trigger` is drawn as a plain button, the way a bare string already is, so it can be reached and pressed by key. A text with a heading `variant` stays that heading, with the button inside it. Elsewhere a `text` node is unchanged.
+  - An `element:button` now carries the `id`, the `data-` and the `aria-` attributes of its node, as a `button` does, so its `testId` reaches the page.
+  - No metadata changes.
+- e0c2230: A value typed in a list cell that makes another field required now opens the fill-in dialog, as a picked or pasted value already did.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The text, number and multi-line cell editors stage every keystroke, so the commit was compared with the value staged a moment before and read as no change: nothing was asked, and the server refused the save. A typed value is now compared with what the cell held when its editor opened. Typing back to the stored value, a commit without a change and Escape still ask nothing.
+  
+  While the list asks, or reads the record to know whether it must, the new value stays in its cell with the "Saving…" mark, for a typed, a picked and a pasted value alike. It is written when nothing has to be asked, and also when the reader leaves the list before the dialog could open; the server then judges it, and a refusal is not shown. Cancel in the dialog takes back the value asked about and nothing else: the cell shows what it held before. If that is an earlier value not saved yet, it is saved then, after its own check if that had not finished; a value the server had refused comes back with its error. Leaving the list while the dialog is open sends nothing more from that cell. Save in the dialog writes the new value, and an earlier refused value of that cell is not sent again.
+  
+  Two changes that both ask are asked about one after the other; the first one used to be dropped. Of two values given to one cell, the last one is written, whichever is checked first, unless it is cancelled.
+- 5d92428: A create form with steps saves when a rule reads a field nobody has touched
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `visibleWhen` that read an optional field the person had left alone stopped
+  the last step of a create wizard: the untouched field had no key in the record,
+  the rule failed to evaluate, and Create was refused with "The visibleWhen rule
+  could not be evaluated", although the rule was right. A `requiredWhen` in the
+  same position was not judged at all. The wizard now judges both as the one-page
+  form does, while it draws a step and when it checks the whole form before
+  saving: an untouched yes/no field of any of its steps reads as "no", unless the
+  server fills it on save, and every other untouched field reads as empty.
+  
+  - The reading is for the rules only. An untouched field of a step the person did
+    not open is still left out of the save, and a lookup still fills it.
+  - A yes/no field ticked on one step keeps its tick when the person goes Back and
+    then Next. It used to be lost, while typed text was kept.
+  - A rule that is really broken, such as one naming a field the form does not
+    have, is still refused and named. An edit wizard is unchanged.
+  - After a server refusal that names a field drawing no input (a `hidden` one, or
+    one in a section that is still folded), the next submit goes through. It used
+    to be held.
+- 7c35bb7: In a right-to-left language such as Arabic, the left and right keys and the edges you drag work the way the page reads: the tiles of "All apps", a dashboard's cards, the rows of a Gantt chart, a form's fields in Studio, a carousel, the width of the chat panel, of Studio's right-hand panel and of a table's columns, and a swipe over the calendar. The switches of Studio's flows keep their thumb inside the track, the fade of a tab row is on the side with more tabs, and code, commands and error details keep their left-to-right order. A date range in a list's filter line is now written with a dash instead of an arrow, in every language. In Studio, the Align list of a text block has a first entry, Default, that takes a chosen side away. Everything else in left-to-right languages looks and works as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 30643f2: In a right-to-left language such as Arabic, more of the console keeps its spacing on the side it is read from: icons stand clear of their labels, counts and buttons move to the end of their row, a search box keeps its room under the magnifier, and the dots of an approval's history sit on their line. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- ea93364: In a right-to-left language such as Arabic, text starts on the right in more places: menu entries stand beside their icons, and so do names in lists and buttons. A written arrow ("old → new", previous and next article, "View all") points the way the person reads, a note behind a name keeps its gap, the line between two panes is on the side where they meet, and code keeps its left-to-right order. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 08b245e: fix(ui): the hint of a list's cell is the text the cell shows, not the stored value
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Resting the mouse on a cell of a list showed the stored value: `own_use` for "Own Use", `H87` for "piece", `1200` for "€1,200.00", `0.45` for "45%", `2025-03-04` for "Mar 4, 2025". The hint is now read off the cell as it is drawn, in the language it is drawn in, so a text that is cut off can still be read whole. A cell that shows no text, such as a yes/no icon or the empty mark, has no hint, and masked and foreign-key cells still have none.
+  
+  A unit code, a number with a unit and a date no longer carry the unit code or the stored instant as a hint of their own, on a list or on a record page.
+- 9237d30: fix(ui): the record page waits for a file that is still uploading before it saves
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a record page, Save stayed on while a file or image was still uploading. The record was then saved without
+  the file, or the edit closed with nothing saved, and no message said so. Save now waits for the upload, as the
+  record forms already did: it is off, reads "Uploading…", and the page says "Wait for the upload to finish before
+  saving." A keyboard save is refused the same way, and Cancel and Esc still work. This holds for the header's Save
+  in the edit state, the save bar, a single field edited in place (a click elsewhere keeps the editor open) and
+  the record overlay.
+  
+  A file uploading in a line of a line-items table now holds Save too, on the record page and in the record forms
+  that edit a record with its lines.
+  
+  After Cancel, a file already on its way keeps uploading. On a page with line tables, Edit is off until it
+  finishes and says "A file is still uploading. You can edit when it finishes."
+  
+  `@object-ui/fields` exports the shared gate (`useUploadGate`, `UploadGateProvider`, `UploadInFlightNotice` and
+  the type `UploadGate`). A host that mounts its own `InlineEditProvider` with an `InlineEditSaveBar` wraps both in
+  `InlineEditUploadGateProvider` from `@object-ui/plugin-detail` to get the same hold; `useInlineEditUploadGate`
+  reads it.
+- 656b4c1: fix(console): lists, field controls and record pages say in the reader's language what they said in English
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  These texts were written in English for everyone. They now come from the language packs, in every language the console ships. A component used without a language provider keeps its English.
+  
+  - **Lists.** Naming, adding and removing a filter tab, a filter bar with no field, the bar of selected records outside the grid, the row height button, the names of the cells of an import preview, the gallery's loading line, and the notice of a list the reader may not see.
+  - **Field controls.** Location, signature, QR code, tags, picked people and capabilities, the default title of the record picker, and the word a list cell shows for a stored vector or grid. The read-only QR code button now reads "Show QR code", as the editable one was already named. The two buttons of the location control wrap on a narrow screen, where the longer German words ran out of the card.
+  - **Record pages.** The notices of a block the reader may not see, an empty history, the count of fields a new record filled in, and the send button of a reply.
+  - **Pages around them.** A block that failed to draw or is still loading, an action that failed without a reason, the dismiss button of a notification, a shared record's banner, and the login sentence for an email domain with no SSO provider. `LoginForm` takes that sentence as the new optional label `ssoNoProviderText`, and shows it in place of the server's English answer for such a domain.
+  - **Studio.** The words around an item's history, layers, details drawer, type actions, Quick Find and filter bar editor, in Chinese. Studio itself speaks English and Chinese, so other languages read English there, as in the rest of Studio.
+  
+  Some English changes with it:
+  
+  - The row height button writes "Compact" and "Extra tall" instead of the stored `compact` and `extra_tall`.
+  - A block or a page that is still loading reads "Loading…" without its technical name, the gallery reads "Loading records…", and loading lines end in `…` instead of three dots.
+  - The bar of selected records reads "3 selected" as the grid's does, and one character of a QR code is counted in the singular.
+  - A gallery record opens under the title "Record Detail" instead of "Gallery Item", and the record picker is titled "Select record" instead of "Select Record".
+  - An action chain that failed without a reason reads "Action failed" instead of "Chain failed".
+  - In Studio, the lock badge no longer names a decision record, and the button of the details drawer reads "Open full page".
+  
+  Nothing to migrate.
+- 1bd9587: fix(ui): a record page's actions wait while it holds unsaved changes or a save is under way
+  
+  Clause-②: yes (widening) — `@object-ui/react` exports the page's unsaved-changes state and the hold its action surfaces read
+  Metadata-protocol: none
+  
+  An app's action on a record page (Submit, Approve, …) stayed pressable beside changes nobody had saved, and ran on the record as it was stored. It is now off, with the reason, from the first change until the page has saved or cancelled, and while a save is still on its way, a single grid cell's included. This covers the header buttons, its `⋯`, the phone's bottom bar, the command palette, `record:quick_actions`, the call to action of `record:alert`, the approval buttons, and `action:*` / `element:button` blocks placed on the page. An action that only opens an address, a list's row actions, and the page's own Edit, Save and Cancel are not held.
+  
+  `record:line_items` now tells the page about lines typed and not saved: leaving the page asks first, and so does Edit.
+- 977fdce: Clause-②: no
+  Metadata-protocol: none
+  
+  A filter on a `user` field lists the people when the field names no
+  `reference`. The filter's value picker asked the server for an object named
+  `users`, was answered with a 404 and offered nobody, in the quick filter chips of
+  a list and in the advanced filter. It now reads the target from the spec's own
+  rule, as forms do: a `user` field points at `sys_user`. An app that added
+  `reference: 'sys_user'` to get around this can leave it or drop it.
+- fdcb011: fix(ui): a PDF saved from a print page holds the digits it shows and no link into the console
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two things nobody sees on the paper, but whoever receives the PDF of a page with `print` does:
+  
+  - **Digits.** The numbers of a table and its total could not be copied, searched for or read by a program: figures of equal width are stored under private codes of the font. A print page leaves them out. The numbers stay aligned to the right.
+  - **Links.** The name of a customer or another linked record printed as plain text, but the file still held a link with the address of the server and the ids of both records. It holds none now. A website, a mail address and a link the author wrote into the page stay links.
+  
+  The page on the screen is unchanged.
+- d5b8664: fix(grid): the header of a pinned column stays above its cells while a list scrolls down (#44974)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a list of more rows than the page shows, the cells of the pinned first column were drawn over that column's header while the list scrolled down. The header row now has a layer of its own above the pinned cells, in both reading directions.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key changes; layout only -->
+- fcdeae8: fix(ui): a flow's side panel shows who is picked, and a branch's operator, in full
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In a Notify step, a recipient's value now stands on a line of its own, under
+    its type. A chosen person used to be cut to one letter ("J.").
+  - In an Approval step, an approver's value stands on the line under its label.
+    The buttons that clear a chosen person, or type the value by hand, used to be
+    pushed out of the card and could not be seen.
+  - The condition of a branch opens in a wider box, so "Greater than" and "Greater
+    than or equal" both read in full. They both used to read "Greater…".
+  - On a phone, a long operator in a filter row wraps to a second line and is no
+    longer cut.
+- 558f355: Clause-②: no
+  Metadata-protocol: none
+  
+  A table's column headers line up with their values, and an empty summary cell takes no width.
+  
+  The drag handle of a header, invisible until hover, kept its 16px and a gap in the header's row, so in every table whose columns can be reordered the header text started 20px after the values of its column. The handle now shows on hover over the header's own padding, and the label does not move. A header still drags to reorder, and right-to-left pages follow the same rule.
+  
+  The summary row padded the cell of every column. That gave the row actions, which are drawn over the last column in a column of no width, 24px of their own, and the scroll shadow of a wide related list stood 24px inside its box, across the last visible column. A summary cell with nothing in it has no side padding now, so the shadow stands at the edge.
+- 96eda54: fix(ui): a rule's fill colors the whole row of a list, and its text reads on it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On the desktop table a `conditionalFormatting` rule with a background colored the row only from its first free column on: the frozen cells (checkbox, title, pinned actions) kept the table's own surface. In the dark theme the text on a pale fill stayed near white and could not be read. The fill now covers the whole row, and a rule that sets a hex or `rgb()` background and no text color gets dark or white text, whichever reads better, on the table row as on the phone's card. Status and record chips keep their own text colors on it, a neutral chip on the phone's card included. A hovered, selected or opened row shades the fill instead of hiding that state under it.
+- bde4f09: Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the operators of the console's filter panel; the package READMEs and `plugin-view.mdx` do and are updated here
+  
+  The filter of a list offers "is empty" and "is not empty" only for a password or secret field, in both filter panels, on the phone and from "Filter by this column". A condition that compares the value of such a field, as "contains" does, made the list fail to load, because the server refuses it. "Is null" and "is not null", which the advanced panel offered too, did work; "is empty" and "is not empty" cover them. A condition already held with another operator keeps its chip and can be removed.
+  
+  Every other editor that takes its operators from the shared filter builder (a dataset's filter, a sharing rule's criteria, a flow's condition rows) offers the same two on such a field, so that the offer is one everywhere; the server does not refuse the others in a sharing rule or a flow. What is stored keeps working. A dataset filter stored with a null check on such a field now opens in Source instead of as rows, and a flow condition stored with another operator, as "contains", opens as a formula.
+  
+  A list whose own condition the server refuses, on a formula, password or secret field in an old address or a stored view, now names that condition by the field's label and says to remove it, in every language of the console (new message `list.loadErrorConditionRefusedMessage`), also where a board, a gallery or a calendar shows the field, or the field is hidden from the panel. Where the list also sorts, groups or bounds its records by the field, it says that the query was refused, without naming the condition. In neither case does it say any more that the object does not have the field, or offer a retry that could not help.
+  
+  A list filtered through a related object of a disabled package names the lookup whose condition to remove, and no longer offers a retry.
+- f59fee4: A form with steps saves what the one-page form saves when an answer is hidden or a pick finds nothing
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **An answer that a later change hides is cleared on every step.** A person
+    filled a field on step 2, went back, changed the answer its `visibleWhen`
+    reads, and jumped past step 2: the value was still saved, from a field they no
+    longer saw. The change now clears it at once and names it in the notice, as on
+    the one-page form. This holds for create and edit wizards.
+  - **A value in a field that was never shown stays.** Walking through its step
+    used to clear it: a default on a create, a stored value on an edit.
+  - **A lookup pick that finds a yes/no field empty no longer holds the save.** It
+    wrote `null`, a rule such as `!record.vip` could not be evaluated on it, and
+    Create was refused although the rule was right. The pick now answers "no", the
+    value the form opens such a field at. A later pick still fills it, and a field
+    the server fills on save is still left to the server.
+  - On a create form of any layout, a yes/no field that holds `null` reads as "no"
+    in the form's rules.
+  - A change made on a step is kept when another step is opened from the step list
+    and draws a yes/no field nobody has answered. It used to be put back.
+  - The value of a field whose `visibleWhen` reads a formula is no longer cleared
+    at the moment the form finishes loading the object's formulas.
+- dbf85d6: fix(ui): moving the stage, a deleted line, a link and a field edited in place follow the record page's unsaved changes
+  
+  Clause-②: yes (widening) — `GridCellSelection` takes an optional `isRecordGone`, `InlineEditProvider` an optional `record`, and `@object-ui/react` exports `draftHoldsChanges`
+  Metadata-protocol: none
+  
+  These places did not follow the rule that a record page's actions wait while it holds changes nobody has saved:
+  
+  - **The stage.** `record:path` with `allowStageChange` and the stage menu beside the record's name could still move the record. Their stages are now off, with the reason, until the page has saved or cancelled.
+  - **A refused cell whose line is then deleted** kept the page's actions off with nothing left on the page to save or cancel. The edit now goes with its record, whoever deleted it. A line that is only on another page or filtered out keeps its edit.
+  - **A cell typed while its own row was still being saved** was lost without a question when the page was left before it was sent. Leaving now asks.
+  - **A link of an authored page** (an `a` block) asked twice before leaving. It asks once, whether its address is written with a leading slash or without.
+  - **A field edited in place** was dropped without a question. Leaving by a link, a menu, a shortcut, an action that opens an address, or by closing or reloading the tab now asks. The browser's Back and Forward do not ask, as before. A value typed back to the stored one is no change: it holds nothing and asks nothing. A record opened in a panel over the page, from a board or a calendar on it, is compared with its own stored values, not with the page's.
+- e8fa0c2: fix(ui): a value typed again in a list while its first save is running is saved when the reader leaves the list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a list with inline editing, a value committed while the row's earlier save was still running waited for that save. Leaving the list meanwhile lost it, and the first value stayed in the record with nothing said. It is now sent once that save is over, also when the save is refused. Text still being typed when the list goes away is not sent.
+- 5e8adf4: feat(spec,ui): a text block with no alignment follows the reading direction, and Korean text breaks between words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  On a page read in Arabic, the text of an `element:text` block with no `align` stood on the left, away from the headings and cards beside it. It now starts on the side the language is read from. In a language read from left to right nothing moves.
+  
+  - `ElementTextPropsSchema.align` has no default any more. A parsed block that writes no `align` carries none, where it carried `left`. A side that is written is kept in every language: to hold a text on the left everywhere, write `align: 'left'`.
+  - Korean text in `element:text`, and in a `text` node that names a `variant`, breaks between words and no longer inside one. A word longer than the line still breaks.
+  - Labels in the tree, the date pickers, the settings rows, the section headings and the favourites menu start on the reading side too.
+- 4d6a521: fix(ui): a save with more changed lines than the server takes says so in the user's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A record and its lines are saved as one `POST /batch`, all or nothing, and the server takes 200 operations in one by
+  default. Saving more answered `400 BATCH_TOO_LARGE`, and the screen showed the server's English line "Batch too large:
+  201 records (max 200)". It now says how many changes the save holds, how many one save takes, that nothing was saved,
+  that everything entered is still there, and what to do next, in each of the Console's languages.
+  
+  The same sentence is shown by the line table on a record page (`record:line_items`), by the record form with line
+  items, and by a record page in its edit state. The save is still refused as one unit: it is never sent in parts, so
+  a document is not left half saved. The numbers are the server's own.
+  
+  `@object-ui/react` exports `saveTooLargeMessage(error, t)`, which returns the sentence for that refusal and `null`
+  for any other error.
+- 94405d0: feat(ui): select a range of cells in a list, copy it to a spreadsheet, paste into it and clear it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Select a rectangle of cells** by dragging, with Shift+click or with Shift and the arrow keys. A click, a double-click, a link and a record chip in a cell work as before.
+  - **Copy** puts rows and columns on the clipboard, so they line up in Excel or Google Sheets.
+  - **Paste** fills a range with one copied value, or writes a block by position across several columns. A lookup or a person can be pasted when it was copied in a list. **Delete** empties a range.
+  - **What cannot be written keeps its value:** a read-only, locked or required cell, text the column cannot read, a record the server refuses, a record someone else changed after the list was read. Those cells are marked, the others are saved, and one message gives the counts and the reasons.
+  - **One Undo** takes the whole paste back. A state-machine field such as a stage asks once for the whole paste.
+  - **Copied and pasted back as itself:** a tag that holds a comma (it is copied in quotes), and a date and time in the hour a clock change repeats (it is copied with its zone).
+  - **A cell that refuses pasted text says what its column takes,** such as "This column takes a date with the year first, such as 2027-01-07."
+  - `GridCellSelection` has a new optional member, `saveRange`, and `GridCellFacts` has `textRefusal`, `toToken`, `fromToken` and `readOnlyColumn`. A host that provides no `saveRange` gets select and copy. The grid writes through `DataSource.updateRecords`, or one record at a time where the data source has none.
+  - `@object-ui/i18n` has a new entry, `./namespaces/grid-range`: the words of a range write, which a list loads once its cells can be selected.
+- 257d2b9: feat(ui): a list cell reads pasted text the way the import reads a file, and copies text a spreadsheet can read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Amounts copied from a spreadsheet can be pasted into a list cell.** `2,300.50`, `$2,300.50`, `¥5,600` and `(500)` were refused; they are now read as the import reads them. `2.300,50` is still refused, because it could be read two ways.
+  - **Dates in more year-first forms:** `2027/1/7`, `2027.1.7`, `20270107` and `2027年1月7日`. A date and time without a zone is read on the page's clock, and a day alone pasted into a date and time cell is now midnight on that clock; it was midnight UTC.
+  - **A percent is read in percentage points,** as the cell shows it and its editor takes it: `25%` and `25` are both 25%. Before, `25%` was refused, and `25` in a field that stores a fraction became 2500%. `0.25` there is now 0.25%; it was 25%. Typing over a selected percent cell opens the editor with the same reading.
+  - **Choices by the label the reader sees.** A translated label is matched, beside the declared label and the value, in the order the import matches them: the exact value first. A select with `multiple: true` takes several.
+  - **Copy writes what the cell means:** a choice by its label, `25%` for a percent, a date and time on the page's clock, a lookup by the name its cell shows (it was `[object Object]`). Pasting it back gives the same value, except for a lookup and a structured value (an address, JSON), which take no text. A choice whose label would be read back as another option is copied by its value.
+  - **Paste in the cell's menu** is now also offered on yes/no, time, rating, slider, progress and multiple-choice cells.
+  - **Refused now, and taken before:** a date and time as the browser alone could read it (`1/7/2027`, `Jan 7 2027`, `2027-01-07 9:30 AM`), JSON text in a JSON cell, a whole number past 2^53, and figures in a programmer's form (`5.`, `0x10`). The cell says the text can't go there.
+  - `GridCellFacts` has a new optional member, `toText`: what copying a cell writes. `@object-ui/fields` exports `storedFraction`, `referenceCellText` (the name a reference cell shows, as text) and the type `FieldReadPolicy`.
+- 1076dc3: fix(ui): comments, attachments, tab numbers and list totals beside the chat show what the assistant changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant left the record itself alone, some parts of the record page beside the chat still kept their old content until a reload. When the assistant's turn ends, these now follow too:
+  
+  - comments, activity and attachments, which come with the one request the page already sends;
+  - the number on a closed tab whose list has a filter of its own or comes from a list view, counted again;
+  - the totals under a related list with more rows than the page has loaded, asked for again;
+  - a related list, a card of the reference rail or a line grid that failed to load, tried once more.
+  
+  A turn that changed nothing still moves nothing on the page. The comment panel also drops a comment that was deleted meanwhile, when it reads again.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/components`: `RelatedCountStore.recount(...)` counts a related list again and keeps the number on screen until the answer lands; `RelatedCountStore.isReading(...)` tells whether a read of that list is out.
+  - `@object-ui/react`: `readAgain(object?)` of `RelatedReaders` can ask only the parts that show a list of `object`.
+  
+  Nothing to migrate.
+- 8464273: fix(ui): the More actions menu of a record page stays open while the page loads (#45476)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The header's buttons are drawn before the record arrives. A `⋯` menu opened in that moment closed by itself when the record came, and again when a pending approval put its buttons in the header, or when the object's own page replaced the default one. The menu now stays open and gains its entries as they arrive, on a desktop and on a phone. The keyboard stays in the menu, and Escape returns it to the `⋯`.
+  
+  - `page:header` keeps one action row for the loading and the loaded record: in the host's bar on a desktop, in the record's own header elsewhere.
+  - Whether the menu is open is passed on to the header that takes over: new type `RecordHeaderMoreMenu` on `@object-ui/components`, and an optional `moreMenu` on `RecordHeaderGroupParts` and on `RecordHeaderState`. A host or group that does not use it works as before.
+- c8815bc: feat(ui): the Console shows a filter that compares two fields by both labels
+  
+  Clause-②: yes (widening) — widened face: one new key, `filterBuilder.compareWithValue`, in `@object-ui/i18n` (its TranslationKeys and all eleven locale packs)
+  Metadata-protocol: none
+  
+  A view's filter can compare a field with another field of the record, `value: { $field: 'on_order' }`. The Console's condition row and filter panels drew such a value as `[object Object]`, or left the condition unnamed. They now read it.
+  
+  - **The condition row, on a computer and on a phone.** A chip names both fields by their labels, "Left to deliver: Greater than On order", for the view's own condition and for the reader's. The operator is always named, so on a choice field the second label does not read as a choice. Pointing at a condition's chip now shows its full text, which a narrow chip cuts.
+  - **The filter builder and the quick filter panel.** The second field is shown by its label. The operator list holds only the operators that compare two fields; an edit of the other conditions keeps the comparison. "Compare with a value" takes the second field out and leaves the row an empty value, and the condition can be removed. When the first field is changed, the second one stays if the two still compare, else the row starts empty.
+  - **The list behind a dashboard or report number.** A widget filter that compares two fields is a chip the reader can change or remove, like the widget's other conditions. It was an unnamed one.
+  - **`@object-ui/i18n`.** A new key `filterBuilder.compareWithValue` in every locale pack.
+  
+  No control picks a second field: such a rule is written in the view's source.
+- d8c67a5: fix(ui): a copy of a shared view staged on an unsaved field keeps its layout
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - "Save as my view", while a shared view is changed in Design mode so that it stands on a field not saved yet, stores the layout the view has instead of a board without a lane, which was refused, or with lanes of the other field. A board picked and copied at once, on such a field or on none, is stored with the lane field a board of the object draws by itself; it was refused too.
+  - A view of one's own made from a view that holds a board's settings without card fields, and of another type, leaves them out instead of being refused.
+  - Only the entries that name such a field are left out of the copy. A sort or a filter beside them stays, also when its value or direction is spelled like the field.
+  - The board lane of an option removed from its field takes no card and offers no "New", and a copied line starts without such an option: the server refused all three. Nor does the lane offer "Hide column", which did nothing.
+  - "Visible columns" of a board counts and lists a removed option's lane when the view lists it itself.
+  - "Move left" and "Move right" are not offered where a column would cross the pinned ones, where they changed nothing, nor in the Studio Records tab of a read-only package, where they ordered the columns in that browser alone.
+  - In Chinese, the bar lists the fields created or changed without a pair of quotes around the whole list.
+  - After a change of names in one language alone, the bar says that readers in that language see it, no longer that everyone does.
+- b3d02b5: feat(ui): an administrator edits a column's field from its header menu
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The menu of a column's header moves the column: "Move left", "Move right". For an administrator who may author metadata it ends with "Edit field": name, description, options and default, kept in Design mode until "Save" and written for everyone. An installed app's field changes its texts alone, in its customization. A name typed over a translation is that language's.
+  - An option removed stays on the field under a `visibleWhen` that is never met, `false` or `false && (…)` around its own: records that hold it keep its value, name and color, it is offered to nobody and is no default. Added back, it has its own condition again. A line-item table names it on the line that holds it alone, and a board whose lanes are the field's options draws its lane while a card is in it.
+  - A record form and an inline editor no longer clear a value whose option was removed from the field. One the option's own condition hides is cleared as before.
+  - A column header shows the field's description on hover.
+  - `ListView` takes an optional `fieldEditing`; `GridFieldAuthoring` takes `columnMenuEntry` and `columnLabels`; `GridHeaderMenuProvider` takes `describeColumn`.
+  - `@object-ui/core` exports `isOptionWithdrawn`, `withdrawnOptionCondition`, `offeredOptionCondition` and `removedChoices`; `isValueStillOffered` takes the authored options as an optional third argument.
+- 6d44f72: feat(ui): a list can offer creating a field at the end of "Add column"
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `ListView` takes an optional `fieldCreation`: "Add column" then ends with a fixed row that opens the host's form in place, the table can end with its own "+", and a column's header can carry a mark. Without it a list is as before.
+  - `GridFieldAuthoring` takes an optional `markedColumnClassName`, laid on the header and the cells of a column with a mark.
+  - `GridFieldAuthoring` takes an optional `onAddColumnFrom`, asked in place of `onAddColumn` with the table's "+" itself, so a host can place what it opens against it.
+  - `PopoverAnchor` and `fieldTypeIcon` are exported.
+  - `@object-ui/i18n` has a `list-fields` namespace, the words of creating a field on a list, fetched only where a page asks for it.
+  - Design mode can save fields created on a list: added to the object, or to an installed app's customization, before anything that shows them. A name taken since is refused. The bar says what is not saved.
+- 277ca22: fix(components): `element:text`, `element:divider`, `element:image`, `element:button` and `element:number` draw the `style` of their node, as the `page:*` blocks do (#45685)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `style: { fontSize: '5.5rem' }` on an `element:text` was accepted and dropped: the text kept the size of its variant. The five blocks now put the node's `style` on the element they draw. Where a node writes both, a property in `responsiveStyles` wins over the same property in `style`. An image whose `style` names a `height` takes that one over its `height` property.
+  
+  A `style` that had no effect until now has one: a page that carries a forgotten `style` on one of these blocks may look different after the upgrade. Delete the key to keep the old look.
+- 3920095: fix(ui): a printed document no longer ends with an empty sheet, and the column with the longest text gets the room the others leave
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **A document ends on the sheet that holds its last content.** When the last line of a line table fitted at the foot of a sheet and the end of its card did not, the end went over alone: one more sheet with nothing but its page number. The last line now stays on one sheet with the end of its card. The console's own space around a print page, and the distance the last region of a page with `repeatHeader` kept to a next one, no longer make a sheet either.
+  - **The widths of a printed line table are counted from the names a lookup or a unit shows**, not from a fixed width for each of them, and in the type the table is set in, also when a page sets smaller type with `responsiveStyles`. On a Letter order in the type HotERP uses, the description goes from 102 px to 230 px.
+  - The help button in a column's heading is not printed: nothing on paper can open it, and it broke short headings in two.
+- 93c2c77: A page opened from an action (`type: 'modal'`) shows its title once.
+  
+  A `kind: 'react'` or `kind: 'html'` page drew its own large title under the title of the dialog it opened in. The dialog, side sheet or bottom sheet that draws the title now says so, and the page inside draws none. A container with no title still leaves the title to the page, and the title a source page draws on a phone is unchanged.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 0f52bbb: fix(ui): what is typed in a line's full form stays with its line, also among like lines and beside an edit of the same line in the grid
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Like lines.** In a collection that numbers its lines, with two unsaved lines alike in every cell, removing or moving the line that was open in its full form left the form on the other one, and Apply wrote what was typed there. The form now goes with its own line, and closes when that line is removed.
+  - **A cell of the open line edited in the grid.** It used to reset the open form, so what was typed there and not applied was gone. The form now takes the new cell value and keeps what was typed; a field typed in the form keeps the typed value.
+  - **Tab marks.** In a tabbed form, letting go of an open line that held the save no longer clears the mark of a tab the last save was refused on.
+  - `@object-ui/components` exports `FormKeepsInputContext`, a host slot of the `form` renderer: with `true`, a change of the form's opening values keeps the fields the person changed. The default is `false`, as before.
+- efb89e7: fix(ui): an action button stops spinning when its request answers, not when its result dialog is closed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action with a `resultDialog` (Setup › API keys › Create key shows the new key once) kept its button spinning and disabled behind the dialog for as long as the dialog stayed open. `action:button`, `action:icon` and the `action:menu` trigger now end their busy state as soon as the request has answered and the dialog opens. `refreshAfter`, `chain` and `onSuccess` still wait until the person closes the dialog, as before. A second press is still ignored until the whole run, dialog and chain included, has finished.
+  
+  `@object-ui/core` adds `ActionRunner.onResultDialogOpen(action, listener)`: it calls `listener` when the dispatch of that very `ActionDef` object opens its result dialog, and returns a function that removes the listener. A custom surface that draws its own busy state around `execute` can use it the same way. No metadata changed. Nothing to migrate.
+- fc4dffa: fix(ui): an action group member, a page header action and an element button no longer show busy behind a param or result dialog
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action that collects params first, or answers with a result dialog (Setup › API keys › Create key shows the new key once), showed its button busy while the dialog waited on the person. `action:button`, `action:icon` and `action:menu` already stopped doing that. Now an `action:group` member (its own button inline, the group's trigger in a dropdown), a `page:header` action (inline or in the `⋯` menu) and an element `button` with an action behave the same way: idle while the param dialog is open, busy once the collected values are sent, and idle again when the request answers, including while a result dialog is open. A cancelled dialog leaves them idle. A second press while the run is in flight is still ignored. No metadata changed. Nothing to migrate.
+- 1381b97: fix(ui): an action button no longer spins behind its param dialog before anything is sent
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action that collects params first (Setup › API keys › Create key asks for a name and an expiry) showed its button spinning and disabled while the param dialog was open, before any request had gone out. `action:button`, `action:icon` and the `action:menu` trigger now stay idle while the param dialog waits on the person, show busy once the collected values are sent, and end it when the request answers, as before. A cancelled dialog leaves the button idle, and a refusal the dialog shows beside the values turns the busy state off again while the dialog stays open. A second press while the dialog is open is still ignored.
+  
+  `@object-ui/core` adds `ActionRunner.onParamDialog(action, listener)`: it calls `listener(true)` when the dispatch of that very `ActionDef` object opens its param dialog, `listener(false)` when the collected values go out, and `listener(true)` again when a refused run hands the open dialog back; it returns a function that removes the listener. A custom surface that draws its own busy state around `execute` can use it beside `onResultDialogOpen`. No metadata changed. Nothing to migrate.
+- d30abea: In a right-to-left language such as Arabic, a side drawer (a record opened over a list, the inbox, a chart's records, Studio's history) now opens from the left, the end of the page, and the menu on a phone opens from the right. The slide, the edge you drag to change a drawer's width, the swipe that opens the phone menu and the short notices that keep clear of an open drawer follow. A drawer whose `side` or `drawerSide` you wrote as left or right stays on that side in every language. Left-to-right languages look and work as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 75a4ac5: feat(console): a document saved over a lost connection is not saved twice, and the form says where the save stands
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A lost answer.** Where discovery declares `idempotentBatch`, the console asks once more by itself under the same key and shows "Confirming whether it was saved". If there is still no answer, the form stays filled and its button reads "Check again". The same save goes out again, also after an edit, and one document is stored. If every edit was taken back, the form reads the document again instead. Closing a dialog or drawer form before that, with Cancel too, first says that the document may already be saved. That stays so when the next attempt is refused, for example because it is too large: a refusal does not say what became of the attempt before it. On any other server nothing is repeated, as before.
+  - **Already saved.** When an earlier attempt turns out to be stored without the latest changes, the form says so and offers "Open saved version", which opens that record.
+  - **Not now, or too much.** A save refused because others are saving is sent once more after the time the server names (10 seconds at most), then says so. A save that is too large for one transaction says that it was not saved, and to save it with fewer lines first.
+  - **Everywhere a batch is saved:** forms with line items, the line items panel, adding to a related list, a position's members and the personal exceptions of a permission set. The last three close or re-read after an attempt, so they get a new key each time, read their list again and say to look there.
+  - **For authors of a data source or a form.** `DataSource.batchTransaction(operations, { save, onConfirming })`, `newRepeatableSave()`, `isSaveNotConfirmed()` and `isSaveAlreadyStored()` in `@object-ui/core`, and `saveOutcomeMessage()` in `@object-ui/react`. `SaveNotConfirmedError.canAskAgain` is `false` when the server stopped storing one save per key, so that sending again can no longer tell. A data source that ignores the options works as before. A form's `onSuccess` gets `{ openSaved: true }` as its second argument when the person asked for the saved version.
+  - A `501` from a server that had declared atomic batches makes the console read discovery again. It saves row by row only when the server no longer declares them, and never a save that may already be stored.
+- b67adf0: feat(list): a column header's menu filters the list by that column
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The menu a column header opens on an object's list page has a new entry, "Filter by this column". It opens the filter panel on the values of that column's field. A column that shows a field of the related record, such as "Account › Industry", has it, and so has a column of the list's own object; before, the menu could only sort and hide. The Records tab of an object in Studio has it too, and there the button that opens the menu is now called "Sort, filter and hide".
+  
+  The entry is there where the filter panel offers the field. So it is left out for a formula field, for a field of an object the data API does not list, where a view turns the filter off (`userActions.filter: false`), and on a phone. Where the reader already filters by the column, it opens that condition, and no second one is added. A condition of the view's own, the chip with the lock, cannot be changed here: beside it the entry starts one of the reader's. Escape gives focus back to the column header.
+  
+  The filter panel no longer offers a formula field of the list's own object; it already left out one of a related record. The server refuses such a condition, and the whole list with it, so every pick ended in a list that did not load. The advanced panel, the phone's panel and the filter of a related list on a record page do the same. A condition already held on such a field keeps its chip and can be removed.
+  
+  A list whose filter the server refuses because of a computed field of a related record names the one condition that field is in. Before, it named every lookup that leads to the same object. Where the lookup leads back to the listed object, such as "Parent", the list now names that condition too; before, it said that the object does not have the field.
+  
+  New for hosts: `ObjectGrid` takes `onColumnFilter`, which answers the action for a column or `undefined`, and hands it to `data-table` in the key of the same name on `DataTableSchema`. It is a function a host supplies, not metadata: the validated schema refuses it by name, as it does `onColumnHide`. `RelatedColumnFace` carries `offered` and `shortLabel`. Nothing to migrate.
+- cb3f246: fix(app-shell): a page opened by a `type: 'modal'` action is told which record it was opened from
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `kind: 'react'` page now has `recordContext` in its scope: `{ objectName, recordId }` of the record the action was pressed on, or `null` when it was opened from no record (the navigation, a dashboard, a list's toolbar). It holds no field values; the page reads the record through `useAdapter`. The answer comes from the pressed record and never from the address, so it is the same on the record's own page, in a drawer, in the inbox and on a row. A page that it opens in turn gets the same record. An action on a related list's row, or on a block bound to a record of its own, answers that record and not the page's.
+  
+  Before, such a page was told nothing and could only read the address, which each place writes differently and which names the message in the inbox.
+  
+  A page source that declares its own top-level `recordContext` outside the component must rename it, as with every other name in the page's scope.
+- 1162f53: fix(components): a page opened from a record's "More actions" menu no longer starts with that menu open over it (#45785)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An action chosen in the menu that opens another page of the record, such as a print page, left the menu open on top of the page it opened. The header drawn after a chosen action now starts with its menu closed: on the page the action opens, on the way back to the record, and when the record comes back with an approval that changes its buttons.
+  - A menu opened while the record is still loading stays open and gains the record's actions, as before.
+- a48a98a: fix(ui): a page header action on a page with no record asks for its params on every click
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a page with no record behind it, a `page:header` action that collects params (`params` as a list of fields) opened its param dialog on the first click only. The second click opened no dialog and ran again with the first click's values, because the header handed the action runner the same action object each time and the runner stores the collected values on it. The header now hands the runner a fresh copy on every click, as it already did on a record page, so every click asks again. No metadata changed. Nothing to migrate.
+- 98f5dbd: feat(components): the form renderer hands a pointer-pair control its live record and its sibling writer
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The form renderer now gives the registered `field:record-pointer` control (the control `@object-ui/plugin-form` draws a `referenceVia` pointer pair with) the form's live values, the sibling-field writer and the data source. With them the control reads the pair's object half as the user changes it and writes both halves of the pair in one change. Every other registered widget receives exactly the props it received before.
+- 9ee5116: fix(objectql)!: an exchange rate for the organization's home currency is refused
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no skill teaches entering rate rows
+  
+  A row of **Exchange Rates** (`sys_exchange_rate`) says how much of a foreign currency one unit of the home currency buys. A row for the home currency itself was accepted and then never read: an amount in the home currency converts at 1. An administrator who entered one had no sign that it does nothing.
+  
+  **BREAKING** Creating a rate whose `currency` is the organization's `localization.currency` now answers 400 `VALIDATION_FAILED`, with `invalid_value` on `currency`. So does an update that writes the currency, the rate or the effective date of such a row. Every door answers alike: the form, the REST and batch routes, an import (each line on its own, and its dry run), a flow, a hook and a system write.
+  
+  Fix: choose a foreign currency, or leave the line out of the file. A feed that lists the home currency at 1 should skip that line; in an import only that line fails.
+  
+  A row stored before this change stays as it is and is still never read. It can be deleted or given a foreign currency. An organization with no home currency set accepts every currency, as before.
+  
+  The rate form's currency picker no longer offers the home currency.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the change refuses record data, a row of the exchange-rate object; no metadata an author writes is refused or read differently -->
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [0516b23]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [812132f]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [f6d2af5]
+- Updated dependencies [a9f5739]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [d4ffd37]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [7a16dad]
+- Updated dependencies [c3fb445]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [cb7760f]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [c027080]
+- Updated dependencies [6abe06b]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [60780c1]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [ee18ed0]
+- Updated dependencies [110694e]
+- Updated dependencies [b35a9d6]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [007b1a9]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [9619945]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [6b7df39]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [dba4d70]
+- Updated dependencies [103b16a]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [f86f67b]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [d05e5fb]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [0c5bab1]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [71a6fcc]
+- Updated dependencies [b19ac40]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [f93119d]
+- Updated dependencies [c3fb445]
+- Updated dependencies [458ccfb]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [58b9d31]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [afdcdac]
+- Updated dependencies [014117c]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [f301adc]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [96bca2c]
+- Updated dependencies [25393fa]
+- Updated dependencies [c230c02]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [582782b]
+- Updated dependencies [00459f8]
+- Updated dependencies [e32ed74]
+- Updated dependencies [8eeee52]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [c2033b3]
+- Updated dependencies [66abe4e]
+- Updated dependencies [05ebd63]
+- Updated dependencies [dc975f3]
+- Updated dependencies [a8aaf76]
+- Updated dependencies [1ea3c26]
+- Updated dependencies [e0cb389]
+- Updated dependencies [b62c970]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [19b4de6]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [fb94413]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [3c31cb5]
+- Updated dependencies [17ba366]
+- Updated dependencies [88d7dbc]
+- Updated dependencies [9979d54]
+- Updated dependencies [b2322c1]
+- Updated dependencies [dc42ca6]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [2371607]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [1fe112f]
+- Updated dependencies [9065a76]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [0358dd3]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [bf2df78]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [677b3be]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [062f668]
+- Updated dependencies [367769f]
+- Updated dependencies [92e2394]
+- Updated dependencies [44a1375]
+- Updated dependencies [5f34098]
+- Updated dependencies [614322a]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [5ee600a]
+- Updated dependencies [a2c00fb]
+- Updated dependencies [e5cc244]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [ec24f6b]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [758efbb]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [8890abb]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [4dd48ec]
+- Updated dependencies [6ef57c3]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [4cb9b3f]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [8337d07]
+- Updated dependencies [0caacc9]
+- Updated dependencies [81803f3]
+- Updated dependencies [c813b5f]
+- Updated dependencies [97684d7]
+- Updated dependencies [11090b8]
+- Updated dependencies [342db2c]
+- Updated dependencies [f0812d9]
+- Updated dependencies [a76e012]
+- Updated dependencies [a6861cc]
+- Updated dependencies [64b5f1f]
+- Updated dependencies [708e3d5]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [88c26d7]
+- Updated dependencies [40c91db]
+- Updated dependencies [cfa291a]
+- Updated dependencies [a935603]
+- Updated dependencies [a3285a8]
+- Updated dependencies [996b87e]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [03cd218]
+- Updated dependencies [69e3681]
+- Updated dependencies [5df8614]
+- Updated dependencies [4caf21e]
+- Updated dependencies [60f46a9]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [f29e1e2]
+- Updated dependencies [17281cc]
+- Updated dependencies [502e36c]
+- Updated dependencies [c09d011]
+- Updated dependencies [e3c9022]
+- Updated dependencies [b32b214]
+- Updated dependencies [40cd543]
+- Updated dependencies [a4dd9a2]
+- Updated dependencies [772a91c]
+- Updated dependencies [d25f662]
+- Updated dependencies [dc9c3ef]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [5204657]
+- Updated dependencies [d5e607e]
+- Updated dependencies [7cc2127]
+- Updated dependencies [e079194]
+- Updated dependencies [d5185e9]
+- Updated dependencies [aaebe54]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [177d11c]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [246e1eb]
+- Updated dependencies [63063ea]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [eac60f3]
+- Updated dependencies [54e88d4]
+- Updated dependencies [ad418b6]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [9034380]
+- Updated dependencies [94840c9]
+- Updated dependencies [cbc872e]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [6d8c585]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [5448a40]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [1afb2f9]
+- Updated dependencies [74e9da4]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c4fed06]
+- Updated dependencies [785186a]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [1b28f12]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [eb9a15b]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [93b6c79]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [016dc43]
+- Updated dependencies [636929d]
+- Updated dependencies [4769c7a]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [7c35bb7]
+- Updated dependencies [ea93364]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [08b245e]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fd8f314]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [b5a02a9]
+- Updated dependencies [6416d84]
+- Updated dependencies [9237d30]
+- Updated dependencies [a16825c]
+- Updated dependencies [6fae3be]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [eb64894]
+- Updated dependencies [9aac550]
+- Updated dependencies [3eb45cc]
+- Updated dependencies [8504339]
+- Updated dependencies [f8eef33]
+- Updated dependencies [3da872c]
+- Updated dependencies [b835b1f]
+- Updated dependencies [f64bbce]
+- Updated dependencies [0b554e2]
+- Updated dependencies [efe525e]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [5998194]
+- Updated dependencies [ff5d97f]
+- Updated dependencies [944c69e]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e93e5da]
+- Updated dependencies [5ac5d59]
+- Updated dependencies [c6a8b5e]
+- Updated dependencies [656b4c1]
+- Updated dependencies [f13a7c2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [1bd9587]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [f773048]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [ef788eb]
+- Updated dependencies [2e991bc]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [de7094d]
+- Updated dependencies [5810116]
+- Updated dependencies [6bed16d]
+- Updated dependencies [727fbf1]
+- Updated dependencies [70d523f]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [63e1601]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [bde4f09]
+- Updated dependencies [2449f54]
+- Updated dependencies [52b2a5f]
+- Updated dependencies [a04f8f0]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [aac8660]
+- Updated dependencies [dbf85d6]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [0ae426c]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [288686b]
+- Updated dependencies [cc200cc]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [3c266d4]
+- Updated dependencies [11a7f80]
+- Updated dependencies [4d6a521]
+- Updated dependencies [a01dbb3]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [94405d0]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [28417c3]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [1076dc3]
+- Updated dependencies [c8815bc]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [cce5f1d]
+- Updated dependencies [11ecb86]
+- Updated dependencies [7ee0352]
+- Updated dependencies [017c5ab]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [d8c67a5]
+- Updated dependencies [b3d02b5]
+- Updated dependencies [ad93d41]
+- Updated dependencies [6d44f72]
+- Updated dependencies [6f64f7d]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [219f9b5]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [29b95a0]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [3715283]
+- Updated dependencies [655b00b]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [6a5061d]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [efb89e7]
+- Updated dependencies [1381b97]
+- Updated dependencies [ab763bc]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a07b84c]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [9bf5f38]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [e448052]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [fdb397f]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [5df8614]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [cb3f246]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [3979923]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [ed51ad9]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [f50bca4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [66889f8]
+- Updated dependencies [78a35e7]
+- Updated dependencies [d6fa595]
+- Updated dependencies [5097ce0]
+- Updated dependencies [a11c438]
+- Updated dependencies [1a9e484]
+- Updated dependencies [cd578a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [ba58c95]
+- Updated dependencies [32be872]
+- Updated dependencies [85ff3dc]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [6698810]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/types@19.1.0
+  - @objectstack/sdui-parser@19.1.0
+  - @object-ui/react-runtime@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

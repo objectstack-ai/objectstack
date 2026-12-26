@@ -1,5 +1,34 @@
 # @objectstack/docs
 
+## 4.2.4
+
+### Patch Changes
+
+- 0dc83ba: The docs app's version test runs under vitest, like the tests of every other package
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The test ran under `node --test`, whose output the test completeness check in CI does not count. The five tests and their assertions are the same. Nothing on the docs site changes.
+- d452552: objectstack.ai/docs describes the latest release, and what is on `main` moves to the next docs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The docs site is built twice. objectstack.ai is built from a `docs-release/<major>` branch, cut from the tag of the version npm serves as `latest`, so its text and its reference pages are the ones an install of that version has. A branch that does not hold that release is refused, and the site stays as it is. Links to the reference pages and the schemas on GitHub lead to the same branch. The next docs are built from `main` at their own address, and search engines are told not to index them.
+  
+  Every page links to the same page in the other version, or to that version's start page when it has no such page. An address that exists only in the next docs answers on objectstack.ai with a page that says so and leads there.
+  
+  A build of the docs app has no default channel any more: `OS_DOCS_CHANNEL=next` or `OS_DOCS_CHANNEL=released` has to be set, in `apps/docs/vercel.json`'s command too. `pnpm docs:dev` still says `next` by itself.
+- 207e78a: Every page of the docs site says which version it describes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  objectstack.ai/docs is built from `main`, so it describes changes that are not in the release a reader can install, and no page said so. A line above each page title now reads "This is the development version. The latest release is 19.0.0; some of this may not be in your install.", and the number links to that version on npm. The Markdown of each page, `/llms.txt`, `/llms-full.txt` and a `docs-version` meta tag carry the same sentence.
+  
+  A build of the docs app now needs `OS_DOCS_CHANNEL=next` or `OS_DOCS_CHANNEL=released` and stops without it. `apps/docs/vercel.json` says `next` for the deployment and for CI. The release number is read from the newest stable heading of `packages/spec/CHANGELOG.md`.
+
 ## 4.2.3
 
 ### Patch Changes

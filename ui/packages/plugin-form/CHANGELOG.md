@@ -1,5 +1,2017 @@
 # @object-ui/plugin-form
 
+## 19.1.0
+
+### Minor Changes
+
+- 05a5cfc: feat(spec,ui): a field group that places a related list declares how many blank lines it starts with on the create form
+  
+  Clause-②: yes (widening: a new optional key on `ObjectFieldGroupSchema` and on the `object-master-detail-form` details entry)
+  Metadata-protocol: added
+  
+  **The key.** A `fieldGroups` entry with `relatedList` takes `initialRows`, a whole number of at least 1. The parent's create form then opens that table with as many blank lines, so a sales order starts with a line ready to fill instead of "No items yet" and an Add click. It is refused at `fieldGroups[i].initialRows` on a group without `relatedList`, and absent means no starting lines, as before.
+  
+  **How a starting line behaves.** It is the line Add makes: every column empty, the child object's static defaults over them, and untouched until someone edits a cell. An untouched line is not saved and its empty required cells are not flagged; the save's notice counts it with the other blank lines it skipped. The edit form shows the stored lines and adds none. A table drawn as a list with a per-row form (`inlineEdit: 'form'`) starts empty, and the count is capped at the collection's `maxRows`. After "create another", the next record opens on its starting lines again.
+  
+  **The block entry.** The `object-master-detail-form` details entry gains the same `initialRows`, with the same meaning; the console fills it from the placing group, and a page author can write it on the block. `@object-ui/types`' `ObjectFormSchema.subforms` entries carry it too.
+  
+  **Studio.** The object metadata form's field-group repeater offers it as an Initial Rows row, labelled and explained in every translated locale.
+  
+  Nothing changes for metadata that does not write the key.
+- ea8651b: fix(plugin-form): the inline grid draws a totals line only where the metadata declares one
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered inline-grid-total-only-where-declared -->
+  
+  **BREAKING** FROM a line grid that totals a column the metadata never named TO a total drawn only where `amountField` names the column. Metadata that relied on the guess still parses, and its forms lose the total, with the Subtotal / Tax / Total block on a parent that has a `tax_rate` field. `os migrate meta --from 19.0` lists each such grid with the path to edit and the column 19.0 summed.
+  
+  The line grid of a master-detail child (the New / Edit form and the record page's body table in its edit state) used to sum a column nobody named: a computed numeric column, else one named `amount`, `total`, `subtotal`, `line_total`, `line_amount` or `net_amount`, else the last currency column, else the last numeric one. A grid of quantities or unit prices could show their sum as if it were the amount owed. That guess is gone. A totals line, and the Subtotal / Tax / Total stack under it, is drawn only where it is declared: `amountField` on the parent's field group that places the child (`fieldGroups[].relatedList`), or `amountField` on a page's master-detail entry. With neither, no total is drawn.
+  
+  The `object-master-detail-form` schema's `details[].amountField` documented default changes with it in `@objectstack/spec` (minor: an entry with no `amountField` no longer gets a derived total), and its description now states the same rule: a running total is drawn only where it is declared, and nothing is derived from the grid's columns.
+  
+  The record page's body table now also honours the placing group's `amountField`: it sums the declared column where it used to sum the guessed one.
+  
+  To keep a total you see today, declare the column it sums on the parent's field group that places the child:
+  
+  ```ts
+  fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'invoice_line', inlineEdit: 'grid', amountField: 'amount' }],
+  ```
+- 5cebb41: feat(plugin-form): a placed child's rows are edited in a grid unless its relationship writes `inlineEdit: 'form'`
+  
+  Clause-②: yes (an absent key's meaning changes: auto-pick → grid)
+  Metadata-protocol: semantic
+  
+  A child that a field group of its parent places in the parent's form (`fieldGroups[].relatedList`) is edited in that form as an editable line-item grid or as a list whose rows open the child's full form. The relationship's `inlineEdit` chooses: `'grid'` or `'form'`.
+  
+  Until now, with `inlineEdit` left out, the console picked the form factor from the child's fields: one long-text, JSON or address field, two file or image fields, or more than eight editable fields switched the parent's entry grid to the per-row form. Adding a ninth field or a notes field to a child changed the parent's form with nothing in the metadata saying so. Now a placed child with no `inlineEdit` is always the grid, and the per-row form is drawn only where `inlineEdit: 'form'` is written. A `textarea` is a grid cell, and a grid row still opens the child's full form when that form has fields the cells leave out (rich text, JSON), so no field becomes uneditable.
+  
+  To keep the per-row form for a child that used to get it without a declaration, write `inlineEdit: 'form'` on its relationship field. `os lint` now suggests a declaration (`relationship/placed-child-form-factor`, a suggestion that never fails a run) on a placed child with long-text or JSON fields and no `inlineEdit`. The same holds where a page's `object-master-detail-form` block names the child in `details[]` without an `inlineMode`: it reads the relationship's `inlineEdit`, and absent is the grid. Every child the shipped examples place declares its form factor and is unchanged: the line-item children (invoice, expense and opportunity lines) declare `inlineEdit: 'grid'`, and the showcase's task, which the "New Project + Tasks" page drew as the per-row form without a declaration, now declares `inlineEdit: 'form'`.
+  
+  The Studio field form's help text for `inlineEdit`, the refusal a boolean `inlineEdit` meets, the `os migrate meta --from 18` guidance and the field reference docs now all say the same thing: left out, `inlineEdit` is `'grid'`, whatever the child's fields. `@objectstack/platform-objects` ships the Studio's translated `inlineEdit` help text, which changes the same way in every locale.
+- 88ea89f: feat(spec,ui): a field group that places a related list declares its table's columns, its form's columns, its form factor and its totals column
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  **The keys.** A `fieldGroups` entry with `relatedList` takes four new optional keys, each refused at `fieldGroups[i].<key>` on a group without `relatedList`:
+  
+  - `tableColumns`: the columns of the table the group places on the record page, as field names of the child (`['product', 'quantity', 'amount']`). The table draws them; the list's tab keeps the `relatedLists` entry's `columns`. They win over that entry's `columns` and the child relationship field's `relatedListColumns` for the table.
+  - `formColumns`: the columns of the grid the parent's create and edit forms draw for the child, the same strict, name-keyed columns the child relationship field's `inlineColumns` takes. They win over `inlineColumns`.
+  - `inlineEdit`: `'grid'` or `'form'`, how the parent's forms edit the child. It wins over the relationship field's `inlineEdit`; with neither, the grid.
+  - `amountField`: the child column the grid totals, on the parent's forms and on the record page's edit state. It wins over the relationship field's `inlineAmountField`; with neither, no total.
+  
+  A key the group leaves out falls back to the relationship field's key, so nothing changes for metadata that does not write the new keys. The layout `columns` refusal on a placing group now points at `tableColumns`.
+  
+  **Why on the group.** Where a child's table sits, and how it is shown and entered, is the parent's layout. The group is chosen over the `relatedLists` entry because naming a group-placed child in `relatedLists` also gives it a tab, so a table kept deliberately tab-less had no home for its columns. Entry columns and reading columns are two sets because order, quote and invoice lines are entered with other columns than they are read with.
+  
+  **Served schema.** The placing group's `tableColumns`, `formColumns` and `amountField` name fields of the child, so they are judged against what the caller may read on the child, not on the parent: a caller denied a field of the parent is still served a child column of the same name. A caller denied a field of the child is served the table and form columns without that field, without a form column computed from it, and without a column condition that reads it, and is not served an `amountField` naming it; a list left empty is not served at all, and when the caller's access to the child cannot be determined none of the three is served. Where a key is not served, the forms and the record page use the child relationship field's own key, which is served with the same field removed.
+  
+  **Studio.** The object metadata form's field-group repeater offers Table Columns, Form Columns, Inline Edit and Amount Field rows.
+  
+  The relationship-field keys these replace (`inlineColumns`, `inlineEdit`, `inlineAmountField`, and `relatedListColumns` for a placed table) are retired in this same release, so nothing in 19.1 falls back to them: the parse refuses them, and `os migrate meta --from 19.0` moves or deletes each value, as their own entries say.
+- 4d00ac5: feat(spec, plugin-form)!: a master-detail entry that sets `totalField` must name the child column it sums in `amountField`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered master-detail-amount-field-defaulted -->
+  
+  **BREAKING** accept-set narrowing of the `record:line_items` props and of an `object-master-detail-form` detail entry (`details[]`). `totalField` is the PARENT field the line sum is saved to and `amountField` the CHILD column summed. An entry that set `totalField` with no `amountField` used to sum the child column named `amount`, a column chosen by its name: a child with no such column saved 0 to the parent, with nothing to say so. Only a total the metadata states is summed now, so both entries refuse `totalField` without `amountField` at parse, with a prescription naming `amountField`, and the published JSON Schema carries the same rule (`dependentRequired`). The renderers (`LineItemsPanel`, `MasterDetailForm`) read `amountField` alone: given an entry without it, they save the lines, write no parent total, draw no grid footer for it, and say so in the console. On a detail entry the child's `inlineAmountField` does not stand in for `amountField` when the entry sets `totalField`.
+  
+  - **Upgrade impact.** A page source that sets `totalField` alone fails `os validate` / `os build` / `os lint` with the prescription. Stored and built pages are rewritten on load by the conversion `master-detail-amount-field-defaulted`, which writes the column the renderer summed, so totals are unchanged: `amount` on a `record:line_items`, and on a detail entry `amount` or the `inlineAmountField` the child's relationship field declares. A detail entry whose column depends on a child object the converted document does not carry is left as stored and reported as a TODO, because writing `amount` there could move a total off a declared column. A stored page row converts with the stored object and `object_extension` rows of its state beside it, so such an entry stays a TODO there only where its child is not one of those rows (a code-defined object, among others) or the rows do not prove the column. The React `ObjectForm` block's `subforms` prop is JSX, which no parse judges: an entry there that sets `totalField` alone now writes no parent total.
+  
+  Fix: add `amountField` naming the numeric child column to sum, or delete `totalField` to save the lines without a parent total. To keep today's total:
+  
+  ```ts
+  // FROM
+  { type: 'record:line_items', properties: { childObject: 'invoice_line', relationshipField: 'invoice', columns: [{ name: 'amount' }], totalField: 'total_amount' } }
+  // TO
+  { type: 'record:line_items', properties: { childObject: 'invoice_line', relationshipField: 'invoice', columns: [{ name: 'amount' }], totalField: 'total_amount', amountField: 'amount' } }
+  ```
+  
+  On a detail entry whose child's relationship field declares `inlineAmountField`, name that column instead of `amount`. `os migrate meta --from 19.0` lists the entry `master-detail-amount-field-defaulted`.
+- 17281cc: A create form that sits in a page is cleared after it saves, and links to the new record. Such a form (`object-form` with `mode: 'create'`) used to keep every value after Create, beside a live button: a second click wrote the same record again. Now the form is empty again with its default values, and a line in it reads `Created “…”.` with a View link to the record. The line stays until the next entry is started. A double click writes one record, and a refused save keeps every value. So does Create pressed while a file still uploads, which writes nothing; with `resetOnSuccess: true` or `submitBehavior: { kind: 'continue' }` that press used to empty the form.
+  
+  Each page now has its own form: text typed on one page is no longer in the form of the next page opened from the menu.
+  
+  This is the new default for a form that says nothing about what follows a save. A form that declares `submitBehavior`, `resetOnSuccess` or `navigateOnSuccess` does what it did before. To keep the saved values on the page, declare `resetOnSuccess: false`.
+  
+  The line takes the place of the "Created" toast; an authored `successMessage` is still toasted. A reader who may not read the object's records gets the line without the link. Dialogs, drawers, edit forms, public forms, and any host that passes `onSuccess` or `submitHandler` are unchanged, and so are forms with child rows.
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+- 93b76a3: A create form that sits in a page and is laid out as tabs or as a wizard is cleared after it saves, and links to the new record, as the flat form does. Such a form (`object-form` with `mode: 'create'` and `formType: 'tabbed'` or `'wizard'`) used to keep every value after Create, beside a live button: a second click wrote the same record again, and the tabbed form said nothing at all. Now it is empty again with its default values, on its first tab or step, and a line in it reads `Created “…”.` with a View link to the record. A double click writes one record. A refused save, or Create pressed while a file still uploads, keeps every value. The same holds for a long flat form that a phone draws as steps.
+  
+  This is the new default for a form that says nothing about what follows a save. A wizard that declares `submitBehavior`, `resetOnSuccess` or `navigateOnSuccess` does what it did before. A tabbed form reads neither `submitBehavior` nor `navigateOnSuccess`, before or after this change, so it is cleared when it declares one. To keep the saved values on the page, declare `resetOnSuccess: false`.
+  
+  The line takes the place of the wizard's "Created" toast. An authored `successMessage` is still toasted, now in a tabbed form too. Dialogs, drawers, edit forms, public forms, any host that passes `onSuccess` or `submitHandler`, and forms with child rows are unchanged.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+- fc8da51: feat(ui): a lookup cell in a line grid honours the `{ $record }` entries of `lookupFilters`, read from the line being edited
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A lookup field can filter its candidates by the record being edited, for example a quote line's special price limited to the line's product: `{ field: 'product', operator: 'eq', value: { $record: 'product' } }`. The record form did that; a line grid left the entry out, so the same field offered every special price in the grid. A lookup cell of a line grid now resolves its `{ $record }` entries as the form does.
+  
+  - **Where.** The lines of a master-detail entry form, a record page's body table in its edit state, and `record:line_items`. The record the entry reads is the line, not the parent.
+  - **Cells not saved yet count.** When the cell an entry reads changes, the picker asks again with the new value. A value picked before stays in the cell, as on the record form.
+  - **One lookup hop** (`{ $record: 'product.family' }`) follows the same rule. The hop's row is read when the picker is first opened, so opening a page with many lines sends no extra request. A hop reads the stored row; a path through the line's relationship to its parent reads the parent on screen (see the entry for #45389).
+  - **An empty cell** leaves the entry out, as on the record form.
+  - **A line started with Add** holds its cells and the child object's static defaults. A copy of a line holds what its source held, except in a column the user may not edit.
+  - **While a hop is read**, an open list says "Loading". This holds on the record form too, where the list used to say "no options" until the hop had answered.
+  - **`@objectstack/spec`.** The descriptions of `lookupFilters` and of an entry's `value` name the line grid beside the record form. No key and no shape changes.
+  
+  Nothing to migrate. A field that already declares a `{ $record }` entry offers fewer candidates in the lookup cells of a line grid than before: the ones that fit the line.
+- 17c7dd1: feat(ui): the title of a `record:line_items` block can be written per language (#44946)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `title` on a `record:line_items` block now takes the label type that `record:related_list.title` takes: plain text, or one text per language, such as `{ en: 'Invoice lines', 'zh-CN': '发票明细' }`. The panel shows the reader's language. Plain text is drawn as before, and a block with no title still reads the localized "Line Items".
+  
+  <!-- adr-0087: not-required (no-migration-prescription) every title that was valid stays valid and keeps its meaning -->
+- dba742f: feat(ui): a lookup cell of a line is limited by the header it is entered under, as the header stands on screen
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An order line can limit its special price to the order's customer: `{ field: 'customer', operator: 'eq', value: { $record: 'order.customer' } }`. The line read the stored order. A line that was not saved yet offered every special price, and a saved line kept offering those of the old customer until the new one was saved.
+  
+  - **The header counts as it stands on screen.** A path through the line's relationship to its parent reads the parent with its changes not saved yet, on a saved line and on one started with Add. When the value changes, the picker asks again. While it is empty, the entry is left out. This holds for the lines of a master-detail entry form (a new record included) and a line's full form there, for a record page's body table in its edit state, and for `record:line_items`.
+  - **`+ New` in such a picker** opens with the header's value filled in, as it does for a value of the line itself.
+  - **`record:line_items` starts a new line on the child object's static defaults**, as the entry form and the record page's body table do. A default of a field the panel draws no column for counts in a filter too. A line that only holds defaults is not saved.
+  - **Add line in the Edit form of a parent with lines** follows a changed lookup or multi-value field of the parent at once, when the child's `create.visibleWhen` reads it.
+  - **What is not read.** A `record:line_items` whose parent is not the page's own record does not hold that parent: a saved line reads it as stored, and a new line leaves the entry out.
+  - **`@object-ui/components`** adds `FormLiveValuesContext`: a host that provides it is handed the values the form below it holds, at the start and after each change.
+  - **`@object-ui/fields`** adds `withLineHeader` and `headerFieldsRead`, for a host that edits lines under a header of its own.
+  - **`@objectstack/spec`.** The descriptions of `lookupFilters` and of an entry's `value` say what a line reads of its parent. No key and no shape changes.
+  
+  Nothing to migrate. A field that already declares a path to the parent offers fewer candidates on a new line than before: the ones that fit the header.
+- 0538da3: feat(spec,ui): a details section can draw its pictures large, and a read-only lines table can leave itself out when it has no line
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Two optional keys, for the screen and for a printed page alike. A page that writes neither is drawn as before.
+  
+  - **`imageSize: 'large'`** on a section of `record:details` draws every picture of its `image` and `signature` fields, whole, two beside each other over the full width of the section. Omitted or `'small'`, a field keeps its thumbnail: at most three pictures and "+N", cropped to squares. An `avatar` field is not affected.
+  - **`hideEmpty: true`** on `record:line_items` leaves the block out, its title included, once its lines were read and there is none. While they load, and when they could not be read, the block is drawn. It needs `readonly: true` beside it and is refused without it, because an editable table holds the Add button for the first line.
+  
+  ```ts
+  { type: 'record:details', properties: { sections: [{ fields: ['pictures'], imageSize: 'large' }] } }
+  { type: 'record:line_items', properties: { childObject: 'erp_check', relationshipField: 'inspection', columns: [{ name: 'what' }], readonly: true, hideEmpty: true } }
+  ```
+
+### Patch Changes
+
+- 038c0ac: refactor(ui): the body-table error marks and the selector that reads them are exported, so a rename on one side fails a test
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `@object-ui/plugin-form` now exports `BODY_TABLE_ROW_ERROR_ATTR` and `BODY_TABLE_ERROR_ATTR`, the two attributes `RecordBodyTableEditor` draws on the reasons a refused save lists under a body table, and draws them by those names. `@object-ui/plugin-detail` now exports `BODY_TABLE_ERROR_SELECTOR`, the selector a record page uses to find those reasons when it opens the tab that holds one. A test in `@object-ui/app-shell` pins the selector to the two names. Nothing a user sees changes; the attribute names and the selector string are unchanged. The selector is not built from the exported names; the app-shell pin is what ties the two.
+- 4bdc4d4: perf(ui): the remaining ui value imports of zod-free spec helpers read `@objectstack/spec/browser-safe`, and a lint guard keeps them there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **ui imports switched.** Every ui source file that value-imported a name `@objectstack/spec/browser-safe` serves from another spec entry (`@objectstack/spec`, `/ui`, `/data`, `/kernel`, `/shared`) now takes exactly those names from `./browser-safe`; its other spec imports stay where they were, and a declaration left holding only types became `import type`. Same objects, so no behaviour changes. The console's app shell is among them and ships in `@object-ui/console`.
+  - **Guard.** The ui lint config refuses such an import in ui source (tests and stories excepted). The name lists are derived from `packages/spec/src/browser-safe/index.ts` when the config loads, never copied, and a type-only import is never refused.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 49a5c8c: feat(console): a first working calendar no longer starts from an empty form
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Creating a working calendar in Setup → Working Calendars now gets three helpers:
+  
+  - **Fill standard week** under Monday fills Monday to Friday with 09:00-18:00 in one click. Saturday and Sunday are left as they are. The weekdays are never filled in on their own: a calendar saved with a blank weekday still treats it as a day off, for the form and for every API, seed and import writer alike.
+  - **Code** is filled from the name while you have not typed a code of your own, for example "China Standard" gives `china_standard`. A name with characters outside the code's alphabet, such as a Chinese name, fills nothing, and you type the code yourself.
+  - **Maintained From / Through** open on the current year, 1 January to 31 December. Within 60 days of the year's end the range runs to the end of next year instead, so a new calendar does not appear under "Needs Maintenance" on the day it is made.
+  
+  Editing a saved calendar is unchanged.
+  
+  **Holidays & Workday Swaps** (`sys_work_calendar_exception`) is now named as Setup's menu names it, instead of "Calendar Exception". Its Calendar field now offers to create a calendar from the picker, so an organization entering its first holiday can make the calendar in place.
+  
+  For authors of custom forms: two field widget hints are new, `work-calendar-code` and `work-calendar-week`. Both are drawn as a plain text box everywhere except a create form, and nothing stored or accepted by the server changes.
+- 63416b1: Clause-②: no (no published schema key added; ADR-0035's existing split is honoured, not widened)
+  Metadata-protocol: none
+  
+  A child table entered on a parent's New or Edit form is now headed with what names it instead of the fixed "Line Items" (「明细行」). With no authored title (the child FK's `inlineTitle`), the heading is the label of the parent field group that places the table (`fieldGroups[].relatedList`), else the child object's plural label (its label when it declares none), both read the way the form's section navigation and the record page's related list already read them. "Line Items" stays only for a table nothing names. The record page's line-items panel block keeps its own default. (objectstack#41075)
+- 2b031ff: Clause-②: no (a renderer default for one field type; no published key)
+  Metadata-protocol: none
+  
+  An `address` field now takes the whole row on derived New and Edit forms, the way a `textarea` does, instead of one cell of a two-, three- or four-column grid where its five inputs stacked into a tall, narrow block beside empty cells. The detail view gives it the whole row too, so a record reads the address at the same width in view and edit. Inside the field, street keeps its own row and city, state, postal code and country sit four across once the field is wide (two by two when it is narrow, as before); input ids, order, values and labels are unchanged. An authored `span` or `colSpan` still wins. `location` and `geolocation` keep one cell: their editors are coordinate inputs and buttons and draw no map. The `FormFieldSchema.span` description in `@objectstack/spec` now names `address` among the types `'auto'` gives the full column count; no key, value or shape changes. (objectstack#41097)
+- 0d1ff1d: feat(spec)!: a relationship field's `inlineEdit`, `inlineColumns` and `inlineAmountField` retire; the parent's placing field group carries them as `inlineEdit`, `formColumns` and `amountField`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #42177
+  
+  <!-- adr-0087: registered field-inline-grid-keys-to-placing-group, field-inline-grid-keys-to-placing-group-retired -->
+  
+  **BREAKING** FROM `field.inlineEdit` / `field.inlineColumns` / `field.inlineAmountField` on a `lookup` or `master_detail` field TO `fieldGroups[].inlineEdit` / `fieldGroups[].formColumns` / `fieldGroups[].amountField` on the parent's field group that places the child (`relatedList`). How the parent's form edits a child is the parent's layout, not the relationship's (ruling 7732150933 on #41407), and since 19.0 a child reaches the parent's form only through such a group, so the three keys move there. Each value moves unchanged. No switch restores the field keys.
+  
+  - **Refused.** The three field keys are `retiredKey()` tombstones: authoring one fails `tsc` and the parse, with a prescription naming the group key, at `os validate`, `os build` and `os lint`. They were removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-inline-grid-keys-to-placing-group`, applied after `master-detail-amount-field-defaulted` so that entry still reads a child's `inlineAmountField`; `os migrate meta --from 19.0`, stored rows and built artifacts): on a relationship whose parent is in the stack, each value moves onto the group the served parent draws for the child (a `.custom` extension's `fieldGroups`, else the parent's own, else an extension's `place[].group`). Where that group already declares the key, the field's value is deleted and the group's stands. Where no group places the child, the form never inlined it, so the key is deleted with a notice that names the group to add. Where the parent is not in the stack, a source keeps the key and reports a TODO; a built artifact deletes it with a notice naming the group key to write. On a field that is not a relationship, the keys are deleted.
+  - **Stored rows** (`applyConversionsToStoredItems`, new in `@objectstack/spec`): the doors that read every stored object row together convert them as one batch, so a stored child row's values land on its stored parent row's placing group (same environment, same state, any package). The boot hydration (`@objectstack/metadata-protocol` `loadMetaFromDb`) and the metadata service's plural read (`@objectstack/metadata` `DatabaseLoader`) serve the moved values without writing; `os migrate meta --stored --apply` re-saves both rows. A one-row read (a single item's read, a Studio edit) still deletes the child's keys with a notice, so run the stored pass before editing such a child in Studio. Where the parent has no placing group, or is not a stored row, the keys are deleted with a notice. Where a bare `relatedList: '<child>'` names two relationships of the child, the first one's values move and the second one's notice names both.
+  - **Readers.** `attachInlineSubforms` (app shell), `deriveDetail` / `MasterDetailForm` / `RecordBodyTableEditor` (plugin-form), `defineStack`'s identity-only column check and the lint's field-consumer, option-label and form-factor rules read the placing group only. A stored field value is no longer read beside a group. `MasterDetailForm` reads the parent's field groups off the schema its header form already loads.
+  - **Studio.** The field form no longer offers the three keys; the object form's field-group repeater offers `formColumns`, `inlineEdit` and `amountField`, and their help no longer names a relationship-field fallback (all 11 locales).
+  - **Lint.** `columns` on a field names the placing group's `formColumns` in its hint. A placing group's `formColumns` and `amountField` are judged and credited against the child.
+  - **Tests and comments only.** `@object-ui/types` retypes the grid field's `columns` to the spec's `InlineGridColumn`; `@object-ui/fields`, `@objectstack/metadata-core` and `@objectstack/platform-objects` change comments, translations and tests; `@objectstack/cli` and `@objectstack/scenarios` change tests and the lint corpus only. The FLS classification and the SQL driver's column map keep the three keys, because a stored body may still carry them until it is converted.
+  
+  Fix: move each value onto the parent's field group whose `relatedList` names the child:
+  
+  ```ts
+  // FROM — on the child object
+  fields: { invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid', inlineColumns: [{ name: 'product' }, { name: 'quantity' }], inlineAmountField: 'amount' } }
+  // TO — on the parent object
+  fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', inlineEdit: 'grid', formColumns: [{ name: 'product' }, { name: 'quantity' }], amountField: 'amount' }]
+  ```
+  
+  `os migrate meta --from 19.0` lists the entry `field-inline-grid-keys-to-placing-group`.
+- 9c40ffc: feat(spec)!: a relationship field's `relatedListTitle` and `inlineTitle` retire; the titles are the parent's `relatedLists` entry `label` and the placing field group's `label`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #42177
+  
+  <!-- adr-0087: registered field-title-keys-to-parent, field-title-keys-to-parent-retired -->
+  
+  **BREAKING** FROM `field.relatedListTitle` / `field.inlineTitle` on a `lookup` or `master_detail` field TO the parent's layout: the `label` of the parent's `relatedLists` entry `{ list, label }` titles the related list, and the `label` of the parent's field group that places the child (`relatedList`) heads the placed table. A child's title on the parent's page is the parent's layout, not the relationship's (ruling 7732150933 on #41407). The translation keys move with them: `objects.<child>.fields.<field>.relatedListTitle` → `objects.<parent>._relatedLists.<list>.label`, and `.inlineTitle` → `objects.<parent>._sections.<group>.label`. No switch restores the field keys.
+  
+  - **Refused.** Both field keys, and both `FieldTranslationSchema` keys, are `retiredKey()` tombstones: authoring one fails `tsc` and the parse, with a prescription naming the parent key, at `os validate`, `os build` and `os lint`. They were removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-title-keys-to-parent`; `os migrate meta --from 19.0`, stored rows and built artifacts):
+    - `relatedListTitle` becomes the `label` of the parent's entry for the list (`list` is the child, or `<child>.<field>` when the child has several relationships to the parent). Where the parent declares no `relatedLists`, the entry is written with `'*'` after it, so every other list keeps its place. A bare entry becomes `{ list, label }`; an entry that already has a `label` keeps it. Where the parent lists other entries but no `'*'` and not this list, the list shows no tab: a source keeps the key and reports a TODO (list it or drop the title), and a built artifact or stored row deletes it with a notice. Two such lists still draw without a tab, and both lose the title, headed by the child's plural label instead: a table a field group of the parent places, and a list another package brings.
+    - `inlineTitle` becomes the `label` of the field group that places the child **only when that group holds the table alone**. When the group also holds fields, its label heads those fields and the table, so it stands and the `inlineTitle` is dropped with a notice. Where no group places the child, the form never inlined it, and the key is deleted.
+    - A translation string moves to the parent key, unless that key already holds a string of its own (which stands). Where `inlineTitle` replaced a group's label, the group's old string translated the old label, so the moved string replaces it. A string whose title was deleted is deleted. In sources, a parent outside the stack keeps the key and reports a TODO; a built artifact deletes it with a notice.
+  - **Stored rows** (`applyConversionsToStoredItems`): object rows convert as one batch, as in 19.1's grid-key move. A stored translation row now converts with the stored object rows of its `state` beside it, so its strings land on the parent's keys. The boot hydration (`@objectstack/metadata-protocol` `loadMetaFromDb`) and the metadata service's plural read (`@objectstack/metadata` `DatabaseLoader`) serve the moved strings without writing. `os migrate meta --stored --apply` re-saves the rows. A one-row read or save of a translation row still deletes the strings with a notice, so run the stored pass first.
+  - **Paired `.custom` arrangement** (`@objectstack/objectql` `applyCustomArrangement`, ADR-0146 D10 amended): a `.custom` `relatedLists` entry that shows a list and has no `label` of its own now keeps the `label` the replaced entry for that exact list had (the owner's, or a placement's), so a title the conversion moved onto the owner's entry still shows under the arrangement. Only `label` is carried; a hidden entry carries nothing, and a bare child name over an owner `child.field` entry carries nothing (the served list would not be the translated one), so that case still loses the title. This also keeps an owner label authored before 19.1, which a bare arrangement entry used to drop. The lint's `_relatedLists` orphan rule and `os i18n extract` fold the same way.
+  - **Readers.** The i18n resolver no longer overlays either field key. The record page reads a related list's title from the parent's entry (`deriveRelatedLists`), and the app shell no longer copies the FK's `inlineTitle` onto a placed table (`MetadataProvider`): the placing group's section heads it. `os i18n extract` / `os i18n check` walk neither field key, and the save door's translated-echo restore no longer treats them as field slots.
+  - **Studio.** The field form no longer offers the two keys (all 11 locales). The object form's `relatedLists` entries and field-group repeater carry the titles.
+  - **Tests and comments only.** `@object-ui/plugin-form` changes a comment. `@objectstack/cli` changes tests and the lint corpus. `@objectstack/platform-objects` drops the two form rows' translations. The FLS classification and the SQL driver's column map keep both keys, because a stored body may still carry them until it is converted.
+  
+  Fix: move each title onto the parent:
+  
+  ```ts
+  // FROM — on the child objects
+  fields: { account: { type: 'lookup', reference: 'account', relatedListTitle: 'Open Invoices' } }       // invoice
+  fields: { invoice: { type: 'master_detail', reference: 'invoice', inlineTitle: 'Line Items' } }        // invoice_line
+  // TO — on the parents
+  relatedLists: [{ list: 'invoice', label: 'Open Invoices' }, '*']                                       // account
+  fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', inlineEdit: 'grid' }]  // invoice
+  ```
+- bcf1c62: fix(plugin-form, fields): a starting line nobody edited no longer counts in the master-detail subtotal, the grid footer total or the stored total
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A create form's seeded blank lines (`initialRows`) start on the child's defaults and are skipped by the save until edited. When the amount column carried a non-zero default, those lines were still added to the on-screen subtotal and to the parent `totalField` written in the batch, so the stored total disagreed with the lines actually saved. `sumRows` now skips a line still marked untouched, the same rule the save applies, at every caller (the form's totals stack, its create-time `totalField`, and the line-items panel's rollup).
+  
+  The grid's footer total (`sumColumn`, drawn under the declared total column) skips the same untouched lines, so on a form with no totals stack the footer matches what the save writes.
+- d095f51: fix(plugin-form): a master-detail New or Edit dialog is wide enough for its line-items grid
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A New or Edit dialog that draws a record together with its line items (a form with `subforms`, such as an invoice and its lines) took its width from the header fields alone, at most 1024px. The line-items grid keeps a minimum width per column and scrolls sideways below it, so at common desktop widths (1280 and 1440) the last columns of a typical line grid sat past the dialog's right edge; on platforms whose scrollbars are drawn only while scrolling, nothing showed that they were there. On the showcase invoice, the line Amount column read "Amou".
+  
+  Where the author declared no `modalSize`, this dialog is now up to 1152px wide, still 1rem inside the window on each side. Every column of the showcase invoice's line grid now shows at 1280 and 1440. A narrower window, the phone sheet, and a grid wider still keep the grid's sideways scroll. An authored `modalSize` is drawn as written, maximize still fills the window, and a dialog without line items is unchanged.
+- bcef343: fix(ui): a lookup cell in an inline child grid honours the child field's `lookupFilters` and `allowCreate`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a parent form whose child collection is edited as a grid (`inlineEdit: 'grid'`), a lookup cell's picker used to ignore the child field's `lookupFilters` and `allowCreate: false`: it listed every record of the target object and offered "+ New". The same field on the record form honoured both. Now the cell's picker sends the field's filters with its candidate query, the browse-all dialog uses the same filters, and "+ New" follows `allowCreate`. This holds whether the grid's columns are derived from the child object or authored as `inlineColumns`. An authored lookup column that points at another object than the field's target does not take the field's filters.
+  
+  A `{ $record }` entry in `lookupFilters` reads the line being edited (objectstack#44929). While the value it names is empty, the entry is left out of the cell's query and the other entries still apply.
+  
+  Nothing to migrate.
+- 86e3be6: feat(console): a control-plane host can show times in each viewer's own time zone
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host that serves `viewerTimeZone: true` in `GET /api/v1/runtime/config` makes the Console render every instant in the viewer's browser time zone instead of the zone `GET /api/v1/auth/me/localization` answers. It is meant for the cloud control plane, which has no workspace time zone and whose customers span zones. Currency and locale stay the served ones, and a `{today}` the Console itself resolves follows the zone shown. Values that must match the server keep the organization's zone, which `useLocalization()` now also answers as `organizationTimezone`: the zone a create form pre-fills in a required time-zone field, and the day an exchange-rate preview uses.
+  
+  No other host changes: without the key, a workspace or environment Console renders in the workspace's time zone, else the deployment's default, as before. The `datetime` display contract in `@objectstack/spec` now names this one exception. `@object-ui/app-shell` exports `isViewerTimeZoneDeclared()`.
+- afd853c: fix(spec, rest, ui): a form with child rows no longer overwrites a newer save without a version check
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An operation of the cross-object batch (`POST /api/v1/batch`) may now carry `expectedVersion`, the token the single-record door takes as `If-Match` or a body `expectedVersion` (typically the `updated_at` the client read). Update and delete only. Every token of the batch is compared the way that door compares it, before the first operation runs, against the record as it stood when the batch began, so a line write that recomputes its header's roll-up is never a conflict for the header written after it. A stale token refuses the whole batch with `409 CONCURRENT_UPDATE`, carrying `currentVersion`, `currentRecord` and `failedOperation`, and nothing in the batch is written. An empty or blank token, or one on an operation that addresses a record the same batch creates, is refused `400 VALIDATION_FAILED`, and a token on a create is refused by the schema. Each record the caller can read is locked from that comparison until the batch commits, so of concurrent batches holding the same version one commits and the others are refused; on a database without row locks (the in-memory and MongoDB drivers) the comparison is only a read before the write, and both may commit. Operations without a token run as before. A client that already sent an `expectedVersion` key on a batch operation, which the server used to strip and ignore, now has it judged; an older server still strips it and writes unguarded. A JSON `null` token is refused `400`, where the single-record door reads a body `null` as no token. The check is `ObjectStackProtocolImplementation.assertRecordVersion`, the version check of `updateData` / `deleteData` on its own; a protocol without it refuses a versioned batch `501` rather than write it unguarded.
+  
+  The master-detail form (a record with child rows, in every form layout) now sends each update and delete with the version of the record as the form read it, and the version its own last save returned once it has saved. A stale save opens the same "Save conflict" dialog the other record forms open: Keep editing leaves the form and its draft as they were; Overwrite sends the batch again with the version the 409 named. Before, the stale save answered 200 and replaced the other user's change, with a success toast. `BatchTransactionOperation` gains the optional `expectedVersion`, and the client-side batch emulation forwards it as each write's `ifMatch`.
+- f4c32f6: Object lists and record pages download much less schema code before their first paint (objectstack#42813)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Console**: a list or record page no longer waits for the `zod` schemas that only a later step needs. A list waits for the schemas its address is checked with only when the address or its draft carries a filter, sort or grouping. The schema that checks a redirect after a form is submitted loads at the submit, and the one that reads a bulk action's per-row answer loads with that answer. Each check reads the same schema as before. The permission schema, and the view and expression schemas it reaches, still load on every page.
+  - **`@object-ui/plugin-form`**: if the schema that checks an authored redirect cannot load after a record was saved, the form reports the redirect as refused. The record stays saved.
+  - **`@object-ui/plugin-grid`**: if the schema that reads a bulk action's per-row answer cannot load, the result says the answer could not be read. It is never shown as a full success.
+  - **New on `@objectstack/spec/browser-safe`** (each the same object its home subpath serves; the entry still links no `zod`):
+    - `headingsOf`, `stripBodyTags` and `BodyHeading`
+    - `canServeApiOperation`, `resolveInjectedSystemColumns`, `isInlineRowFormOffered`, `platformProvisionsStorage` and `isAggregateCompatibleWithFieldType`
+    - `resolveUserActionTransfer`, `expandViewContainer`, `deriveColumnSummary`, `isColumnSummaryCompatibleWithFieldType` and `listViewGroupOrderColumn`
+    - `EXPLAIN_BATCH_MAX_RECORD_IDS`, `SECTION_HEADING_COUNT_HOLE`, `SECTION_GROUPS_REMAINDER`, `isSectionGroupsRemainder`, `bulkConfirmTemplateRoots` and `BULK_CONFIRM_COUNT_ROOT`
+    - the types `InjectedSystemColumnName`, `InjectedSystemColumnPlan` and `UserActionTransferResolution`
+  - **New names**, on their home subpath and on `browser-safe`:
+    - `CLOCK_TIME_VALUE_PATTERN` (`/data`), the pattern a `time` value is judged by
+    - `isSnakeCaseIdentifier` (`/shared`), which answers what `SnakeCaseIdentifierSchema` answers
+    - `LIST_VIEW_DECLARED_KEYS` (`/ui`), the keys `ListViewSchema` declares
+    - `LIST_VIEW_DEFAULT_PAGE_SIZE` (`/ui`), the default of `pagination.pageSize`
+    - `RECORD_QUICK_ACTIONS_LOCATIONS` (`/ui`), the values of `RecordQuickActionsLocationSchema`
+  - No schema, accepted value, default or refusal text changes.
+- 66e358a: fix(console): an open dialog keeps what was typed when the session renews, and opens at its final width
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An open create or edit dialog could go blank while someone was typing in it. When any API answer carried a renewed session token, the console read the session again, treated the unchanged person as a new one, reloaded their organization list and redrew the whole page, so the dialog came back empty. A renewal for the same person now leaves the page as it is. A person whose fields changed, or a different person, is still taken as before.
+  
+  The New and Edit dialogs, and a create or edit an action opens, also opened narrow and widened a moment later on any object with more than six fields, because the dialog counted its fields only after reading the object's definition. The console already holds that definition when it opens the dialog and now hands it over, so the dialog has its final width from the first paint. `ModalForm` gains an optional `objectDef` prop for this; a host that does not pass it sees no change. No metadata changed. Nothing to migrate.
+- efe1d9f: fix(plugin-form, components, fields): the wizard form's step buttons and a filter value's remove button are 44 px tap targets on a phone, and a disabled tags field keeps its tags
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the `sm` width, the Cancel, Back, Next and submit buttons of a wizard form are 44 px high. In the filter builder's list of values (the `in` and `not in` operators on a field with no options), the button that removes a value can be tapped in an area of 44 by 44 px that lies over no other control, a value is drawn 32 px high and shortens its text rather than stick out of the box, and the input is 44 px high with 16 px text. From `sm` up these sizes do not change.
+  
+  A `tags` field that is disabled no longer changes at any width: its remove buttons are disabled and dimmed, and Backspace, Enter, a comma and leaving the input write nothing. Text typed before the field was disabled stays in the input.
+- b925968: fix(plugin-form): a stale save of a record page's line grid asks before it overwrites
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two people edited the same line in the line grid of a record page (`record:line_items`), the second save replaced the first person's value and reported success. The second save now opens the Save conflict dialog, with **Keep editing** and **Overwrite**, as the record form's save does.
+  
+  - Every changed or removed line is checked against the version the grid read, or the version its own last save returned.
+  - A `totalField` total is checked against the version of the page's record. When the grid's parent is not the page's record, the total is written unchecked, as before.
+  - **Keep editing** writes nothing and keeps the edited lines.
+- a2c00fb: fix(core,plugin-form): Overwrite in the save-conflict dialog over the client batch emulation re-keys only the stale record and does not write the same changes twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a data source without a transactional batch, a form with child rows is saved by running each write in turn (`emulateBatchTransaction`). When one of those writes was refused as stale, choosing **Overwrite** sent the whole batch again with every version token dropped: the writes that had already landed ran a second time, and a second stale record in the same save was overwritten without a dialog.
+  
+  - **`@object-ui/core`.** The emulation's refusal now names the failing operation in `details.failedOperation` (`{ index, object }`), the same place and shape a refused server batch uses, and lists in `details.committedOperations` (`{ index, result }`) the operations that ran and stay written: every update and delete before the refusal, and a create whose rollback delete failed.
+  - **`@object-ui/plugin-form`.** `saveBatchWithOcc` re-keys only the refused operation to the version the conflict named, keeps every other operation's token, and leaves out what is already written, so a second stale record opens a second dialog. The result is still index-aligned with the operations the caller passed, and a write that landed before **Keep editing** is remembered, so the next save from the same form does not meet it as a conflict.
+- 1b49687: fix(plugin-form): saving only the lines of a record leaves its header as stored
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Editing a record together with its child rows (an invoice and its lines) and saving only a line also wrote every header field as the form first read it. A header value another person had changed in the meantime went back to the old one. Such a save now writes the lines alone.
+  
+  - A header field is written only when the user changed it.
+  - A `totalField` total is written only when it differs from the stored total.
+  - A save with nothing changed sends no request and closes as saved.
+  - `onSuccess` always receives the header record. When a save that closes the record wrote its header last, it used to receive the first line's result.
+  - A save that did change the header is still checked against the version the form read, and a stale one still opens the Save conflict dialog.
+- ec24f6b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A save made while the environment is still starting says so, and keeps what was typed (objectstack#43218).
+  
+  - When the server answers a save with its declared "starting, nothing was executed" answer (`503` with `retryable: true` and `retryAfterSeconds`), the form stays open with every value, the save button is offered again, and a warning in the form reads: "The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "Save" again in a moment." It names the form's own button ("Create", "Submit"). Nothing is sent again by itself.
+  - The same is said by record forms, form pages, a record page's edit mode, a field edited in place, a line items panel, a list cell, and the fill-in dialog for required fields.
+  - A save that got no answer (a dropped connection, a timeout), a plain `503` and every other refusal read as before: the server may have written those, or gave its own reason.
+  - New in `@object-ui/react`: `isNotExecutedAnswer(error)` tells that answer apart, and `notExecutedSaveMessage(error, t, { button })` returns the sentence, or `null` for any other failure. A custom save surface can ask it about the error of its write before its own error handling.
+- aa6879e: fix(plugin-form): on a phone, a wizard form's step buttons stay inside the form in every language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the `sm` width, the step counter of a wizard form stands on a line of its own above the buttons. When Cancel, Back and Next are together wider than the form, Back and Next move to the line under Cancel, and a button whose text is longer than a line wraps it. Before, in German, French, Spanish and Portuguese the Next button was cut off at the screen's edge and the page scrolled sideways. From `sm` up nothing changes.
+- 7a0d99f: fix(app-shell): a stale save of a record page asks before it overwrites another person's change
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When two people edited the same record with **Edit** on its record page, the second save replaced the first person's change and reported success. The second save now opens the Save conflict dialog, with **Keep editing** and **Overwrite**, as the record form's save does.
+  
+  - The record is checked against the version the page showed when the first field was changed, and each changed or removed line against the version its table read. One stale record or line stops the whole save, and nothing is written.
+  - **Keep editing** keeps every edit. Leaving with **Cancel** after that reads the page again, so it shows the other person's change.
+  - A record or line whose object keeps no `updated_at` is saved unchecked, as before.
+  - `@object-ui/plugin-form` now exports `useOccSave` and `masterDetailBaseRecords`, the guarded save its forms use, for a host that saves a record itself.
+- b7655d7: fix(ui): the tree view shows every record it counts, and a tree field's picker no longer offers the record itself
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When stored records are each other's parent (A under B while B is under A), the tree view showed neither them nor anything below them, while its footer still counted them. One record of such a loop now stands at the top level, the first in the list's order, and the others nest under it, so each record can be opened and its parent corrected.
+  
+  On an edit form, the picker of a `tree` field no longer lists the record being edited. It still lists the records below it. Editing a `tree` field directly in a grid or on a record page is unchanged and still lists the record itself. A plain lookup to the same object is unchanged too.
+  
+  In the full record picker, a `lookupFilters` entry that only leaves one record out by its id (`id`, `ne`) no longer adds an "Id" box to the filter panel. The entry still applies.
+  
+  The server still accepts a save that makes a record its own ancestor.
+- f29e1e2: feat(ui): Duplicate in a record page's More menu opens the create form filled from that record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A record page's More menu now holds "Duplicate". It opens the object's ordinary create form with the record's values in it, and nothing is stored until Create is pressed. A line at the top of the form names the source record, says which state field started over, and lists what is not copied (child records and attachments).
+  
+  The copy carries every field the create form asks for, assignee and dates included, with these exceptions: a unique field is left empty, a field a `state_machine` validation governs returns to its create-time value, and numbers, formulas, roll-ups, read-only and system fields are left to the server. A field the person may not read, a password, a secret or a masked value is never carried. Files are carried as references, and the server gives the new record its own copy. A saved copy opens on its own page.
+  
+  Duplicate is offered where New is, to a person who may create records of the object, and not on an object that sets `enable.clone` to `false`. The clone endpoint (`POST /api/v1/data/:object/:id/clone`) is unchanged.
+  
+  Additive exports and keys: `isStateMachineField` and the `recordDuplicate` affordance row in `@object-ui/core`, an optional `notice` on `ModalFormSchema` in `@object-ui/plugin-form`, and five `form.duplicate*` texts in every language pack.
+- cb1c7ec: fix(plugin-form): in a right-to-left language, a wizard form's progress line and arrows follow the page's direction
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Arabic, the line between two steps of a wizard form now joins them. Before, it started on the outer side of a step, ran to the edge of the card and stopped short of the next step. The arrow in Next now points left and the arrow in Back points right, and the space beside an icon, a step's label and the step counter is on the correct side. Left to right nothing changes.
+- 84ee428: fix(plugin-form): on the desktop, the progress line of a wizard form runs beside the names of its steps, not through them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The line that joins two steps started beside the step's circle and ran behind the step's name, so the name of a finished step looked crossed out. The line now starts after the name and ends at the next step's circle, left to right and right to left. When the steps do not fit beside each other, the row wraps instead of running out of the form, a Chinese or Japanese name is not broken between its characters, a name on two lines starts at its circle, and the circles stay round. On a phone, where the names are hidden, nothing changes.
+- aaebe54: fix(ui): dialogs, selects, tabs, menus, the phone back arrow and `US$` read right to left in Arabic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The close button of a dialog and a side sheet sits at the end of the title's line. It covered the title's first word.
+  - Select fields, tabs with everything inside them, menus, sub-menus, radio groups and sliders read right to left, and the arrow keys move the way the page reads. A language change reaches them without a reload.
+  - The back arrow in the phone headers of a list, a record and the comments page points right.
+  - A money value and a money field show `US$`, not `$US`, and so for every symbol that starts with Latin letters (`CA$`, `CN¥`). The text on screen holds one invisible left-to-right mark after the symbol; stored values, exports and the cell copy do not.
+  
+  A left-to-right console looks the same as before.
+  
+  `@object-ui/components` exports `TextDirectionProvider`. An app that mounts its own `I18nProvider` puts it once, right inside that provider; without it the Radix controls stay left to right, as before.
+  
+  `@object-ui/core` and `@object-ui/i18n` export `keepCurrencySymbolOrder(text)`, for code that formats money with `Intl` itself. `formatDisplayNumber` and `formatCurrency` already apply it, and it changes right-to-left money text only.
+- f6b59e6: The description of `resetOnSuccess` now says what a form does when the key is left out. A create form placed in a page clears after a save and shows a line naming the new record, unless it declares `submitBehavior` or `navigateOnSuccess` (a tabbed form reads neither, so it clears then too); `resetOnSuccess: false` keeps the saved values. The text also says which forms do not read the key: a `formType` 'drawer' or 'modal' form, and a React `ObjectForm` with `subforms`, which clears after every create. The text changed in the page component schema, the React `ObjectForm` block contract, the component manifest and the references generated from them. No behaviour changed.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 75748cd: fix(ui): in Arabic, the icons of the list, board, view and comment menus stand on the right side of their text
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The icons in the menus of a list row, a list cell, a board lane, a view tab and a comment stand at the row's edge with the same gap to the label as in English.
+  - The tick of the default view stands at the far end of its row, and the magnifier of the view manager at the start of its search box.
+  - The toolbar of a comment opens at the far end of the comment, clear of the author's name.
+  - A view tab keeps its padding and the gap to its menu button on the right sides.
+  
+  A left-to-right console looks the same as before.
+- 88f5e50: fix(plugin-form): a page's cleared create form with child rows no longer stores a record of its defaults
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A create form with child rows that sits in a page (`object-master-detail-form`) clears itself after a save. A press on
+  Create in the cleared, untouched form now writes nothing: before, when the header required no field, it stored a second
+  record that held only the defaults. One line above the fields names the new record and links to it, in place of the
+  "Created" toast, until the next entry is started in the header or in the rows, as the plain, tabbed and wizard forms
+  already do. A form whose host passes `onSuccess`, and an edit form, are unchanged.
+- bece3e3: fix(ui): closing a record form returns keyboard focus to the control that opened it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After Escape, the close button, Cancel or a save, a record form in a dialog or a side drawer left focus on the page body, and the next Tab started at the top of the page. It now returns to the control that opened the form:
+  
+  - a form opened from a menu returns to the menu's button, and one opened from a picker returns to the picker's field;
+  - when that control is no longer on the page, focus goes to its nearest control;
+  - a save that opens another page or the new record's drawer does not pull focus back.
+  
+  An action's dialog that is replaced, while it is open, by one of another shape (centred by side, or side by centred) now also returns focus to the control that opened the first one.
+- 5448a40: fix(console): a record locked by its status is labelled "Locked" and no longer "Closed"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object that declares `closedStates` can lock a document in any status, such as a confirmed order. The Console labelled that record "Closed", which people read as a status it does not have. The label now says "Locked". Its tooltip, the greyed Edit, the notice on an edit form and the reason a list cell gives all say that the record can't be changed or deleted in its current status, as the server's refusal does. All eleven languages are changed. The translation keys (`detail.lockedClosed`, `detail.lockedClosedTooltip`, `grid.readOnlyReason.closedLocked`) keep their names, so a deployment's own translation of them still wins.
+- e394e45: fix(ui): six page blocks drop a disabled package's withheld field instead of erroring
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an admin switches OFF a package that adds a field to an object, the server withholds that field: any read that names it answers `400 INVALID_FIELD`. The data views (grid, kanban, calendar, gantt, map, timeline, list) already prune the withheld field from their read and show the "left out" notice. Six page blocks did not — they named the field on the wire and drew a raw error box:
+  
+  - **`object-metric`** (`ObjectMetricWidget`) and **`element:number`** — the aggregate's filter is pruned of withheld fields before the read; the notice names what was left out. When the aggregate's own field is the withheld one, the block shows the notice sentence in place of the number.
+  - **`object-tree`** (`ObjectTree`) — the query filter, column filters and cell filters drop withheld fields; the notice is drawn above the tree. When the parent (hierarchy) field is withheld, the tree shows the notice in its place.
+  - **`record:related_list`** (`RecordRelatedListRenderer`) and **`record:line_items`** (`LineItemsPanel`) — the panel's own filter and its columns drop withheld fields; the notice names them. When the master-detail relationship field the panel is built around is withheld, the panel shows the notice in its place rather than reading.
+  - **`record:reference_rail`** — a rail entry whose relationship field is withheld shows the notice on its card and issues no read for it; the other entries load as before.
+  
+  Dropping a withheld field from a filter does widen the result set — the clause that named it no longer narrows the read — so a block can show MORE records than before; the notice is what makes that widening visible, telling the reader a filter was dropped rather than letting rows appear unexplained. A withheld field is never silently ignored. The notice reuses `WithheldFieldsNotice`, and the field comes back when the package is enabled.
+- 6b330f7: fix(ui): a unit cell in a document's line grid is the unit picker, not a box for the raw code
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A unit code column of an editable line grid (a `text` child field declaring `unitConfig: { unitMode: 'code' }`, or the `unitField` a `record`-mode quantity of the same child object names) now offers the searchable unit list the record form already had: the organization's own units and the standard codes, by name in the reader's language, within the declared `unitDimension`. It stores the code and shows the unit's name; the read-only table and the at-a-glance line list show the name too. The cell keeps typing-first entry: Tab in, type letters of the name or the code, Enter to pick, Tab on. A code, or a unit's exact name, pasted into the cell is written as the code; text that names no unit opens the list searching for it. A stored code the list no longer offers stays shown until another is picked. Nothing is authored for this: the column takes the child field's declaration.
+- 96e9a0e: fix(ui): in Arabic, more icons, counts and notes keep their gap on the side of the text beside them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console, in 153 more source files:
+  
+  - The gap between an icon and its label lies between the two. It lay on the icon's other side.
+  - A count, a time or a button that belongs at the end of its row stands there, and so does the person's own message in the chat.
+  - The line and the indent of a nested list in these files are on the side the page is read from.
+  - A switch that is on keeps its thumb inside the track, now on the left. The thumb left the track to the right. Studio's two on/off switches for flows draw their own thumb and are not changed.
+  
+  Some screens still have the old gaps; a later change turns those. A left-to-right console looks as before.
+- 016dc43: feat(ui): a new-record form shows the defaults it can work out, and keeps them current
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field whose `defaultValue` is a CEL expression, such as `today()` or a date counted from another field, used to stay empty on a new-record form until the record was saved. The form now shows the value as it opens and works it out again each time a field it reads changes, so what the person sees is what the save stores. The day is the organization's, not the browser's.
+  
+  - It applies to every create surface: the page, drawer, modal, tabbed and wizard forms, the header and the lines of a master-detail form, and new rows of a record page's line table. Edit forms do not change.
+  - A value a person typed or cleared is never replaced, and a value filled by a lookup's `lookupAutofill` wins over the computed default.
+  - The computed default of a line's field that the person may not set is stored by the server: the form shows it where the person may read it and does not send it, so it is never the reason a save is refused.
+  - Showing a default does not make the form dirty, and a line that holds nothing but computed defaults is still blank: it is not written and no total counts it.
+  - A default the form cannot work out, `NOW()` and `now()` included, stays empty with "Set automatically when saved.", as before.
+  
+  New exports: `evaluateExpressionDefault` and the types `ExpressionDefaultAnswer` and `ExpressionDefaultScope` from `@object-ui/core`, `ComputedDefaultsContext` and the types `ComputedDefaultsSource` and `ComputedDefaultsForm` from `@object-ui/components`, and `HOST_FILLED_CELLS`, `hostFilledCells`, `COMPUTED_CELLS` and `holdsNoInput` from `@object-ui/fields`.
+- 5d92428: A create form with steps saves when a rule reads a field nobody has touched
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `visibleWhen` that read an optional field the person had left alone stopped
+  the last step of a create wizard: the untouched field had no key in the record,
+  the rule failed to evaluate, and Create was refused with "The visibleWhen rule
+  could not be evaluated", although the rule was right. A `requiredWhen` in the
+  same position was not judged at all. The wizard now judges both as the one-page
+  form does, while it draws a step and when it checks the whole form before
+  saving: an untouched yes/no field of any of its steps reads as "no", unless the
+  server fills it on save, and every other untouched field reads as empty.
+  
+  - The reading is for the rules only. An untouched field of a step the person did
+    not open is still left out of the save, and a lookup still fills it.
+  - A yes/no field ticked on one step keeps its tick when the person goes Back and
+    then Next. It used to be lost, while typed text was kept.
+  - A rule that is really broken, such as one naming a field the form does not
+    have, is still refused and named. An edit wizard is unchanged.
+  - After a server refusal that names a field drawing no input (a `hidden` one, or
+    one in a section that is still folded), the next submit goes through. It used
+    to be held.
+- 7c35bb7: In a right-to-left language such as Arabic, the left and right keys and the edges you drag work the way the page reads: the tiles of "All apps", a dashboard's cards, the rows of a Gantt chart, a form's fields in Studio, a carousel, the width of the chat panel, of Studio's right-hand panel and of a table's columns, and a swipe over the calendar. The switches of Studio's flows keep their thumb inside the track, the fade of a tab row is on the side with more tabs, and code, commands and error details keep their left-to-right order. A date range in a list's filter line is now written with a dash instead of an arrow, in every language. In Studio, the Align list of a text block has a first entry, Default, that takes a chosen side away. Everything else in left-to-right languages looks and works as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 30643f2: In a right-to-left language such as Arabic, more of the console keeps its spacing on the side it is read from: icons stand clear of their labels, counts and buttons move to the end of their row, a search box keeps its room under the magnifier, and the dots of an approval's history sit on their line. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- f3f8060: fix(ui): a line saves without the fields the person may not edit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A person whose permission set lets them read a line's column but not edit it could not save a document with a new line. The line was sent with that column in it, empty or on its default, and the server refuses a write that names such a field, so the whole document was refused with it.
+  
+  - **A new line** now sends only the fields the person may set on a new record, and **a changed line** only those they may edit, by the rule the form above the lines already follows. The server fills the default of a field left out.
+  - This holds for the form that creates or edits a parent with its lines, for a `record:line_items` block and for the line tables in the edit state of a record page.
+  - **Picking a record in a line** no longer fills a cell the person may not edit, such as the price of the picked product. The save leaves that field out, so the filled cell showed a price and a total the line did not get. A cell the form's author locked is still filled for a person who may edit the field.
+  - **Duplicating a line** no longer copies the value of a column the person may not edit. The copy holds there what a new line holds, and its computed cells are worked out again.
+  - **The link to the parent** is always sent on a new line.
+  - **New optional member:** `BodyTableSnapshot.perms` in `@object-ui/plugin-form`, the person `buildRecordEditBatch` asks about. Without it the lines are sent as before.
+- 9237d30: fix(ui): the record page waits for a file that is still uploading before it saves
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a record page, Save stayed on while a file or image was still uploading. The record was then saved without
+  the file, or the edit closed with nothing saved, and no message said so. Save now waits for the upload, as the
+  record forms already did: it is off, reads "Uploading…", and the page says "Wait for the upload to finish before
+  saving." A keyboard save is refused the same way, and Cancel and Esc still work. This holds for the header's Save
+  in the edit state, the save bar, a single field edited in place (a click elsewhere keeps the editor open) and
+  the record overlay.
+  
+  A file uploading in a line of a line-items table now holds Save too, on the record page and in the record forms
+  that edit a record with its lines.
+  
+  After Cancel, a file already on its way keeps uploading. On a page with line tables, Edit is off until it
+  finishes and says "A file is still uploading. You can edit when it finishes."
+  
+  `@object-ui/fields` exports the shared gate (`useUploadGate`, `UploadGateProvider`, `UploadInFlightNotice` and
+  the type `UploadGate`). A host that mounts its own `InlineEditProvider` with an `InlineEditSaveBar` wraps both in
+  `InlineEditUploadGateProvider` from `@object-ui/plugin-detail` to get the same hold; `useInlineEditUploadGate`
+  reads it.
+- 94f1e0d: fix(ui): the Save conflict dialog shows the other person's save time in the workspace's time zone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two people save the same record, the dialog's "Their save" line was formatted in the browser's time zone, so it could stand hours away from the times on the page behind it. It now reads in the workspace's time zone, in the same form as a date and time cell (`Dec 24, 2026 4:22 pm`). A version that carries no zone mark is read as UTC, as the server reads it, instead of as the browser's local time.
+- ff5d97f: fix(ui): line tables, the parent form and `record:details` leave out a field the reader is not served
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field guarded by its own `requiredPermissions` is taken out of the object definition and the records of a reader without that capability. `record:line_items`, `record:details` and the form that edits a parent with its lines drew it all the same: empty, under the raw field name, on a print page and on a screen page. They now leave it out, as a list does.
+  
+  - **Total of a line table.** When the reader may not read the `amountField`, the table draws no total line, and the parent form draws no document totals. Before, they read 0. This also holds for a field a permission set closes with `readable: false`, and for the line table in the edit state of a record page.
+  - **Saved total.** When such a reader saves lines in a block or a form with a `totalField`, the parent's field keeps its value. Before, 0 was written over it.
+  - **A computed column** whose `expr` reads a refused field shows the value stored on the line, locked, and is not worked out again. Without a stored value the reader may read, it is left out.
+  - **A wrong field name** is still drawn for a reader who is served the whole definition (`studio.access`, `setup.access` or `manage_metadata`), and `os validate` still reports it. Other readers no longer see the empty field.
+  - **New export:** `@object-ui/core` exports `servedFieldTest`, the rule all of them ask, and its `ServedFieldsPrincipal` type.
+- 5ac5d59: fix(console): the assistant, the app pages and the embeddable form speak the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  These texts were written in English for everyone. They now come in every language the console ships. They are fetched when one of the three is first on the page, so the console's first page does not grow. A component used without a language provider keeps its English.
+  
+  - **Assistant.** The line under a running answer, the headings of a tool call's payload, how many sources an answer used, and what became of a decision on a waiting action: being sent, approved, rejected and why, refused, or failed. A message the server wrote is still shown as it is.
+  - **Create and edit app pages.** The messages after a save, a draft and a refused name, the page of an app that is not there or cannot be read, and the example title, logo and row buttons of the wizard.
+  - **Embeddable form.** Every line around the fields, the refusals and the thank-you page, wherever the form's author wrote no `texts` of their own. The author's text still wins.
+  
+  For hosts of `@object-ui/plugin-chatbot`: a `ToolDecisionState` can carry the new optional `sentence`, which says which of the card's own sentences to draw in place of `message` (`useHitlInChat` sets it beside every English `message` it writes, and its messages are unchanged). A host that writes its own `message` into a copy of such a decision leaves `sentence` out of the copy. `ToolInput` and `ToolOutput` take an optional `heading`.
+  
+  Some English changes with it: one source is counted in the singular ("Used 1 source"), a decision handed in without a message reads "Approving…", "Rejecting…", "Approved — action executed." or "Rejected.", a tool call with nothing to decide says "This call has no action waiting for a decision.", and the embeddable form's thank-you title reads "Thank you!" and its button "Submitting…".
+  
+  On a narrow screen the wizard's buttons wrap onto a second row instead of leaving the card, and the embeddable form's footer no longer squeezes its link and its icons.
+  
+  Three translations from the change before this one read more naturally: two German sentences (the hint of a new filter tab, a related list the reader may not see) and the Chinese words for an empty signature.
+  
+  Nothing to migrate.
+- aae4032: fix(plugin-form): the lines edited on a record's page have the columns the field group declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A field group that places a child list can declare the columns of its line grid (`fieldGroups[].formColumns`). The New and Edit forms drew them. After **Edit** on the record's own page the same lines had columns derived from the child object instead. They now have the declared ones there too, with everything an entry says: the choice of columns, their order, `label`, `width` and `autofill: false`.
+  
+  - **A pick no longer copies over a declaration.** With `autofill: false` on a lookup column, choosing a record leaves the line's other cells alone, as in the form.
+  - **Total of a formula column.** When the declared `amountField` is a formula field and `formColumns` lists it, the column is drawn, the total stands under it, follows an edit of the cells it is computed from and counts a new line. Before, the total stood under the first column and kept the stored sum.
+  - **A field the group does not list** is no longer a cell of that table. Its stored value is kept on save.
+  - **`object-master-detail-form` and the `subforms` of an `ObjectForm` block:** an entry that writes no `columns` now takes the `formColumns` of the parent's field group that places the same child, as it already took the group's `amountField`. An entry that writes its own `columns` is unchanged, and so is a group without `formColumns`.
+- 1bd9587: fix(ui): a record page's actions wait while it holds unsaved changes or a save is under way
+  
+  Clause-②: yes (widening) — `@object-ui/react` exports the page's unsaved-changes state and the hold its action surfaces read
+  Metadata-protocol: none
+  
+  An app's action on a record page (Submit, Approve, …) stayed pressable beside changes nobody had saved, and ran on the record as it was stored. It is now off, with the reason, from the first change until the page has saved or cancelled, and while a save is still on its way, a single grid cell's included. This covers the header buttons, its `⋯`, the phone's bottom bar, the command palette, `record:quick_actions`, the call to action of `record:alert`, the approval buttons, and `action:*` / `element:button` blocks placed on the page. An action that only opens an address, a list's row actions, and the page's own Edit, Save and Cancel are not held.
+  
+  `record:line_items` now tells the page about lines typed and not saved: leaving the page asks first, and so does Edit.
+- f2fc0d5: fix(ui): a line table shows a number with the decimals of its field and a percent with its sign
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A line table (`record:line_items`, the lines of a parent form, the line table of a record page) wrote every number with three decimals at most and a percent without its sign. A printed order showed the price `1,234.568` for a stored `1234.56789`, and the discount `2`. The table now writes the text a list writes for the same field, on the page, on paper and in an editable cell that is not being typed in.
+  
+  - **Decimals.** The `scale` of the field decides: `1,234.56789` with `scale: 5`. A field with `scale: 0` is written without a thousands separator (`1234`), as in a list; `useGrouping: true` on the field brings it back. A number field without a `scale` shows every decimal it holds.
+  - **Percent.** `2%` for a field with `max: 100`, `7.5%` for a share stored as `0.075`. A share is typed in percent points in the table too (`7.5`), as in the record form; the stored value stays a share. Before, `0.075` was typed.
+  - **Total.** The total under a number column has the decimals of that column.
+  - **Typing a zero after the point.** `1.05` typed into a number or money cell of a line became `15`. It stays `1.05`.
+- 0ef3f59: Clause-②: no
+  Metadata-protocol: none
+  
+  An edit form with line items takes no line before the saved ones have loaded. *Add line* used to work at once, and the first read then replaced the rows, so a line typed on a slow connection disappeared without a word.
+  
+  - While the lines load, the grid says "Loading…" and *Add line* is disabled. The grid no longer says "No items yet" about lines that were not read, and the subtotal, tax and total show "—" instead of 0.
+  - When the read fails, the form says "Failed to load line items" and offers Retry, instead of an empty grid.
+  - A save made while the lines load, or after their read failed, writes the header alone. It used to write 0 over a stored total that is summed from the lines.
+  - When the form moves to another record, the lines of the record before are not shown or saved under it, and a row editor open on one of them closes.
+  - Lines that have loaded are not replaced over an unsaved edit when the form's line-item configuration is resolved again.
+  
+  A create form reads no lines and works as before.
+- bbec728: fix(ui): the total of an order's lines is their exact sum, so the order can be saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A form that writes the sum of its lines into a field of the parent (`totalField`) added them in binary. Three lines of `71.05`, `720` and `1451851.84` gave `1452642.8900000001`, and a total field with two decimals refused the whole save, although every amount and the total on the screen were right.
+  
+  The total is now the exact sum, with as many decimals as the amount that has the most. This holds for the line table of a record page, for a parent form with its lines, for the subtotal over several collections and for the total under the table. The total is not rounded to the scale of its field: an amount with too many decimals is still refused.
+  
+  `@object-ui/fields` exports the sum as `decimalSum(values)`.
+- 0ecf406: A field that is "set on create, then fixed" (`readonlyWhen` true) can be filled in on a new line of a line grid.
+  
+  The grid judged `readonlyWhen` on every row, so the field was locked on a line that was not saved yet. If the field was also required, the line could not be saved at all. The grid now judges `readonlyWhen` on stored lines only, whatever the rule reads, the same way the server and the record form judge it. A line is new when it has no stored id, and a duplicated line is new. This holds in the parent's form and in the grid on a record page.
+  
+  A stored line stays locked as before, also right after its first save. `requiredWhen` and `visibleWhen` are read as before. A column the person may not write stays locked on every line, a new one too, and so does a computed amount whose inputs the person may not read.
+  
+  A rule that reads the parent, such as `parent.status == 'paid'`, no longer locks a line that is being added. To refuse new lines under a closed parent, use a validation on the child object, or `closedStates` on the parent.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 65198d8: fix(ui): the total under a line table is right when its amount is not one of the columns shown
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field group can name the amount to add up (`amountField`) and leave it out of the columns it lists (`formColumns`). When that amount was a formula, such as quantity times price, the form did not work it out: a new order showed a total of 0 under its first column and stored 0 in the parent's `totalField`, and an edited order kept its old total.
+  
+  - **The amount is worked out on every edit, shown or not.** This holds in the New and Edit forms, in the lines of a record page's edit state and in a `record:line_items` panel. It also covers an amount behind the column chooser, and an amount that reads another formula that is not shown.
+  - **The total says what it adds.** When the amount has no column, the total stands in one cell across the table with the amount's label beside it, for example "Total · Line amount". An amount that is shown keeps its total under its own column.
+  - **A line edited in its full form** moves the total too, whether the amount is a column or not. It kept the stored amount before.
+  - A formula the table cannot work out itself, such as one that calls a function or reads a field of a linked record, keeps the amount the server stored when it is not shown. A reader who is not served a field the amount is worked out from sees the stored amount as well.
+  
+  Nothing to migrate: no metadata key changes, and stored metadata is read as before.
+  
+  `GridField` / `LineItemsField` in `@object-ui/fields` take an optional `offGridColumns`: columns worked out on each line and not drawn. `isRowArithmetic(expression)` says whether a line can work an expression out from its own cells.
+- e166359: Clause-②: no
+  Metadata-protocol: none
+  
+  A `record:line_items` table takes no line until the saved ones were read. When the first read failed, the table used to stand empty and editable, and saving one new line replaced the document's stored total with that line's amount.
+  
+  - When the first read fails, "Failed to load line items" with a Retry button stands in the table's place, with the server's words when it answered. *Save* is off, and neither lines nor their total are written.
+  - The same holds for a panel that moves to another record whose read fails, and for a panel with no data source to read with.
+  - When a request got no answer, the browser's own text ("Failed to fetch") is no longer shown.
+  
+  A record without lines, and a failed re-read over lines that were read, behave as before.
+- 3024efe: fix(ui): a line table shows an address, a location or a composite as a list does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A line table (`record:line_items`, or the lines of a master-detail form) wrote `[object Object]` for a column over a field that stores an object. It did so on the screen, on paper, and as the text of the cell's edit box, where typing put a text in the place of the object.
+  
+  - **The cell reads as the list's cell for the same field.** An address is one line of text in the order of the reader's language, a location its coordinates, a composite its labelled values, a repeater its count, a JSON value its text, a video or an audio file its name.
+  - **In edit the cell is read-only**, an empty one too: the grid has no editor for a value of several parts. Such a value is changed on the line's own record.
+  - **On paper** the whole text prints, and coordinates stay in one piece while the table fits.
+  
+  Text, number, date, select, lookup, file and unit columns are unchanged.
+- 3963479: Clause-②: no
+  Metadata-protocol: none
+  
+  A save that the server refuses on a record page now shows the sentence the server wrote for the person, in their language, as the New and Edit forms do for the same refusal. Before, the page showed the server's text for developers, for example `Field write denied: not permitted to edit [employee] on showcase_expense_report`. This holds after Edit, with body tables on the page and without, and for one field changed in place on the page or in the record's side preview. Reasons that the server names for a field or a line, and a refusal that carries no such sentence, read as before. (objectstack#45163)
+- f59fee4: A form with steps saves what the one-page form saves when an answer is hidden or a pick finds nothing
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **An answer that a later change hides is cleared on every step.** A person
+    filled a field on step 2, went back, changed the answer its `visibleWhen`
+    reads, and jumped past step 2: the value was still saved, from a field they no
+    longer saw. The change now clears it at once and names it in the notice, as on
+    the one-page form. This holds for create and edit wizards.
+  - **A value in a field that was never shown stays.** Walking through its step
+    used to clear it: a default on a create, a stored value on an edit.
+  - **A lookup pick that finds a yes/no field empty no longer holds the save.** It
+    wrote `null`, a rule such as `!record.vip` could not be evaluated on it, and
+    Create was refused although the rule was right. The pick now answers "no", the
+    value the form opens such a field at. A later pick still fills it, and a field
+    the server fills on save is still left to the server.
+  - On a create form of any layout, a yes/no field that holds `null` reads as "no"
+    in the form's rules.
+  - A change made on a step is kept when another step is opened from the step list
+    and draws a yes/no field nobody has answered. It used to be put back.
+  - The value of a field whose `visibleWhen` reads a formula is no longer cleared
+    at the moment the form finishes loading the object's formulas.
+- f81046c: fix(ui): Save on a line-items block waits for a file that is still uploading
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `record:line_items` block on a record page has its own Save. It stayed on while a file in a line was still
+  uploading, so the line was saved without the file and no message said so. Save on the block now waits for the
+  upload, as the record forms and the page's own Save already do: it is off, reads "Uploading…", and the block says
+  "Wait for the upload to finish before saving." When the upload ends or fails, Save is on again.
+- edcbfba: fix(plugin-form): a document total is the total of what its lines store, also for a person who may not edit every field of the lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  For a person whose field permissions refuse an edit on one field of the lines, the line grid could show and save a total that the stored lines do not add up to. Now:
+  
+  - Picking a record never fills a field the person may not write, whether the grid draws that field, keeps it in the column chooser or does not list it. **Duplicate** follows the same rule.
+  - An amount the grid works out, and the person may not write, keeps its stored value on the line and in the total. An amount the server works out itself (a field with an `expression`) still follows the line as it is typed.
+  - **Duplicate** gives a full copy to a person who may add lines and not edit them. A copy is a new line, so it asks the right to create.
+  
+  For a person with all rights nothing changes.
+  
+  New and optional for code that mounts the grid itself: `GridField` takes a `fieldAccess` prop, of the new exported type `LineFieldAccess`, and `computeRow` takes it as a last argument. Without it the grid works as before.
+- c6169be: fix(plugin-form): picking a record in a form no longer fills a field the person may not edit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **What changes.** A lookup with `lookupAutofill` fills other fields of the record from the one that was picked. The record form also filled a field the person may read but not edit (field permission `editable: false`). The screen showed the value, the save left it out, and nothing said so. That field now stays as it was. This covers a pick, a pick whose record has no value for the field, the record a create form opens with, and a field the form does not show.
+  - **Where.** Every record form: the page, dialog, drawer, tabbed, wizard and master-detail forms, on create and on edit.
+  - **What stays.** The other fields of the same pick still fill. A field that only the author locked, in the form's layout or by `readonlyWhen`, is still filled. A person who may edit every field sees no change.
+  - **Amounts.** When the person may not edit the record's currency, a picked amount is judged in the currency the record keeps, not in the one the pick would have written.
+- 60d46f3: fix(fields): a file that finishes uploading in a line no longer changes the other lines
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A file picked in a line of an editable line grid reaches the line when its upload ends, and the person goes on working in the meantime. The file now goes to the line it was picked in, wherever that line stands by then, and every other change stays: text typed in the meantime, a second file, a line removed, or lines read again after someone else saved. If the line is gone, the file is not written anywhere. Before, a line removed during the upload could leave the file on the line below it, or on a new line of its own.
+  
+  On a record page, a file still uploading when the lines are discarded is discarded with them. When the page or a form with lines moves on to another record during an upload, the lines of the record it left are no longer drawn, and saved, under the new one.
+- 4d6a521: fix(ui): a save with more changed lines than the server takes says so in the user's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A record and its lines are saved as one `POST /batch`, all or nothing, and the server takes 200 operations in one by
+  default. Saving more answered `400 BATCH_TOO_LARGE`, and the screen showed the server's English line "Batch too large:
+  201 records (max 200)". It now says how many changes the save holds, how many one save takes, that nothing was saved,
+  that everything entered is still there, and what to do next, in each of the Console's languages.
+  
+  The same sentence is shown by the line table on a record page (`record:line_items`), by the record form with line
+  items, and by a record page in its edit state. The save is still refused as one unit: it is never sent in parts, so
+  a document is not left half saved. The numbers are the server's own.
+  
+  `@object-ui/react` exports `saveTooLargeMessage(error, t)`, which returns the sentence for that refusal and `null`
+  for any other error.
+- a01dbb3: fix(ui): the related lists of a record page beside the chat show what the assistant changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant added, changed or removed a related record and left the record on screen alone, the page beside the chat kept its old related lists until a reload. When the assistant's turn ends, the page now compares what it shows with what the server holds, and refreshes the parts that differ: a related list, the number on a closed tab, a card of the reference rail, a line grid. The other parts stay as they are, and a turn that changed nothing moves nothing on the page.
+  
+  The page asks its record and its related lists in one request, the one it opens with. A list the reader sorted, filtered or scrolled on, and a line grid, send their own query again to compare.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/react`: `useRelatedReader(reader)`, with which a part of a record page that shows related records lets the page ask whether it still shows what the server holds; `RelatedReadersContext` and `createRelatedReaders()`, the page's side of it; `sameRelatedRows(shown, read)`, which tells whether two answers show the same list. The types are `RelatedReader`, `RelatedReaders` and `RelatedRows`.
+  
+  Nothing to migrate.
+- 1076dc3: fix(ui): comments, attachments, tab numbers and list totals beside the chat show what the assistant changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the assistant left the record itself alone, some parts of the record page beside the chat still kept their old content until a reload. When the assistant's turn ends, these now follow too:
+  
+  - comments, activity and attachments, which come with the one request the page already sends;
+  - the number on a closed tab whose list has a filter of its own or comes from a list view, counted again;
+  - the totals under a related list with more rows than the page has loaded, asked for again;
+  - a related list, a card of the reference rail or a line grid that failed to load, tried once more.
+  
+  A turn that changed nothing still moves nothing on the page. The comment panel also drops a comment that was deleted meanwhile, when it reads again.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/components`: `RelatedCountStore.recount(...)` counts a related list again and keeps the number on screen until the answer lands; `RelatedCountStore.isReading(...)` tells whether a read of that list is out.
+  - `@object-ui/react`: `readAgain(object?)` of `RelatedReaders` can ask only the parts that show a list of `object`.
+  
+  Nothing to migrate.
+- 4350385: fix(plugin-form): a new line of `record:line_items` shows its computed defaults, a line added in its full form starts on its fixed ones, and that form asks the right to create
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Record page line table (`record:line_items`)**: a new line shows each default it can work out from an expression, such as a fee counted from the quantity, and works it out again as the line is typed. Before, the cell stayed empty and the server filled it on save, so the stored total of the parent missed it. A computed default of a field the person may not set is shown and counted too where the person may read it, and is not sent: the server fills it.
+  - **A line added in its full form** starts on the child object's fixed defaults, as a line added in the grid does. Before, the default of a field the person may not set was missing from the line and from the total that was saved.
+  - **The full form of a new line asks the right to create** the child object, and the full form of a stored line asks the right to edit it. Before, both asked the right to edit, so a person who may add lines and not edit them found every field locked. As in any create form, a state field offers its initial states there, and fields the server works out are not drawn.
+  - **Saving a stored document while the full form of a line just added is open and nothing is typed in it** keeps that line, so what is applied afterwards lands on it.
+  
+  A default never replaces what a person typed or cleared, and showing one does not make the line table unsaved. Stored lines keep their blanks.
+- b3d02b5: feat(ui): an administrator edits a column's field from its header menu
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The menu of a column's header moves the column: "Move left", "Move right". For an administrator who may author metadata it ends with "Edit field": name, description, options and default, kept in Design mode until "Save" and written for everyone. An installed app's field changes its texts alone, in its customization. A name typed over a translation is that language's.
+  - An option removed stays on the field under a `visibleWhen` that is never met, `false` or `false && (…)` around its own: records that hold it keep its value, name and color, it is offered to nobody and is no default. Added back, it has its own condition again. A line-item table names it on the line that holds it alone, and a board whose lanes are the field's options draws its lane while a card is in it.
+  - A record form and an inline editor no longer clear a value whose option was removed from the field. One the option's own condition hides is cleared as before.
+  - A column header shows the field's description on hover.
+  - `ListView` takes an optional `fieldEditing`; `GridFieldAuthoring` takes `columnMenuEntry` and `columnLabels`; `GridHeaderMenuProvider` takes `describeColumn`.
+  - `@object-ui/core` exports `isOptionWithdrawn`, `withdrawnOptionCondition`, `offeredOptionCondition` and `removedChoices`; `isValueStillOffered` takes the authored options as an optional third argument.
+- 219f9b5: fix(ui): every entry that adds a line under a parent reads the child's `create.visibleWhen` against that parent
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A child object's `userActions.create.visibleWhen` hid New on a related list under a parent it is false for, such as a closed order, while the other ways to add a line stayed. These now ask the same question of the same parent record:
+  
+  - Add on a related list, when a pick creates a row of the list (`linkField`). An Add that moves an existing record under the parent is an edit and is unchanged.
+  - Add and Duplicate in a line table edited on the record page, in a `record:line_items` block, and in the Edit form of a parent with lines, which reads the parent as it stands in the form. Existing lines stay editable and removable. A create form has no saved parent and is unchanged.
+  - New on a related list's View All page, which also reads `create.disabledWhen` against the record the list was opened from. The record is read only when the child declares such a condition.
+  
+  An object that declares no `create` condition behaves as before. The server's own rules are unchanged: this decides what is offered.
+  
+  New on `@object-ui/core`: `relatedCreateVisible`, `evalCreatePredicate` and the type `CreatePredicateParent`, which New, Add and the line tables call. New on the View All page reads the same rule through its page's own hook.
+- 29b95a0: fix(ui): an open line holds the save of its document, line totals count a default the person may not set, and typing in one header field no longer changes how the others are read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Save waits for the open line.** With values typed in a line's full form and not applied yet, the document's Save used to lose them: the form was reset to the stored line, or closed with the page. Save now writes nothing in that case, on a new and on a stored document: the line stays open as typed, and a sentence above the button says to choose Apply or Cancel there first. Opening another line and pressing Add wait for it too; both used to drop what was typed. In a tabbed form the tab that holds the line is marked. An open line nobody changed holds nothing.
+  - **The open form stays with its line.** When an earlier line was removed or the lines were moved, Apply wrote what was typed on another line, or on none, and Cancel of a new line could take another one out. The form now goes with its line, and closes when its line is removed.
+  - **Line totals count a computed default the person may not set.** A new line shows such a value and counts it in its amount and in the total, on screen and stored, in the record form and in `record:line_items`. It is still not sent: the server fills the field. A computed default that an amount reads and no column shows is counted too; it is sent only for a person who may set that field. A person who may not read the field sees neither it nor an amount built on it, as before.
+  - **One reading of the header.** After the first keystroke in the header of an Edit form with lines, a percent of 10% was read as 10 instead of 0.1, a checkbox never set as "no", and an empty date as empty text. Lines could lock or unlock because of typing in an unrelated field. The lines now read each header field as it is stored, changed only by the person's own edit of it. On a new document a field nobody filled reads as empty from the start, so a line column that is required unless the header says otherwise is marked without a keystroke in the header first.
+  - **Tax of a percent field.** The tax line under the totals read a tax rate stored as 0.1 as 0.1% until the first keystroke. It is 10% from the start.
+- 0089770: fix(ui): a percentage that ends on a half is rounded up, never shown a tenth too low
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A share of 23 out of 80 is 28.75 %, and at one decimal it read `28.7%`. It now reads `28.8%`, half away from zero, as every other number is rounded. The fraction was multiplied by 100 in binary, which gives 28.749999999999996, and rounded after that. The scaling now moves the decimal point of the number as it is written, so it is exact.
+  
+  - **`@object-ui/core`**: `percentDisplayValue` and `formatMeasure`: report and dashboard tables, totals and figures, the report's export, and the value axis of a chart over a percentage.
+  - **`@object-ui/fields`**: the percent cell and the percent field. The field's box shows a stored 0.07 as `7`; it showed `7.000000000000001`.
+  - **`@object-ui/plugin-grid`**: the footer's "percent filled" and "percent empty", and the text a copied percent cell puts on the clipboard.
+  - **`@objectstack/spec`**: `deriveColumnSummary` answers `percent_empty` as the empty count divided by the count. `1 − percent_filled` left a rest: 77 of 80 filled gave 0.03749999999999998. Its meaning is the same.
+  - **`@object-ui/plugin-dashboard`**: the change against the period before. A fall that ends on a half is rounded by its size, as a rise is: down 57.5 % reads 58 %. A change too small to show as a whole percent keeps its direction: up 0.4 % showed as down 0 %.
+  - **`@object-ui/plugin-form`**: the fill rate of a form's analytics.
+  
+  A value that is really below the half, such as 28.7499 %, still reads `28.7%`.
+- c5fa22f: fix(plugin-form): a line added in its full form before the line object's schema is read still gets its fixed defaults
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a master-detail form whose lines are entered in their full form, a line added in the first moment, before the schema of the line object had arrived, never got the object's fixed defaults. For a field the person may not set, the line and the total then missed the value the server stores. The defaults are now put on the line when its form is applied.
+- 6f54769: feat(ui): an address column of a line grid is filled in on the line
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An `address` column of an inline line grid was read-only, so a line with a required address could not be completed in the grid. The cell now opens the record form's address inputs in a panel under it. Tab moves between the inputs, Enter or a click outside writes the address, and Esc writes nothing.
+  
+  Where the field declares `requiredParts`, the panel marks those inputs, and a cell whose address lacks one is marked with a message that names the missing parts.
+  
+  A location, a composite and other values of several parts stay read-only in the grid.
+- 18b5d5e: fix(plugin-form): a line's full form no longer asks for the parent, and opening it no longer makes the page jump
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a master-detail form, the full form of a line with no declared form fields showed the required link to the parent. On a new parent there is no record to pick, so the line could not be applied. The form now leaves that link out, and the save writes it as before.
+  
+  Opening that form while one of its field widgets was still loading hid the whole form for a moment, drew its tables anew and lost the scroll place. Now only the line's own card waits, and the card scrolls into view when it opens.
+- acb1fef: An amount in a line table is shown in its own line's currency. Where each line states its currency itself (`currencyMode: 'record'` with a `currencyField` on the same record), a `record:line_items` table and the line table of a form put the home currency's sign on every line, so 1,200 yen read and printed as `$1,200.00`. The sign and the decimals now follow the line, for a stored amount, a formula and a roll-up; an amount with no currency, or whose currency the reader may not see, shows no sign. An amount with a `fixed` currency shows that one. The total under lines in several currencies is one sum for each currency instead of one mixed sum. The Subtotal, Tax and Total under a form's lines no longer carry the home currency's sign when every column of the lines is typed and their amounts are in another currency.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 0f52bbb: fix(ui): what is typed in a line's full form stays with its line, also among like lines and beside an edit of the same line in the grid
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Like lines.** In a collection that numbers its lines, with two unsaved lines alike in every cell, removing or moving the line that was open in its full form left the form on the other one, and Apply wrote what was typed there. The form now goes with its own line, and closes when that line is removed.
+  - **A cell of the open line edited in the grid.** It used to reset the open form, so what was typed there and not applied was gone. The form now takes the new cell value and keeps what was typed; a field typed in the form keeps the typed value.
+  - **Tab marks.** In a tabbed form, letting go of an open line that held the save no longer clears the mark of a tab the last save was refused on.
+  - `@object-ui/components` exports `FormKeepsInputContext`, a host slot of the `form` renderer: with `true`, a change of the form's opening values keeps the fields the person changed. The default is `false`, as before.
+- e894ea4: fix(plugin-form): a line's lookup column takes several records where its field does, and a line added early still gets its fixed defaults
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a line grid, the column of a lookup field with `multiple: true` took one record only, and a line that already held two showed the word `undefined`. The column now takes several records, as the field does on the child's own form, whether the column is derived or listed by name. A column that declares its own `type` still supplies its own `multiple`.
+  
+  In a master-detail form, a line added in the first moment, before the schema of the line object had arrived, never got the object's fixed defaults, so an amount built on one, and the total, stayed 0. Each cell still empty now takes its default once the schema is there. What a person typed meanwhile is kept, and a line nobody typed in is still not saved.
+- d30abea: In a right-to-left language such as Arabic, a side drawer (a record opened over a list, the inbox, a chart's records, Studio's history) now opens from the left, the end of the page, and the menu on a phone opens from the right. The slide, the edge you drag to change a drawer's width, the swipe that opens the phone menu and the short notices that keep clear of an open drawer follow. A drawer whose `side` or `drawerSide` you wrote as left or right stays on that side in every language. Left-to-right languages look and work as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 75a4ac5: feat(console): a document saved over a lost connection is not saved twice, and the form says where the save stands
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A lost answer.** Where discovery declares `idempotentBatch`, the console asks once more by itself under the same key and shows "Confirming whether it was saved". If there is still no answer, the form stays filled and its button reads "Check again". The same save goes out again, also after an edit, and one document is stored. If every edit was taken back, the form reads the document again instead. Closing a dialog or drawer form before that, with Cancel too, first says that the document may already be saved. That stays so when the next attempt is refused, for example because it is too large: a refusal does not say what became of the attempt before it. On any other server nothing is repeated, as before.
+  - **Already saved.** When an earlier attempt turns out to be stored without the latest changes, the form says so and offers "Open saved version", which opens that record.
+  - **Not now, or too much.** A save refused because others are saving is sent once more after the time the server names (10 seconds at most), then says so. A save that is too large for one transaction says that it was not saved, and to save it with fewer lines first.
+  - **Everywhere a batch is saved:** forms with line items, the line items panel, adding to a related list, a position's members and the personal exceptions of a permission set. The last three close or re-read after an attempt, so they get a new key each time, read their list again and say to look there.
+  - **For authors of a data source or a form.** `DataSource.batchTransaction(operations, { save, onConfirming })`, `newRepeatableSave()`, `isSaveNotConfirmed()` and `isSaveAlreadyStored()` in `@object-ui/core`, and `saveOutcomeMessage()` in `@object-ui/react`. `SaveNotConfirmedError.canAskAgain` is `false` when the server stopped storing one save per key, so that sending again can no longer tell. A data source that ignores the options works as before. A form's `onSuccess` gets `{ openSaved: true }` as its second argument when the person asked for the saved version.
+  - A `501` from a server that had declared atomic batches makes the console read discovery again. It saves row by row only when the server no longer declares them, and never a save that may already be stored.
+- 7fdd5e5: feat(plugin-form): a record form draws a `referenceVia` pointer pair as the record it names, and an editor can clear it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record form drew a pointer pair, such as a task's or a note's primary record (`object_name` + `record_id`, with `record_id` declaring `referenceVia: 'object_name'`), as two raw text boxes holding an object's machine name and a record id. It now draws the id half with the same record face the record page's details grid uses, and does not draw the object half as a box of its own. An editor clears the pair with one control, and the save writes both halves empty, so a primary record's "both or neither" rule holds; a read-only form, or a caller who may not edit either half, sees the record with no clear control. Every pair an object declares is drawn this way, in every record form layout (simple, sectioned, tabbed, wizard, modal and drawer). A field whose author chose a `widget` keeps it. Picking a record is not part of this change.
+- 7de5b37: fix(plugin-form): a record form draws the unit picker for a unit field that only a read-only quantity names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `text` field that a quantity's `unitConfig.unitField` names is a unit code field, and a record form draws it as the unit picker. When the quantity was `readonly: true`, the create and edit pages drew a plain text box instead, so a person had to know that kilometres are `KMT`, and a wrong word was refused only when saving. The form asked only the fields it draws, and it does not draw a read-only quantity. Every record form layout (simple, sectioned, tabbed, wizard, modal and drawer) now asks all of the object's fields, as lists and the record page already do. The read-only quantity stays off the form, and a unit field beside a quantity that can be typed is drawn as before.
+- 23d9680: fix(app-shell): lines saved from a record page over a lost connection are not saved twice
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **The edit state of a record page** is one save until it is confirmed, as a form is. Where discovery declares `idempotentBatch`, a Save whose answer was lost goes out again under the same key, also after an edit, and each line is stored once. The page says where the save stands in the reader's language, as a notice and not as a refusal, and the header's Save reads "Check again".
+  - **Already saved.** When an earlier attempt turns out to be stored without the latest changes, the page says so and the button reads "Open saved version": it reads the record again and saves nothing. Cancel after an attempt nobody could confirm reads the record again too.
+  - **The dialog of positions nobody holds** says to check the list when an assignment could not be confirmed.
+  - **For a person who uses a screen reader**, "Confirming whether it was saved" can be read out, in the forms too: its live region is in the accessibility tree before the text is.
+  - On a server without `idempotentBatch` nothing is repeated, as before.
+  - **For authors of a form.** `useRepeatableSave()`, `SaveConfirming` and the type `SaveStep` are exported from `@object-ui/plugin-form`.
+- 98f5dbd: feat(plugin-form): an editor picks a `referenceVia` pointer pair's record with one search across objects
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record form drew an empty pointer pair, such as a task's or a note's primary record (`object_name` + `record_id`, with `record_id` declaring `referenceVia: 'object_name'`), as an empty value an editor could not fill. It now offers a picker: one search box over the records of every searchable object, each result labelled with its object and grouped by it. The results are global search's (the same read the command palette and the search page use), so only records the user can read are offered. Choosing one sets both halves of the pair in one change, the form draws the chosen record, and the save writes both. Clearing a pair now also writes both halves in one change. A read-only form, or a caller who may not edit either half, gets no picker. Every pair an object declares works this way.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [0516b23]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [6b8f044]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [812132f]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [07f2676]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [f6d2af5]
+- Updated dependencies [a9f5739]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [d4ffd37]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [7a16dad]
+- Updated dependencies [c3fb445]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [0a52984]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [a8e3037]
+- Updated dependencies [cb7760f]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [bcf1c62]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [c027080]
+- Updated dependencies [6abe06b]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [470e10d]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [1360a4b]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [60780c1]
+- Updated dependencies [9b4e347]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [f1b75cc]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [ee18ed0]
+- Updated dependencies [110694e]
+- Updated dependencies [b35a9d6]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [bcef343]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [007b1a9]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [9619945]
+- Updated dependencies [b69b98c]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [6b7df39]
+- Updated dependencies [bca373b]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [dba4d70]
+- Updated dependencies [103b16a]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [f86f67b]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [d05e5fb]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [0c5bab1]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [89effc9]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [71a6fcc]
+- Updated dependencies [b19ac40]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [f93119d]
+- Updated dependencies [c3fb445]
+- Updated dependencies [458ccfb]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [58b9d31]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [afdcdac]
+- Updated dependencies [014117c]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [3bdcd8d]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [f301adc]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [96bca2c]
+- Updated dependencies [25393fa]
+- Updated dependencies [c230c02]
+- Updated dependencies [4e088bf]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [ed8bd91]
+- Updated dependencies [582782b]
+- Updated dependencies [00459f8]
+- Updated dependencies [e32ed74]
+- Updated dependencies [8eeee52]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [c2033b3]
+- Updated dependencies [66abe4e]
+- Updated dependencies [05ebd63]
+- Updated dependencies [dc975f3]
+- Updated dependencies [a8aaf76]
+- Updated dependencies [1ea3c26]
+- Updated dependencies [e0cb389]
+- Updated dependencies [b62c970]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [19b4de6]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [fb94413]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [82b78c3]
+- Updated dependencies [3c31cb5]
+- Updated dependencies [17ba366]
+- Updated dependencies [88d7dbc]
+- Updated dependencies [9979d54]
+- Updated dependencies [b2322c1]
+- Updated dependencies [dc42ca6]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [2371607]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [1fe112f]
+- Updated dependencies [2694b60]
+- Updated dependencies [b3682da]
+- Updated dependencies [9065a76]
+- Updated dependencies [a5b1b38]
+- Updated dependencies [4f69ba1]
+- Updated dependencies [78a47ce]
+- Updated dependencies [9fbe29b]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [00f9c42]
+- Updated dependencies [efe1d9f]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [ce6206c]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [0358dd3]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [bf2df78]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [95d9711]
+- Updated dependencies [677b3be]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [062f668]
+- Updated dependencies [367769f]
+- Updated dependencies [92e2394]
+- Updated dependencies [44a1375]
+- Updated dependencies [5f34098]
+- Updated dependencies [614322a]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [5ee600a]
+- Updated dependencies [a2c00fb]
+- Updated dependencies [e5cc244]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [ec24f6b]
+- Updated dependencies [4f6c233]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [758efbb]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [a64c7de]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [8890abb]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [4dd48ec]
+- Updated dependencies [6ef57c3]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [487fc60]
+- Updated dependencies [4cb9b3f]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [8337d07]
+- Updated dependencies [0caacc9]
+- Updated dependencies [81803f3]
+- Updated dependencies [c813b5f]
+- Updated dependencies [97684d7]
+- Updated dependencies [11090b8]
+- Updated dependencies [342db2c]
+- Updated dependencies [f0812d9]
+- Updated dependencies [a76e012]
+- Updated dependencies [a6861cc]
+- Updated dependencies [64b5f1f]
+- Updated dependencies [708e3d5]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [88c26d7]
+- Updated dependencies [40c91db]
+- Updated dependencies [cfa291a]
+- Updated dependencies [a935603]
+- Updated dependencies [a3285a8]
+- Updated dependencies [996b87e]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [e31f0d0]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [03cd218]
+- Updated dependencies [69e3681]
+- Updated dependencies [bd2873e]
+- Updated dependencies [5df8614]
+- Updated dependencies [4caf21e]
+- Updated dependencies [b7655d7]
+- Updated dependencies [60f46a9]
+- Updated dependencies [21b4e54]
+- Updated dependencies [86fe3b8]
+- Updated dependencies [5574993]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [84e8da9]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [15bd69c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [f29e1e2]
+- Updated dependencies [17281cc]
+- Updated dependencies [502e36c]
+- Updated dependencies [c09d011]
+- Updated dependencies [3f09aa6]
+- Updated dependencies [e3c9022]
+- Updated dependencies [b32b214]
+- Updated dependencies [40cd543]
+- Updated dependencies [a4dd9a2]
+- Updated dependencies [772a91c]
+- Updated dependencies [d25f662]
+- Updated dependencies [dc9c3ef]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [5204657]
+- Updated dependencies [d5e607e]
+- Updated dependencies [7cc2127]
+- Updated dependencies [e079194]
+- Updated dependencies [d5185e9]
+- Updated dependencies [aaebe54]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [177d11c]
+- Updated dependencies [73d3aac]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [246e1eb]
+- Updated dependencies [fbbf451]
+- Updated dependencies [63063ea]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [eac60f3]
+- Updated dependencies [54e88d4]
+- Updated dependencies [07dc478]
+- Updated dependencies [ad418b6]
+- Updated dependencies [c4d1431]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [9034380]
+- Updated dependencies [ef36863]
+- Updated dependencies [17cede1]
+- Updated dependencies [43ae7ad]
+- Updated dependencies [70ad9bd]
+- Updated dependencies [59c24ef]
+- Updated dependencies [94840c9]
+- Updated dependencies [cbc872e]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [6d8c585]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [5448a40]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [e394e45]
+- Updated dependencies [6b330f7]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [1afb2f9]
+- Updated dependencies [74e9da4]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c4fed06]
+- Updated dependencies [785186a]
+- Updated dependencies [c8334ee]
+- Updated dependencies [411ea66]
+- Updated dependencies [f355c0b]
+- Updated dependencies [d2a348a]
+- Updated dependencies [96e9a0e]
+- Updated dependencies [29396c0]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [1b28f12]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [eb9a15b]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [93b6c79]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [016dc43]
+- Updated dependencies [c558a51]
+- Updated dependencies [30c2eb5]
+- Updated dependencies [636929d]
+- Updated dependencies [4769c7a]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [e0c2230]
+- Updated dependencies [5d92428]
+- Updated dependencies [7c35bb7]
+- Updated dependencies [30643f2]
+- Updated dependencies [ea93364]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [08b245e]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fd8f314]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [b5a02a9]
+- Updated dependencies [f3f8060]
+- Updated dependencies [6416d84]
+- Updated dependencies [9237d30]
+- Updated dependencies [566ec43]
+- Updated dependencies [9655cdc]
+- Updated dependencies [412c4ec]
+- Updated dependencies [a16825c]
+- Updated dependencies [6fae3be]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [eb64894]
+- Updated dependencies [9aac550]
+- Updated dependencies [3eb45cc]
+- Updated dependencies [8504339]
+- Updated dependencies [f8eef33]
+- Updated dependencies [3da872c]
+- Updated dependencies [b835b1f]
+- Updated dependencies [f64bbce]
+- Updated dependencies [0b554e2]
+- Updated dependencies [efe525e]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [5998194]
+- Updated dependencies [ff5d97f]
+- Updated dependencies [944c69e]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e93e5da]
+- Updated dependencies [5ac5d59]
+- Updated dependencies [c6a8b5e]
+- Updated dependencies [656b4c1]
+- Updated dependencies [f13a7c2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [1bd9587]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [977fdce]
+- Updated dependencies [f2fc0d5]
+- Updated dependencies [fdcb011]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [0248820]
+- Updated dependencies [f773048]
+- Updated dependencies [388f73c]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [ef788eb]
+- Updated dependencies [2e991bc]
+- Updated dependencies [d5b8664]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [de7094d]
+- Updated dependencies [5810116]
+- Updated dependencies [6bed16d]
+- Updated dependencies [fcdeae8]
+- Updated dependencies [727fbf1]
+- Updated dependencies [70d523f]
+- Updated dependencies [d0f2958]
+- Updated dependencies [558f355]
+- Updated dependencies [96eda54]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [bbec728]
+- Updated dependencies [63e1601]
+- Updated dependencies [993031a]
+- Updated dependencies [0ecf406]
+- Updated dependencies [84366d7]
+- Updated dependencies [65198d8]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [bde4f09]
+- Updated dependencies [2449f54]
+- Updated dependencies [52b2a5f]
+- Updated dependencies [a04f8f0]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [3024efe]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [0bbceef]
+- Updated dependencies [f59fee4]
+- Updated dependencies [aac8660]
+- Updated dependencies [dbf85d6]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [e8fa0c2]
+- Updated dependencies [0ae426c]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [288686b]
+- Updated dependencies [edcbfba]
+- Updated dependencies [cc200cc]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [3c266d4]
+- Updated dependencies [60d46f3]
+- Updated dependencies [11a7f80]
+- Updated dependencies [4d6a521]
+- Updated dependencies [a01dbb3]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [94405d0]
+- Updated dependencies [257d2b9]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [28417c3]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [1076dc3]
+- Updated dependencies [8464273]
+- Updated dependencies [c8815bc]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [cce5f1d]
+- Updated dependencies [47c7996]
+- Updated dependencies [0a446dd]
+- Updated dependencies [11ecb86]
+- Updated dependencies [7ee0352]
+- Updated dependencies [017c5ab]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [d8c67a5]
+- Updated dependencies [b3d02b5]
+- Updated dependencies [ad93d41]
+- Updated dependencies [6d44f72]
+- Updated dependencies [6f64f7d]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [219f9b5]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [29b95a0]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [277ca22]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [3715283]
+- Updated dependencies [655b00b]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [3920095]
+- Updated dependencies [103cf20]
+- Updated dependencies [6a5061d]
+- Updated dependencies [93c2c77]
+- Updated dependencies [23b7133]
+- Updated dependencies [6f54769]
+- Updated dependencies [acb1fef]
+- Updated dependencies [0f52bbb]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [ab763bc]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [d30abea]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a07b84c]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [9bf5f38]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [e448052]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [b40fe0f]
+- Updated dependencies [f981e0e]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [fdb397f]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [5df8614]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [cb3f246]
+- Updated dependencies [1162f53]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [a48a98a]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [3979923]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [ed51ad9]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [f50bca4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [66889f8]
+- Updated dependencies [78a35e7]
+- Updated dependencies [d6fa595]
+- Updated dependencies [5097ce0]
+- Updated dependencies [a11c438]
+- Updated dependencies [1a9e484]
+- Updated dependencies [cd578a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [ba58c95]
+- Updated dependencies [32be872]
+- Updated dependencies [85ff3dc]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [6698810]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/permissions@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

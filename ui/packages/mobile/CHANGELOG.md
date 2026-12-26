@@ -1,5 +1,93 @@
 # @object-ui/mobile
 
+## 19.1.0
+
+### Patch Changes
+
+- fcb51ad: fix(mobile): a page no longer loses its script files in Chrome 160 and earlier while the service worker answers them from its cache
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Chrome, Edge and other Chromium browsers up to version 160, a page could now and then lose some of its script files, although the server was fine and the files were in the browser's cache. It then showed "Failed to fetch dynamically imported module", stayed blank, or left out a part. The cause is a Chrome defect, fixed in Chrome 161 ([crbug.com/587018903](https://crbug.com/587018903)).
+  
+  The Console's service worker, and every worker that `getServiceWorkerSource()` generates, now answers these files in a way that the defect does not reach. In the affected versions a page takes about 60 ms longer. Chrome 161 and later, Firefox and Safari are not affected and work as before. You have nothing to change: the next build carries the new worker.
+- 3e77fec: fix(mobile): the app-shell service worker serves cached assets when the server answers `Vary: Origin`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `'app-shell'` worker from `getServiceWorkerSource()` answers hashed assets cache-first, and a page can post the files it loaded for the worker to cache. A page's module requests carry an `Origin` header. When the server answered `Vary: Origin` (vite preview does), the worker looked assets up by the page's request while the message handler stored and looked them up by bare URL, so the two never matched: in Chromium, which keeps one entry per URL, each writer replaced the other's entry, and every page load fetched about 300 assets from the network again while the cache never served one.
+  
+  The worker now keys every cache entry by its URL string and reads the cache with `ignoreVary`. A cached asset is served on the next load, and a reload fetches no asset the cache already holds. Regenerate the worker file to pick this up; its cache name is unchanged.
+- Updated dependencies [37ac366]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [a9f5739]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [6cb499d]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [171530a]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [6abe06b]
+- Updated dependencies [509c0a0]
+- Updated dependencies [048f5b5]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [7501e72]
+- Updated dependencies [014117c]
+- Updated dependencies [afd853c]
+- Updated dependencies [fb94413]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [aef95d2]
+- Updated dependencies [87a283c]
+- Updated dependencies [4bf052c]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [758efbb]
+- Updated dependencies [80c88bc]
+- Updated dependencies [60f46a9]
+- Updated dependencies [17281cc]
+- Updated dependencies [d25f662]
+- Updated dependencies [5204657]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [785186a]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [08b245e]
+- Updated dependencies [5998194]
+- Updated dependencies [e3edde2]
+- Updated dependencies [ef788eb]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [28417c3]
+- Updated dependencies [11ecb86]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b513a1]
+- Updated dependencies [04a9123]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [c21e757]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [fdb397f]
+- Updated dependencies [e15f44a]
+- Updated dependencies [cb3f246]
+- Updated dependencies [f50bca4]
+  - @object-ui/types@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

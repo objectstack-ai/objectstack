@@ -1,5 +1,2071 @@
 # Changelog
 
+## 19.1.0
+
+### Minor Changes
+
+- ffe79a2: feat(auth): an OIDC sign-in provider may declare `iconUrl`, drawn on its sign-in button
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  An `oidcProviders` entry (`OidcProviderConfig`) may now carry `iconUrl`, an absolute image URL (for example an `https:` URL or a `data:` URL of an SVG). `GET /auth/config` serves it unchanged on that provider's entry in `socialProviders` (`AuthProviderInfo.iconUrl`), and the sign-in button draws it at 16 px in place of the default mark. A provider without it, and every built-in social provider, is served and drawn exactly as before; an image that fails to load falls back to the default mark.
+  
+  ```ts
+  oidcProviders: [
+    {
+      providerId: 'corp_sso',
+      name: 'Corp SSO',
+      clientId: '…',
+      clientSecret: '…',
+      discoveryUrl: 'https://idp.example.com/.well-known/openid-configuration',
+      iconUrl: 'https://idp.example.com/mark.svg',
+    },
+  ],
+  ```
+  
+  A value that is not an absolute URL (an icon name, a relative path) is refused. Nothing to migrate.
+- 6ec77ca: feat(auth): an `oidcProviders` entry can carry its own token exchange, profile lookup and identity id, and can be told never to create people
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  ADR-0166 D2, D3 and D6, its implementation row O1. An `oidcProviders` entry used to pass only its static fields (URLs, client id and secret, scopes, PKCE) to the generic-OAuth sign-in, so a provider whose token or userinfo answer is not standard OAuth 2.0 / OIDC could not be connected, and nothing on the entry could stop it from creating a person on the first sign-in of an identity it did not know: an `oidcProviders` entry never meets the audience gate.
+  
+  - **Two new data keys on `OidcProviderConfig`** (`@objectstack/spec`): `authorizationUrlParams`, a map of extra query parameters on the authorization URL (a default: a request that sends the same name wins), and `disableSignUp`. With `disableSignUp: true` the provider never creates a person: an identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change, and a bound identity signs its person in.
+  - **Three functions on plugin-auth's entry type**, exported as `OidcProviderEntry` (`@objectstack/plugin-auth`): `getToken`, `getUserInfo` and `accountSubject`, forwarded to the provider as written. They are code, so they arrive only on an entry written in code: the plugin's `oidcProviders` option, or an entry an `auth:configure` handler adds.
+  - **The tokens a `getToken` function answers are not stored unless the entry asks.** For an entry with a `getToken` function, no token column of a sign-in binding (`sys_account` access, refresh and id token and both expiries) holds anything after a link or a sign-in; a sign-in also clears tokens an earlier one stored. The whole answer still reaches `getUserInfo` and `accountSubject`. An entry that needs the person's own tokens later sets `storeTokens: true`. An entry without a `getToken` function stores what its token request returns, as before.
+  - **Refused at start**, naming the entry and the field, by the manager's entry validation (at boot and on every configuration patch that carries `oidcProviders`): a `getToken`, `getUserInfo` or `accountSubject` that is not a function; an `authorizationUrlParams` name the sign-in flow sets itself (`state`, `client_id`, `redirect_uri`, `response_type`, `code_challenge`, `code_challenge_method`, `nonce`, `scope`), which the provider would otherwise drop without a word; a parameter value that is not a string; a `disableSignUp` or `storeTokens` that is not a boolean; and `storeTokens` on an entry with no `getToken` function.
+  - **Never forwarded**, whatever an entry carries: `overrideUserInfo`, `mapProfileToUser` and `disableImplicitSignUp`.
+  
+  Upgrading: nothing to do. An existing entry is forwarded exactly as before; the new keys and functions are optional.
+- f6406c8: feat(auth)!: an OIDC provider may declare `linkByIdentity`; an explicit link checks the address, and plugin-auth owns `allowDifferentEmails`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: none — no skill under `skills/` teaches account linking, `accountLinking` or `/link-social`; content/docs/permissions/sso.mdx and content/docs/kernel/runtime-services/audit-service.mdx are updated in this change
+  
+  An `oidcProviders` entry (`OidcProviderConfig`) may now carry `linkByIdentity: true` (ADR-0166 D1). Such a provider identifies a person by the provider's own account id rather than by an email address — an enterprise IM directory whose address is missing, unverified or a placeholder. It reaches a person only through a binding the person made while signed in:
+  
+  ```ts
+  oidcProviders: [
+    {
+      providerId: 'corp_im',
+      name: 'Corp IM',
+      clientId: '…',
+      clientSecret: '…',
+      discoveryUrl: 'https://im.example.com/.well-known/openid-configuration',
+      linkByIdentity: true,
+      disableSignUp: true, // required with linkByIdentity
+    },
+  ],
+  ```
+  
+  - **Only an explicit link binds.** A signed-in person's `link-social` (redirect form) binds the provider's account id to them whatever address the provider reports, and the person's own address is left as it was. A sign-in through the provider with no binding is refused: with `account_not_linked` when its address matches an account (even a verified one the provider vouches for), and with `signup_disabled` when it matches no one.
+  - **Auto-trusted.** A declaring provider joins `accountLinking.trustedProviders`.
+  - **Refused at start.** `linkByIdentity` without `disableSignUp: true`, a non-boolean `linkByIdentity`, `linkByIdentity` on the platform IdP (`objectstack-cloud`), a declaring provider id that more than one `oidcProviders` entry carries, and a declaring provider id that is also a `socialProviders` key are refused when the auth manager is built and when a config patch is applied.
+  
+  **BREAKING** accept-set narrowing of plugin-auth's account linking, for hosts and API callers:
+  
+  1. **`account.accountLinking.allowDifferentEmails` is refused at any value.** plugin-auth now pins it to `true` and enforces the address rule itself, so a host that sets it (even to `false`) fails at start with an error naming ADR-0166 D1 rule 3.
+  2. **An explicit link through a provider that does not declare `linkByIdentity` must report the account's own address.** The check runs on every `link-account`, case-insensitively, and fails closed: a different address is refused with `email_does_not_match`, a missing or empty address with `email_does_not_match`, and an unreadable OAuth state or stored address with `validation_failed`. Before, a host that set `allowDifferentEmails: true` let any provider bind an account under a different address. The address is compared before the vendor's trust check, so a link that is both of another address and not vouched for now answers `email_does_not_match` where it answered `unable_to_link_account`.
+  3. **The id-token form of `POST /link-social` (a body with `idToken`) is refused** with 400 `ACCOUNT_LINK_ID_TOKEN_REFUSED`, for every provider, over HTTP and through `auth.api.linkSocialAccount`. The vendor's id-token link never runs the address check, so it cannot be kept. The redirect form (no `idToken`) is unchanged.
+  
+  **Audit.** A binding writes `identity_linked` when an account row of a social or OIDC provider is created, and `identity_unlinked` when a person removes one through `/unlink-account`; both are `sys_audit_log` rows on the person (`sys_user`), in the `auth_events` filter.
+  
+  Migration (host code, not metadata):
+  
+  - `account: { accountLinking: { allowDifferentEmails: … } }` → remove the key. If it was there so that a provider with unreliable addresses could bind, declare `linkByIdentity: true` and `disableSignUp: true` on that provider's `oidcProviders` entry instead. A built-in `socialProviders` provider or an SSO connection has no replacement: through those, a link must carry the account's own address.
+  - `POST /link-social` with `{ provider, idToken: { token, … } }` → send `{ provider, callbackURL }` and follow the redirect it returns.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata an author writes is refused or rewritten: `linkByIdentity` is a new optional key, and what narrows is host code (`account.accountLinking`, a better-auth option that no Zod schema or stored row carries) and an HTTP request body, neither of which `objectstack migrate meta` can reach -->
+- 1488b8e: feat(spec)!: the auth configuration no longer declares the `providers` array
+  
+  Clause-②: no (narrowing)
+  
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered auth-config-providers-array-retired -->
+  
+  **BREAKING** for TypeScript, not for a running server. `AuthConfig.providers` listed social sign-in providers, and nothing read it: a configuration that wrote it type-checked, and the sign-in page offered none of them (ADR-0049 enforce-or-remove).
+  
+  - **FROM → TO.** `providers: [{ id: 'google', clientId, clientSecret, scope }]` → `socialProviders: { google: { clientId, clientSecret, scope } }`.
+  - **The one-line fix.** Delete `providers`. That changes nothing about how people sign in. If you want one of the providers it listed, write it in `socialProviders`: that switches its sign-in on, so check its client id and secret first.
+  - **If you do not change anything.** The server starts, and every other sign-in setting works as before. `AuthPlugin` and `AuthManager` write one warning to the log at start that names `providers` and `socialProviders`. An `AuthManager` built without a logger writes it to the console. The warning never contains the array's content.
+  - **Type checking.** `tsc` and the editor refuse the key. The message names `socialProviders`. `os validate` and `os build` do not read a plugin's options and pass as before.
+  - **If you parse the configuration yourself.** `AuthConfigSchema.parse(…)` now refuses the key, with the same instruction. The platform never parses its own auth configuration through that schema.
+  - **Removed exports.** `AuthProviderConfigSchema` and `AuthProviderConfig` from `@objectstack/spec/system`, and the type `AuthProviderConfig` from `@objectstack/plugin-auth`. They described one entry of the array and had no other use. Use `SocialProviderConfigSchema` and `SocialProviderConfig`, which describe the whole `socialProviders` record, not one entry. Code that imports `AuthProviderConfigSchema` as a value does not load until the import is removed. A type-only import fails type checking alone.
+  - **Added export.** `AUTH_PROVIDERS_RETIRED` from `@objectstack/spec/system`: the text of the refusal and of the warning.
+  
+  The README of `@objectstack/plugin-auth` showed the array in its first example. It now shows `socialProviders`.
+  
+  The retirement kit: the `retiredKey()` tombstone on `AuthConfigSchema`, the `RETIRED_KEYS_BY_MAJOR[19]` row `system/AuthConfig:providers`, the `RETIRED_DEFS_BY_MAJOR[19]` row `system/AuthProviderConfig`, and the D3 entry `auth-config-providers-array-retired`. There is no D2 conversion: this is an option a host hands a plugin, never a stack collection or a stored row.
+- 2a60d89: fix(plugin-auth)!: deleting an SSO provider suspends the access of every user it leaves with no other sign-in method
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is removed or renamed and no stored row is rewritten; what narrows is which sessions, API keys and authorized-app grants stay live after an SSO provider is deleted, and a suspended credential has no rewritten form: its owner signs in again and restores the key -->
+  
+  **BREAKING** accept-set narrowing of what stays live after `POST /api/v1/auth/sso/delete-provider` (Setup's **Delete SSO Provider**).
+  
+  What each answer becomes:
+  
+  - A user the delete leaves with no other sign-in method (no password and no other linked provider when the delete settles): sessions signed in another way stayed live → every live session of that user ends. Live API keys stayed live → each is revoked with the new `revoked_reason` value `sso_provider_deleted`. Authorized apps kept their access → their refresh tokens and the user's consent end, so the next connect asks again.
+  - A key revoked with `sso_provider_deleted` is restorable: its owner restores it after signing in again, or a platform administrator does (**Restore API Key**). A key revoked for any other reason is not restored by this rule.
+  - A session minted from another session (an impersonation session, the administrator's session rotated on the bearer lane after it, a device's session from a code approved in a session) recorded no provider → it records what its parent session records, so deleting that provider ends it too.
+  - An SSO sign-in whose provider cannot be read was recorded as a sign-in that is not SSO → it records neither a provider nor the marker, so the next provider delete or boot ends it; the failure is logged at `error`.
+  - A sign-in that completes while its provider is being deleted stayed live → it checks the provider again once its session records it, and ends that session when the provider is gone. A session minted from another session (above) is checked the same way once it exists.
+  - The delete confirmation adds `apiKeysSuspended` and `authorizedAppsSuspended`, and says that sessions signed in through the provider end, the deleting administrator's own included. The delete answer adds `suspendedUsers`, `suspendedApiKeys` and `endedAuthorizedApps`.
+  
+  Added: the `sys_api_key.revoked_reason` option `sso_provider_deleted` (translations regenerated), and two internal `sys_device_code` columns (`sso_provider_id`, `sso_provider_recorded`) that carry the approving session's sign-in to the device's session.
+  
+  Kept as before: a user who keeps a password or another linked provider is not touched; SCIM credentials and the OAuth applications a user registered are left as they are; config-declared SSO providers are unchanged.
+  
+  The fix for a user whose key was suspended: sign in again (another sign-in method, or a new SSO provider an administrator links) and restore the key from the API Keys list.
+- 63e4a8c: feat(spec)!: `server.trustProxy` names the trusted proxy networks; the bare `true` form is refused at boot, and a trusted range wider than `/8` (IPv4) or `/7` (IPv6) is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill under `skills/**` teaches `server.trustProxy`; `content/docs/deployment/production-readiness.mdx`, `content/docs/permissions/authentication.mdx`, `content/docs/ui/forms.mdx`, `content/docs/protocol/kernel/http-protocol.mdx` and `docs/HARDENING.md` drop the `true` form in this change and say it is refused at boot; all but `content/docs/ui/forms.mdx` also state the trusted-range floor.
+  Ruling-ref: maintainer decision of 2026-12-13 (04:36Z, the security seat's project thread), 「全按推荐,19.x 拒收」: `true` is refused within the 19 line, not at the next major; and maintainer decision of 2026-12-14 (06:27Z): a trusted range is no wider than `/8` for IPv4, under an IPv6 floor that keeps `fc00::/7`, `fe80::/10` and `::1` accepted (`/7` chosen).
+  
+  <!-- adr-0087: registered trust-proxy-true-refused, trust-proxy-range-floor -->
+  
+  **BREAKING** accept-set narrowing: `server.trustProxy` takes `false` (the default) or the trusted-network form `{ networks, header }`. The bare `true` is refused. No switch restores it.
+  
+  **This reverses a published timing.** 19.0.0's notes said `true` would be refused at boot "from the next major". By the maintainer's decision it is refused in this 19 minor instead, so a `^19` range meets the refusal on a routine update.
+  
+  - **Where it is refused.** `os validate` and `defineStack` refuse `server.trustProxy: true` at the key, with a sentence naming the trusted-network form. At boot, `readTrustProxy` (`@objectstack/plugin-auth/client-address`) refuses it, so a host handing `true` to `AuthPlugin`'s `trustProxy` option, to `createDispatcherPlugin`'s `rateLimit.trustProxy` or to `createHonoApp`'s `rateLimit.trustProxy`, does not start. `objectstack serve` no longer registers the dispatcher inside a catch, so the refusal fails the boot there too, where the server previously started with no dispatcher.
+  - **FROM → TO.** FROM: `server: { trustProxy: true }`. TO: `server: { trustProxy: { networks: ['10.20.0.0/28'] } }`, listing the addresses or CIDR ranges of the reverse proxies the deployment runs (add `header: 'x-real-ip'` when they set that header instead of `X-Forwarded-For`). A deployment with no reverse proxy deletes the key.
+  - **Types and exports.** `ClientAddressTrust` is `false | TrustedProxyNetworks`. `LEGACY_TRUST_PROXY_WARNING` is removed from `@objectstack/plugin-auth/client-address`, with the `warn` option of `resolveClientAddress` and of the runtime's `resolveRateLimitKey`: nothing is left for them to say.
+    - A `true` handed directly to `resolveClientAddress` or `resolveRateLimitKey`, without `readTrustProxy`, is not refused: it is read as believing no forwarded header, the connection's own peer address.
+  - **A trusted range is no wider than the floor.** This narrows 19.0.0's trusted-network form, which accepted any prefix length (1–32 for IPv4, 1–128 for IPv6). In that form, a range wider than `/8` (IPv4) or `/7` (IPv6) is refused, by `os validate` and `defineStack` at the entry and by `readTrustProxy` at boot; an IPv4-mapped IPv6 range (`::ffff:10.0.0.0/8`) takes the IPv4 rule, and a mapped range with a prefix length past 32 is refused as naming no range. A bare address, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10` and `::1` are accepted. FROM: a wider range. TO: the proxies' own addresses or the ranges they sit in, each within the floor. `os migrate meta --from 19.0` lists the entry `trust-proxy-range-floor`; there is no mechanical rewrite.
+  - **Unchanged.** `false`, an absent key and every trusted-network form within the floor read as before.
+  - **`@objectstack/hono` runtime support, stated.** Its README and package description say what is tested: Node is supported; Bun and Deno are untested; Cloudflare Workers and Vercel Edge are not supported by this package. The per-runtime `transportPeerAddress` table stays, as guidance for a host, not as a support statement. The statement changes no code.
+  - **Upgrading with an IP allow-list set.** Clear `allowed_ip_ranges` before upgrading a deployment that declares `true`, write the trusted-network form naming every proxy, check the address the server establishes (the client-address read of the auth settings), then set the allow-list again: a form that leaves out a proxy makes the allow-list judge that proxy's address.
+  
+  Fix: replace `trustProxy: true` with `trustProxy: { networks: [...] }` naming your proxies, or delete it. `os migrate meta --from N.m`, given the release the app is on (for example `--from 19.0`, or `--from 18` from the 18 line), lists the entry `trust-proxy-true-refused`; there is no mechanical rewrite, because only the operator knows the proxies' addresses.
+
+### Patch Changes
+
+- f2a3ef3: feat(service-automation): remove the rows one mapping wrote into a synced object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches a synced object's rows; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  Nobody can delete a row of a `managedBy: 'synced'` object by hand, so an organization that held such rows could never be deleted. `POST /api/v1/automation/_sync-purge` (`client.automation.purgeSyncedRows`) removes the rows one mapping wrote into one object, in the caller's current organization. ADR-0153 D4.
+  
+  - **It cannot be undone.** The rows are removed for good, with no copy in the recycle bin.
+  - It needs `setup.write`, from a signed-in person. An agent, an OAuth token and an API key are refused.
+  - An object with no organization column, and one bound to an external table, are refused: only the platform's own rows of one organization can be purged.
+  - `mapping` and `package` are the rows' `_sync_source` and `_sync_source_package` (`_env` for the environment's mapping), so it also removes the rows of an uninstalled package's mapping. `withoutPackage: true` in place of `package` removes the rows of that name with no package, whichever package's mapping wrote them.
+  - `{ object, withoutSource: true }` removes the rows that name no mapping (`_sync_source` empty): rows pulled before the platform stamped rows, and rows a script or another system write created on the object. Nothing tells the two apart, so both go, and a pull brings back only what its source still sends. The other two answers count these rows in `withoutSource`. It is refused while any pull or purge into the object is running, and drops every read position on the object in the organization.
+  - It answers `202` and removes the rows in the background; the `sys_sync_run` row it names says how it goes. It is refused, with nothing removed, while a pull of the mapping is running or when a record references a row through `deleteBehavior: 'restrict'`.
+  - The mapping's read position is dropped, so its next pull reads from the start.
+  
+  **A pull is refused while a purge of its mapping runs**: `409 RESOURCE_CONFLICT`, reason `sync_purge_running`, before anything is read. The job's next run after the purge pulls again.
+  
+  A pull that fails while it is marking deletes now leaves the number of rows it had marked in its `sys_sync_run` row's `marked_deleted_count`, which was 0, and counts the batch it had written.
+  
+  The refusal to delete an organization that owns synced rows now says that a purge removes them, and which purge for each kind of row it counted.
+- f281490: fix(auth): an invitee who reopens an invitation they already accepted is told they joined
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `GET /organization/get-invitation` now answers `409 INVITATION_ALREADY_ACCEPTED` when the signed-in caller is the invitation's own recipient, the invitation is accepted, and the caller is still a member of its organization. The body carries `code`, `message`, `organizationId`, `organizationName` and `organizationSlug`, so a client can say "you have joined" and offer the way in.
+  
+  Before, better-auth answered `400 INVITATION_NOT_FOUND` for an accepted invitation, the same answer it gives an unknown id, so reopening or refreshing the accept link after accepting could only show a generic used / expired / revoked sentence.
+  
+  Every other caller and state answers exactly as before: someone else, a signed-out caller, a rejected, canceled, expired or unknown invitation, and a recipient who has since left the organization. A client that does not know the new code treats it as one more refusal.
+  
+  `INVITATION_ALREADY_ACCEPTED` is registered in the spec error-code ledger under `@objectstack/plugin-auth`.
+- 5ea7e14: feat(plugin-auth): the direct sign-in door forwards prompt=login, so the identity provider asks for the sign-in again
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The direct sign-in door, `GET /api/v1/auth/sign-in/direct`, accepts one more query parameter: `prompt`, with the single value `login`. The door hands it to the vendor's start as `additionalParams.prompt`, so the identity provider asks for the sign-in again even while it already holds a session, instead of signing the same account straight back in. It works for an `oidcProviders` entry (the platform identity provider is one) and for an OpenID Connect `sys_sso_provider` row. Nothing else in the start changes, and a door opened without `prompt` starts exactly as before.
+  
+  Three requests the door now refuses with `400 VALIDATION_ERROR`, starting nothing:
+  
+  - `prompt` with any other value (`none`, `select_account`, `consent`, an empty value). Send `prompt=login`, or no `prompt`.
+  - `prompt` sent twice.
+  - `prompt=login` when the provider is a SAML provider. A SAML sign-in request carries no parameters from the caller, so the door says so instead of starting a sign-in that would sign the same account back in. Start without `prompt`.
+  
+  Unknown query parameters are still refused as before; the refusal now lists `prompt` among the supported names.
+- 1d6694e: fix(auth): sessions and API keys the development-seed retirement revokes record `dev_seed_retired`, not `admin_password_reset`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  At a boot outside development mode, the server retires what the development seed issued to an account still on its seed password. It used to record those revocations with the forced password reset's reason, `admin_password_reset`, so an audit reader saw an administrator password reset that no administrator made. They now record their own reason, `dev_seed_retired`: on `sys_session.revoke_reason` for each retired session (the acting-as sessions included) and on `sys_api_key.revoked_reason` for each retired key.
+  
+  `sys_api_key.revoked_reason` gains the option **Development seed retired**, labelled in every shipped locale, and its description says who restores such a key. Restoring stays a platform administrator's act, as it was: the restore guard, the AI service-account restore door and the `API_KEY_REVOKED` refusal treat `dev_seed_retired` as they treat `admin_password_reset`, and their messages name the development seed instead of a password reset. `sys_session.revoke_reason`'s description names the new value. An administrator's forced reset and every other revocation path record what they recorded before.
+- e79431a: fix(setup): manager and create-user copy speaks to admins, not in machine words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Admins setting up approvals by position met machine words in Setup. Four fixes:
+  
+  - Set Manager, Remove Manager and the Manager field's help no longer say `own_and_reports`. They say what the reporting chain does: who approves the user's requests and which records managers can see. All eleven locales changed; the zh-CN manager help also uses full-width punctuation now.
+  - Create User's result dialog shows the granted permission set by its label. The create-user answer gains `permissionSetLabel`: the set's label from the metadata registry, or its name when there is no label or no reader. `permissionSet` (the name) is still answered.
+  - The record picker's screen-reader title suffix "(multiple selection)" is translated, with a key in every console locale.
+  - The zh-Hans form-dialog fallback description uses full-width punctuation.
+  
+  Nothing to migrate.
+- 3fa0a4d: Create User can give the new user a position (#39801). The dialog has an optional Position picker. The create-user route writes the holder row under the administrator's own context, in the same unit of work as the account and the permission set, so a refusal leaves no user behind. The result dialog names the position, and both the position and the permission set are shown by their label in the administrator's language, the same label the picker showed.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 35b28d6: feat(plugin-auth): private calendar subscription links for calendar views (iCal feed)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A member can now subscribe to a calendar view from Apple Calendar, Google Calendar or Outlook through a private link (#39920). The link is a read-only iCal (`.ics`) feed of that one view, read with the link owner's access on every refresh.
+  
+  - **The doors** (`@objectstack/plugin-auth`). `POST /api/v1/calendar-feeds` makes the signed-in member's link for one calendar view (`{ object, view, recordUrlBase? }`; an interactive session only, never an API key) and answers the raw link once. `POST /api/v1/calendar-feeds/:id/reset` replaces the secret, so the old link stops working at once. `DELETE /api/v1/calendar-feeds/:id` deletes it (the own-row delete door). `GET /api/v1/calendar-feeds/:token/calendar.ics` is the feed a calendar app polls: no session and no key, the token is the credential. Only `sha256(token)` is stored.
+  - **What the feed holds.** The view's records from three months back to twelve months ahead (at most 1000), mapped by the view's existing calendar settings (`startDateField`, `endDateField`, `titleField`, `allDayField`). A date field gives an all-day event; a date-time is written in UTC so each calendar app shows it in its own time zone. Each event's id is the record's, so an edit updates the event instead of duplicating it, and its description links back to the record. The view's filter is applied as it is now, and rows and fields the owner cannot read are not in the feed.
+  - **When a link stops working.** Every read judges the link again, and every link that does not serve answers the same `404 RESOURCE_NOT_FOUND`: a deleted or reset link, an owner who is banned (a directory deactivation bans) or no longer a member of the link's organization, a view that is gone or no longer a calendar view, and an organization that switched calendar subscriptions off.
+  - **The organization switch** (`@objectstack/service-settings`). A new tenant-scoped settings namespace `calendar_feeds` with one key, `enabled`, default on, under Setup → Login & Security → Calendar subscriptions. Off, no link of the organization serves and none can be made; on again, the links that were not deleted serve again.
+  - **The links list** (`@objectstack/platform-objects`). A new system object `sys_calendar_feed`, owner-only, listed under Account → Security → Calendar Subscriptions with Reset Link and Delete Link actions. Create, reset and delete are row writes, so the audit trail records each. Members get read on their own rows only (`@objectstack/plugin-security`).
+  - **Hosted kernels** (`@objectstack/runtime`, `@objectstack/spec`). The dispatcher's new `/calendar-feeds` domain forwards the four doors to the request kernel's `calendar-feeds` slot (`ICalendarFeedDoorsService.handleCalendarFeedDoor`), the bridge the personal-view and task doors use; the membership gate skips the `.ics` read only. `OwnDoorShape.method` now also accepts `GET`.
+  - **A password reset ends the links.** Every reset that ends an account's API keys deletes its calendar links too, in every organization: the self-service reset (its notice, `auth.password_reset_notice`, counts them in the new `calendarLinkCount` variable, `@objectstack/plugin-email`), the administrator's forced reset with revocation on (`revoked.calendarLinks` on the response, `revokedCalendarLinks` on the ledger row) `os user set-password` (`calendarLinksDeleted`) and the retirement of a development-seed account outside development mode (`calendarLinks` on each retired account). A password change keeps them. A deleted SSO provider's suspension of a user it left with no sign-in method deletes them too: the owner restores the suspended API keys after signing in again, and makes new links, since a deleted link cannot be restored. A link made or reset on an impersonation session is written naming the administrator (`impersonatedBy`) beside the member.
+  - A calendar link counts as a standing grant for the one-step invitation acceptance (`calendar_feed`), as an API key does, and the organization-ownership census lists the new object (`@objectstack/cli`).
+  
+  Nothing an author writes changes: the mapping reuses the calendar view's existing settings.
+- 871ab1c: fix(auth): a resend during a correct verification-code check keeps its new code; the internal count path answers 404
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three follow-ups to the email verification code:
+  
+  - A correct code is ended by its one-time spent marker alone; its stored row is no longer deleted after the check. A resend that lands while a correct check is being answered therefore keeps its newly issued code (before, the check's delete took the newer row). A spent code is still refused `400 VERIFICATION_CODE_INVALID`, the answer an address with no code gets, and uses no check.
+  - The spent marker now lives two hours past the code's expiry, so the vendor's sweep of expired rows never clears it while the code it ends can still be read.
+  - The internal path code requests are counted under, `GET /api/v1/auth/verify-email/code`, asked for by name now answers `404` with no body, as a path the auth router does not serve; before, a code request there was answered as one at the public entry, and any other request there `400 VERIFICATION_CODE_INVALID`. The public entry, `GET /api/v1/auth/verify-email?email=&code=`, and every answer it gives are unchanged.
+- 1d9ccc4: feat(auth): JWT signing keys rotate every 90 days
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The keys that sign this server's JWTs (`sys_jwks`: the `set-auth-jwt` header, OIDC ID tokens, MCP access tokens) now rotate. A key signs for 90 days; the first signature after that mints its successor. The old key stays in `/jwks` for 30 more days, so tokens it signed keep verifying until they expire. Until now a key never expired and was replaced only by hand.
+  
+  A key minted before this release has no expiry. The first start on this release gives it one, 90 days from that start whatever its age, so upgrading ends no token and replaces no key. The server logs one line when it does this.
+  
+  With more than one replica, the other replicas publish a new key at their `/jwks` within about a second of its first use. The signing-key cache (`OS_AUTH_SIGNING_KEY_CACHE_TTL_MS`, one hour by default) no longer holds a set of keys past the expiry of its last live key.
+  
+  A relying party must read keys from `/jwks` and fetch them again when a token names a key it does not have, as standard OIDC libraries do. One that pins a single public key stops accepting new tokens at the first rotation.
+- da28b1c: fix(import-users): a user that already exists is refused on the dry run too, and identity row errors read in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `POST /auth/admin/import-users`: a row whose user already exists now answers `code: USER_ALREADY_EXISTS` with `field: email` (or `phone_number` under `matchBy: phone`), on the import and on a dry `insert` alike. Before, the import answered the generic `IMPORT_ROW_FAILED` with better-auth's English sentence, and the dry run counted the row valid. `upsert` is unchanged.
+  - The import wizard reads the identity import's row codes (`INVALID_EMAIL`, `INVALID_PHONE`, `NO_IDENTITY`, `PHONE_NOT_ENABLED`, `INVITE_REQUIRES_EMAIL`, `EMAIL_SERVICE_REQUIRED`, `USER_ALREADY_EXISTS`) as its own localized sentences, labelled with the column they refuse, and no longer repeats a server refusal of an email cell its own check already flagged.
+  - An email cell the wizard refuses reads "Not a valid email address" (new `grid.import.invalidEmail`) instead of "Invalid email" built from the raw field type; `grid.import.invalidType` is kept, no longer read (it shipped in `@object-ui/i18n`; retiring it is a separate change). Seven new `grid.import.*` keys in every language pack.
+- 63c1d06: fix(auth): no terms or privacy link unless the operator sets one; editing a user's language offers the language picker
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Terms and privacy links.** The sign-in and sign-up pages of a deployment that set no `OS_TERMS_URL` / `OS_PRIVACY_URL` linked "Terms" and "Privacy" to the objectstack.ai pages, even on a self-hosted, branded deployment. The auth config now serves `features.termsUrl` / `features.privacyUrl` only when the variable is set to a non-blank value, trimmed; unset, empty or blank serves no key, and the console shows no link. The spec descriptions of both keys and the environment-variable reference say so.
+  - **User language.** Setup's user form showed `sys_user.locale` as a free-text box expecting a tag such as `zh-CN`. The field now declares the `locale-tag` widget, the pick-or-type language input the notification template already uses: it suggests the deployment's languages and still takes any tag. The field stays `text` with the same bound, and the language-tag validation rule still judges what is saved. The picker now offers **Clear** below its list when the field is optional and holds a tag, so a user's language can go back to unset and follow the deployment default again; a required field (a notification template's language) never offers it.
+  
+  **Upgrade:** a deployment that relied on the objectstack.ai default links sets both `OS_TERMS_URL` and `OS_PRIVACY_URL` to keep them; without them, the sign-in and sign-up pages show no legal links.
+- 2df4098: perf(auth): with the sign-in lockout on, an authenticated request reads its session row once, in 3 round trips instead of 4
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every door reads the session of record through `api.getSession` before its handler runs. With `lockoutThreshold` above 0, the global before-hook first read the same `sys_session` row by token to record the lockout holder, then `/get-session` read it again, one after the other. `/get-session` never opens a session, so the lock's refusal at session creation never reads that record there. The before-hook now skips it on `/get-session`. Every endpoint that can open a session keeps the read, and the lockout's refusals are unchanged. With the lockout off, nothing changes.
+- 4d2b470: perf(auth): a session token seen before reads its session row and its user row in one round trip instead of two
+  
+  `auth.api.getSession` read the session by token, then the user it names. The adapter now remembers, per auth manager, which user each token's session named (a SHA-256 of the token mapped to a user id, at most 1,000 entries), and reads that user beside the session row. The session row is still read on every request and decides the answer: a revoked or expired session answers nothing, and a session naming another user is answered with that user through the serial read. better-auth's `advanced.database.joins` is on; the adapter fills only this join, and every other join runs the library's own fallback query as before. On a remote store this takes one round trip off every authenticated request.
+- 80c4f2f: fix(auth): a fresh install no longer shows the API key policy start date as "modified", and Reset returns to the recorded date
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The date the API-key lifecycle policy took effect (the anchor of the one-year grace for keys created with no expiry, and of the inactivity clock for keys never used) is still recorded once, by the first boot that runs the policy. It is now kept in an internal settings record, not on the `auth.api_key_policy_started_at` setting's global rung, and the setting serves it as its default. So on a fresh install Setup → API key policy shows the date with no "modified" badge.
+  
+  An operator can still save another date, which wins and shows as modified. Resetting the setting now returns to the recorded date. Before, a reset deleted the date, the next boot recorded a new one, and the grace and inactivity dates of older keys moved.
+  
+  Installs whose first boot already wrote the date onto the global rung keep that row as it is, so their date does not move (the badge stays there); the date is copied into the internal record, so a later reset returns to it.
+  
+  `SettingsService.recordOnce(namespace, key, value)` is new: it records a deployment-wide value once across restarts and replicas (the `sys_platform_setting` unique index decides a race) and answers the value recorded. Its namespace must start with `internal:`, which no settings manifest can register, so the settings API and Setup can neither list nor write it.
+- a22d4ee: feat(core)!: sign-in, invitation and approval links and the e-mail `{{baseUrl}}` are built under one public origin, and a deployment that names two addresses refuses to start
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the boot's answer to a kernel configured with two public addresses (an approvals publicBaseUrl disagreeing with the AuthPlugin baseUrl, which os serve fills from OS_AUTH_URL / BETTER_AUTH_URL / OS_BASE_URL), a configuration with no rewritten form: the operator makes the two settings agree -->
+  
+  **BREAKING** accept-set narrowing of the deployment configuration: an approvals `publicBaseUrl` that disagrees with the auth address (`AuthPlugin`'s `baseUrl`, which `os serve` fills from `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`) now fails the boot. No switch restores the old behaviour.
+  
+  The kernel's public origin (`publicOriginService`, `@objectstack/core`) is now the one address every link that leaves the Console is built under:
+  
+  - `@objectstack/plugin-auth` registers its configured `baseUrl` as that origin, unless it is a loopback address (`localhost`, `127.0.0.0/8`, `::1`, as the dev tooling fills it in), which registers nothing and stays the plugin's own fallback. It builds every Console page link (invitation, password reset, sign-in, the SMS invite) and better-auth's `baseURL` under the resolver's answer, read when a link or the instance is built. When the resolver answers none, it keeps what it did before: the loopback address the host defaulted to in local development, `https://` in front of a bare host.
+  - `@objectstack/plugin-email` reads the template context's `{{baseUrl}}` from the resolver at each send, then `config.email.defaultTemplateContext.baseUrl`. With nothing configured it is empty; it is no longer `http://localhost:<port>`.
+  - A registration is the kernel's own declaration and outranks the process-wide `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`, which are its fallback. One process may host many kernels, each on its own origin; two registrations in one kernel that disagree are refused, as before.
+  
+  **Upgrade note.** A deployment served by `os serve` that sets the approvals plugin's `publicBaseUrl` to a different address than `OS_AUTH_URL` (or `BETTER_AUTH_URL` / `OS_BASE_URL`), or a host that passes `AuthPlugin` a non-loopback `baseUrl` that differs from its `publicBaseUrl`, fails to start after this release, with a message naming both settings and both addresses. Until now its approval e-mails and Slack DMs pointed at one site and its invitation, reset and sign-in links at another. Set both to the same public address, or remove one, and start again. A loopback `baseUrl` or loopback variable never conflicts: beside a `publicBaseUrl` the auth links now follow the `publicBaseUrl`. A host that passes `AuthPlugin` a `baseUrl` and also sets one of the variables to another address now builds its e-mail `{{baseUrl}}` under the `baseUrl`, as its sign-in links already were. better-auth's `baseURL` (the OAuth issuer) is now the normalised origin, so an address with an upper-case host or an explicit default port (`https://App.Example.com:443`) gives a different `iss` after the upgrade: MCP access tokens minted before it are refused until they are re-issued. A lower-case value without a default port is unchanged. A template that needs `{{baseUrl}}` in local development sets `OS_BASE_URL` (or `config.email.defaultTemplateContext.baseUrl`).
+- 83697e6: feat(auth): members delete the tasks and notes they own, through an own-row delete door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member can now delete a built-in task (`sys_task`) or note (`sys_note`) they own (`owner_id`: the creator unless the record was transferred), through two own-row delete doors that `AuthPlugin` mounts beside the personal-view door:
+  
+  - `DELETE /api/v1/work/tasks/:id`
+  - `DELETE /api/v1/work/notes/:id`
+  
+  The row is read as the caller first. A row the caller cannot read answers `404 RECORD_NOT_FOUND`; a row they can read but do not own, such as a task assigned to them, answers `403 PERMISSION_DENIED`; an AI agent is refused `403` even for a row its person owns. Nothing else changes: no permission set gains a delete bit, so the generic data delete keeps refusing members, and `member_default` stays read, create and edit on both objects.
+  
+  On a kernel with no `http.server` the runtime dispatcher's new `/work` domain forwards the two doors to the `task-notes` service slot (`ITaskNoteDoorsService.handleTaskNoteDoor`, new in `@objectstack/spec/contracts`), as the personal-view door is forwarded.
+  
+  The delete is permanent: platform objects do not enter the recycle bin, and the console's delete confirmation already says a platform record's delete cannot be undone. The console does not call these doors yet. `@objectstack/plugin-security` changes only its `member_default` comment, which now names the doors.
+- b79fa53: fix(settings): a settings manifest under the reserved `internal:` prefix is refused in any letter case
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `SettingsService.registerManifest` already refused a namespace starting with `internal:`, where the platform keeps the records `recordOnce` writes (such as the API-key policy start date). It now refuses `Internal:`, `INTERNAL:` and every other casing as well. A database whose text comparison ignores case (MySQL's default collation) could otherwise let a manifest spelled `INTERNAL:auth` read and write the `internal:auth` record through the settings API. Shipped manifests are unaffected: the published manifest schema admits no colon in a namespace.
+  
+  The doc comment on `AuthManagerOptions.apiKeyPolicyStartedAt` now says how the API-key policy start date is recorded: once, by `AuthPlugin`, as an internal record under the `internal:auth` namespace (not a setting), and served as the `auth` setting's declared default.
+  
+  The `sys_platform_setting` doc comment now says the object also holds that internal record, written once by `SettingsService.recordOnce` under a prefix no settings manifest can register.
+- 69b329a: fix(plugin-auth, plugin-security): the boot passes that read a whole table read every row, not the first 5,000
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two boot passes in `plugin-auth` read one window of 5,000 rows and acted only on it. The member-role pass, which rewrites non-canonical `sys_member.role` spellings such as `Owner`, left every row past the window unconverged on every boot, and its census described only the window. The move of the legacy organization "Require Multi-Factor Auth" column into the access policy left every flagged organization past the window unmoved. Without the move, those organizations' members were held only by the deployment's multi-factor level. Both passes now read every row in keyset pages ordered by `id`, through the shared `keysetWalk` from `@objectstack/types`.
+  
+  If a page does not advance (a driver that ignores the bound), the walk stops with a warning instead of looping. Each row read is acted on once, and the rest waits for the next boot. `canonicalizeStoredMemberRoles`'s `limit` option is now the size of each page (default 1,000).
+  
+  The org-admin grant boot backfill in `plugin-security` already walked every row. Its private copy of that walk is now `keysetWalk` too, so there is one seek loop to maintain. It still refuses a walk that cannot advance.
+  
+  The delegated-admin gate's two per-request reads of an organization's business units keep their 5,000-row bound on purpose. Each covers one organization's units (or one level of a subtree), and a short read narrows what the delegate may reach, so it fails closed. They now ask for an `id` order, so the bound always keeps the same rows.
+- e9c44f7: feat(auth, console): Setup → Users on a cloud-managed environment shows the roster state its host reports, 「邀请已失效」 and 「已移出组织 · 已停用」, with the row actions each one needs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host of the environment-user seam (`EnvironmentUserHost`) can now report each person's roster state through a new optional member, `readRosterStates(userIds)`, answering `{ <userId>: { state, since } }` for the people that have one. The two states are `invitation_lapsed` (added here, never signed in, and the invitation was cancelled, declined or expired) and `removed_from_organization` (no longer a member of the hosting organization). The framework asks it through the new `POST /api/v1/auth/admin/roster-states` (`{ userIds }`, at most 500, platform-admin gated), once per page of rows the Users list draws. The read fails open: a host that throws, answers after 2.5 seconds, answers a non-object or one that throws when read, or names any other value gives those people no state, and the list still draws. Off a managed environment, or with no host or a host without the member, the answer is empty and no host is asked. `readEnvironmentUserRosterStates`, `isEnvironmentUserRosterStateName` and the state types are exported for hosts.
+  
+  On a managed environment the Users list draws the reported state as a badge beside the name, in place of the "Not authorized" marker: "Invitation lapsed", or "Removed from organization · Deactivated". The second is drawn only on a row that is deactivated (`banned` true or `1`): a row reactivated before its new invitation is accepted, or kept active as the last administrator, draws no roster badge. A state the console cannot read draws nothing, never "Removed from organization". `sys_user` gains three actions for those rows, managed only and for platform administrators, as the doors require:
+  
+  - **Resend Invitation** (`resend_sso_invitation`) on a pending row: the re-add of `admin/add-sso-user`, which tells the host again so it sends a new invitation. Its result says when the invitation was not sent.
+  - **Deactivate User** (`deactivate_managed_user`) on a person's row, posting to `admin/ban-user`: its confirmation says the person is also removed from the hosting organization and that reactivating sends a new invitation.
+  - **Reactivate (Resend Invitation)** (`reactivate_managed_user`) on a deactivated person's row, pending or not, posting to `admin/unban-user`, behind a confirmation.
+  
+  On a managed environment a person's row no longer offers Ban User / Unban User (the managed pair replaces them; an AI service account's row keeps them), and a pending row offers Resend Invitation and Remove Pending User but no deactivation; a pending person already deactivated is offered Reactivate (Resend Invitation) and Remove Pending User. A self-hosted environment is unchanged: no host, no states, the same actions. `@object-ui/i18n` gains four `console.objectView.managedUsers` keys in every pack (`invitationLapsed`, `invitationLapsedHint`, `removedDeactivated`, `removedHint`). The managed invite line above the list is shortened in every pack (`inviteLine`), and no longer says people appear only once they sign in. Nothing to migrate.
+- 3015370: feat(plugin-auth): `offerInviteUserAction: false` lets a host withhold the platform's invitation action
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host that offers its own invitation (fewer roles, no business unit or positions) can now pass `offerInviteUserAction: false` to `AuthPlugin`. The identity objects are then registered without `invite_user`: `sys_organization` (its record header), `sys_member` and `sys_invitation` (their list toolbars, which an organization record also draws for its Members and Invitations) and `sys_user`. No surface offers the platform's invitation dialog, the standard record page that a phone, a drawer or a split pane draws included, and the AI action tools no longer list it. The boot says so once at `info`.
+  
+  It withdraws the offer, not the door: `POST /api/v1/auth/organization/invite-member` answers as before, under the invitation role cap. Unset (or `true`), the objects are registered as authored, so nothing changes for a deployment that does not set it.
+- b041ccd: feat(plugin-auth): a managed host can accept a deactivation as deferred, and the ban door tells the administrator so
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An environment-user host's `userDeactivated` may now resolve `{ deferred: true }`: the host accepted the deactivation but delivers it to the hosting organization later, because it cannot reach it now. Before, a host could only return, refuse with `EnvironmentUserHostRefusal`, or throw, so a deactivation the host queued answered the plain "User banned". A host defers only after it has itself settled that the person is not one it would refuse (an organization owner or admin): a deferred answer lets the ban through, and the door cannot check that itself. A host that cannot settle it throws, and the door refuses with `503` as before.
+  
+  - `notifyEnvironmentUserHost` answers `{ notified: true, deferred: true }` for it. Only that exact value defers, and only on the deactivation: any other value a member resolves, and the value of `userDeactivated` when it stands in for `userRemoved`, is read as the plain answer.
+  - `POST /api/v1/auth/admin/ban-user` lands the ban as before, and its `data` carries `host: { notified: true, deferred: true }` and `outcome: 'host_deferred'` (exported as `BAN_OUTCOME_HOST_DEFERRED`). The outcome is inside `data` because the action door, the console and the agent's action tool all read the result from `data`. Its admin audit row records `hostDeferred: true`.
+  - The `sys_user` actions on that door, `ban_user` and `deactivate_managed_user`, declare `outcomeMessages.host_deferred` with a `warning` tone: "Deactivated in this system. The cloud organization will be updated when it can be reached." (zh-CN 「已在本系统停用；与云端的同步稍后完成」).
+  
+  A host that returns nothing, refuses or throws is answered exactly as before. Nothing an author writes changes.
+- f53f5a6: feat(plugin-auth): direct sign-in names its provider on the sign-in page's error address
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the direct sign-in door (`GET /api/v1/auth/sign-in/direct`) starts a social or generic-OAuth provider, the error address it hands the vendor now carries `link=<provider id>` beside the kept `redirect` (framework ADR-0166 D3). A sign-in the vendor refuses, such as `signup_disabled` for an identity linked to no account, lands on `/login?error=…&link=<provider id>`, so the console can name the provider and, after the person signs in another way, offer to link it. An SSO provider names nothing, since it is not linked through `/link-social`. A successful sign-in is unchanged.
+- 5e7ea61: feat(auth): a platform administrator can remove another person's linked sign-in method (`POST /api/v1/auth/admin/unlink-account`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The vendor's `/unlink-account` removes only the caller's own bindings, so a wrong binding stayed until its owner removed it. The new route (ADR-0166 D5) takes `{ userId, accountId }`, where `accountId` is the linked account's row id as `list-accounts` answers it, behind the platform-administrator gate that the other `/admin/*` user doors use, run before the body is read. It refuses, changing nothing: the administrator's own sign-in method (`400 INVALID_REQUEST`), a row that is not that person's (`404 RESOURCE_NOT_FOUND`, the same answer as an unknown id), and with `409 RESOURCE_CONFLICT` the person's password row, the hosting platform's own sign-in (`objectstack-cloud`) and the person's only way to sign in, with `error.details.reason` naming which. A success records the provider as unlinked before it deletes the row, as a person's own unlink does, so the provider does not link the person again on its own; a record that cannot be written refuses the unlink with `503 SERVICE_UNAVAILABLE` and the method stays linked. If a deployment's own account hook keeps the row, the route reads that back and answers `409 RESOURCE_CONFLICT` (`kept_by_host`); the unlink record written before the delete stays. No session is ended. One `identity_unlinked` audit row names the administrator as actor, with their IP address and user agent, and the person is told by in-app message and email (topic `auth.identity_unlinked`, texts in 11 languages) which sign-in method was removed and that they can link it again from Linked Accounts, in the organization a new session of theirs opens in; a person in no organization is not told, and the answer says `notified: false`. A notice that cannot be sent never fails the unlink. The route is `server-only`: no SDK method builds its URL. Nothing to migrate.
+- 4e194f3: fix(plugin-auth)!: a grant end date that would leave no platform administrator once it arrives is refused when it is written
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the last-administrator guard's answer to a sys_user_permission_set write that moves a validity window, a write with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the `sys_user_permission_set` write door. No switch restores the old behaviour.
+  
+  The last-administrator guard (ADR-0135 D5.2) used to judge a grant write only against the clock at the moment of the write. A write that set a future `valid_until` on the last platform administrator's `admin_full_access` grant left that administrator standing at that moment, so it was admitted; when the date arrived no write happened, the grant stopped resolving (ADR-0091), and the environment had no platform administrator left and no way back from inside the product.
+  
+  A grant update that sets or moves `valid_from` / `valid_until` is now judged again at every future instant an `admin_full_access` grant, as stored or as the write leaves it, enters or leaves its validity window, with the same platform-administrator count the guard already uses, read at that instant. It is refused with `403 PERMISSION_DENIED` when, from that instant, no unbanned platform administrator would remain who would still stand without the write. The refusal names the administrator, the date and the rule. These writes, admitted before, are now refused:
+  
+  - a first end date on the last platform administrator's grant;
+  - an end date, or a later start date, that leaves no platform administrator once another administrator's own end date passes;
+  - either of the above beside an organization owner or admin, who can sign in but cannot grant `admin_full_access` back.
+  
+  To make such a write legal, leave the end date empty, grant `admin_full_access` to another user with no end date (or a later one) first, or declare a verified platform owner in `OS_PLATFORM_OWNER_EMAIL`. Extending or clearing an end date the row already carries is not refused, and neither is any write while another platform administrator with no end date stands. Bans are read as they stand at the write.
+- 6d281d5: fix(plugin-auth)!: every write that can change administrator standing is judged at the later dates it leaves, not only when it is written
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the last-administrator guard's answer to a standing write whose survivors all lapse at a later date, a write with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the last-administrator guard's write doors (`sys_user`, `sys_member`, `sys_user_permission_set`, `sys_metadata_activation`, `sys_organization`). No switch restores the old behaviour.
+  
+  The last-administrator guard (ADR-0135 D5.2) judged a grant write that moves a validity window at the later dates that window leaves, and every other standing write only at the moment it was written. A write admitted at that moment could still leave nobody at a later date, when a grant's validity window (ADR-0091) opens or closes with no write and nothing can be refused.
+  
+  Every standing write is now judged again at every future instant an `admin_full_access` grant, as stored or as the write leaves it, enters or leaves its validity window. At each instant the guard reads the population the write is already judged by (the platform administrators for a grant or activation-ledger write; every administrator who can sign in for the other doors) with and without the write, and refuses with `403 PERMISSION_DENIED` when, from that instant, nobody would be left who would still stand without the write. The refusal names the date from which nobody is left and how to make the write legal: grant `admin_full_access` to another user with no end date first, or declare a verified platform owner in `OS_PLATFORM_OWNER_EMAIL`. A write that does not cause the lapse is not refused for it.
+  
+  Not judged at a later date: everything other than a grant's validity window, bans and `OS_PLATFORM_OWNER_EMAIL` included, is read as it stands when the write is made, so a ban that expires later still counts as a ban. The guard refuses a write that would leave nobody; it does not promise that nobody can ever be left.
+- 09b3c34: fix(auth): an OIDC sign-in request with `prompt=login` shows the sign-in form, even to a browser already signed in as another account
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A client that sends `/oauth2/authorize?…&prompt=login` asks the provider to sign the person in again. Two things stopped that from happening when the browser already held a session:
+  
+  - **The host's environment-access gate judged the old session first.** On a cloud-managed provider the gate refused a session of the wrong account before the provider read `prompt`, so the person was sent back to the client refused instead of to the sign-in page. A request whose every `prompt` names `login` now goes to the sign-in page unjudged: the provider hands out no code on that pass. The pass that does hand out the code, after the new sign-in, carries no `prompt=login` and is judged as before. A request that also names `request_uri` or `request` is judged as before.
+  - **The Console sign-in page replayed the request at once.** With a session present it sent the signed request straight back to the provider, `prompt=login` still in it, and the provider sent it back: the page and the provider bounced and the form never showed. The page now shows its form while the session is older than the signed request (the provider's `ba_iat` stamp, compared with when the session was created, both on the server's clock), and replays the request with `login` taken out of `prompt` once a newer session exists — after the form's sign-in, or after a social or SSO sign-in that comes back to the page.
+  
+  A request without `prompt`, or whose `prompt` does not name `login`, is handled exactly as before. Nothing an author can write changes.
+- b8f01e8: feat(plugin-auth): a plugin adds a sign-in provider after AuthPlugin with `AuthManager.addOidcProvider(entry)`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A plugin could add an `oidcProviders` entry only from an `auth:configure` handler, and that hook fires inside `AuthPlugin`'s `init`. A plugin registered after `AuthPlugin` registered its handler too late, and its provider was missing without a word: the kernel keeps registration order between plugins with no edge between them, and there is no way to declare "before". The only other way in, `applyConfigPatch({ oidcProviders })`, replaces the whole list, so it dropped the deployment's own providers.
+  
+  Now a plugin that declares `dependencies: ['com.objectstack.auth']` adds its entry from its own `init`, on the `auth` service: `ctx.getService<AuthManager>('auth').addOidcProvider(entry)`.
+  
+  - The entry is judged by the checks the boot runs on the list and refused with the same error: a function field that is not a function, a reserved authorization parameter, `storeTokens` without `getToken`, `linkByIdentity` without `disableSignUp: true`. An entry with no `providerId`, or an id another plugin already added, is refused too. A refused add changes nothing.
+  - The entry is served after the deployment's own entries: on `/auth/config`, on the sign-in page and by the sign-in routes. A built auth instance is dropped, so the next request is served with it.
+  - A later `applyConfigPatch({ oidcProviders })` replaces the deployment's own list only and keeps the added entries.
+  - When the deployment's own list holds an entry with the same `providerId`, the deployment's entry is served and the plugin's is not. The add answers `{ providerId, served: false }` (type `OidcProviderContribution`), and the server logs it once at `warn`. The plugin's entry is kept, and is served again if a later patch drops the deployment's entry.
+  - The sign-in method floor counts a served added entry that has a client ID and secret as a way in. That floor is what refuses turning email and password off when no other sign-in method is left. `AuthManager.getContributedOidcProviders()` lists the added entries that are served.
+  
+  Nothing changes for a deployment whose plugins add no entry.
+- e269b84: fix(console): the first-run checklist leaves out "Invite colleagues" where the host does not offer the platform's invitation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An administrator on a host that sets `offerInviteUserAction: false` still saw "Invite colleagues" on the first-run checklist, and its button opened a Users page with no invitation on it. The row is now drawn only where the `sys_user` object the server serves offers `invite_user`, and the progress counts only the rows drawn. On every other deployment the row is unchanged. If that object cannot be read, the row is left out, as it already is when the members or invitations cannot be read.
+  - The `@objectstack/plugin-auth` README now documents `offerInviteUserAction` and its default.
+- 25feadc: fix(plugin-auth)!: a user an administrator creates or imports with a phone number can sign in with it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is the answer of the create-user and import-users admin doors to a phone number another user already signs in with, and of create-user to a phone number on a server with no data engine, requests with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the two admin doors that create users, `POST /api/v1/auth/admin/create-user` (Setup → Users → Create User) and `POST /api/v1/auth/admin/import-users` in `insert` mode. Callers newly get:
+  
+  - **create-user, a phone number another user already signs in with:** `409 USER_ALREADY_EXISTS`, and no user is created. Before, the request answered `200` and created a user with no phone number.
+  - **create-user, a phone number on a server with no data engine:** `501 NOT_IMPLEMENTED`, and no user is created. Before, it answered `200` and stored no number. Create the user with an email address instead.
+  - **import-users `insert`, a row whose phone number another user already signs in with:** that row fails with `USER_ALREADY_EXISTS` on `phone_number` and no user is created for it; the other rows import as before. A dry run reports the same row error, whether the rows match by email or by phone. Before, the row was created with no phone number.
+  
+  The fix: creating a user with a phone number, either way, answered success and showed the number, but stored nothing, so phone-only users created this way could not sign in at all. The number is now stored on the user, so phone and password sign-in works for the new user, including a user with no email address. The number is not marked verified. `upsert` imports are unchanged: they already stored the number on the user they match.
+  
+  create-user's answer now reports the number the user record holds, read back after it is stored, instead of the one in the request. Where the number cannot be stored, the request (or the import row) is refused with `500 INTERNAL_ERROR`; where the server runs the creation as one unit of work, no user is left behind, and otherwise the message says the user was created without the number.
+  
+  Users created before this fix still have no stored number. For a user with an email address, add it with the identity import's `upsert`, matched by email. Create or import a phone-only user again.
+- 3ebd694: fix(platform-objects): a suspended AI service account's record offers Resume AI Service Account, not an Unban the server refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An AI service account suspended from its user record (Ban User, or a suspension by its owner, its organization's administrator or the platform) could not be resumed from the Console. The record offered **Unban User**, whose door refuses every AI service account, so the click answered a 409 in English naming an API route, and no action posted to the resume door.
+  
+  - **`sys_user` offers `resume_service_account`** (Resume AI Service Account) on a suspended AI service account's record. It posts the record's id as `userId` to `POST /api/v1/auth/service-account/resume`, and is offered to a platform administrator and to an owner or admin of the current organization, the callers the door admits. It carries a confirmation, a success message and no `ai` block, like the account's registration and key actions. Its label, confirmation and success message are translated in every locale pack.
+  - **Unban User is no longer offered on an AI service account's record.** A person's record keeps it as before.
+  - **The resume door's refusals reach the person in their language.** A retired account, an account with no accountable owner in its organization, an account whose owner is disabled, and an account a platform administrator stopped (asked by an organization administrator) each answer with a `userMessage` in the request's `Accept-Language`, which the Console shows in place of the English `message`. `code`, `status` and `message` are unchanged.
+  - **The Unban User AI description and the Setup manual's going-live page** name the new action.
+- 96546b0: fix(identity): an invitation's record title is its address alone, "Pending SSO Sign-In" is translated, and Add to Organization Directly answers an address with no account with the way out the stack really offers, in the administrator's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Invitation record title.** `sys_invitation.display_title` (the record title) is now the invited address alone. It read `Invitation for someone@example.com` in every language, because a formula's literal words are not a translatable leaf; the record page, lookups and recent items on a Chinese console showed the English prefix. The field and the title pointer stay as they were.
+  - **Identity source option.** The `idp_pending` option of `sys_user.source` ("Pending SSO Sign-In") is translated in every shipped pack (zh-CN 「待 SSO 首次登录」), and the zh-CN help names all three stored values, as the English help does.
+  - **No account behind the invitation.** `POST /api/v1/auth/organization/admit-invitation` still refuses with `404 RESOURCE_NOT_FOUND` when no account uses the invited address. Its sentence now names Create User only where that button exists (the admin plugin is mounted); otherwise it asks the administrator to have the person accept the invitation from its link, where they sign up or sign in first. The refusal carries a `userMessage` in the request's language (`Accept-Language`; English for a language it is not written in), which the console shows in place of `message`; `message` stays English. The 「直接加入组织」 confirm text ends with the link instead of Create User in every pack.
+- a295b81: fix(plugin-auth): a calendar subscription link is built under the deployment's public origin, never under the request's Host headers
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The link the calendar subscription doors answer (`POST /api/v1/calendar-feeds` and its reset) now takes its origin from the kernel's public-origin resolver, the same origin the auth, approval and Slack links use: a configured, non-loopback `baseUrl`, another registrant such as plugin-approvals' `publicBaseUrl`, else `OS_AUTH_URL`, legacy `BETTER_AUTH_URL` or `OS_BASE_URL`. Before, with no `baseUrl` configured, the origin was read from the request's `X-Forwarded-Host` or `Host` header, which the sender chooses, and `OS_AUTH_URL` / `OS_BASE_URL` were not read at all.
+  
+  With no origin configured the answer's `url` is now the path alone, the same as its `path`; the Console completes it with its own server's address, as it already did for a path. A client that calls these doors directly and needs an absolute link sets `OS_AUTH_URL` (or the plugin's `baseUrl`). A loopback `baseUrl` such as `http://localhost:3000` is no declaration of the deployment's address and no longer names the link's origin.
+- 297fcee: fix(plugin-auth): Add to Organization Directly explains every refusal about the invitation in the administrator's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/auth/organization/admit-invitation` now sends a `userMessage` in the request's language (`Accept-Language`; English for a language it is not written in) when the invitation is no longer pending, has expired, names more than one team, or names someone who is already a member. The Console shows it in place of the English `message`. Each sentence says what happened and which button comes next, by the label that language's Console uses; an invitation that is no longer pending is described by its state (accepted, declined, canceled, expired or gone) instead of by the stored status word. The HTTP status, `code` and English `message` of every refusal are unchanged.
+- 1de5d7f: perf(plugin-auth): `GET /api/v1/auth/organization/list` takes three store rounds instead of four
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The auth adapter's list reads no longer ask the engine to compute formula fields, which better-auth never reads. The membership read behind the organization list computed the membership's record title, which reads the person through `user_id`, so every call paid one extra `sys_user` read between the membership read and the organization reads. The adapter now reads every declared column except formula fields on objects that declare one; objects without a formula field are read as before. The answer is unchanged: the same organizations, fields and order.
+  
+  Other better-auth list reads of objects with a formula field (accounts, sessions, invitations, team members, verification and two-factor rows) skip the same computation. The session-by-token read is unchanged.
+- 707d8ae: fix(lint)!: `os i18n extract` and `os i18n check` read the fields an object extension adds
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the translation keys of a field an object extension adds, and a translator fills them by adding bundle entries, which no metadata migration writes -->
+  
+  A field added to an object through `objectExtensions`, the stack's own object or another package's, was never extracted, so its label, help, placeholder and option labels stayed in the source language in every locale. The shared walk now reads those fields as it reads an object's own, under the target object (`objects.<target>.fields.<field>.…`), whether or not the stack defines that object. For another package's object it asks for the added fields only, never for that object's own label.
+  
+  **BREAKING** for a stack that adds a field through `objectExtensions`, to an object of its own or another package's, and runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`. The coverage report now expects that field's `label`, `help`, `placeholder` and option labels in every supported locale, so a run that passed before without those translations can now fail and name the missing keys. The remedy is to add the translation: run `os i18n extract`, then translate the new `objects.<target>.fields.<field>` entries. `os i18n extract --check` fails on bundles generated before the upgrade, naming the files that are out of date, until you regenerate them by running the same command without `--check` (and without `--json`). `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged.
+  
+  Two platform fields now read in all 11 console languages: Webhook on an HTTP delivery (`sys_http_delivery.webhook_id`) and OIDC Client Secret on an SSO provider (`sys_sso_provider.oidc_client_secret`).
+- 2ee1d2a: fix(auth): the session read cache holds what a unit of work wrote until that unit ends, committed or rolled back
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Session read cache** (`@objectstack/plugin-auth`): a write to a session or a user made inside a unit of work keeps that session or user out of the cache until the unit commits or rolls back, however long the unit stays open, and the cache drops it again at that moment; a session or user inserted inside a unit is held the same way. Nothing a unit wrote is kept once the unit is over, and a request made after it reads the store. A write that names a transaction the engine did not open is held for the cache's TTL.
+  - **`ObjectQL#runWhenOpenUnitSettles(settled, transaction?)`** (`@objectstack/objectql`, new): calls `settled` once the unit of work `transaction` names (while it is open), or else the one open at the call, has ended, with `'committed'` (also at once when no unit is open), `'rolled-back'`, or `'unknown'` for a handle this engine never opened. A unit whose commit throws is reported as rolled back (the commit was not confirmed; read the store again), and on every face (`transaction()` on the engine and on a scoped context, and the `beginTransaction` trio) a rollback is reported once the driver's rollback has returned or thrown. `runAfterOpenUnitsCommit` is unchanged and still reports only a commit.
+- 5771104: perf(auth): the "who is calling" read is held in process for up to an hour and evicted by any write to the session or its user
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Every signed-in request used to read `sys_session` by token and then `sys_user` before it could answer, two serial store round trips on a hosted database, and the session controls read `sys_session` a third time. Each runtime process now holds that read, keyed by a SHA-256 of the session token, for up to `OS_AUTH_SESSION_READ_CACHE_TTL_MS` (default `3600000`, one hour; `0` turns it off and every request reads both tables as before). The value in force is logged once at startup.
+  
+  - **Eviction is by write, in the engine.** Any update or delete of a `sys_session` row, or any write to a `sys_user` row, that goes through this process's data engine evicts the entries it can change before it lands: sign-out, revoke, idle and absolute timeouts, the concurrent-session cap, a password change, a ban and a deactivation fail the very next request, as before; a write made inside a transaction is evicted again when the transaction commits, and its session is not served or held in between. The once-a-minute `last_activity_at` heartbeat refreshes the held row instead of evicting it.
+  - **What still runs on every request.** The session's own expiry, and the idle, absolute and IP-list session limits, are judged against the held row and the clock, so no session outlives its limits because of the cache; an idle verdict reached on the held row is confirmed on the store before the session is revoked, so another instance's activity is never missed. The session controls now judge the held row instead of reading `sys_session` again.
+  - **What never reads from it.** Only the in-process `getSession` and the browser's `GET /get-session` are served from it. Sensitive operations, sign-out, the session lists, revoke, password change, and any `getSession` that asks `disableCookieCache: true` read the store.
+  - **A write made outside this process** — another replica, a rolling deploy's other container, a script writing the database — is seen up to the bound late. A host that writes those tables out of process calls the new `AuthManager#evictSessionReads({ token | tokenHash | sessionId | userId | all })` after its write.
+  
+  better-auth's `cookieCache` and `secondaryStorage` stay closed: the session of record is still `sys_session`, and revocation is still one write to it.
+- 4354e26: fix(core,plugin-auth): requests that arrive together after a short idle share one read of the Default Organization, the localization settings and an organization's access policy
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  These three answers are kept in process for 30 seconds. When an entry had lapsed, every request that arrived while its read was still running issued the same read again, so N requests after a pause paid N copies. A request that misses the cache while the same read is in flight now waits for that read instead of starting its own.
+  
+  What may join is unchanged from what a cache hit may serve: the Default Organization and localization reads are joined only under the same invalidation stamps a stored entry carries, so a write to `sys_organization`, `sys_setting` or `sys_platform_setting`, a `localization` settings change or a non-`write` epoch bump between the two requests sends the later one to the store. An access policy read is dropped with the cache on an `access_policy` change, and an answer read before the change is no longer written back over it. With `OS_LOCALIZATION_CACHE_TTL_MS=0`, or on an engine without the write seams, every call still reads on its own. A shared read that fails fails every request that joined it and stores nothing.
+- 367cb60: fix(plugin-auth): requests that arrive together after a pause write the session heartbeat once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a signed-in user came back after a pause of a minute or more, every request the page sent together judged the same old `sys_session.last_activity_at`. With an idle limit, an absolute limit or an organization IP list in force, each of those requests then wrote the heartbeat itself: three requests opening a record meant three writes of the same instant, where the throttle promises one write per session per minute.
+  
+  Now the first request claims the write before it waits on it, and the others leave it to that one. With no session limit configured, the read that feeds the heartbeat is shared the same way. Every request still checks the idle, absolute and IP-list limits on the row before it reaches the heartbeat, and a session over its limit is still revoked by the request that finds it. A heartbeat write or read that fails drops its claim, so the next request does it again, as before.
+  
+  Measured on the local CRM with an idle limit set, every statement delayed 25 ms: opening a record after a pause wrote `sys_session` three times before this change and once after it. Nothing an author can write, and no setting, changes.
+- 5e53fe5: feat(plugin-auth): a host can turn off the development admin seed for one kernel with `devAdminSeed: false`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `AuthPlugin` accepts one more instance option, `devAdminSeed`. With `devAdminSeed: false`, the kernel never runs the development admin seed (`admin@objectos.ai` on an empty database) and never creates the stack's `demoStaff`, whatever `NODE_ENV` or `OS_SEED_ADMIN` say. The `demo-staff` service reports `armed: false`, so the application seed does not wait for demo accounts, and the boot logs one `info` line saying the host turned the seed off.
+  
+  `true` or no option keeps today's behaviour: the seed and the demo accounts are decided by the environment, as before.
+  
+  The option is for a host that runs several kernels in one process under `NODE_ENV=development`, where the process environment cannot speak for one kernel. Such a host provisions its own accounts, and a seeded admin already holding the address would block them.
+- d70670a: fix(plugin-auth): the calendar feed limits how often one link may be read, and no longer serves a reduced calendar when the object's metadata cannot be read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  One calendar subscription link (`GET /api/v1/calendar-feeds/:token/calendar.ics`) now answers at most 10 reads per 60 seconds. Past that it answers `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `Cache-Control: no-store`. Each link counts on its own, whatever address reads it, and a token no link carries is never counted: it still answers the same `404`. The limit is always on and has no setting. It counts in the kernel `cache` service when one is registered, so several nodes hold one limit, and in each process otherwise.
+  
+  When the metadata of the view's object cannot be read, the feed now answers `500` instead of a calendar without the object's field types and name field, so a calendar app keeps its last good copy. An object the metadata service does not hold is served as before.
+- 05fd5b7: feat(plugin-security)!: a permission set given to a person directly must state its end date and its reason
+  
+  Clause-②: yes (narrowing) — widened: three new exports of `@objectstack/core` (`ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant`, `isAccountCreationGrantFor`); narrowed: the `sys_user_permission_set` write doors
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #42755
+  
+  <!-- adr-0087: registered direct-grant-end-date-and-reason-required -->
+  
+  **BREAKING** accept-set narrowing of the `sys_user_permission_set` write doors, for a write by a person, an integration or a flow that runs as a user. No switch restores the old behaviour.
+  
+  A permission set given to a person directly is an exception to what their positions give. Setup's dialog already asked for an end date and a reason, but the server accepted a grant with neither. Now:
+  
+  - **Creating a grant** with no `valid_until` or no `reason` answers `400 VALIDATION_FAILED` with `required` at each one missing, in the caller's language, and nothing is stored. The answer is the same at the data API, `createMany`, `/batch`, both import doors, a flow and MCP.
+  - **Updating a grant** is refused when it clears either value. An update that moves the grant to another user or another permission set is judged as a new grant.
+  
+  Unchanged: ending a grant early (`valid_until` set to now), any other edit of a grant stored earlier with no end date or no reason, system writes (seed data, the platform's own reconcilers), and the permission sets a new account starts with in Create User and Add SSO users.
+  
+  What to change: send `valid_until` and `reason` with every grant your scripts, flows and integrations create. For access with no end date, give the person a position whose `permissionSets` name the set.
+  
+  The last-administrator guard's refusal now says how to leave a platform administrator with no end date: create another user with the `admin_full_access` set, or declare a platform owner in `OS_PLATFORM_OWNER_EMAIL`.
+  
+  The refusal for a window that ends before it starts no longer advises leaving Valid Until empty; it says Valid From may be empty for a grant that starts at once.
+  
+  `@objectstack/core` exports `ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant` and `isAccountCreationGrantFor`, the server-side mark the two account-creation routes set on their own write. A request cannot set it.
+  
+  The scenario runner (`@objectstack/scenarios`) now sends both values when it gives a persona its permission set.
+- c99990f: feat(plugin-auth): a field that a code package adds to Users or Organizations can be saved, under the standard permissions
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field that an installed code package adds to `sys_user` or `sys_organization` through `objectExtensions` is now saved by the data API. Before, the identity write guard refused it: sent alone it answered `403 PERMISSION_DENIED`, and sent beside `name` it was dropped without a word.
+  
+  The guard adds no rule about who may write such a field. `readonly`, record access and field permissions decide, as on any other object: by default a person edits the field on their own user row, and an administrator edits it on every user and on the organization.
+  
+  **If your package already adds a field to one of these objects, check who may edit it.** A person can now edit it on their own user row. To lock it, ship a permission set that makes the field not editable, and a second set that keeps it editable for the people who maintain it. An `isDefault: true` set is only suggested until an administrator accepts it, so the lock is not in force before that, and an accepted everyone set does not reach external members: grant them the set directly. A field declared `readonly: true` stays refused.
+  
+  The platform's own columns are refused as before, also when an extension declares one of them again, and so are platform column names such as `organization_id`, `owner_id` and `created_by`. A field added through the interface, a field of a disabled package and a field no installed package declares stay refused.
+  
+  A column the guard refuses is now named to the caller when other fields of the same write are saved: it appears in the response's `droppedFields` with the reason `readonly`, like the read-only fields the engine drops.
+- 74ee189: feat(plugin-auth): the bulk user import saves the fields a code package adds to Users, and names the columns it did not take
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `POST /api/v1/auth/admin/import-users` now saves a column that names a field an installed code package adds to `sys_user` through `objectExtensions`, on new and on existing users. Before, the value was dropped without a word.
+  
+  The value is saved after the user lands, under the importing administrator's own access, so the standard permissions decide as they do when that user is edited: field permissions, `readonly`, `unique` and the object's validation. A refused field never costs the row its user. The answer gains, additively:
+  
+  - `rows[].addedFields`: one entry per added field the row gave a value for, `{ field, outcome: 'saved' | 'refused', code? }`, where `code` is the refusal's own error code. `rows[].error` carries the sentence when it is free.
+  - `summary.addedFields`: `{ saved, refused }`. Zeros on a dry run, which saves nothing.
+  - `summary.ignoredColumns`: `[{ column, rows }]`, every column that held a value on a landed row and that the import did not take, on a dry run too. It names an unknown column, a platform column the import never writes (`banned`, for example), `image` and `locale` on a new user, and the `email` of a user matched by phone.
+  
+  What the import writes to the platform's own columns does not change. A field added through the interface and a field of a disabled package are not saved, and are named in `ignoredColumns`. A host that mounts the import without `createGrant` creates the users as before and reports each added field `refused` with `NOT_IMPLEMENTED`.
+- 06151b1: fix(plugin-auth): a password sign-in the database does not answer is a server error, not a wrong password
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a database read failed or timed out during a password sign-in, three of the reads behind it answered `401 INVALID_EMAIL_OR_PASSWORD`, so a user with the right password was told it was wrong. They now answer `503 SERVICE_UNAVAILABLE`, with a sentence that asks to try again. Nothing is accepted unchecked: such a sign-in still leaves no session. It no longer counts toward the account's sign-in lock. A wrong password still answers `401` and still counts.
+  
+  The same read guards the other password checks, such as the current password of a password change, and those answer the `503` too.
+- 56f4e36: fix(plugin-auth)!: a server outside development mode refuses to set the development seed password, so a first administrator can no longer sign up with it and be locked out
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/**` teaches a password door or the development seed password; `content/docs/deployment/self-hosting.mdx` states the rule in this change
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No authorable key, accepted value, metadata type or public export changes, and no stored row is rewritten; what narrows is the answer the password doors give one password value on a server outside development mode. The one-line fix is in the body: choose a different password. -->
+  
+  **BREAKING** for a caller that sets the development seed password (`admin123`, or the value `OS_SEED_ADMIN_PASSWORD` sets) on a server whose `NODE_ENV` is not `development`. The request is now refused. Choose a different password. No switch restores the old behaviour, and a server in development mode (`os dev`) is unchanged.
+  
+  Such a server already refuses every sign-in with that password, but sign-up still accepted it. The first administrator of a new deployment could create an account with it, get one session, and then need `os user set-password` on the server to get back in.
+  
+  Every door that sets a password now refuses it too, with `400 PASSWORD_POLICY_VIOLATION` and a sentence that asks for a different password: sign-up, password change, password reset (by email link, emailed code or texted code), the one-step invitation acceptance, set-initial-password, and an administrator's create-user and set-user-password. Nothing is written, and a reset link or an invitation stays usable with another password. An account already on that password is not touched: it is refused at sign-in as before, and `os user set-password` is still the way out.
+- 51f1c12: fix(platform-objects): Edit Groups Claim on an SSO provider shows the stored claim, and confirming it unchanged keeps it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In **Setup → SSO Providers**, **Edit Groups Claim** opened with an empty field even when the provider had a groups claim, and pressing **Confirm** without typing removed it. Every later sign-in through that provider then mapped no groups.
+  
+  - The dialog now shows the **Stored groups claim** above the form.
+  - **New groups claim** left blank keeps the stored claim. That includes a value typed in and cleared again.
+  - **Remove the groups claim** is a separate checkbox, off by default. With a new claim filled in as well, the save is refused and nothing changes.
+  
+  For scripts that call `POST /api/v1/auth/admin/sso/set-groups-claim`:
+  
+  - A blank `groupsClaim` sent on its own still removes the claim, as before. `removeGroupsClaim: true` is the explicit way to do it.
+  - A body with **no** `groupsClaim` at all used to remove the claim. It now keeps it and answers the claim that is stored. If a script relied on that, send `removeGroupsClaim: true`.
+  - `GET /api/v1/auth/admin/sso/groups-claim?providerId=ID` is new: it answers `{ providerId, groupsClaim }`, the same as `POST /api/v1/auth/admin/sso/get-groups-claim`, for platform administrators only.
+- e0a7bf1: fix(plugin-auth): creates that arrive together record one row, and the others are told so
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Sending the same create several times at once now gives the answers it gives one after another: one is recorded, and every other one is refused with the reason. `add-member` could also answer a later request as if it had added the member, and let its role replace the first one's.
+  
+  - `POST /organization/create` with one slug: the others answer `400 ORGANIZATION_ALREADY_EXISTS`. They answered an empty 500.
+  - `POST /organization/add-member` and `POST /admin/create-user`: the others answer `400 USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION` and `400 USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`. They answered `409 INTERNAL_ERROR`.
+  - `POST /organization/invite-member` for one person: one invitation is written and one mail is sent. Each request wrote and mailed its own.
+  - `POST /api/v1/calendar-feeds` for one view: one link is made. Several live links were made.
+  
+  Members, invitations and calendar links take turns within one server. Two servers on one database can still each record an invitation or a link, and can both answer that they added one member, who is recorded once.
+  
+  An invitation sent several times at once with `resend: true` to a person who has none yet is recorded and mailed once, and the others are refused. Sent one after another, each still mails again.
+- e73daa9: fix(plugin-auth): a refused organization switch leaves you in the organization you were in
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Naming an organization you do not belong to is refused with `403 USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION`. That refusal also cleared the active organization of your session, so your next write was refused for having none. It happened at `POST /organization/set-active` (by id, by slug, or for an id that does not exist) and at the two reads `GET /organization/get-organization` and `GET /organization/get-full-organization`.
+  
+  The refusal is unchanged, and your session now stays in its organization as long as you are still a member of it. If you have been removed from it, the refusal clears it as before, and `set-active` with `organizationId: null` still clears it on request.
+- 6932803: fix(auth): no HTTP cache serves `/jwks` from before a signing-key rotation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/auth/jwks` answered `Cache-Control: public, max-age=300, stale-while-revalidate=86400`. A new signing key signs from the moment it is minted, so after each 90-day rotation an application that reads `/jwks` through a cache honouring that header could refuse new tokens, for five minutes or more, until the cache refreshed.
+  
+  The header now follows the keys: `public, max-age=N, must-revalidate`. `N` is 300, less when the current key stops signing sooner, and 0 while a rotation is under way. `stale-while-revalidate` is gone from this answer; the discovery documents under `/.well-known/`, which carry no keys, keep it.
+- 73b94cf: fix(auth): four refusals of the set-owner door reach the person in their language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An administrator who used the Console in a language other than English and set an AI service account's accountable owner read the door's refusal in English, in most cases with a raw user id in it.
+  
+  `POST /api/v1/auth/service-account/set-owner` now answers four refusals with a `userMessage` in the request's `Accept-Language`, as the resume door does: the person named is not a member of the account's organization, that person's account is disabled, the AI service account is retired, and the caller is not an administrator. The Console shows it in place of the English `message`. It names no user id, and a language the door does not hold is answered in English. `code`, `status`, `message` and `fields` are unchanged.
+- 66889f8: fix(auth): a password with too few kinds of character is explained in the reader's language when it is chosen
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  When the password complexity rule was on, sign-up, password reset, password change, the first administrator's setup and the one-step invitation page explained a refused password in English in every language. They now show a sentence in the Console's language, in all eleven languages it ships.
+  
+  The refusal keeps its status, its code `PASSWORD_POLICY_VIOLATION` and its message, and now carries `details.cause: 'password_complexity'`. A client can use it to tell this refusal from the one for the development default password (`details.cause: 'dev_seed_password'`), which has the same code. A cause the Console does not know still shows the server's sentence.
+- b689d34: feat(spec): a bare day that bounds a date-time field is the day of the organization's time zone
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered bare-day-bounds-a-datetime-in-the-organization-zone -->
+  
+  **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default, so an organization that set nothing moves too when its deployment's default is another zone. A bare day (`2026-10-01`, or a macro such as `{today}`) compared with a `datetime` field by `$gte`, `$gt`, `$lt`, `$lte` or `$between` used to be read as midnight UTC. It now means that calendar day in that zone, from the day's first instant there. In Asia/Shanghai, "created today" is no longer empty for the first eight hours of the day.
+  
+  It holds in every place the engine lowers a filter: `find`, `findOne`, `count`, `aggregate` (`where`, a per-aggregation `filter`, `having`), nested relation conditions, and the filters of `update` and `delete`, so a bulk change by day covers the rows a list under the same filter shows. Row access moves with it: a policy's `using` and `check`, a field permission's `when`, a membership key's `filter`, the delegator's half of a delegated read, and the access explanation.
+  
+  It is one day for every kind of work an organization does: a request, a flow (its filters and its date macros), a calendar feed, a sharing rule's criteria, and the check of whether a person may read a record. A sharing rule packaged with an app reads the day in the organization of each record. Work that names no organization uses the deployment's default zone; under the `single` tenancy posture with exactly one organization, it uses that organization's. For work done for a person, a default or an autonumber that names the day follows the same zone. `today()` in a flow's conditions and CEL value envelopes names that day too (#44135).
+  
+  Reports follow: a chart's filter, a dataset's own filter, a measure's filter and an explicit `dateRange` window hold the days of the zone the query names, else the organization's, which is the zone their time buckets are in. The draft preview, the SQL echo and the bounds a click drills by agree with them. `engine.aggregate` reads its filters in its own `timezone` when it names one. A row-access rule keeps the organization's day whatever zone a report names.
+  
+  Unchanged: equality with a bare day (`$eq`, `$ne`, `$in`, `$nin`), a `date` field, a comparand that is an instant, an effective zone of `UTC`, a context that already names a time zone, and an anonymous request, which stays on UTC.
+  
+  ## Migration
+  
+  FROM a bare day that was meant as the UTC day TO the instant: `{ created_at: { $gte: '2026-10-01T00:00:00Z' } }` in place of `{ created_at: { $gte: '2026-10-01' } }`. For an upper bound that kept a whole UTC day, `{ $lte: '2026-10-01' }` becomes `{ $lt: '2026-10-02T00:00:00Z' }`. A filter that means the organization's own day needs no change. Check row-level security policies and bulk deletes first, then flows and reports that filter by a day.
+  
+  Record shares follow at the first start after the upgrade: every sharing rule whose criteria bound a field by a day is evaluated once more, and the shares it no longer warrants are withdrawn before the server takes requests. The shares it newly warrants follow in the background once the server is up, so a record can take some minutes to reach the people it is now shared with. A packaged rule that names a day is evaluated once per organization, so that one start takes longer on a deployment with many organizations. A later change of the organization's time zone evaluates them again, in the background, with no restart.
+  
+  New in `@objectstack/spec/data`: `FilterLoweringOptions.dayZone` (type `FilterDayZone`), the zone together with the reader that names the declared `datetime` columns; `TEMPORAL_ZONE_AXIS` (rows of type `TemporalZoneCase`), the shared cases for a seam that takes a zone; and `zonedDateStartToUtcMs`, `calendarPartsInTz`, `calendarPartsInTzOrUtc` and `CalendarParts`, moved from `@objectstack/core`, which still exports them.
+- 062f668: fix(plugin-auth, console): a sign-in that a server fault ends no longer counts toward the sign-in lock, and the login page says the server is unavailable in the reader's language
+  
+  Clause-②: yes (widening) — widened face: one new key, `auth.login.errors.serviceUnavailable`, in `@object-ui/i18n` (its TranslationKeys and all eleven locale packs)
+  Metadata-protocol: none
+  
+  A password sign-in is counted as failed before its password is checked, and the count is handed back when the password was not the reason it failed. When a database fault ended the request with a bare `500`, nothing handed it back, so a few faults in a row could lock an account whose owner typed the right password. The count is now handed back when the request ends that way. If the database is still away at that moment, handing it back fails too, and the log says so. A wrong password still counts, also when a fault then ends its request.
+  
+  The login page showed the server's English sentence for `503 SERVICE_UNAVAILABLE` in every language. It now reads a localized sentence in all 11 languages: sign-in is temporarily unavailable because of a problem on the server, try again in a moment.
+- 614322a: fix(plugin-auth, console): the refusal of a default password is shown in the reader's language
+  
+  Clause-②: yes (widening) — widened face: `details.cause: 'dev_seed_password'` on two plugin-auth refusals; `refusalText` and `refusalSentence` exported from `@object-ui/auth`; two new keys in `@object-ui/i18n`, `auth.login.errors.defaultPasswordChoice` and `auth.login.errors.defaultPasswordSignIn` (its TranslationKeys and all eleven locale packs)
+  Metadata-protocol: none
+  
+  A server outside development mode refuses the development seed password, when someone signs in with it and when someone chooses it. The console showed the server's English sentence for both in every language, because each refusal shares its error code with others.
+  
+  Both refusals now carry `details: { cause: 'dev_seed_password' }` beside their unchanged status, code and message. The console reads that cause and shows a localized sentence in all 11 languages: on sign-in and the forced password change that follows it, sign-up, forgotten and reset password, set password, first-run setup, an invitation accepted with a new password, the expired-password screen and the profile page. A client that reads only the code sees no change.
+  
+  `refusalText(error, messages)` and `refusalSentence(error, messages)` are now exported from `@object-ui/auth`: they look up `CODE:cause` first, then `CODE`. The phone sign-in, phone reset and one-step invitation calls of its client now carry the refusal's `details` on the thrown error, as the other calls already did.
+- c986559: fix(rest,runtime,plugin-auth,plugin-approvals): published reads, calendar links and approval position labels follow the packages installed on a running server
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three readers took the metadata service's answer as the served one. That service holds what the server booted with, and installing, disabling, enabling or uninstalling a package does not change it. Each now answers what the plain read `GET /api/v1/meta/TYPE/NAME` answers, without a restart.
+  
+  - `GET /api/v1/meta/TYPE/NAME/published` (`meta.getPublished` in the client SDK) serves an item an installed package ships. It answered `404`.
+  - `POST /api/v1/calendar-feeds` makes a link for a calendar view an installed package ships. It answered `400`. A link stops serving while the package that ships its view is disabled, and serves again once the package is enabled; it went on serving. A link also follows a customization of its view saved on the running server, its filter and its `requiredPermissions` included.
+  - The approval timeline names a position nobody holds by the label an installed package gives it. It showed the machine name.
+  
+  A calendar link is still read as its owner. `requiredPermissions` is judged both on the view item and on the view it carries, as the plain read judges it.
+- acf5afc: fix(plugin-hono-server,plugin-auth): `GET /me/apps` lists every app a person may open, also two apps of one name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `GET /api/v1/me/apps` judges each app on its own. When two packages hold an app of one name, both are listed if the person may open both, and each entry names its package in `_packageId`, as `GET /api/v1/meta/app` does. One of the two was missing before, and an app that needs a permission the person does not hold could hide the other one from them.
+  - The app of a disabled package leaves the list, also when the server booted with that package, and is back once the package is enabled. It stayed listed before.
+  - A calendar link whose view cannot be read because of a fault on the server answers `500`. It answered `404`, which tells a calendar app that the link is gone. Making a link at such a moment answers a server error too, not `400`. A link whose view is gone, disabled or ambiguous still answers `404`.
+  
+  A `hidden` tab setting names an app, so it hides every app of that name.
+- 7388931: fix(plugin-auth): Create User and Set Password explain a refused password in the administrator's language
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In Setup → Users, a password that Create User or Set Password refused was explained in English in every language. `POST /api/v1/auth/admin/create-user` and `POST /api/v1/auth/admin/set-user-password` now add a `userMessage` in the language of the request's `Accept-Language` to that refusal, and the dialogs show it. This covers the development default password, a password with too few kinds of character, and one that is too short or too long; the last two name the limit. All eleven languages of the Console are written, and a request that names no language, or another one, is answered in English.
+  
+  `code`, `message`, `details` and the status do not change.
+- 32cb240: fix(plugin-auth): an MCP access token issued right after a password change is no longer refused when issuing it crossed into the next second
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The MCP door refuses an access token issued before its subject's password last changed. The token carries its issue time twice: `iat`, in whole seconds, and `iat_ms`, in milliseconds, read a moment later. When the clock passed into a new second between the two, the door ignored `iat_ms` and read the token as issued at the start of the `iat` second. If the password had changed in that second, a new token was refused with `401` until the app refreshed again.
+  
+  - An `iat_ms` later than the second its `iat` names is now read as the last millisecond of that second. A token issued after the change is admitted, also when issuing it took longer than a second.
+  - A token issued before a password change is still refused. So is a token issued in the second of the change with no `iat_ms`, with one that is not a whole number of milliseconds, or with one earlier than its `iat` second.
+  - An app admitted without a consent step keeps the whole-second rule, as before.
+- dcf452f: fix(identity): a SCIM projection grant record names the permission set it granted, not the group mapping's id
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `sys_scim_projection_grant` record was titled with the id of the group mapping behind it (`QnGAN4QZNtPRE2sk → 李雷`), and its Role column showed the same id. The SCIM projection now answers better-auth with the name of the permission set the mapping gives, so the title and the column read `sales_reader → 李雷`. The field is labelled Permission Set, in every shipped language, and its description says what it holds.
+  
+  Records that exist are renamed at the next boot, when their group mapping still exists. A record whose mapping was deleted while SCIM was switched off keeps the id, because nothing stored says which permission set it stood for. No grant changes: the same people hold the same permission sets before and after.
+  
+  A server on an earlier version that handles a SCIM change after this one writes the mapping id into the records it touches again. It takes no permission set away, and the next boot of this version names the record again.
+- 35e4404: perf(boot): the boot reports run after the boot, and a boot reads its default organization once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A hosted environment that went idle is rebuilt while its next visitor waits, and every database round trip of that boot is part of the wait.
+  
+  - Reports that only read stored rows and log or notify what they found no longer hold the boot: the access upgrade, upgrade impact, catalog reference and metadata overlay reports, the shadowed queue, shadowed assignment rule and inert share grant reports, the SSO provider domain report, and the declared connector audit. They run one after another once the kernel is listening. Their content does not change. **What you may notice:** their log lines appear shortly after the boot, and a command that boots and exits at once may end before they are written; the next boot runs them again.
+  - Every check that can refuse a boot, change access, end a session or prepare data a request reads still runs before the kernel is ready.
+  - `@objectstack/core` gains `runAfterBoot(ctx, name, task)`, which hands such a report to the kernel's one after-boot queue, and `afterBootSettled(ctx)`, which waits for that queue. A task that fails is logged by name at `warn`, and the next one runs.
+  - Between `kernel:ready` and `kernel:listening`, the security and settings plugins read the default organization once instead of once per question (`armDefaultOrganizationBootMemo`, `readDefaultOrganizationOncePerBoot`). Any write through the engine to `sys_organization` in that window drops the answer.
+- 6ff326c: fix(plugin-auth)!: removing a member revokes their API keys of that organization, so adding them back does not revive old keys
+  
+  Clause-②: yes (narrowing) — enlarged: `@objectstack/plugin-auth` exports `revokeApiKeysOfEndedMembership` and the type `EndedMembershipKeyOutcome`, and the logger of `MembershipEndedSessionOptions` takes an optional `error`. Narrowed: when a membership ends, every API key the person holds for that organization is now revoked (`sys_api_key.revoked: true`, `revoked_reason: organization_membership_ended`), where the row was left unrevoked and the same key worked again as soon as the person was a member again.
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/**` teaches what a member removal does to API keys; `content/docs/permissions/authentication.mdx` states the new rule in this change.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: the reason was already an option of the column. The change is a runtime write on rows of the API key table when a membership ends, so there is nothing stored in metadata for a migration to rewrite and no tombstone. -->
+  
+  **BREAKING** for a deployment that removes people from an organization and adds them back later, and counts on their old API keys working again. Removing a member, their leaving, and every other way a membership row ends through the data engine (a direct or bulk delete, the deletion of the organization through its own route, a membership moved to another organization) now revokes the person's keys of that organization. Nobody can restore such a key. While the person is out, a call with it answers `403 API_KEY_REVOKED`, where it answered the anonymous `401`.
+  
+  - Keys of the person's other organizations are untouched. A key that names no organization is revoked only when the person's last membership ends. Until then it stays, and it reads this organization's data again if the person comes back.
+  - A key that was already revoked takes the new reason, so nobody can restore it either.
+  - Positions, permission sets and shared records are left as they were, and apply again when the person is a member again.
+  - If a key cannot be revoked, **Remove Member** and leaving still succeed, and the server logs one error that says which keys to revoke by hand.
+  - A host or a script that rebuilds memberships by deleting the rows and inserting them again revokes the keys on every pass. Change the row in place instead.
+  
+  New for a host that removes memberships below the data engine, where no hook runs: call `revokeApiKeysOfEndedMembership(engine, { userId, organizationId }, { logger })` after the membership has ended. It never throws, and answers an `EndedMembershipKeyOutcome` (`revoked`, `failed`, `complete`).
+  
+  What to do: after adding someone back, have them create new keys (`POST /api/v1/keys`, or the API Keys page) and replace the old ones wherever they are configured. No migration or backfill runs: the keys of a person who was removed before this version stay unrevoked, are refused while the person is out, and work again if the person is added back. Revoke those keys before adding such a person back.
+  
+  The changes in `@objectstack/core` and `@objectstack/platform-objects` are comments only.
+- 9cf1164: fix(plugin-auth)!: removing a member ends their calendar links and AI client connections of that organization, so adding them back does not revive them
+  
+  Clause-②: yes (narrowing) — enlarged: `@objectstack/plugin-auth` exports `endLinksAndConnectionsOfEndedMembership` and the type `EndedMembershipAccessOutcome`. Narrowed: when a membership ends, every calendar link the person made in that organization is now deleted (`sys_calendar_feed`), and every AI client they authorized there is withdrawn (its `sys_oauth_consent` row and refresh tokens are deleted), where the rows stayed and the same link and the same connection served the organization's data again as soon as the person was a member again.
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/**` teaches what a member removal does to calendar links or connected AI clients; `content/docs/permissions/authentication.mdx` states the new rule in this change.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped. The change is a runtime delete of rows a person created (calendar links, OAuth consents and refresh tokens) when a membership ends, so there is nothing stored in metadata for a migration to rewrite and no tombstone. -->
+  
+  **BREAKING** for a deployment that removes people from an organization and adds them back later, and counts on their old calendar links or connected AI clients working again. Removing a member, their leaving, and every other way a membership row ends through the data engine (a direct or bulk delete, the deletion of the organization through its own route, a membership moved to another organization) now ends both, as it already revokes the person's API keys of that organization. Neither can be restored.
+  
+  - A calendar app subscribed with such a link gets a `404`, as it already did while the person was out, and still does after they are back.
+  - A connected AI client is refused `401` on its next call, where it was answered an empty result while the person was out. That includes an access token issued before the removal, which is otherwise valid for up to an hour. Its refresh token mints nothing.
+  - This reaches every OAuth client the person authorized in that organization, an application that signs people in through this platform included, not only AI clients. One exception: a client an administrator registered with `skip_consent` stores no consent to withdraw, so an access token it already holds works again after a return, until it expires (one hour at most).
+  - Links and AI clients of the person's other organizations are untouched, also when the same client is authorized in both. A client authorized with no organization is withdrawn only when the person's last membership ends.
+  - If a link or a client cannot be ended, **Remove Member** and leaving still succeed, and the server logs one error that says what to end by hand.
+  - A host or a script that rebuilds memberships by deleting the rows and inserting them again ends the links and connections on every pass. Change the row in place instead.
+  
+  New for a host that removes memberships below the data engine, where no hook runs: call `endLinksAndConnectionsOfEndedMembership(engine, { userId, organizationId }, { logger })` after the membership has ended, beside `revokeApiKeysOfEndedMembership`. It never throws, and answers an `EndedMembershipAccessOutcome` (`calendarLinks`, `connections`, `complete`).
+  
+  What to do: after adding someone back, have them make a new link from the calendar view and subscribe again, and authorize their AI client again. No migration or backfill runs: the links and connections of a person who was removed before this version stay, and work again if the person is added back. Delete those `sys_calendar_feed` rows and withdraw those AI clients (`POST /api/v1/auth/admin/authorized-clients/withdraw`) before adding such a person back.
+- baa7130: fix(platform-objects): the questions before removing a member and leaving an organization name what ends for good
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **Remove Member** and **Leave Organization** now say, before the person confirms, that the API keys, calendar links and connected apps of that organization stop working for good, and must be set up again after a return. They said only that access is lost, so an administrator who removed the wrong person and added them back at once found out afterwards. The console's own pages (`/organizations/…/members` and `…/settings`) say the same, in all eleven languages, and so do the descriptions of the two actions that an AI assistant reads. What ends has not changed.
+  
+  In `@objectstack/plugin-auth`:
+  
+  - `MembershipEndedSessionEngine` declares an optional `delete`, which ending the links and connected apps needs. A host that binds `registerMembershipEndedSessionTrigger` to an engine without it still compiles; a removal that finds a link or an app then succeeds and logs what to end by hand, as before.
+  - When the person's remaining memberships cannot be read, the connected apps that name the organization are now ended all the same. Only an app that names no organization waits for that read, and the failure is still logged once.
+- 18f6217: fix(plugin-auth): the events of a subscribed calendar say "Open in the platform" in the language of the person who made the link
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Each event in a calendar subscription ends with a line that opens its record in the platform. That line was English for everyone. It is now in the language set on the link owner's own account; when they have set none, in their organization's language, then in the app's default language, and in English when none of these names a language the platform has. The words are the same as in the help text of the link's address field in Setup, in all eleven languages.
+  
+  Nothing about a link changes: people who already subscribed see the new line after their calendar app's next refresh.
+- 110d6b7: feat(plugin-security,plugin-auth)!: accepting an invitation puts the person in the business unit it names
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Accepting an invitation that names a business unit now writes the `sys_business_unit_member` row, with or without positions. Whether the unit becomes the person's primary one is decided by the rule for every new membership: it does when they have no primary unit in that organization, or only one whose membership has ended. Before, acceptance wrote only the position assignments, and an invitation that named a unit and no position placed nobody.
+  
+  The membership is written right after the organization membership, not in one transaction with it. When it fails, the person stays a member of the organization, and one `error` log line names the invitation, the person, the unit and every reason; before, a failed placement was a `warn`. A person whose earlier membership of the unit has ended is reported the same way, and that membership is not reopened. Nothing retries it: the line says when to add what is missing by hand, and when the placement was refused.
+  
+  **BREAKING** An invitation that names a unit and no position is now checked when it is issued, by the rule that already applies to one with positions. A platform administrator may name any unit of the invitation's organization, an organization administrator a unit of their own organization, and a delegated administrator a unit inside the subtree of a scope that grants `manageAssignments`. Any other unit is refused with `403 INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`, and a deployment without `@objectstack/plugin-security` answers `403 INVITE_PLACEMENT_UNSUPPORTED`. It is judged again on acceptance, on the authority the issuer holds then, which an invitation with positions is not: invitations with a unit alone that were issued before this version were never checked, and a stored one does not say which kind it is. When that no longer covers the unit, the person joins the organization without the unit, and the same error is logged. ADR-0105 D8.
+  
+  **BREAKING** An invitation, with or without positions, is refused with the same `403` when its unit does not exist, is switched off (`active: false`), or belongs to another organization than the one the invitation is for. Acceptance refuses such a placement too, for an invitation already pending: the person joins the organization without the unit and its positions. Before, a platform administrator could name another organization's unit, and a platform or organization administrator one that is switched off.
+  
+  Fix: name an active unit of the invitation's organization that you administer, or leave `businessUnitId` out of the invitation.
+  
+  For code that calls `@objectstack/plugin-security` directly: `DelegatedAdminGate` gains `assertUnitPlacement`, the `gate` given to `createInvitationPlacementService` must have it, and `readPlacementIntent`, like `readInvitationPlacementIntent` of `@objectstack/plugin-auth`, now answers an intent with `positions: []` for a row that names a unit and no position.
+  
+  In `@objectstack/spec` only the comments on the two error codes change.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted metadata value changes, the TypeScript surface that changes is the invitation-placement seam between two platform packages, and no stored row is rewritten; what narrows is which unit an invitation may name -->
+- 2642b60: feat(plugin-auth): the bulk user import places each person in the business unit their row names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `POST /api/v1/auth/admin/import-users` now takes a `business_unit` column. Its cell holds the code or the name of an active business unit of the organization the people join, and the import adds the person to that unit after the user lands. Before, the column was dropped and named in `summary.ignoredColumns`, unless an installed package adds a `sys_user` field named `business_unit`: that field keeps the column and is saved as before, and the import then reads no department from the file.
+  
+  - The code is tried first, then the name. A value that several active units carry is `ambiguous` and nothing is written; `rows[].error` lists the codes of units that share a name, when an earlier problem on the row has not taken that sentence. The match is exact.
+  - A row names one unit. A person who belongs to two takes two imports, the second with `mode: 'upsert'`: a file that names one person twice is refused on those rows, as before.
+  - The import does not say which unit is a person's primary one. As when Setup adds them, a new membership becomes the primary one when they have none in the organization, and a primary membership that has ended gives that up to it.
+  - Nobody is added to a unit that is switched off: the row is refused and says so. An active unit with the same code or name is taken instead.
+  - A person who already belongs to the unit is `already_assigned`, also when it was switched off since or when their membership only begins later. A membership that has ended is not one: the row is refused and says to change its end date. The import never changes a membership's dates.
+  - The membership is written under the importing administrator's own access, so the standard permissions decide, and an external member is refused as in Setup.
+  - The row's `positions` are held in that unit (`sys_user_position.business_unit_id`). A row that names no unit writes them with no unit, as before. A row whose unit was not assigned gets no position either. A position the person already holds keeps the unit it has.
+  - A problem with the unit never costs the row its user.
+  
+  The answer gains, additively:
+  
+  - `rows[].businessUnit`: `{ businessUnit?, outcome, code?, cause? }`, where `outcome` is `assigned`, `already_assigned`, `unresolved`, `ambiguous`, `unreadable` or `refused`, and `code` is the refusal's own error code. `cause` is `business_unit_switched_off` on a unit refused because it is switched off, or `business_unit_membership_ended`, with no `code`, on one the person was in before.
+  - `rows[].positions[].businessUnit`: `{ id, code?, name? }`, the unit the person now holds the position in. Absent when they hold it with no unit.
+  - `rows[].positions[].outcome` can also be `held_elsewhere`: the person already holds the position in another unit than the one the row names. `summary.positions` counts it under `alreadyAssigned`.
+  - `rows[].positions[].cause`: `business_unit_not_assigned`, on a `refused` position that was not written because the row's unit was not assigned.
+  - `summary.businessUnits`: `{ assigned, alreadyAssigned, unresolved, ambiguous, refused }`. An `unreadable` cell counts under `unresolved`. Zeros on a dry run, which places nobody.
+  
+  In a multi-organization deployment, `already_assigned` for a position now means held in the organization the rows join. Before, holding it in another organization was reported as held, and the position was not assigned.
+  
+  A host that mounts the import without `createGrant` creates the users as before and reports each named unit `refused` with `NOT_IMPLEMENTED`.
+- 5955173: fix(plugin-auth): a subscribed calendar is named in the language of the person who made the link
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A calendar subscription was named with the calendar view's label exactly as its author wrote it, so a person who reads the app in another language saw a name in their calendar app that the app itself never shows them. The calendar now has the name the view has on screen, in the language set on the link owner's own account; when they have set none, in their organization's language, then in the app's default language. A view with no translation keeps the name its author wrote, and one of "My views" keeps the name its owner gave it.
+  
+  The list of calendar subscriptions shows the same name, and the help text of its Name field now says that the name is in the language of the person the link belongs to. For links that already exist, and after a language or a view's name changes, the calendar app has the new name at its next refresh and the list follows within an hour of that. Links do not change, and nobody has to subscribe again.
+- 960b871: feat(metadata-protocol): an administrator adds fields to Users and Organizations in the organization customization package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An `object_extension` of `sys_user` or `sys_organization` can be saved into `com.objectstack.organization-customization` (REST, Studio's API, MCP, the in-app AI), published, restored, exported and installed into another environment. Before, the save answered `400 VALIDATION_ERROR` at `extend`.
+  
+  It takes what the paired `.custom` package of an installed app takes: any field type, a required field, validation rules, and new labels of shipped fields in `fieldPatches`. The names of its fields and rules end in `__c`, and a rule never takes the name of a package's rule. Into any other package the two objects are refused as before. This package takes them and nothing else: an extension of any other object, a platform object, an app's or one without a package, answers `400 VALIDATION_ERROR` at `extend`, where the package's type list answered `422 WRITABLE_PACKAGE_REQUIRED`.
+  
+  - The save, publish and restore doors now ask the sign-up judge of an object extension. A setting that would stop every sign-up, such as `required: true` with no default, is refused `400 VALIDATION_ERROR`, as a draft too. One that may stop only some people is saved, and the answer's `advisories` names it (`extension-sign-up-may-stop`).
+  - A formula, a default or a rule in this package is CEL that names each field it reads, as in `record.email`, and no column declared `internal: true`. Anything else, another dialect, a computed member name or the record used as a value, is refused `400 VALIDATION_ERROR` at that place.
+  - A roll-up names no column the platform never returns. One that could not be computed (a field or a filter key the child object does not have, a relationship field that does not refer to one record of the extended object, a function that does not take the field's type, an operator there is none of), or that is `unique` on the field or in an index, is refused too: each write of a child record would fail.
+  - An install of the package's export writes object extensions first, so a permission set or a view in it may name an added field.
+  - The package's row serves `admittedTypes: ['position', 'permission', 'view', 'object_extension']`.
+  
+  Writing a value into such a field follows in the next change; until then the identity write guard refuses it.
+  
+  New in `@objectstack/spec`: `EXTENSIBLE_IDENTITY_OBJECTS` and `isExtensibleIdentityObject` (`/system`), the one list of the sign-in tables that take added fields, and `isCustomerLayerPackage` (`/kernel`), true for a `.custom` pair and for this package. New in `@objectstack/objectql`: `SchemaRegistry.newRowRefusal`, what an insert of a row would be refused for, and `SchemaRegistry.rollUpRefusal`, what a roll-up field would be refused for.
+- c6b31d0: feat(plugin-auth): a value written to a field an administrator adds to Users or Organizations is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field added to `sys_user` or `sys_organization` by an `object_extension` in the organization customization package (`com.objectstack.organization-customization`) can be filled in: with `PATCH /api/v1/data/sys_user/:id`, on the user's and the organization's record page, and as a column of the administrators' bulk import of users. Before, the identity write guard refused the value, and the import named the column as ignored.
+  
+  The standard permissions decide who writes it, as for a field an installed package adds: each person on their own record, platform administrators on everyone's, until a permission set locks the field. `readonly` holds. The platform's own columns stay protected, also when an extension declares one again, and a stored extension's field in any other package stays refused. The guard's refusal, where it lists the editable fields, says "the writable fields an installed package or an administrator adds".
+- fb7fd0c: fix(objectql): a roll-up total, the realtime event and the platform's after-write handlers use the stored record, whatever an app's hook answers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app's `after*` hook may change what a write returns. When it changed the record in place, the stored roll-up total of the parent and the realtime event could be computed from the hook's answer. Both now come from the stored record, on a create, a batch create, an update, a bulk update, a delete and a bulk delete, for a hook at any priority: one that assigns `ctx.result`, edits it or `ctx.previous` in place (nested values included), changes `ctx.input`, leaves a field out, or answers another `id`, none, or `null`. What the hook answers to the caller is unchanged.
+  
+  The platform's own after-write handlers follow the same rule: they act on the stored row, and on the row as it was before the write, whatever an app's hook answers.
+  
+  The realtime event no longer carries `__search`, the internal search companion column, which the event of an update did. Every other column, and how each value is spelled, is as before.
+  
+  `@objectstack/core` exports the reader the handlers use, `storedHookRow(ctx)` with its type `StoredHookRow`, and `addStoredHookRowLookup(lookup)` with its type `StoredHookRowLookup`, by which an engine answers for the writes it runs. `@objectstack/objectql` (and `/core`) keeps exporting `storedHookRow` and `StoredHookRow`; both are the same function and type. A context no engine dispatched answers its own `result` and `previous`.
+  
+  `@objectstack/trigger-record-change`: the exported `changedBeyondWriteBack` takes an optional fourth parameter, the stored row to compare; left out, it reads that row from the context itself.
+- a2e5265: fix(plugin-auth): the calendar link of a view filtered by a field of a related record serves its events
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A person can save a calendar view of their own that is filtered by a field of a related record, such as "Account › Industry is Technology". The calendar on screen showed the right records, but the link made for that view answered `404` to every calendar app, because the feed asked the data engine the condition by its path, `account.industry`, which the engine refuses. The feed now asks it as the list does, as a condition on the related record, and serves the records the list shows.
+  
+  The related record is read as the link's owner. A related record the owner cannot see matches nothing. The link still answers `404` when the owner may not read the related field or the related object, when the related object is closed to the data API (`enable.apiEnabled: false`, or `enable.apiMethods` without `list`), and when its package is switched off. The data API refuses the filter in the same cases. For a field the reader may not see, the list on screen leaves the condition out and says so; a calendar app cannot be told, so the feed never serves records the condition did not choose.
+  
+  A view filtered by "is any of" on a field that holds several values, its own or the related record's, had the same dead link and is served now too, as the list shows it.
+  
+  A link that was already made for such a view starts to serve; nobody has to make a new one. Every other filter is read as before, and one the feed cannot read still serves nothing.
+- 5fb38a1: fix(auth): a refused team delete says why in the language of the console, not in English
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Deleting the last team of an organization is refused, and the message read "Unable to remove last team" in every console language. In the ten other shipped languages it now reads as a sentence in that language that also says what to do: create another team first. The other refusals of the team delete (a team or an organization that is not found, no permission, no active organization) read in that language too.
+  
+  The server adds the sentence as `userMessage` beside the refusal's `code` and `message`, in the language the request's `Accept-Language` states. Status, `code` and `message` are unchanged, and a request in English gets the answer it got before.
+- e93e5da: fix(auth): the account doors refuse in the language of the console, not in English
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Four account refusals read English in every console language: a verification link that no longer works ("Invalid token"), a wrong current password on the profile page ("Invalid password"), an invitation for somebody who is already a member, and a new user whose email address is taken ("User already exists."). In the ten other shipped languages they now read as a sentence in that language, and so do the other refusals these four doors answer.
+  
+  The server adds the sentence as `userMessage` beside the refusal's `code` and `message`, in the language the request's `Accept-Language` states. Status, `code` and `message` are unchanged. A request in English, or in a language that is not shipped, gets the answer it got before. A code without a sentence still shows the server's `message`.
+  
+  In those ten languages, a wrong password on the change-password form now says that the current password is the wrong one, because the form also asks for a new one. The expired-password screen and the two-step setup show the same sentence.
+- 37e9738: fix(service-settings,runtime): a row an app seeds at boot is stamped with the organization's time zone and language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app's seed loads while the server starts, and until now the settings service could not read its database yet at that moment. A hook on a seeded row was handed UTC as `ctx.timezone` and the default language in `ctx.text`, whatever Settings said, so the row could store the wrong day. A field default or a roll-up that reads the time zone was wrong in the same way. A seeded row now carries what a row added by hand in the same minute carries, and the boot no longer logs `Pre-bind READ of namespace 'localization'` for it. The seed still loads at the same moment. Rows already stored are not changed.
+  
+  - Settings writes are still refused with `SETTINGS_ENGINE_NOT_BOUND` until the server is ready, as before; only reads open earlier.
+  - On a database without the settings tables (schema sync turned off, migration not run), a seeded row whose hook reads the time zone is now refused and named in the server log, where it was stored with the UTC day; adding that row by hand is already refused there. The next start after the tables exist seeds it.
+  - A kernel built with `bootPhaseHooks: false` now answers the stored settings, where it answered the declared defaults. A settings write there is still refused, as before.
+- 99cfd3c: feat(auth): why the platform disabled a user is a closed code labelled in every language, beside the reason a person typed
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The platform's own bans stored an English sentence in `sys_user.ban_reason` ("AI service account suspended", "Accountable owner left the organization", "Deactivated via SCIM", and the others), which no language could label and which readers matched as text. They now record a closed code in a new read-only `sys_user.ban_cause` field, labelled in every shipped locale, following the `sys_api_key.revoked_reason` precedent:
+  
+  - `service_account_suspended`: an AI service account suspended through its suspend door. The words it was suspended with, if any, are its `ban_reason`.
+  - `owner_left`, `owner_deactivated`, `owner_banned`: an AI service account suspended because its accountable owner left its organization, was deactivated by the directory, or was banned by an administrator.
+  - `scim_deactivated`: a person the organization's directory (SCIM) deactivated or deleted.
+  
+  `ban_reason` now holds only words a person typed. An administrator's ban carries no cause and clears one an earlier ban recorded. A cause never outlives the ban it was written with, on every writer of the ban state: any write that changes `banned` or `ban_reason` without naming `ban_cause` (the general `POST /admin/update-user` included, and the lift of an expired ban at sign-in) clears the cause in the same write. A ban given no reason stores none, where it used to store the English "No reason". The Banned list and the user record's Account Status section show the cause.
+  
+  Every decision that read the English text now reads the code: who may resume an AI service account, which ban the directory lifts when it re-activates a person, the `details.cause` on a refused sign-in, and which cause the boot passes record for an account whose owner is disabled. Rows written before this release carry no code and are still read by their English reason, so no migration is needed. The AI service account stop guard judges `ban_cause` as a ban column: a stop's cause cannot be changed while it is in force, except by a platform administrator's ban of a stop the family wrote, which replaces the reason and clears the cause.
+  
+  `POST /api/v1/auth/service-account/suspend` now answers `reason` as the caller's words or `null`, and adds `cause`.
+- 10503f0: fix(auth): a ban set through the administrator's user update is in force for exactly the expiry it names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A ban an administrator sets through the general user update is in force for exactly the expiry that update names, and a ban that names no expiry is in force on every door until an administrator lifts it — the same rule the dedicated ban action holds. An update that names no ban field leaves a running ban as it was.
+- acef5b1: fix(auth): a ban with no expiry is in force until it is lifted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An administrator's ban that names no expiry is in force on every door until an administrator lifts it. A ban that names an expiry still lifts when it passes.
+- cb45508: fix(plugin-auth): end calendar links with their owner's access
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  GHSA-2mc8-pmvm-pwcx. A private calendar subscription link (`sys_calendar_feed`) keeps to the rules its owner's API keys keep to:
+  
+  - **It serves only while no account-scope authentication policy holds its owner** in the link's organization (required multi-factor sign-in that is not set up). The feed answers the one `404 RESOURCE_NOT_FOUND` every link that does not serve answers. Nothing is deleted: the same link serves again once the owner enrolls. A `credential`-scope posture (an expired password, an administrator's forced change) leaves the link serving, as it leaves an API key working. A policy that cannot be read answers `503`.
+  - **A directory deactivation ends it.** SCIM `active: false`, and SCIM `DELETE /Users/{id}`, delete every calendar link the user owns, in every organization, beside the revocation of their API keys. A re-activation restores none: the person makes a new link from the view. A deletion that does not finish never fails the SCIM request; it is logged once at `error` with the remedy, and the next SCIM write that leaves the user inactive runs it again.
+  
+  An administrator's ban keeps the links, which do not serve while it holds, as before.
+- 6184b14: fix(auth): every directory deactivation ends what was issued in the sessions it ends
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A SCIM write that sets a person inactive, repeated or not, ends each session the person signed in with, and the access tokens and refresh tokens issued in it, by the rules already in force, and tells every application holding one that registered a back-channel logout address. A token that could not be revoked, or an application that could not be told, is logged; the answer to the directory does not change. Sessions the person opened as another user end as before: they are ended, without the token and notice step.
+- 2d181e0: fix(auth): ending an account's sessions ends every one of them, with the tokens applications hold from them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Every door that ends sessions.** Signing out the other sessions, signing out everywhere, changing the password with the other sessions ended, a completed password reset, and an administrator's revoke of all sessions or ban end every session the account signed in with, whatever its size and history. The request answers an error when one of those sessions could not be read or ended.
+  - **Applications.** Each session one of those doors ends, and each one an administrator ends by its id, takes every access token and refresh token issued in it, by the rules already in force, and every application holding one that registered a back-channel logout address is told. A token that could not be revoked, or an application that could not be told, is logged; the request still succeeds. The sessions the account opened as another user end as before, without this step.
+  - **The concurrent-session limit.** It counts every session in force, however many ended ones the account holds. The clean-up after a removed membership no longer counts ended sessions either.
+  - **The list of sessions.** `GET /list-sessions` names every session in force.
+- f0c3a97: fix(objectql)!: a query names only fields its object declares
+  
+  A `where`, `orderBy`, `groupBy`, aggregation operand, aggregation `filter` or
+  aggregate `orderBy` name must be a field the object declares — its `fields` map,
+  plus `id`, `created_at`, `updated_at`. A name that is none is refused before the
+  driver runs: `INVALID_FIELD` / 400, and a sort position `INVALID_SORT` / 400 —
+  the code the engine's own sort door already answers. The engine read path and
+  the REST data door decide a name through one shared field-set resolver
+  (`@objectstack/spec/data`), so the two answer alike. The rule holds at every
+  `$and` / `$or` / `$not` level with no depth limit, and it covers a write by
+  condition (update / delete by filter) and each `expand` entry's own condition,
+  judged against that entry's target object.
+  
+  Narrowing. The aggregate field-level-security gate judges each aggregation's own
+  `filter` and the aggregate's `orderBy` by the caller's field rights, as it
+  already judges the aggregate's members. An aggregate `orderBy` that names an
+  aggregation alias equal to a field the caller may not read stays refused.
+  
+  BREAKING. FROM: a query, hook, flow or saved filter could name a field the
+  object does not declare in `where`, `orderBy`, `groupBy` or an aggregation, and
+  the answer depended on the door: `INVALID_FILTER` / 400, `INVALID_SORT` / 400 or
+  the analytics read path's own code. TO: one answer everywhere, before the
+  driver: `INVALID_FIELD` / 400, at a sort position `INVALID_SORT` / 400. A read
+  scope that names such a field is refused as `READ_SCOPE_COMPILE_FAILED` / 500,
+  the name in the operator's log only. The refusal binds every caller, a system
+  context included. An aggregation `filter` or an aggregate `orderBy` on a field
+  the caller may not read is refused by the aggregate field-rights gate. The MCP
+  data tools refuse an object held with no readable field schema. Fix: name a
+  declared field of the object (its `fields` map, or `id` / `created_at` /
+  `updated_at`) — correct a stale or mistyped name, or declare the field; for an
+  object with no readable field schema, declare its fields; for an aggregate,
+  order or filter it on a field the caller can read. A by-id read or write
+  (`where: { id }`) is unaffected, and `os validate` reports such a name in a
+  metadata-authored query (a saved filter, a view's filter) at authoring time so
+  it is caught before deploy.
+  
+  - An object that declares a field schema is judged by it, external-datasource
+    objects included. An object the registry holds with no readable field schema
+    at all cannot have a name checked against its columns, so the MCP data tools
+    (`query_records`, `get_record`, `aggregate_records`) refuse it for a
+    non-system caller, after the disabled-package and exposure verdicts; a name
+    the registry does not hold is left to the engine, which answers its existence
+    (`OBJECT_NOT_FOUND` / 404). A route that names its object in its own
+    declaration, such as a custom endpoint, is unaffected. The refusal is one
+    shared check (`@objectstack/core`) both MCP transports raise.
+  - The sign-in adapter (`@objectstack/plugin-auth`) names the sort column as the
+    object declares it: a read whose sort key comes from the auth library is
+    ordered by the column the object's schema maps that key to, so it names a
+    declared field like every other read.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: updated here
+  Security-touching: yes
+  
+  <!-- adr-0087: not-required (no-migration-prescription) this refuses a query that names a field its object does not declare, at the engine read path; it retires no authorable property, exported symbol or type, so there is nothing for an upgrade channel to transform and no migration prescription to register -->
+- 46ef353: fix(auth): a forced reset ends every way back in before it ends sessions, without a row cap
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The revocation shared by the administrator's forced reset, `os user set-password` and the boot-time retirement of a development-seed credential reads every API key, every linked sign-in and every session of the account whole, a page at a time; no number of rows leaves any of them standing. It ends the ways back in (API keys, linked sign-ins, authorized apps) first, then the sessions, then reads the ways in again, and settles only on a read of them, taken after the last read of the sessions, that ends nothing. A revocation that does not settle reports itself incomplete, as a refused write does; so does a row it ended that a later read answers live, counted once. A refusal that a later pass lands is not counted.
+  
+  Every reset, the self-service doors included, ends each OAuth and device grant store of the account from one snapshot of the account's rows in it: the store is counted once, the account's ids are taken once, a page at a time in id order, up to that count, and those ids are deleted by id a bounded chunk at a time. Then the store is read once more: a row that read answers (kept, or added while the reset ran) is a failure, and the reset reports its grants not ended. No number of rows in a store decides the outcome: a store of any size ends whole unless a row is refused or added while the reset runs, and the reads and deletes are bounded by the snapshot, never by what the store adds meanwhile. A failed delete does not stop the chunks after it, and a failed store does not stop the stores after it. A row a delete hook refuses keeps the chunk it is in: that chunk's rows are kept, the other chunks stay deleted, and the store reports not ended. A store that cannot count its rows and delete them by id is never walked: holding a row of the account, it fails to end.
+  
+  The outcome's counts count rows ended. `failed` includes, once each, the API keys, linked sign-ins and sessions the revocation ended that a later read answered live; the grant stores count as one failure together when any of them fails, a row read after its store's deletes included.
+- bc14365: feat(types)!: the `group` tenancy posture is no longer available
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** narrowing of what a deployment can request. `OS_TENANCY_POSTURE=group` refuses the boot. `resolveTenancyPosture()` throws on it, so the refusal is the same under `os serve`, in a composed or embedded kernel, and with `OS_ALLOW_DEGRADED_TENANCY=1`. `os serve` and `os doctor` name the variable and the value to set. `@objectstack/organizations` declares `supportedPostures: ['isolated']`. No switch restores the posture. (ADR-0105 D1, as amended.)
+  
+  A deployment that sets `single`, `isolated`, `multi` or nothing is not affected.
+  
+  FROM → TO: `OS_TENANCY_POSTURE=group` → `OS_TENANCY_POSTURE=isolated`
+  
+  Fix: set `OS_TENANCY_POSTURE=isolated` and start the server. The stored data and the memberships stay as they are, and no migration runs. Then:
+  
+  - Each person works in one organization at a time and reaches the records of another by switching to it.
+  - Declare `organization` on every time-triggered flow and packaged job; one that declares none does not run under `isolated`.
+  - Replace an API key that carries no organization with one minted in the organization it should reach.
+  - Remove `organization` from the approvers of an approval node; `isolated` refuses it.
+  - Check records that point at a record of another organization. The stored value stays and other edits are saved, but a person in the record's organization cannot open the target, a new or changed link to it is refused (`reference_not_found`), and the integrity audit reports the record as a dangling reference. When every organization shares the target records and the object is your own app's, declare it `tenancy: { enabled: false }`. That opens every record of the object to every organization, not only the linked ones, so use it only where every organization may see the whole list. Then drop its old organization column with `os migrate apply --allow-destructive`, which also applies every other pending destructive change: read `os migrate plan` first, try both on a copy of the database, and take a backup. If the command names `os migrate organization-ownership`, run that first. A link to a record that must stay closed to the other organizations cannot be kept under `isolated`. Such a deployment needs its companies in one organization with business units; no command moves records from one organization to another, so plan that move before the upgrade.
+  - Review an app's installation-wide unique constraints. `os doctor` and `os migrate plan` list them, and the next install of such a package stops until they are confirmed.
+  
+  Do not set `single` on a deployment that holds several organizations: it draws no line between them. To run several companies as one organization, model them as business units under `single`, on a deployment that holds one organization.
+  
+  `@objectstack/types` adds `REQUESTABLE_TENANCY_POSTURES`, `GROUP_POSTURE_REFUSAL` and `isGroupPostureRequest`. The upgrade guide lists the change as `group-tenancy-posture-refused`.
+  
+  <!-- adr-0087: registered group-tenancy-posture-refused -->
+- d25c799: fix(plugin-auth): a session opened as another user keeps the expiry it was minted with
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an administrator signs in as another user, the session that opens lasts one hour from the moment it is opened: a session opened as another user keeps its minted expiry on every lane (bearer or cookie), reading it never extends it, and no renewal can carry it past one hour from when it was opened.
+  
+  Ordinary sessions are unchanged and still renew as before. Nothing an author can write changes, and no configuration is needed.
+- ccea750: fix(auth): organization rules are judged on the whole organization, and a directory deactivation ends every API key the user holds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Organization rules.** The owner rules (an owner may leave or step down while another owner remains; the only owner may not), the pending-invitation limit (`OS_ORG_INVITATION_LIMIT`) and the team rules are judged on all of the organization's members, invitations and teams, whatever its size. The lists of invitations, teams and team members answer every row too.
+  - **Directory deactivation.** Deactivating or deleting a user through SCIM revokes every API key the user holds, however many.
+- b4eb83a: feat(plugin-auth)!: sessions live in the database; a host-supplied session store is no longer accepted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-export-retired @objectstack/plugin-auth#cacheSecondaryStorage) Published runtime function of plugin-auth with no metadata surface: no Zod schema, no spec declaration, no stored row, so there is nothing for objectstack migrate meta to rewrite; the compiler carries the break. The retired AuthManager option is a runtime config member, not metadata either; it is refused at boot with its remedy, which is the channel that reaches an untyped caller. -->
+  
+  **BREAKING** The session of record is the `sys_session` row, always. The `AuthManager` / `AuthPlugin` option `secondaryStorage` and the `cacheSecondaryStorage()` adapter are retired. Every control that ends a session (idle timeout, absolute lifetime, the concurrent cap, password resets, bans, `os user set-password`) finds it by that row and ends it by writing it.
+  
+  A server that still passes the option does not start: the auth manager refuses it at construction, and on a config patch, with the error `[auth] the secondaryStorage option was retired.` followed by the remedy. An explicit `secondaryStorage: undefined` is read as absent.
+  
+  What to do instead: delete `secondaryStorage` from the options you pass to `AuthPlugin` or `AuthManager`; sessions are kept in the database and nothing replaces it.
+  
+  - FROM `cacheSecondaryStorage(cache)` TO nothing: delete the call. Shared rate-limit counters already count in the kernel `cache` service through `rateLimitStorage`, so a multi-node deployment shares them by registering a shared cache adapter (for example Redis) with `@objectstack/service-cache`, as before.
+  
+  Unchanged: `rateLimitStorage`, `sharedCounterStore`, `createLazyCacheRateLimitStorage` and `createLazyCounterStore`. A host-supplied `authInstance` is outside the platform's session contract, and its session storage is the host's responsibility.
+- 155b1b0: fix(plugin-auth)!: a repeated SCIM deactivation re-runs the clean-up; first boot suspends AI service accounts of disabled owners
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or exported type changes; what narrows is what a deployment keeps running: a SCIM Users write that leaves an inactive person inactive repeats the deactivation steps, and the one-time boot step suspends AI service accounts whose owner is no longer accountable, which an administrator resumes through the existing resume door after naming a new owner, so no author runs a migration -->
+  
+  Who sees it: a deployment that provisions people through SCIM, and anyone who runs an AI service account.
+  
+  **A SCIM write that leaves an already-inactive person inactive re-runs the deactivation.** Each step of a SCIM deactivation after the ban (revoking the person's API keys, suspending the AI service accounts they are accountable for, disabling the OAuth applications they registered and revoking the SCIM credentials they minted, removing their local password) is reported once at `error` when it cannot finish, and the next SCIM write to the person that leaves them inactive runs it again. An identical `PATCH active: false` that the identity provider sends again now counts as such a write, as a replace or an attribute change already did: every step runs again, a finished one changes nothing, and the person's sessions end. The SCIM answer is unchanged; a repeat whose steps cannot run is reported once at `error` and the next such write retries it. A write on a person who is active, or who has another active source, runs nothing extra.
+  
+  **BREAKING** for AI service accounts that run although their owner is not accountable:
+  
+  At the first boot of this release, every AI service account that runs (its own ban does not hold) and whose accountable owner is not accountable in the account's organization is suspended once: the owner is gone, holds no membership that holds now in that organization, or is banned by an administrator or deactivated by the directory. Its ban reason is the one the owner's state names, as the doors that disable an owner write it today: `Accountable owner left the organization`, `Accountable owner banned by an administrator` or `Accountable owner deactivated by the directory`. Nothing is revoked: the account's keys are refused while it is suspended. One server log line at `warn` lists every account it suspended, with its reason. An account already suspended or stopped keeps its own reason, an account whose owner is an active member is left running, and a retired account is left as it is. The pass is recorded in `sys_migration` as `adr-0151-service-account-disabled-owner-sweep` and then runs once. On a kernel without that ledger (one composed without `PlatformObjectsPlugin`), or where it cannot be read, it runs at every boot and passes over every account it already suspended. A pass that cannot finish is reported at `error`, records nothing and runs again at the next boot.
+  
+  To bring an account back: name an active member of its organization as its owner (`POST /api/v1/auth/service-account/set-owner` with `{ "userId": "<account>", "ownerId": "<member>" }`), then resume it (`POST /api/v1/auth/service-account/resume` with `{ "userId": "<account>" }`). An integration that used the account stops at this boot until then.
+  
+  The boot pass ends no OAuth application and no SCIM credential: revoking a SCIM credential pauses provisioning through its connection. For people disabled before this release, a platform administrator reviews them by hand: list the OAuth applications whose owner (`sys_oauth_application.user_id`) is a banned or deactivated person and disable each one with **Disable OAuth Application**; list the SCIM credentials whose minting administrator (`sys_scim_connection_credential.user_id`) is such a person, mint a replacement for each connection that still provisions, move the identity provider to it, and then revoke the old credential with **Revoke Credential** (`POST /api/v1/auth/admin/scim/revoke-credential`).
+- adbb1ab: fix(plugin-auth): ending a user's sessions also ends the sessions they opened as other users
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every action that ends all of an account's sessions now ends the sessions the account opened as other users too.
+  
+  The actions are:
+  
+  - removing the user (`/admin/remove-user`), and self-service deletion where it is enabled;
+  - banning the user, through the platform's `/admin/ban-user`, the vendor route, and `/admin/update-user` with `banned: true`;
+  - a directory (SCIM) deactivation;
+  - a password reset (`/reset-password`, `/phone-number/reset-password`, `/email-otp/reset-password`), and the one-step invitation acceptance that replaces a password;
+  - `/change-password` with `revokeOtherSessions`;
+  - `/revoke-sessions`, `/revoke-other-sessions` and `/admin/revoke-user-sessions`;
+  - proving the mailbox of an unverified account through a magic link or an email code.
+  
+  An ended session keeps its row, with `revoked_at` set and a `revoke_reason` from the existing values: `admin` for an administrator's action or a directory deactivation, `user_revoked` for the account owner's own action, and `password_reset` for a reset. If the platform cannot end them all, the action answers an error and can be run again. The platform ban reports it as a step that did not finish, and a directory deactivation logs it at `error`. No configuration changes.
+  
+  Sessions opened as another user before this release end at upgrade: at the first boot on this release, before the server serves a request, each still-live session opened as another user that was opened more than an hour ago, or whose stored expiry lies more than an hour after it was opened, ends. Its row stays, with `revoked_at` set and `revoke_reason` `absolute_max`. The step runs at every boot and ends nothing once those sessions are gone; if the database refuses it, the boot continues and the server logs it at `error`, and the next restart runs it again.
+- 2a09e09: fix(plugin-auth): deleting an SSO provider also deletes the calendar links of users it leaves with no way to sign in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  GHSA-2mc8-pmvm-pwcx. Deleting an SSO provider (Setup's **Delete SSO Provider**, `POST /api/v1/auth/sso/delete-provider`) suspends the access of every user it leaves with no password and no other linked provider. The same step now deletes every calendar subscription link (`sys_calendar_feed`) such a user made, in every organization. An API key suspended there can be restored; a deleted link cannot, so its owner makes a new one from the view after signing in again.
+  
+  - The confirmation counts the links apart from the keys (`calendarLinksDeleted` on `GET /api/v1/auth/admin/sso/delete-impact`) and says they cannot be restored. Links that cannot be counted refuse the delete `503`, as every other count there does.
+  - The delete's answer adds `deletedCalendarLinks`. A link that could not be deleted is reported as a suspension that did not complete (`dependentsRemoved: false`, and once at `error`).
+  
+  - When a count cannot be read, the `503` that refuses the delete names which one.
+  
+  A user who keeps a password or another linked provider keeps their links. So does one who can still sign in with no linked account: with a phone number where texted sign-in codes are on and deliverable, or with an email address of their own where emailed sign-in links are on and mail is delivered. That user's API keys are suspended as before, since a key can be restored.
+- 11e584a: fix(auth): sessions a deleted sign-in provider vouched for end, including those opened during an upgrade
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No authorable key, value or export is added, removed, renamed or re-shaped. `sys_session` gains an internal, read-only column the platform writes itself, and what changes is which sessions stay live on a deployment that uses single sign-on: no stored metadata row, registry key or authored value moves, so there is nothing for a migration to rewrite. -->
+  
+  Every session this version opens records how it was signed in: its single sign-on provider, or none for a password or any other sign-in (`sys_session.sso_provider_recorded`, an internal column no read path serves). On a deployment that uses single sign-on, a live session that records neither, because an earlier version opened it, is ended (`revoke_reason` `sso_sign_in_renewal`) at every start and whenever an SSO provider is deleted, beside the sessions that record that provider. Deleting a provider therefore ends every session it vouched for, including sessions opened before this release and sessions an earlier version's node opens during a rolling upgrade.
+  
+  **Upgrade note.** After upgrading, on a deployment that uses single sign-on, everyone whose session was opened by an earlier version signs in once more, at the first start of the new version. A user who signs in on a node still running the earlier version during a rolling upgrade signs in once more at the next start or provider delete. Nothing needs to be configured, and nothing is recorded: once every session records how it was signed in, a start ends nothing. Deployments without single sign-on are not affected.
+  
+  A deployment counts as using single sign-on when it stores an SSO provider, a session that recorded a provider, a group mapping of an SSO provider, or an audit log entry about an SSO provider. If you removed every single sign-on provider before this release, end all sessions (have everyone sign in again) after upgrading.
+  
+  This rule ends a session by writing its `sys_session` row. A deployment that keeps sessions in its own session store (a host-supplied better-auth `secondaryStorage`) ends them through that store: after upgrading, and whenever it deletes a provider.
+  
+  The start logs at `info` how many sessions it ended; a start that cannot finish logs at `error` and tries again at the next start. A single sign-on sign-in whose provider cannot be recorded (said at `error`) keeps no record of how it was signed in, so it too is ended at the next start or provider delete.
+- e506e3a: fix(plugin-auth)!: an AI service account is resumed only through the door that checks its owner, whichever door reaches its record
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted value changes, the one exported type that tightens (`AdminBanEndpointDeps.getDataEngine`, now required) only states what both doors already required to answer anything but 503, and the stored AI service account rows this release re-judges are healed by a one-time boot step, so no author runs a migration; what narrows is the answer of the ban doors and of any write to an AI service account's ban columns, whose request is made instead at service-account/resume -->
+  
+  Who sees it: a platform administrator, or a script or AI agent acting as one, acting on an AI service account's own record. An AI service account runs only while its accountable owner's account is active (ADR-0151 D6), and `POST /api/v1/auth/service-account/resume` is the one door that checks that.
+  
+  **BREAKING** for those requests:
+  
+  - `POST /api/v1/auth/admin/unban-user` on an AI service account's record answers `409 RESOURCE_CONFLICT` and changes nothing. Resume the account with `service-account/resume` instead.
+  - `POST /api/v1/auth/admin/ban-user` on an AI service account's record refuses `banExpiresIn` with `400 INVALID_REQUEST`: ban it without an expiry. The ban clears any expiry the record holds, one that has already passed included. A suspension in force that the account's owner, an organization administrator or the owner's leaving, deactivation or ban wrote takes the administrator's reason, as before, so only a platform administrator can resume it. On an account whose suspension is already a platform administrator's it answers `200` with `data.alreadySuspended` and keeps that reason; a suspension carrying an expiry loses only the expiry, and that write is audited.
+  - Any other write that lifts an AI service account's suspension, gives it an expiry or changes the reason of one in force is refused with `403 PERMISSION_DENIED`, a multi-row update included (each row it matches is judged), and so is an insert that creates an AI service account with a ban expiry. A write that names a ban column in both spellings (`ban_reason` and `banReason`) is judged on each. Resume the account with `service-account/resume` instead.
+  - Either ban door answers `503 SERVICE_UNAVAILABLE` and changes nothing when the record cannot be read to tell whether it is an AI service account; the message says whether no data engine is composed for the door (a configuration fault) or the read failed (try again). For code that calls `runAdminBanUser` / `runAdminUnbanUser` directly, `AdminBanEndpointDeps.getDataEngine` is now required: pass the data engine (it may answer `undefined`, which the doors answer with that 503).
+  
+  When an owner is banned or deactivated, or leaves the account's organization, an AI service account whose own ban has expired is suspended, and one whose own ban holds with an expiry keeps its reason and loses the expiry, so it lasts until the account is resumed.
+  
+  At the first boot of this release, every AI service account stored with a ban of its own that carries an expiry is re-judged: a ban that holds loses its expiry; a ban that has expired is replaced by the owner's suspension when the owner is disabled or holds no membership in the account's organization (the owner's leaving); one whose owner is an active member of that organization is left as it is; a retired account is left as it is. The log names the accounts of each verdict. The pass is recorded in `sys_migration` as `adr-0151-service-account-timed-ban-heal` and then runs once. On a kernel without that ledger (one composed without `PlatformObjectsPlugin`), or where it cannot be read, the pass still runs and only the record is skipped, so it runs at every boot, which changes nothing it already judged. A pass that cannot finish records nothing and runs again at the next boot.
+  
+  The Unban User action's AI-facing description says what the assistant tells the person on an AI service account's record.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [58a9c5b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [bf2ce07]
+- Updated dependencies [8863221]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [083506e]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [6935f88]
+- Updated dependencies [c176f72]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [2a7deab]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [cafae93]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [76d0eeb]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [969f716]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [aa69d0c]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [7501e72]
+- Updated dependencies [61f5eee]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [eeccdaf]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [045a0b9]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [d0e97dc]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [506a279]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [17500a7]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [6a80e41]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d866687]
+- Updated dependencies [d6f762b]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [51f1c12]
+- Updated dependencies [3f3ae54]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [c986559]
+- Updated dependencies [e09b596]
+- Updated dependencies [acf5afc]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [161af62]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [97702d7]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [5b1e697]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [8929521]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [8182e94]
+- Updated dependencies [c14ca05]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5ed1653]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [6fc662d]
+- Updated dependencies [65c6cc7]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [4f731e1]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [ae4490d]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b5b150]
+- Updated dependencies [040773e]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [490bf6f]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [b24f51f]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [adfbca4]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [5a53ada]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [3ac0107]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [d4c984e]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [0b0e31f]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [82d20a8]
+- Updated dependencies [12a5f19]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [287ce5c]
+- Updated dependencies [c9f9536]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [202afe1]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [2ea54c2]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [03fdce3]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [8069d8b]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [b7a139a]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [b0396a2]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [557de0e]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/service-messaging@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes
