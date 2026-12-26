@@ -2319,7 +2319,7 @@ export class SharingRuleService implements ISharingRuleService {
     options: { owed?: Set<string>; write?: unknown } = {},
   ): Promise<SharingRuleReconcilePassResult[]> {
     const every = await this.listEveryRule({ object }, context);
-    if (every.length === 0) return [];
+    if (every.length === 0 && !this.unitRules) return [];
     const rules = every.filter((rule) => !this.storesUnitRows(rule));
     const results: SharingRuleReconcilePassResult[] = this.unitRules
       ? await this.unitRules.records.follow(object, recordId, every.filter((rule) => this.storesUnitRows(rule)), options.write)

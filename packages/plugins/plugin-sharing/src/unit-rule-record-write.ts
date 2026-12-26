@@ -74,6 +74,12 @@ interface Judged {
   readonly failed?: unknown;
 }
 
+/** One record of a write: what it was judged by, the record, and the ids of those rules. */
+type Subject = readonly [by: string, recordId: string, rules: readonly string[]];
+
+const idsOf = (rules: readonly SharingRuleRow[]): string[] => [...new Set(rules.map((rule) => rule.id))];
+const namesAUnit = (row: Row): boolean => UNIT_WORDS.includes(String(row.recipient_type));
+
 /** Another transaction holds the record. */
 const HELD = Symbol('held');
 
@@ -83,19 +89,20 @@ export class UnitRuleRecordWrite {
   /**
    * Settle what the rules on units share of one record, after a write of it.
    * `rules` are those rules as the caller read them after the write, one row per
-   * organization for a declared one. `write` is the write's hook context, when
+   * organization for a declared one; none, too, has to be read for once more inside
+   * a transaction. `write` is the write's hook context, when
    * there is one: the records of one write are read for once more together.
    * Never throws: what it could not settle it reports.
    */
   async follow(object: string, recordId: string, rules: readonly SharingRuleRow[], write?: unknown): Promise<SharingRuleReconcilePassResult[]> {
-    if (rules.length === 0 || !this.host.serves(object)) return [];
+    if (!this.host.serves(object)) return [];
     const kind = openTransactionKind(this.host.engine, (write as { transaction?: unknown } | undefined)?.transaction);
     if (kind === 'separate') {
       // A transaction the engine never opened: it holds the record, and nothing here is told when it ends.
-      await this.giveUp(object, [recordId], rules, new Error('the write ran in a transaction this engine did not open'));
+      if (rules.length > 0) await this.giveUp(object, [recordId], rules, new Error('the write ran in a transaction this engine did not open'));
       return [];
     }
-    if (kind === 'none') return this.settle(object, recordId, rules);
+    if (kind === 'none') return rules.length === 0 ? [] : this.settle(object, recordId, rules, []);
 
     let judged: Judged | undefined;
     try {
@@ -103,9 +110,9 @@ export class UnitRuleRecordWrite {
     } catch {
       // Judged again after the commit, which reports what fails there too.
     }
-    const by = judged && judged.failed === undefined ? judged.by : UNJUDGED;
+    const subject: Subject = [judged && judged.failed === undefined ? judged.by : UNJUDGED, recordId, idsOf(rules)];
     await repeatAfterCommit(
-      this.host.engine, write, `unit-rule-record-write:${object}`, [`${by} ${recordId}`],
+      this.host.engine, write, `unit-rule-record-write:${object}`, [JSON.stringify(subject)],
       (subjects) => this.confirm(object, subjects, rules),
     );
     return judged?.results ?? [];
@@ -113,35 +120,43 @@ export class UnitRuleRecordWrite {
 
   /** After the commit: judge again the records that were judged by other rules than the ones there are now. */
   private async confirm(object: string, subjects: ReadonlySet<string>, judgedBy: readonly SharingRuleRow[]): Promise<void> {
-    const pairs = [...subjects].map((subject) => subject.split(/ (.*)/s) as [by: string, recordId: string]);
+    const written = [...subjects].map((subject) => JSON.parse(subject) as Subject);
     let rules: readonly SharingRuleRow[];
     try {
       rules = await this.host.rulesOn(object);
     } catch (error) {
-      await this.giveUp(object, pairs.map(([, recordId]) => recordId), judgedBy, error);
+      await this.giveUp(object, [...new Set(written.map(([, recordId]) => recordId))], judgedBy, error);
       return;
     }
     const now = this.signatureOf(rules);
     // A record written twice is judged once.
-    const again = new Set(pairs.filter(([by]) => by !== now).map(([, recordId]) => recordId));
-    for (const recordId of again) await this.settle(object, recordId, rules);
+    const again = new Map<string, string[]>();
+    for (const [by, recordId, judged] of written) if (by !== now) again.set(recordId, [...(again.get(recordId) ?? []), ...judged]);
+    for (const [recordId, judged] of again) await this.settle(object, recordId, rules, judged);
   }
 
-  /** Settle a committed record, under its lock, until the rules it was judged by are the ones there are. */
-  private async settle(object: string, recordId: string, rules: readonly SharingRuleRow[]): Promise<SharingRuleReconcilePassResult[]> {
+  /**
+   * Settle a committed record, under its lock, until the rules it was judged by are the
+   * ones there are. `judged`: the rules this write has stored a row for already.
+   */
+  private async settle(
+    object: string, recordId: string, rules: readonly SharingRuleRow[], judged: readonly string[],
+  ): Promise<SharingRuleReconcilePassResult[]> {
     const deadline = Date.now() + (this.host.patienceMs ?? PATIENCE_MS);
     let known = rules;
+    const before = new Set(judged);
     try {
       for (let pause = FIRST_PAUSE_MS; ; pause = Math.min(pause * 2, LONGEST_PAUSE_MS)) {
-        const judged = await this.underRecordLock(object, recordId);
-        if (judged !== HELD) {
-          if (judged.failed !== undefined) throw judged.failed;
-          if (!judged.wrote) return judged.results;
+        const answer = await this.underRecordLock(object, recordId, before);
+        if (answer !== HELD) {
+          if (answer.failed !== undefined) throw answer.failed;
+          if (!answer.wrote) return answer.results;
           known = await this.host.rulesOn(object);
-          if (this.signatureOf(known) === judged.by) return judged.results;
+          if (this.signatureOf(known) === answer.by) return answer.results;
+          for (const { ruleId } of answer.results) before.add(ruleId);
         }
         if (Date.now() >= deadline) {
-          throw new Error(judged === HELD ? 'another transaction held the record the whole time' : 'the rules kept changing');
+          throw new Error(answer === HELD ? 'another transaction held the record the whole time' : 'the rules kept changing');
         }
         await new Promise((resolve) => { setTimeout(resolve, pause); });
       }
@@ -152,7 +167,7 @@ export class UnitRuleRecordWrite {
   }
 
   /** Judge one record in a transaction of its own that holds it, by the rules read there. */
-  private async underRecordLock(object: string, recordId: string): Promise<Judged | typeof HELD> {
+  private async underRecordLock(object: string, recordId: string, before: ReadonlySet<string>): Promise<Judged | typeof HELD> {
     const { engine } = this.host;
     try {
       return await engine.transaction(async (context) => {
@@ -162,7 +177,7 @@ export class UnitRuleRecordWrite {
         const locked = await driver.find(object, query, { ...options, lockRows: true, skipLockedRows: true });
         // Left out but there: held. Not there: it is gone, and so is what shares it.
         if (locked.length === 0 && (await driver.find(object, query, options)).length > 0) return HELD;
-        return this.judge(object, recordId, await this.host.rulesOn(object));
+        return this.judge(object, recordId, await this.host.rulesOn(object), before);
       }, SYSTEM_CTX, { require: true });
     } catch (error) {
       if (isLockConflict(error)) return HELD;
@@ -170,17 +185,23 @@ export class UnitRuleRecordWrite {
     }
   }
 
-  /** Make the record's rows what `rules` owe it now, in the open transaction, which holds the record. */
-  private async judge(object: string, recordId: string, rules: readonly SharingRuleRow[]): Promise<Judged> {
+  /**
+   * Make the record's rows what `rules` owe it now, in the open transaction, which holds
+   * the record. A rule in `before` that is none of `rules` any more owes it nothing.
+   */
+  private async judge(
+    object: string, recordId: string, rules: readonly SharingRuleRow[], before: ReadonlySet<string> = new Set(),
+  ): Promise<Judged> {
     const { engine } = this.host;
     const byRule = new Map<string, SharingRuleRow[]>();
     for (const rule of rules) byRule.set(rule.id, [...(byRule.get(rule.id) ?? []), rule]);
     const by = this.signatureOf(rules);
-    if (byRule.size === 0) return { results: [], by, wrote: false };
+    const gone = [...before].filter((id) => !byRule.has(id));
+    if (byRule.size + gone.length === 0) return { results: [], by, wrote: false };
 
     const stored = new Map<string, Row[]>();
     for (const row of await engine.find(SHARE_TABLE, {
-      where: { object_name: object, record_id: recordId, source: 'rule', source_id: { $in: [...byRule.keys()] } },
+      where: { object_name: object, record_id: recordId, source: 'rule', source_id: { $in: [...byRule.keys(), ...gone] } },
       fields: [...ROW_FIELDS, 'source_id'],
       context: SYSTEM_CTX,
     })) {
@@ -189,7 +210,8 @@ export class UnitRuleRecordWrite {
     }
 
     const results: SharingRuleReconcilePassResult[] = [];
-    const remove: string[] = [];
+    // Its rows that name people, if it has any, are no longer those of a rule for a unit.
+    const remove = gone.flatMap((id) => stored.get(id) ?? []).filter(namesAUnit).map(idOf);
     const fix: Array<{ id: string; change: Record<string, unknown> }> = [];
     const add = new Map<string | null, Array<{ row: Row; result: SharingRuleReconcilePassResult }>>();
     let failed: unknown;
@@ -205,7 +227,7 @@ export class UnitRuleRecordWrite {
         continue;
       }
       const all = stored.get(id) ?? [];
-      const verdict = unitRowVerdict(rule, owed, owed === undefined ? all : all.filter((row) => UNIT_WORDS.includes(String(row.recipient_type))));
+      const verdict = unitRowVerdict(rule, owed, owed === undefined ? all : all.filter(namesAUnit));
       const adds = owed !== undefined && !verdict.keep;
       const result: SharingRuleReconcilePassResult = {
         ruleId: id, matchedRecords: owed === undefined ? 0 : 1, expandedUsers: 0,
@@ -280,7 +302,7 @@ export class UnitRuleRecordWrite {
         + `give on them could not be settled, so it may not match the rules until a pass confirms it. Remedy: ${RULE_PASSES_REMEDY}.`,
       { object, records: records.slice(0, 20), rules: names, error: (cause as Error)?.message ?? String(cause) },
     );
-    const owed = [...new Set(rules.filter((rule) => rule.active).map((rule) => rule.id))];
+    const owed = idsOf(rules.filter((rule) => rule.active));
     if (owed.length > 0) await this.host.passes().owe(owed);
   }
 }
