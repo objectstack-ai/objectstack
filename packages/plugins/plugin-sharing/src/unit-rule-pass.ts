@@ -181,7 +181,9 @@ interface OpenPage {
 
 /** Did the database refuse this because another transaction holds, or has just written, the same rows? */
 function isLockConflict(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === StandardErrorCode.enum.LOCK_CONFLICT || isUniqueViolationError(error);
+  const code = String((error as { code?: unknown } | null)?.code);
+  // SQLite says it in its own words where the driver passes a write's refusal on, a COMMIT's included.
+  return code === StandardErrorCode.enum.LOCK_CONFLICT || code.startsWith('SQLITE_BUSY') || isUniqueViolationError(error);
 }
 
 function chunksOf<T>(items: readonly T[], size: number): T[][] {

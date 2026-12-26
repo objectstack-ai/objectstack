@@ -115,6 +115,7 @@ describe('[ADR-0170 D1] what a pass stores', () => {
   it.each([
     ['a lock another transaction holds', { code: 'LOCK_CONFLICT' }],
     ['a row another pass has just written', { code: 'SQLITE_CONSTRAINT_UNIQUE' }],
+    ['a file another process writes', { code: 'SQLITE_BUSY_SNAPSHOT' }],
   ])('a page the database refused for %s is done again', async (_what, refusal) => {
     await boot();
     await t.unit(1);
@@ -123,7 +124,7 @@ describe('[ADR-0170 D1] what a pass stores', () => {
     let refused = 0;
     t.one.atFirstGrant(async () => {
       refused += 1;
-      throw Object.assign(new Error('UNIQUE constraint failed or lock held'), refusal);
+      throw Object.assign(new Error('refused in this test'), refusal);
     });
     expect(await t.evaluate()).toMatchObject({ grantsCreated: 3 });
     expect(refused).toBe(1);

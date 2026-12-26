@@ -228,6 +228,8 @@ for (const database of DATABASES) {
     describe('a statement the database refuses in the rule write', () => {
       /** The table `object` is stored in is gone, so the database refuses every statement on it. */
       const drop = (object: string) => (t.one.driver as any).execute(`DROP TABLE ${object}`);
+      /** No pass follows the write, so what stands is what the write itself stored. */
+      const noPassFollows = () => { other.rules.evaluateRule = async () => { throw new Error('the process stops here'); }; };
 
       it('for the audit entry: the rule write and its removal are stored', async () => {
         await boot();
@@ -240,7 +242,9 @@ for (const database of DATABASES) {
           name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
           fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
         } as never);
+        noPassFollows();
         await saveRule({ active: false });
+        expect(other.log.filter((line) => JSON.stringify(line).includes('the audit entry for 3 row(s)'))).toHaveLength(1);
         expect((await t.read('sys_sharing_rule'))[0]!.active).toBeFalsy();
         expect(await t.rowsOf()).toEqual([]);
       }, 60_000);
@@ -251,6 +255,7 @@ for (const database of DATABASES) {
         await t.rule();
         await t.evaluate();
         await drop('sys_sharing_rule_pass');
+        noPassFollows();
         await saveRule({ active: false }).catch(() => {});
         const on = Boolean((await t.read('sys_sharing_rule'))[0]!.active);
         expect(await t.rowsOf()).toHaveLength(on ? 3 : 0);

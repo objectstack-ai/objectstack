@@ -177,7 +177,7 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
           await write();
           return;
         } catch (err: any) {
-          if (database.id !== 'sqlite' || !['LOCK_CONFLICT', 'SQLITE_BUSY'].includes(err?.code) || attempt > 100) throw err;
+          if (database.id !== 'sqlite' || !/^(LOCK_CONFLICT|SQLITE_BUSY.*)$/.test(String(err?.code)) || attempt > 100) throw err;
           await new Promise((resolve) => { setTimeout(resolve, 20); });
         }
       }
