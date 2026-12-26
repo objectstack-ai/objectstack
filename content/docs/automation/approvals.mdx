@@ -953,7 +953,9 @@ nodes: [
 edges: [
   // …
   { id: 'e_approve', source: 'review', target: 'tell_approved', label: 'approve' },
-  { id: 'e_reject', source: 'review', target: 'tell_rejected', label: 'reject' },
+  // A recall takes this edge too: the condition keeps the notice for a real rejection.
+  { id: 'e_reject', source: 'review', target: 'tell_rejected', label: 'reject',
+    condition: 'vars.review.decision != "recall"' },
 ],
 ```
 
@@ -964,6 +966,8 @@ What to know before you set it:
 - **The platform does not check that the flow sends anything.** An edge without
   a `notify` node, or one that a condition skips, leaves the submitter with no
   notice.
+- **A recall takes the `reject` edge.** Without the condition above, a submitter
+  who withdraws their own request is told that it was rejected.
 - **Name the submitter from the record.** After a decision the flow runs as the
   person who decided, so `current_user` is the approver there. The platform's
   notice goes to the person who submitted; if your record names someone else,
