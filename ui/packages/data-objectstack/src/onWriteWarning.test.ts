@@ -433,3 +433,124 @@ describe('ObjectStackAdapter.onWriteWarning — write answer notice (objectstack
     expect(events).toEqual([]);
   });
 });
+
+// ── notices of a cross-object batch (objectstack-ai/objectstack#45421) ──────
+//
+// A form with a table of related records saves through `batchTransaction`,
+// whose answer names each notice by the index of its operation. Each rides the
+// event a single write's notice does, with the record id a claim matches on.
+
+describe('ObjectStackAdapter.onWriteWarning — notices of a cross-object batch (objectstack-ai/objectstack#45421)', () => {
+  const eventsOf = async (operations: any[], answer: Record<string, unknown>) => {
+    const ds = makeDS({ batchTransaction: vi.fn().mockResolvedValue(answer) });
+    ds.atomicBatchCapability = true;
+    const events: WriteWarningEvent[] = [];
+    ds.onWriteWarning((e: WriteWarningEvent) => events.push(e));
+    await ds.batchTransaction(operations);
+    return events;
+  };
+
+  it('emits the notice of an updated and of a created record, each naming its record', async () => {
+    const events = await eventsOf(
+      [
+        { object: 'item', action: 'update', id: 'i1', data: { planned_by: 'need' } },
+        { object: 'item_unit', action: 'create', data: { item: 'i1' } },
+        { object: 'item_unit', action: 'delete', id: 'u9' },
+      ],
+      {
+        results: [{ id: 'i1' }, { id: 'u1' }, true],
+        notices: [
+          { index: 0, notice: 'Planned together: MAIN, SHOP.' },
+          { index: 1, notice: 'Unit added' },
+        ],
+      },
+    );
+    expect(events).toEqual([
+      { operation: 'update', resource: 'item', id: 'i1', droppedFields: [], notice: 'Planned together: MAIN, SHOP.' },
+      { operation: 'create', resource: 'item_unit', id: 'u1', droppedFields: [], notice: 'Unit added' },
+    ]);
+  });
+
+  it('emits one sentence once when several records of one object say the same', async () => {
+    const line = (id: string) => ({ object: 'item_unit', action: 'update', id, data: {} });
+    const events = await eventsOf([line('u1'), line('u2'), line('u3')], {
+      results: [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }],
+      notices: [
+        { index: 0, notice: 'Price recalculated' },
+        { index: 1, notice: 'Price recalculated' },
+        { index: 2, notice: 'Price kept' },
+      ],
+    });
+    expect(events.map((e) => [e.id, e.notice])).toEqual([['u1', 'Price recalculated'], ['u3', 'Price kept']]);
+  });
+
+  it('CONTROL: no notices, a malformed list, or an index that names no operation emits nothing', async () => {
+    const operations = [{ object: 'item', action: 'update', id: 'i1', data: {} }];
+    const results = [{ id: 'i1' }];
+    for (const notices of [undefined, [], 'Sent', [null, { index: 0, notice: '' }, { index: 0, notice: 42 }, { index: 5, notice: 'Sent' }, { notice: 'Sent' }]]) {
+      expect(await eventsOf(operations, { results, ...(notices === undefined ? {} : { notices }) })).toEqual([]);
+    }
+  });
+});
+
+// ── warnings of a cross-object batch (objectstack-ai/objectstack#45523) ─────
+//
+// The advisory validation-rule hits of the same answer, one entry per hit with
+// the index of its operation. The records of one object share one event, so a
+// rule that hits on every line of a document warns once.
+
+describe('ObjectStackAdapter.onWriteWarning — warnings of a cross-object batch (objectstack-ai/objectstack#45523)', () => {
+  const hit = (index: number, message: string) =>
+    ({ index, rule: 'r', severity: 'warning' as const, field: '_record', code: 'rule_violation', message });
+  const issue = (message: string) => ({ rule: 'r', severity: 'warning', field: '_record', code: 'rule_violation', message });
+  const line = (id: string) => ({ object: 'item_unit', action: 'update', id, data: {} });
+  const parent = { object: 'item', action: 'update', id: 'i1', data: { discount: 40 } };
+  const eventsOf = async (operations: any[], answer: Record<string, unknown>) => {
+    const ds = makeDS({ batchTransaction: vi.fn().mockResolvedValue(answer) });
+    ds.atomicBatchCapability = true;
+    const events: WriteWarningEvent[] = [];
+    ds.onWriteWarning((e: WriteWarningEvent) => events.push(e));
+    await ds.batchTransaction(operations);
+    // Read as soon as the save answers: the surface's success handler takes the
+    // warnings then, so an event that came later would miss the save toast.
+    return [...events];
+  };
+
+  it('emits the warnings of an updated and of a created record, each naming its record', async () => {
+    const events = await eventsOf([parent, { object: 'item_unit', action: 'create', data: {} }], {
+      results: [{ id: 'i1' }, { id: 'u1' }],
+      warnings: [hit(0, 'Discount above 30%'), hit(0, 'Price below cost'), hit(1, 'Fewer than 5 left')],
+    });
+    expect(events).toEqual([
+      { operation: 'update', resource: 'item', id: 'i1', droppedFields: [], warnings: [issue('Discount above 30%'), issue('Price below cost')] },
+      { operation: 'create', resource: 'item_unit', id: 'u1', droppedFields: [], warnings: [issue('Fewer than 5 left')] },
+    ]);
+  });
+
+  it('emits one event for one record that carries both a notice and warnings, as a single write does', async () => {
+    const events = await eventsOf([parent], {
+      results: [{ id: 'i1' }],
+      notices: [{ index: 0, notice: 'Sent for approval' }],
+      warnings: [hit(0, 'Discount above 30%')],
+    });
+    expect(events).toEqual([
+      { operation: 'update', resource: 'item', id: 'i1', droppedFields: [], notice: 'Sent for approval', warnings: [issue('Discount above 30%')] },
+    ]);
+  });
+
+  it('gathers the distinct warnings of the records of one object on one event', async () => {
+    const events = await eventsOf([parent, line('u1'), line('u2'), line('u3')], {
+      results: [{ id: 'i1' }, { id: 'u1' }, { id: 'u2' }, { id: 'u3' }],
+      warnings: [hit(1, 'Fewer than 5 left'), hit(2, 'Fewer than 5 left'), hit(3, 'Out of stock')],
+    });
+    expect(events.map((e) => [e.resource, e.id, e.warnings?.map((w) => w.message)])).toEqual([
+      ['item_unit', 'u1', ['Fewer than 5 left', 'Out of stock']],
+    ]);
+  });
+
+  it('CONTROL: no warnings, a malformed list, or an index that names no operation emits nothing', async () => {
+    for (const warnings of [undefined, [], 'Careful', [null, { index: 0 }, { ...hit(0, 'x'), message: 42 }, hit(5, 'Careful'), issue('Careful')]]) {
+      expect(await eventsOf([parent], { results: [{ id: 'i1' }], ...(warnings === undefined ? {} : { warnings }) })).toEqual([]);
+    }
+  });
+});

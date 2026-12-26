@@ -1,7 +1,35 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+type LockRowsRefusal = 'driver-cannot-lock' | 'no-transaction' | 'uncovered-datasource' | 'driver-cannot-skip' | 'engine-does-not-skip';
+
+function messageFor(object: string, reason: LockRowsRefusal, driverName?: string): string {
+  const driver = `its driver${driverName ? ` (${driverName})` : ''}`;
+  switch (reason) {
+    case 'driver-cannot-lock':
+      return `Cannot lock the rows of "${object}": ${driver} does not ` +
+        'declare supports.lockRows, so it would read them unlocked. Drop lockRows, or keep this object ' +
+        'on a driver that can lock rows.';
+    case 'no-transaction':
+      return `Cannot lock the rows of "${object}" outside a transaction: a row lock is held until the ` +
+        'transaction ends, and this read runs in none. Run it inside engine.transaction() ' +
+        '(ctx.api.transaction() in an action body), or drop lockRows.';
+    case 'uncovered-datasource':
+      return `Cannot lock the rows of "${object}": it is stored outside the default datasource` +
+        `${driverName ? ` (${driverName})` : ''}, and a transaction covers the default datasource only. ` +
+        'Drop lockRows, or keep this object on the default datasource.';
+    case 'driver-cannot-skip':
+      return `Cannot skip the locked rows of "${object}": ${driver} does not declare supports.skipLockedRows, ` +
+        'so it would wait for them. Drop skipLockedRows to wait for the lock.';
+    case 'engine-does-not-skip':
+      return `Cannot skip the locked rows of "${object}" through the engine: its writes read their own rows under a ` +
+        'lock, and would take a skipped row for one that is gone. Call the driver\'s find() with ' +
+        'skipLockedRows, or drop it to wait for the lock.';
+  }
+}
+
 /**
- * The refusal of a `DriverOptions.lockRows` request the engine cannot honour.
+ * The refusal of a `DriverOptions.lockRows` request the engine cannot honour,
+ * and of every `DriverOptions.skipLockedRows` handed to the engine.
  *
  * A lock request is a promise the caller acts on: "no other writer commits a
  * change to these rows until my transaction ends". Handing it to a driver that
@@ -18,9 +46,14 @@
  * - the object lives on a datasource no engine transaction covers (any but the
  *   default one, or an external table): `NOT_IMPLEMENTED`, 501, with its own
  *   sentence. Not the 428: opening a transaction would not help.
+ * - the request says to skip locked rows (`skipLockedRows`):
+ *   `NOT_IMPLEMENTED`, 501, on every driver — an engine write would take a
+ *   skipped row for a missing one. The text says whether the object's driver
+ *   can do it when asked directly (`supports.skipLockedRows`).
  *
  * The engine's own senders check before they ask, so this is the answer only a
- * caller's held read (`held-read.ts`) can draw. `@objectstack/types`' error
+ * caller's held read (`held-read.ts`) can draw, or, for `skipLockedRows`, an
+ * option bag that carries it. `@objectstack/types`' error
  * classification reads the declared `code` and `status`.
  *
  * ⛔ Not exported from the package entry: an in-process caller branches on
@@ -35,27 +68,16 @@ export class LockRowsRefusedError extends Error {
   constructor(
     /** The object whose read asked for the lock. */
     public readonly object: string,
-    /** Why the lock cannot be held. */
-    public readonly reason: 'driver-cannot-lock' | 'no-transaction' | 'uncovered-datasource',
+    /** Why the request cannot be kept. */
+    public readonly reason: LockRowsRefusal,
     /** The object's driver, as it names itself. */
     driverName?: string,
   ) {
-    super(
-      reason === 'driver-cannot-lock'
-        ? `Cannot lock the rows of "${object}": its driver${driverName ? ` (${driverName})` : ''} does not ` +
-          'declare supports.lockRows, so it would read them unlocked. Drop lockRows, or keep this object ' +
-          'on a driver that can lock rows.'
-        : reason === 'uncovered-datasource'
-          ? `Cannot lock the rows of "${object}": it is stored outside the default datasource` +
-            `${driverName ? ` (${driverName})` : ''}, and a transaction covers the default datasource only. ` +
-            'Drop lockRows, or keep this object on the default datasource.'
-          : `Cannot lock the rows of "${object}" outside a transaction: a row lock is held until the ` +
-            'transaction ends, and this read runs in none. Run it inside engine.transaction() ' +
-            '(ctx.api.transaction() in an action body), or drop lockRows.',
-    );
+    super(messageFor(object, reason, driverName));
+    const unsupported = reason !== 'no-transaction';
     this.name = 'LockRowsRefusedError';
-    this.code = reason === 'no-transaction' ? 'PRECONDITION_REQUIRED' : 'NOT_IMPLEMENTED';
-    this.status = reason === 'no-transaction' ? 428 : 501;
+    this.code = unsupported ? 'NOT_IMPLEMENTED' : 'PRECONDITION_REQUIRED';
+    this.status = unsupported ? 501 : 428;
     this.httpStatus = this.status;
   }
 }

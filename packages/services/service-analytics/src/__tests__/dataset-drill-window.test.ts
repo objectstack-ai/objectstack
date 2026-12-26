@@ -301,6 +301,42 @@ describe('#27074 — a windowed dataset answer reports the window in drillRanges
   });
 });
 
+describe('#45463 — a comparison states its own ranges, or none', () => {
+  const compared = (rows: Array<Record<string, unknown>>, selection: Record<string, unknown>) =>
+    service(rows, undefined).queryDataset(
+      pipeline,
+      { measures: ['cnt'], compareTo: { kind: 'previousPeriod', dimension: 'close_date' }, ...selection } as never,
+      CTX,
+    );
+  const byStage = { dimensions: ['stage'], timeDimensions: [{ dimension: 'close_date', dateRange: ['2026-07-01', '2026-07-31'] }] };
+
+  it('a row the comparison counted nothing for gets no range', async () => {
+    let calls = 0;
+    const result = await new AnalyticsService({
+      queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }),
+      executeAggregate: async () => (++calls === 1 ? [{ stage: 'won', cnt: 5 }, { stage: 'lost', cnt: 1 }] : [{ stage: 'won', cnt: 2 }]),
+      sourceFieldMeta: () => ({ type: 'date' }),
+    }).queryDataset(pipeline, { measures: ['cnt'], compareTo: { kind: 'previousPeriod' }, ...byStage } as never, CTX);
+    expect(result.rows.map((r) => r.stage)).toEqual(['won', 'lost']);
+    expect(result.compareDrillRanges).toEqual([
+      { close_date: { field: 'close_date', gte: '2026-05-31', lt: '2026-07-01' } },
+      {},
+    ]);
+  });
+
+  it('a selection without compareTo has none', async () => {
+    const result = await compared([{ stage: 'won', cnt: 1 }], { ...byStage, compareTo: undefined });
+    expect(result.drillRanges).toHaveLength(1);
+    expect(result).not.toHaveProperty('compareDrillRanges');
+  });
+
+  it('has none when a window has no exact range: a host would list more than the number counted', async () => {
+    const result = await compared([{ stage: 'won', cnt: 1 }], { ...byStage, timezone: SHANGHAI });
+    expect(result.rows).toHaveLength(1);
+    expect(result).not.toHaveProperty('compareDrillRanges');
+  });
+});
+
 // ── The real engine: the drill list lists what the row counted ───────────────
 
 const OBJECT = 'deal_27074';
@@ -321,6 +357,12 @@ const DEALS: Array<{ id: string; stage: string; closed_at: string; close_on: str
   { id: 'd8', stage: 'won', closed_at: '2026-08-03T02:00:00.000Z', close_on: '2026-08-03' }, // August, before last_30_days
   { id: 'd9', stage: 'won', closed_at: '2026-11-20T02:00:00.000Z', close_on: '2026-11-20' },
   { id: 'd10', stage: 'lost', closed_at: '2026-09-05T02:00:00.000Z', close_on: '2026-09-05' },
+  // [#45463] The year before: the last second before Shanghai's August 15, its
+  // first, the last of August, and the first of September.
+  { id: 'e1', stage: 'won', closed_at: '2025-08-14T15:59:59.000Z', close_on: '2025-08-14' },
+  { id: 'e2', stage: 'won', closed_at: '2025-08-14T16:00:00.000Z', close_on: '2025-08-15' },
+  { id: 'e3', stage: 'lost', closed_at: '2025-08-31T15:59:59.000Z', close_on: '2025-08-31' },
+  { id: 'e4', stage: 'won', closed_at: '2025-08-31T16:00:00.000Z', close_on: '2025-09-01' },
 ];
 
 const deals = DatasetSchema.parse({
@@ -374,10 +416,14 @@ describe('#27074 — on a real engine, each row drill lists exactly the records 
   });
 
   /** The ids the drill list for row `i` lists: the row's raw values ANDed with every range, by field. */
-  async function drilled(answer: Awaited<ReturnType<AnalyticsService['queryDataset']>>, i: number): Promise<string[]> {
+  async function drilled(
+    answer: Awaited<ReturnType<AnalyticsService['queryDataset']>>,
+    i: number,
+    ranges = answer.drillRanges,
+  ): Promise<string[]> {
     const where: Record<string, unknown> = {};
     for (const [dim, field] of Object.entries(answer.dimensionFields ?? {})) where[field] = answer.drillRawRows![i][dim];
-    for (const r of Object.values(answer.drillRanges?.[i] ?? {})) where[r.field] = { $gte: r.gte, $lt: r.lt };
+    for (const r of Object.values(ranges?.[i] ?? {})) where[r.field] = { $gte: r.gte, $lt: r.lt };
     const rows = (await engine.find(OBJECT, { where, fields: ['id'] } as never)) as Array<{ id: string }>;
     return rows.map((r) => r.id).sort();
   }
@@ -449,5 +495,32 @@ describe('#27074 — on a real engine, each row drill lists exactly the records 
         expect(listed).toEqual(expected);
       });
     }
+
+    // [#45463] The number of the comparison period lists what IT counted.
+    const lastYear = { compareTo: { kind: 'previousYear' } };
+    const window = ['2026-08-15', '2026-09-30'];
+    it.each([
+      ['month buckets of the datetime field', { dimensions: ['closed'], timeDimensions: [{ dimension: 'closed', dateRange: window }], ...lastYear }, { '2026-08': ['e2', 'e3'], '2026-09': ['e4'] }],
+      ['month buckets of the date field', { dimensions: ['closed_on'], timeDimensions: [{ dimension: 'closed_on', dateRange: window }], ...lastYear }, { '2026-08': ['e2', 'e3'], '2026-09': ['e4'] }],
+      ['stage under a window it does not group by', { dimensions: ['stage'], timeDimensions: [{ dimension: 'closed', dateRange: window }], ...lastYear }, { won: ['e2', 'e4'], lost: ['e3'] }],
+      ['stage, the period before a preset', { dimensions: ['stage'], timeDimensions: [{ dimension: 'closed', dateRange: 'this_quarter' }], compareTo: { kind: 'previousPeriod' } }, { won: ['d1'] }],
+      ['month buckets, a second window kept as it is', {
+        dimensions: ['closed'],
+        timeDimensions: [{ dimension: 'closed', dateRange: window }, { dimension: 'closed_on', dateRange: ['2025-08-20', '2026-12-31'] }],
+        compareTo: { kind: 'previousYear', dimension: 'closed' },
+      }, { '2026-08': ['e3'], '2026-09': ['e4'] }],
+    ] as Array<[string, Record<string, unknown>, Record<string, string[]>]>)(`the comparison of %s (${face})`, async (_label, selection, expected) => {
+      const answer = await faces[face].queryDataset(deals, { measures: ['cnt'], timezone: SHANGHAI, ...selection } as never, CTX);
+      const listed: Record<string, string[]> = {};
+      for (const [i, row] of answer.rows.entries()) {
+        if (!row.cnt__compare) {
+          expect(answer.compareDrillRanges?.[i]).toEqual({});
+          continue;
+        }
+        const ids = listed[String(row[(selection.dimensions as string[])[0]])] = await drilled(answer, i, answer.compareDrillRanges);
+        expect(ids).toHaveLength(Number(row.cnt__compare));
+      }
+      expect(listed).toEqual(expected);
+    });
   }
 });

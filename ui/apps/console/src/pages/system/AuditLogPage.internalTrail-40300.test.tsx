@@ -156,12 +156,12 @@ describe('AuditLogPage — one action, one row; the internal trail behind a swit
     expect(filters[filters.length - 1]).toBeNull();
   });
 
-  it('names a setting and a permission-set grant in words, the raw id as the tooltip', async () => {
+  it('names a setting and a permission-set grant in words, the raw id nowhere', async () => {
     renderPage();
     await settle();
     const setting = screen.getByText('Localization · Default timezone');
-    expect(setting).toHaveAttribute('title', 'sisen4QRXcst-gOe');
-    expect(screen.getByText('Employee A → Organization Administrator')).toHaveAttribute('title', 'g1');
+    expect(setting).not.toHaveAttribute('title');
+    expect(screen.getByText('Employee A → Organization Administrator')).not.toHaveAttribute('title');
     expect(screen.queryByText('timezone')).toBeNull();
   });
 });

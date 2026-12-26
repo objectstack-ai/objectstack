@@ -8131,9 +8131,9 @@ export class ObjectStackProtocolImplementation implements
      * value the sentence names (the keyed head, or `null` when no row is
      * there), which the REST door serializes beside the sentence
      * (`MetadataConflictErrorSchema` in `@objectstack/spec`). For the save
-     * door it is the version the next item read at the same address serves
-     * ({@link readVersionToken}), so a client re-pins from the refusal without
-     * parsing prose. A head with no served form sets neither attribute.
+     * door it is the version the store holds there ({@link readVersionToken}),
+     * the one the layered read answers; an item read served from an older held
+     * row answers that row's. A head with no served form sets neither attribute.
      *
      * [#23406] `firstWritePin` — the lifecycle a save's first-write pin (a
      * present `null` parent, `If-None-Match: *` on the REST door) asserted had
@@ -8340,10 +8340,10 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /**
-     * [#13407] The object a runtime view container binds: its own top-level
-     * `object`, then `list.data.object`, `form.data.object`, and its own
-     * `name`. See {@link expandRuntimeViewContainer}'s "Object-name
-     * derivation".
+     * [#13407] The object a runtime view container binds, as the spec's
+     * `deriveViewContainerObject` answers it: `object`, `list.data.object`, `form.data.object`,
+     * `name`, or the one object every `listViews` entry reads. See
+     * {@link expandRuntimeViewContainer}'s "Object-name derivation".
      */
     private runtimeViewContainerObject(container: Record<string, any>): string | undefined {
         // [#25467 cut 33] The body moved to `protocol-registry-view-predicates.ts`; it reads no member.

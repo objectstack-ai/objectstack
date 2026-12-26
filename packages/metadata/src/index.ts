@@ -77,7 +77,8 @@ export { TypeScriptSerializer } from './serializers/typescript-serializer.js';
 // [commit 3c1bbd2a8] `deriveViewContainerObject` is this package's ONE spelling of "which
 // object does an aggregated `defineView` container bind to" — the container's
 // own top-level `object` first, then `list.data.object`, `form.data.object`,
-// and the row's own `name` last (its own docblock carries the ruling). It is
+// the row's own `name`, and last the one object every `listViews` entry reads
+// (its own docblock carries the ruling). It is
 // published here because the ObjectQL boot-loop registrar
 // (`packages/objectql/src/engine.ts`, `resolveMetadataItemName`) is a SOURCE
 // registrar for the same containers and has to mint the same registry key: it

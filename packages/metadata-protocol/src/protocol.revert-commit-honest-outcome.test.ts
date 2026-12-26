@@ -42,6 +42,7 @@ import { objectStorageSyncRefusedNotice } from './protocol-registry-hydration.js
 // here at module scope so the first load lands during collection, not inside a
 // clocked window (`pnpm check:test-source-alias`).
 import '@objectstack/lint';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 const PKG = 'app.demo';
 const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([PKG]);
@@ -135,14 +136,16 @@ function makeStubEngine() {
             if (table !== 'sys_metadata') return null;
             return findRow(opts.where)?.row ?? null;
         },
-        async find(table: string, opts?: { where?: Record<string, unknown>; limit?: number }) {
+        async find(table: string, opts?: { where?: Record<string, unknown>; orderBy?: EngineOrder; limit?: number }) {
             const bound = <T>(all: T[]): T[] =>
                 typeof opts?.limit === 'number' ? all.slice(0, opts.limit) : all;
             if (table === 'sys_metadata_commit') {
                 return bound(commits.filter((c) => opts?.where?.package_id === undefined || c.package_id === opts.where.package_id));
             }
             if (table === 'sys_metadata_history') {
-                return bound(historyRows.filter((h) => matchesHistory(h, opts?.where ?? {})));
+                const hits = historyRows.filter((h) => matchesHistory(h, opts?.where ?? {}));
+                sortAsAsked(hits, opts?.orderBy);
+                return bound(hits);
             }
             if (table !== 'sys_metadata') return [];
             return bound(Array.from(rows.values()).filter((r) => matchesWhere(r, opts?.where ?? {})));

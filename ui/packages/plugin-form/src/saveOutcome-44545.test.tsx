@@ -314,6 +314,8 @@ describe('LineItemsPanel: the same save (#44545)', () => {
       </SchemaRendererProvider>,
     );
     await waitFor(() => expect(amount().value).toBe('10'));
+    // The empty line is out of the flow: its row holds it, or the page's frame scrolls past its content.
+    expect(screen.getByTestId('save-confirming').parentElement!.className.split(' ')).toContain('relative');
     await change(amount(), '15');
     await click(screen.getByRole('button', { name: 'Save' }));
     const again = await screen.findByRole('button', { name: 'Check again' });

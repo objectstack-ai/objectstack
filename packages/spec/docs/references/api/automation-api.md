@@ -173,7 +173,7 @@ const result = AutomationApiErrorCode.parse(data);
 | :--- | :--- | :--- | :--- |
 | **outcome** | `Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| 'rejected' \| 'rate_limited' \| 'source_error' \| 'unreachable' \| 'timed_out'>` | ✅ | How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. `not_json`: the answer is not JSON. `unauthorized`: the source refused the connector's credential, or there is none to send. `not_found`: it knows no such address. `rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. `unreachable`: no answer came back. `timed_out`: no answer came back in time. |
 | **sourceStatus** | `integer` | optional | The HTTP status the source answered the first page with, when it answered. |
-| **calls** | `integer` | ✅ | How often the connector was called: at most 2. The connector itself may send one call again after an error or a rate limit. |
+| **calls** | `integer` | ✅ | How often the connector was called: at most 3. The connector itself may send one call again after an error or a rate limit. |
 | **durationMs** | `integer` | ✅ | How long the test took, in milliseconds. |
 | **lists** | `{ path: string; records: integer }[]` | ✅ | The lists of records the first answer holds, the likeliest first. |
 | **recordsPath** | `string` | optional | The list that was read. |
@@ -214,11 +214,11 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **state** | `Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>` | ✅ | `proven`: the second page held new records, by the first of `keys`, and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. `repeated`: the second page held nothing new, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send. `marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. `marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1. `second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. `second_page_failed`: the source did not answer the second page with a list, or a sync could not go on from it. `not_tried`: the first page held no records, or the request asked for no second page. |
+| **state** | `Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>` | ✅ | `proven`: the second page held new records, by the first of `keys`, and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. `repeated`: the second page held nothing new, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send or cannot start by. `marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. `marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1, as its answer says or as page 1 shows, which does not hold the first records. `second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. `second_page_failed`: the source did not answer the second page, or the first one asked for by the parameter, with a list, or a sync could not go on from it; or the call that compares page 1 with an answer to no page ended in a timeout, no answer, a rate limit or an error on the way, which the next test may not meet. `not_tried`: the first page held no records, or the request asked for no second page. |
 | **style** | `Enum<'page' \| 'cursor' \| 'offset' \| 'none'>` | optional | The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block. |
 | **param** | `string` | optional |  |
 | **nextPath** | `string` | optional | Where the next cursor, the "more pages" marker or the link was found or looked for. |
-| **sourceStatus** | `integer` | optional | The HTTP status of a second page that failed. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered with, at `second_page_failed`. |
 
 ### Nested Shape: `ConnectorSourceTrialReport.watermark`
 
@@ -306,7 +306,7 @@ const result = AutomationApiErrorCode.parse(data);
 | :--- | :--- | :--- | :--- |
 | **outcome** | `Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| …>` | ✅ | How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. `not_json`: the answer is not JSON. `unauthorized`: the source refused the connector's credential, or there is none to send. `not_found`: it knows no such address. `rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. `unreachable`: no answer came back. `timed_out`: no answer came back in time. |
 | **sourceStatus** | `integer` | optional | The HTTP status the source answered the first page with, when it answered. |
-| **calls** | `integer` | ✅ | How often the connector was called: at most 2. The connector itself may send one call again after an error or a rate limit. |
+| **calls** | `integer` | ✅ | How often the connector was called: at most 3. The connector itself may send one call again after an error or a rate limit. |
 | **durationMs** | `integer` | ✅ | How long the test took, in milliseconds. |
 | **lists** | `{ path: string; records: integer }[]` | ✅ | The lists of records the first answer holds, the likeliest first. |
 | **recordsPath** | `string` | optional | The list that was read. |
@@ -419,7 +419,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +416 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +418 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -541,6 +541,8 @@ const result = AutomationApiErrorCode.parse(data);
 * `DEPENDENCY_MISSING`
 * `DESTRUCTIVE_CHANGE`
 * `DEVICE_CODE_FAILED`
+* `DOCUMENT_REFUSED`
+* `DOCUMENT_ROWS_INVALID`
 * `DOMAIN_VERIFICATION_DISABLED`
 * `DOMAIN_VERIFICATION_FAILED`
 * `DRIVER_UNAVAILABLE`

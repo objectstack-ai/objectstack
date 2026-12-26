@@ -279,7 +279,7 @@ export default class Diff extends Command {
       // multi-package `preserve` config carries its objects, views, flows
       // and the rest in its package bodies, none at its top level, so a diff
       // of two such configs compared two empty stacks and reported nothing.
-      // A stack with no `packages[]` comes back by identity.
+      // A stack with no `packages[]` has nothing to fold.
       const beforeConfig: any = authoringRuleUnionStack((await loadConfig(beforePath)).config);
       const afterConfig: any = authoringRuleUnionStack((await loadConfig(afterPath)).config);
 

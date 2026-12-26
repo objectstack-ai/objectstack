@@ -1749,7 +1749,9 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
           {items.map((item: any, index: number) => (
             <TimelineHorizontalItem key={index} className={cn(item.className, onItemClick && 'cursor-pointer')} onClick={() => onItemClick?.(item)}>
               <div className="flex flex-col items-center">
-                <TimelineMarker variant={item.variant || 'default'}>
+                {/* `static`: the marker hangs on the vertical variant's rail by
+                    default; here it is the column's first, centred row. */}
+                <TimelineMarker variant={item.variant || 'default'} className="static">
                   {item.icon && <span className="text-xs">{item.icon}</span>}
                 </TimelineMarker>
                 <div className="mt-4 text-center">
@@ -1770,7 +1772,8 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
                 </div>
               </div>
               {index < items.length - 1 && (
-                <div className="absolute start-full w-16 border-t-2 border-gray-200 top-3" />
+                // From this entry's middle to the next one's, less half a marker (`mx-3`) at each end.
+                <div className="absolute start-1/2 -end-1/2 mx-3 top-3 -mt-px border-t-2 border-gray-200" />
               )}
             </TimelineHorizontalItem>
           ))}

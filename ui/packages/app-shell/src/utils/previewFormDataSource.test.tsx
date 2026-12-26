@@ -162,6 +162,14 @@ describe('createPreviewFormDataSource (objectstack#34807)', () => {
     expect(adapter.update).toHaveBeenCalledWith('tracker_task', 'r1', { title: 'b' }, { ifMatch: 'v1' });
   });
 
+  it('updateRecords leaves them out of every record (objectstack#45404)', async () => {
+    const updateRecords = vi.fn(async () => []);
+    const ds = createPreviewFormDataSource({ ...makeAdapter(), updateRecords }, async () => structuredClone(OVERLAY));
+    await ds.getObjectSchema('tracker_task');
+    await (ds.updateRecords as (...args: unknown[]) => unknown)('tracker_task', [{ id: 'r1', data: { title: 'b', priority: 'low' }, ifMatch: 'v1' }]);
+    expect(updateRecords).toHaveBeenCalledWith('tracker_task', [{ id: 'r1', data: { title: 'b' }, ifMatch: 'v1' }]);
+  });
+
   it('no overlay document: the adapter answer is returned as is', async () => {
     const adapter = makeAdapter();
     const ds = createPreviewFormDataSource(adapter, async () => null);

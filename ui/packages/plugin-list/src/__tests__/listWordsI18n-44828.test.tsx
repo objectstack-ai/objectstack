@@ -40,7 +40,7 @@ const EN = {
 };
 const DE: typeof EN = {
   none: 'Keine Filterfelder', addTitle: 'Filter-Tab hinzufügen', name: 'Name des Tabs', add: 'Tab hinzufügen',
-  hint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und besteht nur in dieser Sitzung.',
+  hint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und gilt nur für diese Sitzung.',
   remove: 'Tab entfernen', removeNamed: 'Tab Mine entfernen',
   refused: 'Keine ausreichenden Berechtigungen zum Anzeigen der Liste.', loading: 'Datensätze werden geladen…',
 };

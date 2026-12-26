@@ -234,3 +234,27 @@ describe('master-detail write gate: a regional request tag names the master as t
     expect(e.userMessage).toBe(sentence('master_record_edit_denied', 'zh-CN', { master: '合同' }));
   });
 });
+
+/**
+ * [#45687] The customer renamed the packaged master while its package
+ * translates the packaged name: the refusal names it as `/meta` serves it.
+ */
+describe('[#45687] a master the customer renamed', () => {
+  const OWNER = 'com.objectstack.qa.denial-label-source-locale';
+  const rename = () => engine.registry.registerObject(
+    { ...OBJECTS[1], label: 'Agreement', _provenance: 'org' } as never, OWNER, undefined, 'overlay',
+  );
+  const restore = () => engine.registry.removeObjectOverlay('lsd_contract');
+
+  it('zh-CN and en read the customer\'s name; without the rename, zh-CN reads the translation', async () => {
+    services.i18n = servedI18n(SOURCE_EN);
+    rename();
+    try {
+      expect((await refusal('zh-CN')).userMessage).toBe(sentence('master_record_edit_denied', 'zh-CN', { master: 'Agreement' }));
+      expect((await refusal('en')).userMessage).toBe(sentence('master_record_edit_denied', 'en', { master: 'Agreement' }));
+    } finally {
+      restore();
+    }
+    expect((await refusal('zh-CN')).userMessage).toBe(sentence('master_record_edit_denied', 'zh-CN', { master: '合同' }));
+  });
+});

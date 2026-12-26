@@ -495,7 +495,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   },
   { site: 'pages[] components (the node\'s own keys)', stack: { pages: [{ name: 'p' }] }, entries: ['page-component-events-retired'] },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: ['system-work-names-the-organization-day', ...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores', 'action-param-lookup-filter-ref-unknown-refused', 'injected-column-field-type-judged'] },
-  { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused'] },
+  { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused', 'view-container-bound-by-its-list-views'] },
   { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), 'list-view-export-on-by-default', ...FORM_VIEW] },
   { site: 'forms[]', stack: { forms: [{ name: 'site_thing.form' }] }, entries: [...FORM_VIEW, 'form-required-in-gated-section', 'form-required-hidden-by-identity-visible-when', 'form-page-predicates-option-label-refused'] },
   {

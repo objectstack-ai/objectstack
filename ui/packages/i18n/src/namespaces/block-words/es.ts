@@ -1,0 +1,64 @@
+/**
+ * Español (es) — the lazy `block-words` namespace's catalogue.
+ *
+ * A PARTIAL pack: the same shape as `../../locales/es.ts`, holding only
+ * the `chatWords`, `appPages` and `embeddableForm` groups, which `./index.ts`
+ * deep-merges into an i18next instance when one of their blocks is on the
+ * page. `./index.ts` says what the namespace is, why it is lazy, and which
+ * gates read this file.
+ *
+ * ⛔ Keep the declaration `const es = { … }` and `export default es`:
+ * the i18n gates under `ui/scripts/` read this file by AST under that name.
+ */
+const es = {
+  chatWords: {
+    responding: 'El asistente está respondiendo',
+    receiving: 'Recibiendo del servidor',
+    elapsed: '{{state}} · {{elapsed}} transcurrido',
+    quiet: '{{state}} ({{seconds}} s sin respuesta) · {{elapsed}} transcurrido',
+    sourcesUsed: '{{count}} fuentes usadas',
+    sourcesUsed_one: '{{count}} fuente usada',
+    sourcesUsed_many: '{{count}} de fuentes usadas',
+    sourcesUsed_other: '{{count}} fuentes usadas',
+    parameters: 'Parámetros',
+    decision: {
+      submitting: 'Enviando la decisión…',
+      approving: 'Enviando la aprobación…',
+      rejecting: 'Enviando el rechazo…',
+      executed: 'Aprobada: la acción se ejecutó.',
+      rejected: 'Rechazada.',
+      rejectedReason: 'Rechazada: {{reason}}',
+      executionFailed: 'La acción se aprobó, pero no se pudo ejecutar.',
+      approvalFailed: 'No se pudo aprobar: HTTP {{status}}',
+      rejectionFailed: 'No se pudo rechazar: HTTP {{status}}',
+      unexpectedStatus: 'El servidor respondió con un estado inesperado: {{status}}. Compruebe el elemento antes de volver a decidir.',
+      noPendingAction: 'Esta llamada no tiene ninguna acción pendiente de decisión.',
+      failed: 'No se pudo enviar la decisión.',
+    },
+  },
+  appPages: {
+    titlePlaceholder: 'Mi aplicación',
+    logoAlt: 'Logotipo de la aplicación',
+    created: 'La aplicación «{{title}}» se creó correctamente',
+    createFailed: 'No se pudo crear la aplicación',
+    nameTaken: 'Ya existe una aplicación con el identificador «{{name}}». Ábrala o elija otro identificador.',
+    updated: 'La aplicación «{{title}}» se actualizó correctamente',
+    updateFailed: 'No se pudo actualizar la aplicación',
+    draftSaved: 'Borrador guardado',
+    notFound: 'No se encontró la aplicación «{{name}}».',
+    unreadable: 'No se pudo leer la aplicación «{{name}}» para editarla.',
+    unreadableReason: 'No se pudo leer la aplicación «{{name}}» para editarla: {{reason}}',
+  },
+  embeddableForm: {
+    requiredHint: '* Campo obligatorio',
+    secureNotice: 'Su información se transmite de forma segura y solo se usa para responder a su solicitud.',
+    submitAnother: 'Enviar otra respuesta',
+    consentLabel: 'Acepto la política de privacidad.',
+    privacyPolicy: 'Política de privacidad',
+    consentRequired: 'Acepte la política de privacidad para continuar.',
+    rateLimited: 'Dedique un momento a revisar sus respuestas antes de enviarlas.',
+    submitFailed: 'No se pudo enviar el formulario. Inténtelo de nuevo.',
+  },
+};
+
+export default es;

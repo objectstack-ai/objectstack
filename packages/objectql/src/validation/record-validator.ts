@@ -138,7 +138,7 @@ import {
   renderValidationMessage,
   translateObject,
   type ObjectLike,
-  type ResolveOptions,
+  type TranslateDocumentOptions,
   type TranslationBundle,
   type ValidationMessageTranslator,
 } from '@objectstack/spec/system';
@@ -523,12 +523,13 @@ export interface ValidationMessageContext {
 
 /**
  * [#34030] The deployment's translations, keyed by locale (`undefined` when it
- * holds none), and the `ResolveOptions` a metadata label is resolved with —
+ * holds none), and the options a metadata label is resolved with, the object's
+ * packaged base among them (#45687) —
  * {@link ValidationMessageContext.labelTranslation}'s answer.
  */
 export interface ValidationLabelTranslation {
   bundle: TranslationBundle | undefined;
-  options: ResolveOptions;
+  options: TranslateDocumentOptions;
 }
 
 /**
@@ -571,9 +572,10 @@ export function resolveFieldLabel(
   const declared = def?.label?.trim();
   let label: string | undefined = declared;
   if (ctx?.objectName && ctx.locale) {
-    const doc = translatedLabels({ name: ctx.objectName, fields: { [name]: { label: declared } } }, ctx);
+    // The label as declared, so the translator can tell the package's text from a tenant's.
+    const doc = translatedLabels({ name: ctx.objectName, fields: { [name]: { label: def?.label } } }, ctx);
     const fields = doc.fields as Record<string, { label?: string }> | undefined;
-    label = fields?.[name]?.label;
+    label = fields?.[name]?.label?.trim();
   }
   return typeof label === 'string' && label.length > 0 ? label : name;
 }

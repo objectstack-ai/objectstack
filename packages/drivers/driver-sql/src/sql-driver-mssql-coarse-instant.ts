@@ -135,7 +135,7 @@ export async function primeCoarseInstants(
     const types = await federatedColumnTypes(source.getBuilder(target), 'mssql', options as DriverOptions | undefined);
     const coarse = new Map<string, CoarseInstant>();
     for (const [column, type] of types) {
-      const instant = COARSE_INSTANTS.get(type);
+      const instant = COARSE_INSTANTS.get(type.name);
       if (instant !== undefined) coarse.set(column, instant);
     }
     known.set(target, coarse);

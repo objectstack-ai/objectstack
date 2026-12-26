@@ -778,6 +778,8 @@ const ar = {
     clearCell: "مسح",
     pasteNotValue: "لا يمكن وضع النص المنسوخ في هذه الخلية.",
     pasteUnavailable: "لم يسمح المتصفح بقراءة الحافظة. حدّد الخلية واضغط Ctrl+V (⌘V) للصق.",
+    cellHasNoEmpty: 'هذه الخلية إما مفعّلة أو معطّلة، لذلك لا يمكن تركها فارغة.',
+    rangeSelected: 'تم تحديد {{rows}} صفوف و{{columns}} أعمدة',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "جارٍ الحفظ…",
     cellSaved: "تم الحفظ",
@@ -4844,7 +4846,7 @@ const ar = {
     requiredError: "{{label}} مطلوب",
     placementIncomplete: "اختر {{label}} أيضًا: تتطلب المناصب وحدة عمل. للدعوة دون تعيين، اترك المناصب فارغة.",
     unresolvedParam: 'تعذّر عرض هذه المَعلمة: الحقل الذي تستند إليه غير موجود في بيانات تعريف الكائن، لذا يتعذّر إنشاء عنصر التحكم المطلوب. اطلب من المسؤول تصحيح تعريف الإجراء.',
-    carryOverHint: 'يُنقل دون تغيير (للقراءة فقط)',
+    carryOverHint: 'للقراءة فقط',
     preflight: {
       heading: 'قبل التأكيد',
       waiting: 'املأ {{fields}} لمعرفة ما سيفعله هذا الإجراء.',
@@ -6550,6 +6552,7 @@ const ar = {
   filterBuilder: {
     currency: 'العملة',
     currencyNeedsAnd: 'لا تُقارن المبالغ بالعملة المختارة إلا عندما يجب تحقق كل الشروط (AND).',
+    compareWithValue: 'المقارنة مع قيمة',
     and: "و",
     or: "أو",
     clearAll: "مسح الكل",

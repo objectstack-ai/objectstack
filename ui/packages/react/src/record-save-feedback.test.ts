@@ -47,6 +47,50 @@ describe('parkAnswerWarnings', () => {
   });
 });
 
+describe('a wrapped adapter is the adapter it forwards to (objectstack-ai/objectstack#45421)', () => {
+  /** A wrapper that re-routes one read and forwards the rest, as the console's and a form's do. */
+  const wrap = <T extends object>(source: T): T =>
+    new Proxy(source, {
+      get(target, prop) {
+        if (prop === 'find') return () => 'routed';
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+  it('a claim on the wrapper takes what the channel parks on the adapter itself', () => {
+    const adapter = { find: () => 'host' };
+    const claim = claimAnswerWarnings(wrap(wrap(adapter)), { operation: 'update', resource: 'quote', id: 'r1' });
+    const show = vi.fn();
+
+    expect(parkAnswerWarnings(adapter, ev({ notice: 'Sent for approval' }), show)).toBe(true);
+    expect(claim.take({ id: 'r1' })).toEqual({ warnings: ['Discount above 30%'], notice: 'Sent for approval' });
+    claim.release();
+    expect(show).not.toHaveBeenCalled();
+    expect(parkAnswerWarnings(adapter, ev(), show)).toBe(false);
+  });
+
+  it('CONTROL: wrappers of two adapters stay two, and the adapter shows no new key', () => {
+    const adapter = { find: () => 'host' };
+    const other = { find: () => 'host' };
+    const claim = claimAnswerWarnings(wrap(adapter), { operation: 'update', resource: 'quote', id: 'r1' });
+
+    expect(parkAnswerWarnings(wrap(other), ev(), vi.fn())).toBe(false);
+    expect(Object.keys(adapter)).toEqual(['find']);
+    expect(Object.getOwnPropertySymbols({ ...adapter })).toEqual([]);
+    claim.release();
+  });
+
+  it('an adapter that takes no new property still holds its own claims', () => {
+    const adapter = Object.freeze({});
+    const claim = claimAnswerWarnings(adapter, { operation: 'update', resource: 'quote', id: 'r1' });
+
+    expect(parkAnswerWarnings(adapter, ev(), vi.fn())).toBe(true);
+    claim.take({ id: 'r1' });
+    claim.release();
+  });
+});
+
 describe('the answer notice (objectstack-ai/objectstack#28252)', () => {
   it('rides the claim beside the warnings; the last notice parked for the write wins', () => {
     const adapter = {};

@@ -4075,6 +4075,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Erreurs"
       },
+      document_counts: {
+        label: "Documents et lignes",
+        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Une importation interrompue peut le laisser vide. Les compteurs ci-dessus sont des lignes du fichier"
+      },
       write_mode: {
         label: "Mode d’écriture",
         options: {
@@ -5349,6 +5353,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+      },
+      source_label: {
+        label: "Nom de la source",
+        help: "Le libellé propre à la source, tel que son auteur l'a écrit. Réécrit chaque fois que la source est enregistrée avec un autre libellé."
       },
       package_id: {
         label: "Paquet",

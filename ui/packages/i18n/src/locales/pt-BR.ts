@@ -748,6 +748,8 @@ const pt = {
     clearCell: "Limpar",
     pasteNotValue: "O texto copiado não pode ir nesta célula.",
     pasteUnavailable: "O navegador não permitiu ler a área de transferência. Selecione a célula e pressione Ctrl+V (⌘V) para colar.",
+    cellHasNoEmpty: 'Esta célula só pode estar ativada ou desativada, então não pode ficar vazia.',
+    rangeSelected: '{{rows}} linhas e {{columns}} colunas selecionadas',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Salvando…",
     cellSaved: "Salvo",
@@ -4580,7 +4582,7 @@ const pt = {
     requiredError: "{{label}} é obrigatório",
     placementIncomplete: "Escolha também {{label}}: os cargos precisam de uma unidade de negócio. Para convidar sem alocação, deixe os cargos vazios.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
-    carryOverHint: 'Mantido sem alterações (somente leitura)',
+    carryOverHint: 'Somente leitura',
     preflight: {
       heading: 'Antes de confirmar',
       waiting: 'Preencha {{fields}} para ver o que esta ação fará.',
@@ -6085,6 +6087,7 @@ const pt = {
   filterBuilder: {
     currency: 'Moeda',
     currencyNeedsAnd: 'Um valor em moeda só é comparado na moeda escolhida quando todas as condições devem ser atendidas (E).',
+    compareWithValue: 'Comparar com um valor',
     and: "E",
     or: "OU",
     clearAll: "Limpar tudo",

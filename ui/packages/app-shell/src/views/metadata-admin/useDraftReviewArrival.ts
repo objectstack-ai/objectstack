@@ -4,9 +4,9 @@
  * The `?review=1` arrival of an item page (ADR-0033 Phase B): the link the
  * chat's 「Review N change(s)」 and the Packages page's per-draft link write
  * for any draft item. It opens the page's draft review (`DraftReviewSheet`).
- * Shared by the generic item page (`ResourceEditPage`) and the permission
- * set's matrix (`PermissionMatrixEditPage`, objectstack#37269), so a review
- * link reads the same on both.
+ * Shared by the generic item page (`ResourceEditPage`), the permission set's
+ * matrix (`PermissionMatrixEditPage`, objectstack#37269) and Studio's Access
+ * pages (`useAccessDraftReview`), so a review link reads the same on each.
  */
 
 import * as React from 'react';

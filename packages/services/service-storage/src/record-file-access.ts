@@ -21,8 +21,7 @@ import {
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
 import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
+  objectTranslateOptions,
   translateObject,
   type ObjectLike,
   type TranslationBundle,
@@ -448,6 +447,8 @@ export interface UploadLinkInspectOptions {
 /** The data-engine surface these verbs use: the reads and writes every engine has, plus its schema read. */
 export interface RecordFileEngine extends IDataEngine {
   getObject?(objectName: string): unknown;
+  /** The schema registry, for an object's packaged base. Optional: without it the catalog names the record and the field. */
+  readonly registry?: unknown;
   /**
    * [#32768] The engine's write-free verdict on whether `field` takes the
    * caller's write on this record now (ObjectQL's `judgeFieldWriteLock`): its
@@ -1328,7 +1329,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       const schema = engine.getObject?.(state.object) as
         | { label?: unknown; fields?: Record<string, { label?: unknown; type?: string; maskingRule?: unknown }> }
         | undefined;
-      const labels = this.labelsIn(schema, state.object, state.field, lang);
+      const labels = this.labelsIn(engine.registry, schema, state.object, state.field, lang);
       const names: UploadLinkNames = {};
       if (labels.objectLabel !== undefined) {
         names.objectLabel = labels.objectLabel;
@@ -1372,10 +1373,12 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
   /**
    * [#32712] The object's label, and the file field's, in `lang`: the
    * translator `GET /meta/object/:name` serves labels through
-   * (`translateObject`), over the i18n service's bundle; without one, the
+   * (`translateObject`), over the i18n service's bundle, with the object's
+   * packaged base from the engine's `registry` (#45687); without a bundle, the
    * labels as declared. A label that is not a non-empty string is absent.
    */
   private labelsIn(
+    registry: unknown,
     schema: { label?: unknown; fields?: Record<string, { label?: unknown }> } | undefined,
     object: string,
     field: string | undefined,
@@ -1392,7 +1395,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
     const i18n = this.deps.getI18n?.();
     const bundle = i18n ? translationBundleOf(i18n, this.deps.logger) : undefined;
     if (!i18n || !bundle) return { objectLabel, fieldLabel };
-    const translated = translateObject(doc, bundle, itemTranslateOptions(i18n, lang, itemOwnerPackageId(schema)));
+    const translated = translateObject(doc, bundle, objectTranslateOptions(i18n, lang, registry, object, schema));
     const fields = translated.fields as Record<string, { label?: unknown }> | Array<{ name?: string; label?: unknown }> | undefined;
     const translatedField = field === undefined
       ? undefined

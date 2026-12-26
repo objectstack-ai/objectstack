@@ -11,13 +11,13 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/app-shell';
-import { useDataInvalidation } from '@object-ui/react';
 import { DocShell } from './DocShell';
 import { DocsLoadFailure } from './DocsLoadFailure';
 import BookPage, { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { bookNamedBy, bookSlug, homeBook, pkgOf } from './book-nav';
 import { conflictCandidates, readsByNameAfter } from './doc-address';
+import { useReadAgain } from './useReadAgain';
 
 /**
  * What the server says about one name: it refuses this member, or the read
@@ -116,7 +116,8 @@ export default function DocsSlug() {
     !bookNamedBy(slug, books);
   const [answer, setAnswer] = useState<SegmentAnswer | null>(null);
   // A failed read of the name is asked again after the connection notice's Retry (objectstack#44398).
-  const again = useDataInvalidation(answer?.slug === slug && answer?.answer?.kind === 'failed' ? 'doc' : undefined);
+  const asked = answer?.slug === slug ? answer : null;
+  const again = useReadAgain('doc', asked?.answer?.kind === 'failed' ? 'failed' : unanswered && !asked ? 'pending' : 'answered');
   useEffect(() => {
     if (!unanswered || !slug || !adapter) return;
     let cancelled = false;

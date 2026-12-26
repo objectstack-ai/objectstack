@@ -43,6 +43,7 @@ import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driv
 import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
+import { lockableWithoutWaiting } from './sql-driver-skip-locked.js';
 import { assertExactKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
@@ -130,7 +131,9 @@ export class CrudFacet {
    * cited that as agreement, which it was not; objectstack#4419.) The
    * obligation the contract states is on `find`, and this keeps it there.
    */
-  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationWriteTarget' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+    // A locked read that must not wait: refused, or everything is held, or it may run.
+    if (options?.skipLockedRows === true && !(await lockableWithoutWaiting.call(this, object, options))) return [];
     // The statement, primed and built where `explain` gets it too.
     const { orderColumns, instantColumns, buildBase, builder } = await readStatement.call(this, object, query, options, singleRowLookup);
 

@@ -70,9 +70,11 @@
  * On an update the pair's inputs are the amount, the `master_detail` field
  * (re-parenting a child is judged as writing a sibling code is) and, when the
  * amount declares `homeAmount`, the inputs of its projection (the document
- * date and the two projected fields): whenever the write converts the amount,
+ * date, the lookup of its `rateFrom` and the two projected fields): whenever the write converts the amount,
  * this guard has judged the parent it converts from.
  */
+
+import { homeAmountRateFromOf } from '@objectstack/spec/data';
 
 import { ValidationError, buildFieldError, type ValidationMessageContext } from './record-validator.js';
 
@@ -110,7 +112,7 @@ export interface RecordCurrencyPair {
   readonly path?: RecordCurrencyPath;
   /**
    * For a path pair whose amount declares `homeAmount`: the projection's other
-   * inputs (`rateDate`, `field`, `rateField`). An update touching any of them
+   * inputs (`rateDate`, `field`, `rateField`, the lookup of `rateFrom`). An update touching any of them
    * converts the amount, so it is judged too.
    */
   readonly projectionInputs?: readonly string[];
@@ -179,7 +181,7 @@ function homeAmountInputsOf(def: unknown): string[] {
   const home = (def as { currencyConfig?: { homeAmount?: unknown } } | null)?.currencyConfig?.homeAmount;
   if (home === null || typeof home !== 'object') return [];
   const { field, rateDate, rateField } = home as { field?: unknown; rateDate?: unknown; rateField?: unknown };
-  return [rateDate, field, rateField].filter((k): k is string => typeof k === 'string' && k !== '');
+  return [rateDate, field, rateField, homeAmountRateFromOf(def)?.via].filter((k): k is string => typeof k === 'string' && k !== '');
 }
 
 /** Every record-mode amount an object's field map declares, in declaration order. */

@@ -51,7 +51,8 @@
  *   empty whole collection at the door is no universe, and judges nothing.
  * - `knowledge-source-field-unknown` (`error`): a `source.content` or
  *   `source.metadataFields` member names no field of the object: neither one
- *   it declares (its own stack's extensions folded in, `objectsAsServed`) nor
+ *   it declares (every extension of the artifact counted, `objectsAsServed`
+ *   and `withFieldsExtensionsAdd`) nor
  *   a column addressable on it without being declared
  *   ({@link injectedColumnsFor}: `id`, which the driver provisions, and the
  *   system columns the registry injects). The index reads that member off
@@ -153,7 +154,7 @@ import { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '@objectst
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { injectedColumnsFor } from './system-fields.js';
-import { topLevelObjectsAsServed } from './top-level-context.js';
+import { topLevelObjectsAsServed, withFieldsExtensionsAdd } from './top-level-context.js';
 import { isSystemObject } from './validate-security-posture.js';
 
 export type KnowledgeSourceSeverity = 'error' | 'warning';
@@ -493,8 +494,8 @@ function unseenDeclaredDependencies(stack: AnyRec): string[] {
  * does not have, whose object the knowledge service never searches for a
  * caller it judges, or that names a field the index never carries. Reads
  * `stack.knowledgeSources`, `stack.manifest.dependencies`, `stack.objects`
- * (with the stack's own `objectExtensions` folded in) and the objects of
- * `stack.packages[]`; safe on any shape.
+ * and the objects of `stack.packages[]`, with the fields every
+ * `objectExtensions` entry adds; safe on any shape.
  *
  * @param options.packageScope The package closure the runtime publish gate
  *   narrowed `stack.objects` to (`AuthoringRuleContext.packageScope`), present
@@ -531,6 +532,8 @@ export function validateKnowledgeSource(
     if (!isRec(body)) continue;
     for (const o of recordsOf(body.objects)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);
   }
+  // [#45531] And the fields an extension adds to it, from any package or the top level.
+  for (const o of withFieldsExtensionsAdd(stack, [...objects.values()], injectedColumnsFor)) objects.set(str(o.name), o);
   // An empty whole collection means the host supplied no universe (a failed
   // registry read), as the list-view and form members read it: no object
   // verdict is drawn from it.

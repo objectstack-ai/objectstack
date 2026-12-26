@@ -1569,7 +1569,7 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
   code: z.string().describe(
     'What the save loses: `field_removed`, `field_type_change`, `field_required_no_default`, '
-    + '`currency_mode_to_record`, `currency_field_repointed`, `unit_code_field_declared` or `unit_mode_to_record`.',
+    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`.',
   ),
   field: z.string().optional().describe('The field the finding is about.'),
   message: z.string().describe(
@@ -2666,7 +2666,13 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'removes the env-local row (no package stamp). A disabled package\'s '
     + 'row is never removed so: while an enabled package ships the item the '
     + 'env-local row beside it is, and otherwise the delete is refused `409 '
-    + 'RESOURCE_CONFLICT` until that package is enabled or named. Bound to two or more, '
+    + 'RESOURCE_CONFLICT` until that package is enabled or named. Nor is the '
+    + 'env-local row of a name whose every holder is disabled, one that ships '
+    + 'the item in code and stores no row included, where the read naming no '
+    + 'package hides that row with them: the delete is refused `409 '
+    + 'RESOURCE_CONFLICT` until such a package is enabled, as naming a '
+    + 'package does not reach that row (`403 NOT_OVERRIDABLE` comes first '
+    + 'where the same delete is refused so with the package enabled). Bound to two or more, '
     + 'one exception: a bundled type\'s member of a name no package ships in '
     + 'code, whose active rows a base package and one or more packages '
     + 'declaring it hold, with no package-unbound row beside them, is the '

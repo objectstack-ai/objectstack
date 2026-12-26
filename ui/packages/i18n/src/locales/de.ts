@@ -740,6 +740,8 @@ const de = {
     clearCell: "Leeren",
     pasteNotValue: "Der kopierte Text passt nicht in diese Zelle.",
     pasteUnavailable: "Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Wählen Sie die Zelle aus und drücken Sie Strg+V (⌘V), um einzufügen.",
+    cellHasNoEmpty: 'Diese Zelle ist entweder an oder aus und kann nicht leer sein.',
+    rangeSelected: '{{rows}} Zeilen und {{columns}} Spalten ausgewählt',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Wird gespeichert…",
     cellSaved: "Gespeichert",
@@ -1026,7 +1028,7 @@ const de = {
       removeTab: 'Tab entfernen',
       removeNamedTab: 'Tab {{label}} entfernen',
       addFilterTab: 'Filter-Tab hinzufügen',
-      addTabHint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und besteht nur in dieser Sitzung.',
+      addTabHint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und gilt nur für diese Sitzung.',
       tabName: 'Name des Tabs',
       addTab: 'Tab hinzufügen',
     },
@@ -1852,7 +1854,7 @@ const de = {
       details: 'Keine ausreichenden Berechtigungen zum Anzeigen der Details.',
       highlights: 'Keine ausreichenden Berechtigungen zum Anzeigen der wichtigsten Felder.',
       quickActions: 'Keine ausreichenden Berechtigungen zum Anzeigen der Schnellaktionen.',
-      relatedList: 'Keine ausreichenden Berechtigungen zum Anzeigen der zugehörigen Liste.',
+      relatedList: 'Keine ausreichenden Berechtigungen zum Anzeigen der verknüpften Datensätze.',
     },
     editRow: "Bearbeiten",
     deleteRow: "Löschen",
@@ -4498,7 +4500,7 @@ const de = {
     requiredError: "{{label}} ist erforderlich",
     placementIncomplete: "Wählen Sie auch {{label}}: Positionen brauchen eine Geschäftseinheit. Für eine Einladung ohne Zuordnung lassen Sie die Positionen leer.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
-    carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
+    carryOverHint: 'Schreibgeschützt',
     preflight: {
       heading: 'Bevor Sie bestätigen',
       waiting: 'Füllen Sie {{fields}} aus, um zu sehen, was diese Aktion tun wird.',
@@ -5936,6 +5938,7 @@ const de = {
   filterBuilder: {
     currency: 'Währung',
     currencyNeedsAnd: 'Ein Währungsbetrag wird nur dann in der gewählten Währung verglichen, wenn alle Bedingungen zutreffen müssen (UND).',
+    compareWithValue: 'Mit einem Wert vergleichen',
     and: "UND",
     or: "ODER",
     clearAll: "Alle löschen",

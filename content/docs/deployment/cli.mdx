@@ -934,7 +934,8 @@ key and names the flag that settles it (`signerNote` in `--json`).
 State the signer with this flag in scheduled runs.
 
 **Plugins that this command leaves out.** It does not run the auth plugin, so it leaves out
-a plugin that lists it in `dependencies`. It also leaves out the AI plugin that `os serve`
+a plugin that needs the `auth` service while it loads: through `requiresServices`, or a lookup
+in `init()`. One that only lists the auth plugin in `dependencies` is loaded. It also leaves out the AI plugin that `os serve`
 adds by itself, and these installed plugins: one that is disabled, one that waits for its
 uninstall, one whose manifest declares another `runtime` than `node` or none, and one that
 was refused after its import and declares no crypto provider, for example because another
@@ -945,9 +946,8 @@ because it may be the one that provides the crypto. Its files are missing or cha
 signing key is revoked or not known, its import failed, or it declares the crypto provider
 and a plugin of the config or another installed plugin holds its name. The run names it,
 checks nothing and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel
-refuses, for its version string for example, or that needs a service of the running auth
-plugin in any other way, through `requiresServices` or a lookup in `init()`, stops the stack
-from booting (`boot_failed`, exit 2).
+refuses, for its version string for example, or that needs another service of the running auth
+plugin while it loads, stops the stack from booting (`boot_failed`, exit 2).
 
 **When the signer is not known.** If a signer is registered, the check runs under it, and a
 plugin left out is only named. If none is and you did not state the signer, one of these
@@ -1092,7 +1092,7 @@ os compile --json                    # JSON output for CI pipelines
 - `--json` — Output compile result as JSON (for CI)
 
 **Output example:**
-```text transcript=os-build
+```text
 ◆ Compile
 ────────────────────────────────────────
   → Loading configuration...
@@ -1101,7 +1101,7 @@ os compile --json                    # JSON output for CI pipelines
   → Normalizing stack definition...
   → Lowering inline handlers...
   → Validating protocol compliance...
-  → Running author-time rules (105)...
+  → Running author-time rules...
   → Checking that every required capability has a provider installable in this edition...
   → Collecting package docs (ADR-0046)... 0 collected
   → Writing artifact...
@@ -1218,7 +1218,8 @@ stopping at the first, so one pass shows the whole hole.
 more warnings exit 1 exactly as an error does, and says why — `Strict mode:
 warnings treated as errors`. An `info`-severity finding from the rule registry
 (the same finding `os lint` grades as a `suggestion`) is printed under `ℹ` and
-stays in the `--json` payload's `warnings`, but it stays advisory either way:
+stays in the `--json` payload's `warnings`, but it stays advisory either way,
+and so does the remark that the bundle of a hook's `handler` is over 8 KB:
 a run whose only findings are `info` exits 0 under `--strict` and prints no
 strict verdict. The `--json` face reaches the same exit status as the text face.
 
@@ -2183,6 +2184,17 @@ column and a text-like column are never touched. Idempotent: a second run
 finds nothing and writes nothing, and re-running until it reports zero is the
 verification, so it records no flag.
 
+**A sealed object.** When an object that declares `lifecycle.seal` holds such a
+value, the command loads the host's plugins as `os audit verify` does and treats
+its rows as [sealed audit rows](#sealed-audit-rows-os-migrate-audit-): a row a
+checkpoint seals is rewritten after a signed amendment, and `os audit verify`
+then reads it `redacted`. A row whose amendment cannot be written, such as one whose
+empty string stands in a column sealed in clear, is refused: it stays as it is,
+the run names it and exits `1`. The dry run says how many rows would be amended
+or refused, and who signs. On SQLite and Turso, `--apply` then needs
+`--sealer-stopped`. With `--json`, `report.sealed` holds `amended`, `refused` and
+`signing`; it is absent when no sealed object holds an empty string.
+
 #### `os migrate blank-multi-values`
 
 Clearing an optional multi-value field (`multiselect`, `checkboxes`, `tags`,
@@ -2205,6 +2217,9 @@ column (its empty list is a value the platform stamped) and a single-value
 column are never touched, nor is a list that holds anything. Idempotent: a
 second run finds nothing and writes nothing, and re-running until it reports
 zero is the verification, so it records no flag.
+
+A sealed object is handled as
+[`os migrate blank-single-values`](#os-migrate-blank-single-values) handles one.
 
 #### `os migrate option-codes`
 
@@ -2499,6 +2514,16 @@ amount): correct it first, or give `--field` another amount of the object.
 | `document_date_blank` | A foreign-currency amount with no document date. | Fill the document date. |
 | `home_currency_unset` | Its organization has no `localization.currency`. | Set **Setup → Company Settings → Language & Region → Default currency**. |
 | `unconvertible` | A code, amount or document date the write itself refuses. | Correct the value. |
+| `rate_source_unusable` | It takes its rate from another record (`homeAmount.rateFrom`), and that record is gone, stores no rate, or is in another currency or organization. | Correct that record, or clear the field that names it. |
+| `rate_source_loop` | Records that take their rates from each other in a circle. | Clear the field on the one that is the original. |
+
+**Records that take over another's rate** ([`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections))
+are recomputed after the records they name, so a bill and its reversal move to the new rate
+together and still cancel. Under `--since` such a row counts by the document date of the
+record its rate comes from, not by its own. When the rows of another object take their rate
+from `--object`, the report names that object and counts its amounts that still store the
+older rate; the command writes none of them and exits 1 while there are any. Run it again
+with `--object` naming that object.
 
 A skipped row keeps whatever it stored, so a total over the home field leaves it out (a
 `sum` skips an empty home amount silently). That gap stays visible: the command exits 1,
@@ -2822,7 +2847,13 @@ when:
 
 The amendments are signed by the host's checkpoint signer (`audit.checkpointSigner`) when the
 host registers one, and by the deployment's local key when it registers none; a host checkpoint
-sink (`audit.checkpointSink`) is handed each amendment. A signer or sink that is registered but
+sink (`audit.checkpointSink`) is handed each amendment. To find the two, the command loads the
+plugins of the project config and those `os plugin install` installed, as `os audit verify` does:
+their `init()` runs and `start()` does not, so register both in `init()`. No table of such a
+plugin is created. A plugin that cannot be loaded is named, and a row sealed under a signer the
+run does not hold is refused. Each run, a dry run too, says who signs; with `--json` that is
+`signing`: `signer` (`registered`, `local`, or `null` when the run cannot sign), `sink`,
+`notComposed` (the plugins left out) and `mayRegisterSigner`. A signer or sink that is registered but
 cannot be resolved stops the run before any row is amended or rewritten: it prints
 `Audit redaction seal: the '<slot>' service is registered but could not be resolved (<cause>)`
 and exits `1`. It never falls back to the local key in place of the host's signer.

@@ -1044,6 +1044,8 @@ const en = {
     clearCell: 'Clear',
     pasteNotValue: 'The copied text can\'t go in this cell.',
     pasteUnavailable: 'The browser didn\'t let the list read the clipboard. Select the cell and press Ctrl+V (⌘V) to paste.',
+    cellHasNoEmpty: 'This cell is either on or off, so it can\'t be left empty.',
+    rangeSelected: 'Selected {{rows}} rows by {{columns}} columns',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: 'Saving…',
     cellSaved: 'Saved',
@@ -1073,6 +1075,7 @@ const en = {
       confirm: 'Change',
       cancel: 'Cancel',
     },
+    // `grid.range.*` is the lazy `grid-range` namespace, `../namespaces/grid-range/`.
     actions: 'Actions',
     edit: 'Edit',
     delete: 'Delete',
@@ -5603,7 +5606,7 @@ const en = {
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
-    carryOverHint: 'Carried over unchanged (read-only)',
+    carryOverHint: 'Read-only',
     // The declared preflight read (objectstack#31808): its panel above the
     // params, and the hint on a param it fills.
     preflight: {
@@ -6776,6 +6779,7 @@ const en = {
   filterBuilder: {
     currency: 'Currency',
     currencyNeedsAnd: 'A currency amount is compared within the chosen currency only when every condition must match (AND).',
+    compareWithValue: 'Compare with a value',
     and: 'AND',
     or: 'OR',
     clearAll: 'Clear all',

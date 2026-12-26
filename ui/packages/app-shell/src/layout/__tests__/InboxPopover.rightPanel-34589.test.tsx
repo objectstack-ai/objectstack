@@ -27,6 +27,8 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+// First loads paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { I18nProvider } from '@object-ui/i18n';
 
 const barProps: Array<Record<string, unknown>> = [];
@@ -134,7 +136,7 @@ describe('InboxPopover — a right-side full-height panel (objectstack#34589)', 
     const panel = openInbox();
     expect(panel.getAttribute('data-testid')).toBe('inbox-panel');
     const classes = panel.className.split(/\s+/);
-    for (const cls of ['inset-y-0', 'right-0', 'h-full', 'md:w-[440px]', 'flex-col']) {
+    for (const cls of ['inset-y-0', 'end-0', 'h-full', 'md:w-[440px]', 'flex-col']) {
       expect(classes, cls).toContain(cls);
     }
     // the popover's 320 px list cap is gone: the rows scroll in the height left
