@@ -1248,16 +1248,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // and its row colour is laid over the body; objectstack#36370 — so are
         // a board's changed settings.
         const { kanban } = boardToStore();
-        let type: string = listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid');
+        const type: string = listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid');
         // objectstack#45521 — the copy's block lists the card fields, so it names
         // the lane field too: the one the board draws when neither the view nor
-        // the draft does. Without one, a board picked on a field not saved yet
-        // is the layout stored.
+        // the draft does.
         const block = type === 'kanban' ? { ...kanbanDraftToSave(storableView, objectDef, {}), ...kanban } : kanban;
-        if (type === 'kanban' && !block?.groupByField && !(storableView as any).kanban?.groupByField
-            && newField.stagedFields?.added?.[String(listDraft.draft.kanban?.groupByField)]) {
-            type = String((storableView as any).type ?? 'grid');
-        }
         const saveAsDisplay = {
             ...(listDraft.draft.rowColor !== undefined ? { rowColor: listDraft.draft.rowColor } : {}),
             ...(block && Object.keys(block).length > 0 ? { kanban: block } : {}),

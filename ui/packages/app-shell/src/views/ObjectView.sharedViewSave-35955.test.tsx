@@ -183,7 +183,7 @@ const PACKAGES = [
   { id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' },
 ];
 
-function mount(viewId: string, { designMode = true, shared = SHARED as object, object = {} as object | undefined } = {}) {
+function mount(viewId: string, { designMode = true, shared = SHARED as object } = {}) {
   const Shell = designMode ? DesignModeOn : React.Fragment;
   const dataSource = {
     find: vi.fn(async () => ({ data: [], total: 0 })),
@@ -213,7 +213,6 @@ function mount(viewId: string, { designMode = true, shared = SHARED as object, o
                     amount: { type: 'number', label: 'Amount' },
                     status: { type: 'select', label: 'Status' },
                   },
-                  ...object,
                 }]}
                 onEdit={() => {}}
               />
@@ -553,19 +552,18 @@ describe('objectstack#36194 + objectstack#36195 — a shared view\'s save carrie
 
 describe('objectstack#45521 — a copy of a shared view staged on a field that is not saved', () => {
   const boardByStatus = { type: 'kanban', kanban: { groupByField: 'status', columns: SHARED.columns } };
-  const noLane = { fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } } };
-  it.each<[string, { view?: object; object?: object; staged?: object; then?: object }, object]>([
-    ['is the layout stored, not a board without a lane', { staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, { type: 'grid', kanban: SHARED.kanban }],
+  it.each<[string, { view?: object; staged?: object; then?: object; fields?: false }, object]>([
+    ['is the layout stored, not a board without a lane', { staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, { type: 'grid', kanban: undefined }],
     ['is the board on the saved lane field picked since', { staged: { groupByField: 'stage' }, then: { groupByField: 'status', lanes: null } }, boardByStatus],
     ['is the board stored, without the lanes of the field that is not saved',
       { view: { type: 'kanban' }, staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, boardByStatus],
     ['names the lane the board draws, picked on that field and not staged', { view: { kanban: undefined }, then: { groupByField: 'stage' } }, boardByStatus],
     ['names the lane the board draws, picked with no lane field', { view: { kanban: undefined } }, boardByStatus],
-    ['is the layout stored where the board has no other lane', { view: { kanban: undefined }, object: noLane, then: { groupByField: 'stage' } }, { type: 'grid', kanban: undefined }],
-  ])('%s, and keeps the sort beside it', async (_case, { view, object, staged, then }, expected) => {
-    const { dataSource } = mount(SHARED.name, { shared: { ...SHARED, ...view }, object });
+    ['names it too when no field waits to be saved', { view: { kanban: undefined }, fields: false }, boardByStatus],
+  ])('%s, and keeps the sort beside it', async (_case, { view, staged, then, fields }, expected) => {
+    const { dataSource } = mount(SHARED.name, { shared: { ...SHARED, ...view } });
     await waitFor(() => expect(listProps.current).not.toBeNull());
-    act(() => shell.mode.stage(objectChangeKey(OBJECT), {
+    if (fields !== false) act(() => shell.mode.stage(objectChangeKey(OBJECT), {
       label: 'Task', commit: vi.fn(), value: { objectName: OBJECT, packageId: CUSTOM_PACKAGE, newFields: { added: { stage: { type: 'select', label: 'Stage' } } } },
     }));
     await act(async () => {
