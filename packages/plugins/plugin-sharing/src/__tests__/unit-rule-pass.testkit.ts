@@ -57,7 +57,10 @@ async function spaceIn(database: Database): Promise<{ config: Record<string, unk
     const dir = mkdtempSync(path.join(tmpdir(), 'unit-rule-pass-'));
     return {
       // No wait for a held file: both servers share this process, so the holder could not go on meanwhile.
-      config: { client: 'better-sqlite3', connection: { filename: path.join(dir, 'one.db'), options: { timeout: 0 } }, useNullAsDefault: true },
+      config: {
+        client: 'better-sqlite3', connection: { filename: path.join(dir, 'one.db') }, useNullAsDefault: true,
+        pool: { min: 1, max: 1, afterCreate: (db: any, done: (err: unknown, db: unknown) => void) => { db.pragma('busy_timeout = 0'); done(null, db); } },
+      },
       drop: async () => { rmSync(dir, { recursive: true, force: true }); },
     };
   }

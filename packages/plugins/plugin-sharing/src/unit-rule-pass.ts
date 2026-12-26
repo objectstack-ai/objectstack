@@ -229,9 +229,18 @@ export function unitRow(rule: SharingRuleRow, recordId: string, organization: st
   };
 }
 
-/** The context a row of `organization` is stored in; `null`: the engine decides, or refuses the row. */
-export function rowContext(organization: string | null): ExecutionContext {
-  return organization === null ? SYSTEM_CTX : { ...SYSTEM_CTX, tenantId: organization };
+/**
+ * Store `rows` of {@link unitRow}, all of `organization`; `false` when that is `null` and the
+ * engine knows no organization for them either, and then none is stored.
+ */
+export async function addRows(engine: UnitRuleEngine, organization: string | null, rows: readonly Row[]): Promise<boolean> {
+  try {
+    await engine.insert(SHARE_TABLE, rows, { context: organization === null ? SYSTEM_CTX : { ...SYSTEM_CTX, tenantId: organization } });
+    return true;
+  } catch (error) {
+    if (organization !== null || !isSystemWriteOrganizationRequiredError(error)) throw error;
+    return false;
+  }
 }
 
 /** The driver `object` is stored on, with the members a unit rule's rows need. */
@@ -514,7 +523,7 @@ export class UnitRulePass {
         page.grantsUpdated += rowIds.length;
       }
       for (const [organization, recordIds] of add) {
-        if (await this.addRows(organization, recordIds)) page.grantsCreated += recordIds.length;
+        if (await this.addTo(organization, recordIds)) page.grantsCreated += recordIds.length;
         else refused = refused.concat(recordIds);
       }
       return held;
@@ -530,20 +539,9 @@ export class UnitRulePass {
   }
 
   /** Add one row for each record; `false` when the engine knows no organization for them, and then none is stored. */
-  private async addRows(organization: string | null, recordIds: readonly string[]): Promise<boolean> {
-    const rows = recordIds.map((recordId) => unitRow(this.rule, recordId, organization));
-    const insert = () => this.port.engine.insert(SHARE_TABLE, rows, { context: rowContext(organization) });
-    if (organization !== null) {
-      await insert();
-      return true;
-    }
-    try {
-      await runInSavepoint(this.port.engine, insert);
-      return true;
-    } catch (error) {
-      if (!isSystemWriteOrganizationRequiredError(error)) throw error;
-      return false;
-    }
+  private addTo(organization: string | null, recordIds: readonly string[]): Promise<boolean> {
+    const add = () => addRows(this.port.engine, organization, recordIds.map((recordId) => unitRow(this.rule, recordId, organization)));
+    return organization === null ? runInSavepoint(this.port.engine, add) : add();
   }
 
   /**

@@ -35,13 +35,13 @@
  */
 
 import type { DriverQuery, SharingRuleRow } from '@objectstack/spec/contracts';
-import { isSystemWriteOrganizationRequiredError, openTransactionKind } from '@objectstack/objectql';
+import { openTransactionKind } from '@objectstack/objectql';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { canonicalHash } from './declared-rule-backfill.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
-  idOf, inTransaction, isLockConflict, PATIENCE_MS, ROW_FIELDS, rowContext, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS,
+  addRows, idOf, inTransaction, isLockConflict, PATIENCE_MS, ROW_FIELDS, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS,
   unitRow, unitRowChange, unitRowVerdict, unitRuleDriver, type Row, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import type { UnitRuleHost } from './unit-rule-rows.js';
@@ -243,9 +243,10 @@ export class UnitRuleRecordWrite {
     for (const { id, change } of fix) await engine.update(SHARE_TABLE, change, { where: { id }, context: SYSTEM_CTX });
     let added = 0;
     for (const [organization, rows] of add) {
-      const stored = await this.insert(organization, rows.map(({ row }) => row));
-      for (const { result } of rows) result[stored ? 'grantsCreated' : 'grantsRefused'] += 1;
-      if (stored) added += rows.length;
+      // ⛔ In no savepoint: a row without an organization is refused before its insert is sent, so the transaction goes on.
+      const kept = await addRows(engine, organization, rows.map(({ row }) => row));
+      for (const { result } of rows) result[kept ? 'grantsCreated' : 'grantsRefused'] += 1;
+      if (kept) added += rows.length;
       else this.organizationRefused(object, recordId, rows.map(({ row }) => String(row.source_id)));
     }
     return { results, by, wrote: added > 0 || fix.length > 0, ...(failed === undefined ? {} : { failed }) };
@@ -267,18 +268,6 @@ export class UnitRuleRecordWrite {
       if (organization !== undefined) return organization;
     }
     return undefined;
-  }
-
-  /** `false` when the engine knows no organization for the rows, and then none is stored. */
-  private async insert(organization: string | null, rows: readonly Row[]): Promise<boolean> {
-    try {
-      await this.host.engine.insert(SHARE_TABLE, rows, { context: rowContext(organization) });
-      return true;
-    } catch (error) {
-      // ⛔ No savepoint: the engine refuses this before a statement is sent, so the transaction goes on.
-      if (organization !== null || !isSystemWriteOrganizationRequiredError(error)) throw error;
-      return false;
-    }
   }
 
   private organizationRefused(object: string, record: string, rules: readonly string[]): void {
