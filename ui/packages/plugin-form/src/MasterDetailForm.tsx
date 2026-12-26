@@ -35,7 +35,7 @@ import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -58,7 +58,7 @@ import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { scrollToHeading } from './FormSectionNav';
-import { OpenLineNotice, lineAsOpened, lineNowAt, useOpenLineHold } from './openLineHold';
+import { OpenLineNotice, lineAsOpened, markOpenLine, openLineAt, useOpenLineHold, withOwnMarks } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -2128,11 +2128,14 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const [expanded, setExpanded] = useState<{ entryId: string; rowIdx: number; opening: number; place: unknown; isNew?: boolean } | null>(null);
   // Names each opening, so the form drawn for one goes with its line when the line moves.
   const openingsRef = useRef(0);
-  const openRow = useCallback((entryId: string, rowIdx: number, isNew?: boolean) => {
+  // `added` is the line Add is putting there, not in the lines yet.
+  const openRow = useCallback((entryId: string, rowIdx: number, added?: Record<string, any>) => {
     openingsRef.current += 1;
+    const line = added ?? rowStateRef.current[entryId]?.rows[rowIdx];
+    if (line) markOpenLine(line, openingsRef.current);
     const sortField = entries.find((e) => e.id === entryId)?.sortField;
-    const place = sortField && rowStateRef.current[entryId]?.rows[rowIdx]?.[sortField];
-    setExpanded({ entryId, rowIdx, isNew, opening: openingsRef.current, place });
+    const place = sortField && line?.[sortField];
+    setExpanded({ entryId, rowIdx, isNew: added !== undefined, opening: openingsRef.current, place });
   }, [entries]);
   // objectui#10853 — the collection the row editor is open on. The editor holds
   // its draft in its own form, not in `rowState`, so the rows alone cannot say
@@ -2345,22 +2348,21 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const linesOwner = useMemo(() => ({ recordId: schema.recordId }), [schema.recordId]);
   const linesOwnerRef = useRef(linesOwner);
   linesOwnerRef.current = linesOwner;
-  const setRows = useCallback((entryId: string, rows: Record<string, any>[]) => {
+  const setRows = useCallback((entryId: string, changed: Record<string, any>[]) => {
     if (linesOwnerRef.current !== linesOwner) return;
     nextEntryStarted(true);
     // The open full form goes with its line, and closes with it.
-    const before = rowStateRef.current[entryId]?.rows ?? [];
-    const sortField = entries.find((e) => e.id === entryId)?.sortField;
+    const rows = withOwnMarks(changed);
     setExpanded((cur) => {
       if (cur?.entryId !== entryId) return cur;
-      const rowIdx = lineNowAt(before, rows, cur.rowIdx, sortField);
+      const rowIdx = openLineAt(rows, cur.opening);
       return rowIdx < 0 ? null : { ...cur, rowIdx };
     });
     setRowState((prev) => ({
       ...prev,
       [entryId]: { ...prev[entryId], rows, original: prev[entryId]?.original ?? [] },
     }));
-  }, [nextEntryStarted, linesOwner, entries]);
+  }, [nextEntryStarted, linesOwner]);
 
   const settleLines = useCallback<MasterDetailLinesProps['settleLines']>((entryId, from, settled) => {
     setRowState((prev) => (prev[entryId]?.rows === from ? { ...prev, [entryId]: { ...prev[entryId], rows: settled } } : prev));
@@ -2387,7 +2389,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const { reportDirty: reportOpenLineDirty, refuse: openLineRefuses } = openLine;
   // In a tabbed document the open line can be in a tab that is not shown: mark it.
   const refusedEntry = openLine.refused ? expanded?.entryId : undefined;
-  useEffect(() => { slotStore.refuse(refusedEntry === undefined ? [] : [refusedEntry]); }, [slotStore, refusedEntry]);
+  useEffect(() => { slotStore.hold(refusedEntry); }, [slotStore, refusedEntry]);
   // The user's first change in the header or in the row editor also starts a
   // page's next entry (`usePageCreate`).
   const reportHeaderDirty = useCallback((dirty: boolean) => {
@@ -2483,7 +2485,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     nextEntryStarted(true);
     const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
     const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
-    openRow(entryId, rowStateRef.current[entryId]?.rows.length ?? 0, true);
+    openRow(entryId, rowStateRef.current[entryId]?.rows.length ?? 0, line);
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
       return { ...prev, [entryId]: { ...cur, rows: [...cur.rows, line] } };
@@ -3083,6 +3085,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   every collection out of its slot and loses the scroll place. */}
               <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">{t('common.loading')}</p>}>
               <RowFormInView key={`view-${expanded.opening}`} />
+              {/* A cell of this line edited in the grid reaches the form as its
+                  new opening value: what was typed here stays (objectstack#45941). */}
+              <FormKeepsInputContext.Provider value>
               <LineObjectForm
                 key={`row-${expanded.opening}`}
                 header={headerRecord}
@@ -3115,6 +3120,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 }}
                 dataSource={dataSource}
               />
+              </FormKeepsInputContext.Provider>
               </Suspense>
               </FormDirtyReportContext.Provider>
             </fieldset>

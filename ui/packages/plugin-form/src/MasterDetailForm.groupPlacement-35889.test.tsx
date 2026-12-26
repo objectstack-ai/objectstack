@@ -312,6 +312,26 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
     await waitFor(() => expect(marked()).toBeNull());
   });
 
+  it('the end of an open line\'s hold leaves the mark of a refused save (objectstack#45941)', async () => {
+    const container = await saveRefusedWith(refusal('qty'));
+    const marked = () => screen.getByTestId('form-tab:lines').getAttribute('data-error');
+    await waitFor(() => expect(marked()).toBe('true'));
+    const submit = screen.getByTestId('md-form-submit') as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(container.querySelector('[data-testid="line-items-expand-0"]')!);
+    const qty = await waitFor(() => {
+      const el = container.querySelector('[data-testid="md-row-form"] [data-field="qty"] input');
+      if (!el) throw new Error('line form not drawn');
+      return el;
+    });
+    fireEvent.change(qty, { target: { value: '9' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('md-row-form').querySelector('button')!);
+    await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeNull());
+    expect(marked()).toBe('true');
+  });
+
   it('control: a refusal on the header\'s own field marks its tab and leaves the lines tab unmarked', async () => {
     await saveRefusedWith(refusal('ref'));
     await waitFor(() => expect(screen.getByTestId('form-tab:header').getAttribute('data-error')).toBe('true'));

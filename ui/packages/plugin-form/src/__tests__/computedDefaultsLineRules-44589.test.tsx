@@ -530,6 +530,131 @@ describe.each([
   });
 });
 
+describe('the open full form of a line among like lines, and beside its own cells (objectstack#45941)', () => {
+  const NUMBERED = { ...LINE, fields: { ...LINE.fields, position: { type: 'number', label: 'Position' } } };
+  const detail = { inlineMode: 'grid', columns: [{ name: 'name' }, { name: 'price' }], formFields: ['name', 'days', 'price'] };
+  const type = (name: string, value: string) => fireEvent.change(edited(name)!, { target: { value } });
+  const typeCell = (row: number, col: number, value: string) => {
+    fireEvent.change(cell(row, col)!, { target: { value } });
+    fireEvent.blur(cell(row, col)!);
+  };
+  const open = async (row: number) => {
+    fireEvent.click(await screen.findByTestId(`line-items-expand-${row}`));
+    await waitFor(() => expect(edited('name')).toBeTruthy());
+  };
+  const apply = async () => {
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+  };
+  const move = (from: number, to: number) => {
+    fireEvent.dragStart(screen.getByTestId(`line-items-drag-${from}`));
+    fireEvent.drop(screen.getByTestId(`line-items-drag-${to}`).closest('tr')!);
+  };
+  const names = () => [0, 1, 2].map((row) => cell(row, 0)?.value).filter((name) => name !== undefined);
+
+  describe('two unsaved lines alike in every cell', () => {
+    const twins = async () => {
+      mount(detail, {}, NUMBERED);
+      await addLine();
+      fireEvent.click(await screen.findByTestId('line-items-duplicate-0'));
+      await open(1);
+      type('name', 'Typed');
+    };
+
+    it('the open one removed closes its form', async () => {
+      await twins();
+      fireEvent.click(screen.getByTestId('line-items-remove-1'));
+      await waitFor(() => expect(names()).toEqual(['']));
+      expect(editor()).toBeNull();
+    });
+
+    it('the other one removed leaves it open', async () => {
+      await twins();
+      fireEvent.click(screen.getByTestId('line-items-remove-0'));
+      await waitFor(() => expect(names()).toEqual(['']));
+      expect(edited('name')!.value).toBe('Typed');
+    });
+
+    it('the open one moved past the other takes its form along', async () => {
+      await twins();
+      move(1, 0);
+      await apply();
+      expect(names()).toEqual(['Typed', '']);
+    });
+
+    it('a copy made of the open line is another line, also above it', async () => {
+      mount(detail, {}, NUMBERED);
+      await addLine();
+      await open(0);
+      type('name', 'Typed');
+      fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
+      await waitFor(() => expect(names()).toEqual(['', '']));
+      move(1, 0);
+      await apply();
+      expect(names()).toEqual(['', 'Typed']);
+    });
+  });
+
+  describe('a cell of the open line edited in the grid', () => {
+    const start = () => mount(detail, {}, LINE, { stored: [{ id: 'l1', name: 'One', days: 1, price: 5, quote: 'q1' }] });
+    const saved = async (batch: ReturnType<typeof start>['batchTransaction']) => {
+      fireEvent.click(screen.getByTestId('md-form-submit'));
+      await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
+      return (batch.mock.calls[0][0] as Array<{ object: string; data: Record<string, unknown> }>).find((op) => op.object === 'quote_line')?.data;
+    };
+
+    it('shows there, and what was typed stays, holds the save and is applied', async () => {
+      const { batchTransaction } = start();
+      await open(0);
+      type('days', '8');
+      typeCell(0, 1, '9');
+      await waitFor(() => expect(edited('price')!.value).toBe('9'));
+      expect(edited('days')!.value).toBe('8');
+      fireEvent.click(screen.getByTestId('md-form-submit'));
+      await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeTruthy());
+      expect(batchTransaction).not.toHaveBeenCalled();
+      await apply();
+      await waitFor(() => expect((screen.getByTestId('md-form-submit') as HTMLButtonElement).disabled).toBe(false));
+      expect(await saved(batchTransaction)).toEqual({ days: 8, price: 9 });
+    });
+
+    it('gives way to another value typed for the same field', async () => {
+      start();
+      await open(0);
+      type('price', '7');
+      typeCell(0, 1, '9');
+      await waitFor(() => expect(cell(0, 1)!.value).toBe('9'));
+      expect(edited('price')!.value).toBe('7');
+      await apply();
+      expect(cell(0, 1)!.value).toBe('7');
+    });
+
+    it('CONTROL: a form nobody changed, or changed to that very value, holds nothing', async () => {
+      const { batchTransaction } = start();
+      await open(0);
+      type('price', '9');
+      typeCell(0, 1, '9');
+      await waitFor(() => expect(cell(0, 1)!.value).toBe('9'));
+      typeCell(0, 0, 'First');
+      await waitFor(() => expect(edited('name')!.value).toBe('First'));
+      expect(await saved(batchTransaction)).toEqual({ name: 'First', price: 9 });
+    });
+
+    it('a new line: a default emptied in the form stays empty', async () => {
+      mount(detail);
+      await addLine();
+      await open(0);
+      await waitFor(() => expect(edited('price')!.value).toBe('42'));
+      type('price', '');
+      typeCell(0, 0, 'Bolts');
+      await waitFor(() => expect(edited('name')!.value).toBe('Bolts'));
+      expect(edited('price')!.value).toBe('');
+      await apply();
+      expect(cell(0, 1)!.value).toBe('');
+    });
+  });
+});
+
 describe('an amount built on a computed default the person may not set (objectstack#45672)', () => {
   const FEE_LINE = {
     ...LINE,
