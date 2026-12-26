@@ -245,6 +245,27 @@
  *     verdicts those tests pin. `content/docs` always exists in a real
  *     checkout, so the rename protection above is untouched.
  *
+ * ── THE PLATFORM SKILL: kernel and plugin examples ────────────────────────
+ * `skills/objectstack-platform` teaches plugin authoring: its examples import
+ * `@objectstack/core` (`Plugin`, `PluginContext`, the kernels), and the
+ * bootstrap and testing ones add `@objectstack/runtime`, `@objectstack/objectql`
+ * and `@objectstack/driver-memory`. The spec surface resolves none of those, so
+ * for as long as the skill sat on it the plugin files could carry no marker,
+ * and each said so in a sentence. A hand sweep of those unmarked blocks then
+ * found nine wrong examples, one of which did not start.
+ *
+ * The answer is the #12048 one again: a resolution environment of its own
+ * rather than a wider spec surface (spec knows nothing of its consumers, and
+ * widening it would let any skill or docs page acquire the runtime). The skill's
+ * subtree is carved out of the skills root (`PLATFORM_SKILL_DIR`, one constant
+ * read from both sides, `assertDisjointSourceFiles()` proving the partition)
+ * and compiled from a build dir inside `packages/runtime`, the package that
+ * depends on the other three.
+ *
+ * What is still NOT checked there: a block that is a method body shown without
+ * its plugin object, or that calls a helper the page never declares, is a
+ * fragment and stays unmarked, like everywhere else.
+ *
  * ── Fence-awareness, in BOTH of extractFromFile's loops ───────────────────
  * `fenceOwners()` tracks every top-level fence of ANY language (lifted from
  * the #10533 fence-awareness shape in `scripts/check-role-word.mjs`), and both
@@ -310,6 +331,10 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const SPEC_DIR = path.resolve(__dirname, '..');
 const CLIENT_REACT_DIR = path.resolve(REPO_ROOT, 'packages/client-react');
 const CLIENT_DIR = path.resolve(REPO_ROOT, 'packages/client');
+const CORE_DIR = path.resolve(REPO_ROOT, 'packages/core');
+const RUNTIME_DIR = path.resolve(REPO_ROOT, 'packages/runtime');
+const OBJECTQL_DIR = path.resolve(REPO_ROOT, 'packages/objectql');
+const DRIVER_MEMORY_DIR = path.resolve(REPO_ROOT, 'packages/drivers/driver-memory');
 
 /** A prose/source root: where to look, what to look for, how to read it. */
 interface SourceRoot {
@@ -414,18 +439,38 @@ const DOCS_DIR = path.resolve(REPO_ROOT, 'content/docs');
  */
 const SDK_DOCS_PAGES = ['api/client-sdk.mdx', 'kernel/runtime-services/data-service.mdx'];
 
+/**
+ * The platform skill: the one published skill whose examples are kernel and
+ * plugin code, so they import `@objectstack/core`, `@objectstack/runtime`,
+ * `@objectstack/objectql` and `@objectstack/driver-memory`, none of which the
+ * spec surface resolves. See the header comment's "THE PLATFORM SKILL".
+ *
+ * ONE constant, read from both sides of the partition, for the reason
+ * `SDK_DOCS_PAGES` is one: the skills root subtracts this subtree (`exclude`)
+ * and the platform surface's root IS it (`dir`). A subtree and not a page
+ * list, because every file of the skill teaches the same packages; rename the
+ * directory and the platform surface finds no marked block (its zero-block
+ * guard fails the run) instead of quietly handing the files back to the
+ * surface that cannot resolve them.
+ */
+const PLATFORM_SKILL_DIR = path.resolve(REPO_ROOT, 'skills/objectstack-platform');
+
 const SKILLS_DOCS_ROOTS: SourceRoot[] = [
   {
     dir: path.resolve(REPO_ROOT, 'skills'),
     ext: '.md',
     label: 'skills',
     marker: '<!-- os:check -->',
-    // The objectui bundle joined this catalog at the cutover (objectstack#25803)
-    // with its own reading of the same marker: it marks `json` fences as well as
-    // `ts`/`tsx`, and compiles them against `@object-ui/*`. Its gate is
-    // `ui/scripts/check-skill-examples.mjs`, which still judges every marked fence
-    // in it; read here, its 70 `json` markers are orphans by this gate's rule.
-    exclude: [path.resolve(REPO_ROOT, 'skills/objectui')],
+    exclude: [
+      // The objectui bundle joined this catalog at the cutover (objectstack#25803)
+      // with its own reading of the same marker: it marks `json` fences as well as
+      // `ts`/`tsx`, and compiles them against `@object-ui/*`. Its gate is
+      // `ui/scripts/check-skill-examples.mjs`, which still judges every marked fence
+      // in it; read here, its 70 `json` markers are orphans by this gate's rule.
+      path.resolve(REPO_ROOT, 'skills/objectui'),
+      // Carved out to the platform surface — see `PLATFORM_SKILL_DIR`.
+      PLATFORM_SKILL_DIR,
+    ],
   },
   {
     dir: DOCS_DIR,
@@ -522,6 +567,21 @@ const CLIENT_SDK_ROOTS: SourceRoot[] = [
 ];
 
 /**
+ * `skills/objectstack-platform` — free-standing markdown like the skills root
+ * it is carved out of, same marker spelling. What differs is the surface it
+ * sits on. The `label` differs from the skills root's so a build-file name
+ * says which root wrote it.
+ */
+const PLATFORM_SKILL_ROOTS: SourceRoot[] = [
+  {
+    dir: PLATFORM_SKILL_DIR,
+    ext: '.md',
+    label: 'skills-platform',
+    marker: '<!-- os:check -->',
+  },
+];
+
+/**
  * A surface groups prose/source roots that share ONE module-resolution
  * environment — one throwaway build dir (so a bare specifier resolves the
  * same way for every block written into it) and one `paths` map, derived
@@ -578,6 +638,19 @@ const SURFACES: Surface[] = [
     // @objectstack/client, so it is the resolution root for both files.
     resolutionDir: CLIENT_REACT_DIR,
     selfPackages: [CLIENT_REACT_DIR, CLIENT_DIR],
+  },
+  {
+    name: 'platform skill (@objectstack/core, @objectstack/runtime, @objectstack/objectql, @objectstack/driver-memory)',
+    roots: PLATFORM_SKILL_ROOTS,
+    // runtime depends on the other three and on @objectstack/metadata, and
+    // carries vitest, so every bare specifier a plugin example or a plugin
+    // test example writes resolves from its node_modules.
+    resolutionDir: RUNTIME_DIR,
+    // spec is listed too: the skill's stack examples import it, and listing it
+    // gives this surface the same `paths` entries and the same freshness
+    // refusal the spec surface has, instead of a read through a symlink that
+    // nothing here would have checked.
+    selfPackages: [SPEC_DIR, CORE_DIR, RUNTIME_DIR, OBJECTQL_DIR, DRIVER_MEMORY_DIR],
   },
 ];
 
@@ -1004,10 +1077,27 @@ interface ExportEntry {
   require?: { types?: string };
 }
 
-/** The declared `.d.ts` for one export condition object, flat or nested shape alike. */
+/**
+ * The declared `.d.ts` for one export condition object, flat or nested shape alike.
+ *
+ * A nested entry names one declaration file per module format, and which
+ * condition holds the `.d.ts` spelling differs by package, measured: spec and
+ * objectql put it under `require` (`import` carries `.d.mts`), core and runtime
+ * put it under `import` (`require` carries `.d.cts`). Taking `require` first
+ * and stopping there read core and runtime as packages with no declarations at
+ * all: `packagePaths()` skips a path that does not end in `.d.ts`, so their
+ * `paths` map came back empty, which three lines later is indistinguishable
+ * from "package not built". So the first candidate that IS a `.d.ts` wins, in
+ * the old order, and a package the old order already resolved resolves to the
+ * same file. With none, the first candidate is returned as before and the
+ * caller skips it.
+ */
 function resolveTypes(entry: ExportEntry | string): string | undefined {
   if (typeof entry === 'string') return entry;
-  return entry.types ?? entry.require?.types ?? entry.import?.types;
+  const candidates = [entry.types, entry.require?.types, entry.import?.types].filter(
+    (t): t is string => typeof t === 'string',
+  );
+  return candidates.find((t) => t.endsWith('.d.ts')) ?? candidates[0];
 }
 
 /**

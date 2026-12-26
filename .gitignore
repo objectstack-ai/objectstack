@@ -81,6 +81,7 @@ packages/spec/bundle-size-report.json
 packages/spec/.examples-build/
 packages/spec/.examples-build-src/
 packages/client-react/.examples-build/
+packages/runtime/.examples-build/
 
 # Generated SBOM (rebuilt during release)
 sbom.json
