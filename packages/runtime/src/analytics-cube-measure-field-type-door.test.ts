@@ -25,6 +25,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// Paid at collection, not inside a case's clocked window: the dispatcher's
+// reach loads `@objectstack/metadata` lazily (`check:test-source-alias`).
+import '@objectstack/metadata';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AnalyticsServicePlugin } from '@objectstack/service-analytics';
