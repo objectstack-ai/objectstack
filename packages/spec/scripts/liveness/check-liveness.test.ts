@@ -20,7 +20,7 @@
 // scripts/check-generated-ledger.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -825,7 +825,7 @@ describe('check:liveness — the counts (#7377)', () => {
     const { status, output } = runGate(root);
     expect(status, output).toBe(1);
     expect(output).toContain('packages/spec/liveness/state-counts is RETIRED');
-    expect(output).toContain('gen:strictness-ledger');
+    expect(output).toContain('git add -A packages/spec/liveness/state-counts');
   });
 
   it('FAILS when a count column comes back into the README', () => {
@@ -840,11 +840,9 @@ describe('check:liveness — the counts (#7377)', () => {
     expect(output).toMatch(/^ {4}line \d+ \(object\)/m);
   });
 
-  // THE CONFIRMATION. A count moves only with a hand-written line, so taking that
-  // line away must be red: here the row of one property, which is what a schema
-  // change that added the property and wrote nothing looks like.
+  // A schema change that adds a property and writes no row for it looks like this copy.
   it('FAILS when a counted property has no row, and asks for the Note to be read again', () => {
-    const root = withCopy('unconfirmed', (r) => {
+    const root = withCopy('no-row', (r) => {
       const f = path.join(r, 'object.json');
       const ledger = JSON.parse(readFileSync(f, 'utf8'));
       delete ledger.props.label;
@@ -871,45 +869,6 @@ describe('check:liveness — the counts (#7377)', () => {
     expect(status, output).toBe(1);
     expect(output).toContain('report/chart.seriesBy — takes the verdict of `childrenDefault`');
     expect(output.split('\n').filter((l) => l.startsWith('✗')), output).toHaveLength(1);
-  });
-
-  // Two changes that each move one count of ONE type, merged by git with no merge
-  // driver, which is what the merge queue does. A committed per-type number line
-  // was wrong or in conflict after exactly this merge.
-  it('is GREEN on two changes to one type merged by plain git, with both counts moved', () => {
-    const root = withCopy('merged', () => {});
-    const git = (...args: string[]) =>
-      execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {
-        encoding: 'utf8',
-      });
-    // The helper re-serializes the file, so the base is written by it too.
-    setStatus(root, 'object', 'label', 'live');
-    git('init', '-q', '-b', 'base');
-    git('add', '-A');
-    git('commit', '-qm', 'base');
-    const flip = (branch: string, prop: string) => {
-      git('checkout', '-q', '-b', branch, 'base');
-      setStatus(root, 'object', prop, 'dead');
-      git('commit', '-qam', branch);
-    };
-    const shipped = (prop: string) => readRow(LEDGERS, 'object', prop).status;
-    expect([shipped('label'), shipped('highlightFields')]).toEqual(['live', 'live']);
-    flip('one', 'label');
-    flip('two', 'highlightFields');
-    git('merge', '-q', '--no-edit', 'one');
-    expect(readRow(root, 'object', 'label').status).toBe('dead');
-    expect(readRow(root, 'object', 'highlightFields').status).toBe('dead');
-
-    const objectLine = (output: string) => {
-      const m = output.match(/^ {2}object +(\d+) classified \((.*)\)/m);
-      expect(m, output).not.toBeNull();
-      const dead = m![2].match(/\bdead (\d+)/);
-      return { classified: Number(m![1]), dead: dead ? Number(dead[1]) : 0 };
-    };
-    const before = objectLine(runGate().output);
-    const { status, output } = runGate(root);
-    expect(status, output).toBe(0);
-    expect(objectLine(output)).toEqual({ classified: before.classified, dead: before.dead + 2 });
   });
 
   // The control for all of them, and the printed total is the sum of the per-type

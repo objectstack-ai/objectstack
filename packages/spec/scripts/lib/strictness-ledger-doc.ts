@@ -24,7 +24,6 @@
  * computes them on every run and no file carries one. They were a generated file
  * first, and then one per source directory; two changes to one directory still met
  * on its number line in GitHub's merge, which runs no custom driver.
- * `strictness-count-moves.ts` says what replaced the committed number.
  *
  * ## What stays hand-written, and why it must
  *
@@ -495,9 +494,6 @@ export function buildCounts(
 
 /** The ledger, relative to the repo root. */
 export const LEDGER_PATH = 'docs/audits/2026-07-unknown-key-strictness-ledger.md';
-
-/** The command that confirms a moved count, and clears a retired count file. */
-export const GEN_COMMAND = 'pnpm --filter @objectstack/spec gen:strictness-ledger';
 
 /** The totals across directories. The gate prints them, and no file carries them. */
 export function formatGlobalCounts(model: CountsModel): string[] {

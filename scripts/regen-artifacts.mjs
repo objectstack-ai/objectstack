@@ -326,15 +326,6 @@ export const REGEN_ARTIFACTS = Object.freeze([
  */
 export const NOT_DRIVER_MANAGED = Object.freeze([
   {
-    path: '.changeset/*.md',
-    gen: 'gen:strictness-ledger',
-    why:
-      'hand-written release prose. `gen:strictness-ledger` adds one line per strictness count the '
-      + 'branch moves to the changeset that branch adds, and touches no other. Every change adds its '
-      + 'own changeset file, so two of them never meet in a merge, and regenerating one could not '
-      + 'restore the prose around the lines.',
-  },
-  {
     path: 'skills/*/SKILL.md',
     gen: 'version',
     owner: ROOT_OWNER,

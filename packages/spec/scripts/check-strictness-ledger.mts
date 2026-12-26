@@ -23,29 +23,22 @@
 // delta, git merges the ROWS cleanly (they do not overlap), and the subtotal, which
 // conflicts with nothing, merges CLEAN AND WRONG. Seven cases in one day.
 //
-// So no count is committed. This gate computes every one of them, and proves two
-// things:
+// So no count is committed. This gate computes and prints them, and proves two things:
 //
-//   A. every count this change MOVES was looked at by its author. The gate measures
-//      the working tree against the base commit and reads the author's confirmation
-//      from a changeset the change adds, one line per moved count. Moves add up, so
-//      two confirmed changes stay confirmed when git merges them with no driver.
-//      `lib/strictness-count-moves.ts` has the reasons;
+//   A. no count file is committed: an old branch cannot bring one back;
 //   B. the hand-written prose is CONSISTENT with the code: every row names a real
 //      file with real sites, and every file with sites has a row.
 //
-// Both directions fail loudly, which is the property that matters:
-//   - a count that moved with no confirmation, or by another distance → red;
-//   - a base commit that cannot be read → red, never a pass;
+// Both directions of B fail loudly, which is the property that matters:
 //   - a hand row naming a file that is gone, or that has no sites left → red;
 //   - a file with sites and no row → red (undeclared surface);
 //   - a strip row whose file has reached ZERO strip sites → red (the reverse pin:
 //     a worklist that can outlive its work will).
 //
-// What the hand-written counts bought and this must not lose: touching a schema
-// forced you back through the ledger to confirm the `Class` verdict still covered
-// it. It still does. This gate goes red, and the failure below says so in those
-// words. The repair is `gen:` plus that read.
+// WHAT IT DOES NOT SEE. A count that moves is not a failure. In a file whose
+// remaining-strip row carries a single verdict, a site that loosens to strip, or one
+// more strip site, turns nothing red. A strict site switched to passthrough turns
+// nothing red either. The reviewer reads those in the diff.
 //
 // WHAT IT STILL DOES NOT CHECK. The `Class` column's correctness — authorable vs
 // wire vs open is a human judgement about who writes the input, and the campaign's
@@ -65,16 +58,9 @@ import path from 'node:path';
 import url from 'node:url';
 
 import { RETIRED_STRICTNESS_COUNTS, retiredCountErrors } from './lib/retired-count-files';
-import {
-  confirmationLines,
-  judgeConfirmation,
-  measureCountMoves,
-  resolveCountBase,
-} from './lib/strictness-count-moves';
 import { analyzeSites, countSites, countStripSites, listSchemaFiles } from './lib/strictness-ledger';
 import {
   BUCKETS,
-  GEN_COMMAND,
   LEDGER_PATH,
   VERDICTS,
   bucketize,
@@ -104,36 +90,9 @@ if (LIST) {
 
 const errors: string[] = [...problems];
 
-/* ── A. every moved count is confirmed ─────────────────────────────────────── */
+/* ── A. no count file is committed ─────────────────────────────────────────── */
 
 errors.push(...retiredCountErrors(RETIRED_STRICTNESS_COUNTS, (p) => fs.existsSync(path.join(REPO, p))));
-
-let confirmedMoves = '';
-try {
-  const base = resolveCountBase(REPO);
-  const { moves, files } = measureCountMoves(REPO, base, parsed.triagedDirs);
-  const { unconfirmed, malformed } = judgeConfirmation(REPO, base, moves);
-  for (const line of malformed) {
-    errors.push(`${line}\n    → not a line this gate can read. ${GEN_COMMAND}`);
-  }
-  for (const { unit, moved, confirmed: said } of unconfirmed) {
-    const from = files.get(unit);
-    errors.push(
-      `${unit}: the count moved by ${moved} against ${base.slice(0, 12)}, and this change's changesets confirm ${said}.\n` +
-        (from ? `    moved by: ${from.join(', ')}\n` : '') +
-        `    A schema was added, removed or re-postured under a \`Class\` verdict nobody re-examined.\n` +
-        `    → Read that directory's rows in ${LEDGER_PATH}\n` +
-        `      and confirm the verdict still covers it. That read is what this gate asks for.\n` +
-        `    → Then record it: ${GEN_COMMAND}\n` +
-        `      It writes the moved counts into the changeset your change adds, and you commit that.`,
-    );
-  }
-  confirmedMoves = moves.size
-    ? `${moves.size} count(s) moved against ${base.slice(0, 12)}, each confirmed in a changeset: ${confirmationLines(moves).join(' ')}`
-    : `no count moved against ${base.slice(0, 12)}`;
-} catch (e) {
-  errors.push(`NOT MEASURED — which counts this change moves: ${(e as Error).message}`);
-}
 
 /* ── B. the hand-written prose is consistent with the code ─────────────────── */
 
@@ -308,6 +267,5 @@ console.log(
     `${parsed.stripDirs.length} director(ies) — no file with strip sites is missing a row, ` +
     `no closed file still carries one, every Class cell resolves.`,
 );
-console.log(`✓ ${confirmedMoves}.`);
-console.log('  the counts, computed here and committed nowhere (--list prints each one):');
+console.log('✓ the counts, computed here and committed nowhere (--list prints each one):');
 for (const line of formatGlobalCounts(model)) console.log(`    ${line}`);

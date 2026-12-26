@@ -4,10 +4,10 @@
  * Regression cover for the ledger's numbers/prose split (#5107).
  *
  * The split exists because the ledger's NUMBERS merged clean and wrong seven
- * times in one day while its PROSE merged fine. The numbers are computed by the
- * gate and committed nowhere. That leaves one way to be quietly wrong: the per-class subtotals are arithmetic over a hand-written
- * `Class` cell, so a tolerant parser would put the campaign's numbers straight
- * back where they were, in a green file.
+ * times in one day while its PROSE merged fine. The gate computes the numbers now,
+ * and no file commits one. That leaves one way to be quietly wrong: the per-class
+ * subtotals are arithmetic over a hand-written `Class` cell, so a tolerant parser
+ * would print a wrong number and stay green.
  *
  * So the parser's REFUSALS are the load-bearing cases here, not its acceptances.
  * Each one is a shape that would otherwise be published as a confident subtotal.
@@ -22,7 +22,6 @@ import { RETIRED_STRICTNESS_COUNTS } from './lib/retired-count-files';
 import { analyzeTree } from './lib/strictness-ledger';
 import {
   BUCKETS,
-  GEN_COMMAND,
   LEDGER_PATH,
   VERDICTS,
   bucketize,
@@ -218,10 +217,9 @@ describe('the ledger documents the grammar the parser enforces', () => {
     expect([...documented].sort()).toEqual([...VERDICTS].sort());
   });
 
-  it('tells the reader where the counts are and how a moved one is confirmed', () => {
+  it('tells the reader which command prints the counts, and links to no deleted file', () => {
     const md = fs.readFileSync(path.join(REPO, LEDGER_PATH), 'utf-8');
-    expect(md).toContain(GEN_COMMAND.split(' ').pop());
-    expect(md).toContain('check:strictness-ledger');
+    expect(md).toContain('check:strictness-ledger --list');
     for (const p of RETIRED_STRICTNESS_COUNTS) expect(md.includes(path.basename(p)), `links into the deleted ${p}`).toBe(false);
   });
 });

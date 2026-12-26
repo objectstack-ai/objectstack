@@ -16,7 +16,6 @@ is wire/response shape where strictness would be a forward-compat bug.
 | | Where it lives | Who writes it |
 |---|---|---|
 | Site counts, strip counts, per-class subtotals, posture totals | nowhere: `pnpm --filter @objectstack/spec check:strictness-ledger --list` computes and prints them | the gate |
-| The confirmation that a moved count was looked at | one line per moved count in the changeset of the change that moved it | `pnpm --filter @objectstack/spec gen:strictness-ledger` |
 | `Class` verdicts, evidence, findings log, exemption rationales, batch history | **this file** — hand-written | you |
 
 **Why the split.** Every merge conflict this file produced during the campaign
@@ -33,15 +32,13 @@ prose conflicted once, and that conflict was meaningful. So the numbers left.
 - **No count is committed.** A committed count had one line per directory, and two
   changes to one directory met on it: they conflicted, or they merged clean and
   wrong. The gate computes every count instead.
-- **A count that moves needs your confirmation.** Read the directory's rows here,
-  then run `gen:strictness-ledger`. It writes one line per moved count, such as
-  `strictness-count: api/ sites +1`, into the changeset your change adds. The
-  lines are distances, so two confirmed changes stay confirmed after a merge.
 - **Do not write counts into a row.** Add the row with its `Class` verdict and
   its evidence.
-- **`check:strictness-ledger` gates both halves**: every count the change moves must be
-  confirmed, *and* every row here must name a file that still exists and
-  still has the sites the row is a verdict about. Both directions fail loudly.
+- **`check:strictness-ledger` gates the rows in both directions**: every file with
+  sites in a triaged directory must have a row, *and* every row here must name a
+  file that still exists and still has the sites the row is a verdict about. Both
+  directions fail loudly. A count that moves is not a failure by itself; the last
+  section names what that leaves to the reviewer.
 - The `Class` cell in the **remaining-strip map** is machine-read (the subtotals
   are arithmetic over it), so it has a grammar:
   `<verdict> [(p)] [· <n> <verdict>, …]` where `<verdict>` is one of
@@ -853,15 +850,13 @@ prints it (#5107). What stays here is the row: which file is still open, and the
 per-schema verdict and evidence that say whether its remainder is work or a
 deliberate floor.
 
-Both halves are gated (`check:strictness-ledger`):
+Both directions are gated (`check:strictness-ledger`):
 
 - every file with at least one strip site must have a row here;
 - a row whose file reaches **zero** strip sites **fails the gate** — a closed file
   drops out of this table. That reverse pin is what makes the table a ratchet
   rather than a snapshot, and it is the lesson from the ADR-0010 debt list applied
   one level up: *a worklist that can outlive its work will.*
-- every count a change moves must be confirmed in it, so a schema that moves cannot
-  leave this map describing a tree that no longer exists.
 
 `Class` here is per SCHEMA, not per file, so a row's strip sites can span two
 classes; where they do, **the row states the split** (`mixed · 6 authorable`) and
@@ -1126,7 +1121,7 @@ rather than adjusted by anyone's delta.
 `check:strictness-ledger --list` prints it**
 (it was 123 of 123 when the ruling was written). The subtotal is summed from the
 surviving rows' declared `Class` splits, never decremented by a batch's own
-delta — eleven instances above are why that is now a generator and not a
+delta — eleven instances above are why the gate computes it and it is not a
 discipline. `app.zod.ts`'s single site is held pending the finding-16 `.extend()`
 check rather than counted as ready; it is counted as authorable all the same,
 which is what `verify` means in the Class grammar.
@@ -1771,9 +1766,9 @@ quietly, and its row cannot be deleted while it is strip.
 The campaign ends without a standing worklist, so the posture has to be held by
 mechanism. Four, and each has been shown to go red:
 
-1. **The strictness-ledger gate** (`check:strictness-ledger`, run in the
-   required `TypeScript Type Check` and in the Spec Liveness Check workflow) — every count a change moves must be
-   confirmed in its changeset, every sited file in a triaged directory must have a row, and
+1. **The strictness-ledger gate** (`check:strictness-ledger`, wired into the
+   Spec Liveness Check workflow) — every sited file in a triaged directory must
+   have a row, every file with strip sites must be in the remaining-strip map, and
    every `Class` cell must parse. A new `*.zod.ts` in `ui/` / `data/` /
    `automation/` / `security/` / `studio/` is **undeclared surface** and fails
    the gate until someone classifies it. This is what makes the closing state
@@ -1826,27 +1821,13 @@ from an abandoned one.
 
 ## This file is now machine-checked
 
-`pnpm --filter @objectstack/spec check:strictness-ledger` (run in the required
-`TypeScript Type Check` and in the Spec Liveness Check workflow) holds the
-claims here that are mechanically checkable, so this map cannot go stale in
-silence again. Since #5107 it holds them from two directions:
+`pnpm --filter @objectstack/spec check:strictness-ledger` (wired into the Spec
+Liveness Check workflow) holds the claims here that are mechanically checkable:
 
-- **Confirmation of every moved count.** The gate counts the change's tree and its
-  base commit from the AST, and each count that differs must be confirmed in the
-  changeset the change adds. A schema added, removed or re-postured under a
-  `Class` verdict nobody re-examined has no confirmation, and the gate says so in
-  exactly those words. That is what the old hand-written counts
-  bought — touching a file forces you back through this ledger — kept, with the
-  arithmetic taken away from the human. `strictObject(` had to join the count the
-  moment the helper existed: counting only `z.object(` would have made every
-  conversion look like surface *disappearing*, so "this directory got solved" and
-  "this directory got deleted" would produce the same number. The gate caught
-  that itself on the first conversion.
 - **Consistency of the hand-written rows.** Every row must name a file that
   exists and still HAS sites — a row over a file with nothing left to classify is
-  a verdict about nothing, and the count check used to catch that for free. A
-  remaining-strip row whose file has reached zero strip sites fails (the reverse
-  pin). And a `Class` cell in the strip map must parse, because the computed
+  a verdict about nothing. A remaining-strip row whose file has reached zero strip
+  sites fails (the reverse pin). And a `Class` cell in the strip map must parse, because the computed
   subtotal is arithmetic over it.
 - **Coverage.** Every `*.zod.ts` in a triaged directory that HAS sites must have
   a row. A new one is undeclared surface. The walk is **recursive**; nested files
@@ -1855,6 +1836,12 @@ silence again. Since #5107 it holds them from two directions:
   `data/date-macros.zod.ts`) are skipped — there is nothing to classify — and
   become reportable the day they grow their first `z.object(`.
 - Any row claiming "strict as of" names a file that really contains `.strict()`.
+
+**What the gate does not see.** A count that moves turns nothing red. In a file
+whose row in the remaining-strip map carries a single verdict, neither a site that
+loosens to strip nor one more strip site is reported. A strict site that is switched
+to passthrough is not reported either. The untriaged directories are only counted.
+The reviewer reads these changes in the diff.
 
 Deliberately NOT checked: whether the `Class` column is RIGHT. Authorable vs wire
 vs open is a judgement about who writes the input, and this campaign's rule is
@@ -1865,10 +1852,9 @@ cell's FORM — a declared verdict, and a declared split when the row is `mixed`
 unparseable verdict would be printed as a confident number, which is this
 file's own subject matter.
 
-**Both directions were proved red before this was believed** (#5107), on the
-rule this file keeps re-deriving: move one count without confirming it and
-the first half exits 1; delete one hand-written row and the coverage half
-exits 1. A green check that has never been shown to go red proves nothing.
+**It was proved red before it was believed** (#5107), on the rule this file keeps
+re-deriving: delete one hand-written row and the gate exits 1. A green check that
+has never been shown to go red proves nothing.
 
 **What it found on its first run — 11 drifts, in a file being actively edited
 by the campaign that owns it.** Six counts had moved (`ui/app.zod.ts` 11 → 18,

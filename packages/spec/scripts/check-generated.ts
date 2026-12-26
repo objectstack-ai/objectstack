@@ -138,16 +138,6 @@ const GATED: ReadonlyArray<{
     artifact: 'content/docs/references/**',
     readsSchemaTree: 'check:authorable-surface',
   },
-  // The one entry whose artifact is not a file of its own. The gate computes every
-  // strictness count and commits none; what the author owes is a line per moved count
-  // in the changeset the branch adds, and `gen:` writes those lines. It audits source
-  // too (a hand-written ledger row must name a live sited file), so `gen:` repairs
-  // only half of what it can report, and the failure says which half.
-  {
-    check: 'check:strictness-ledger',
-    gen: 'gen:strictness-ledger',
-    artifact: "the strictness-count lines in this branch's own changeset",
-  },
   // GATED by the definition above — it compares a checked-in artifact
   // (test-typecheck-debt.json) against what `tsc -p tsconfig.test.json` measures
   // right now, and `gen:test-typecheck-debt` is that artifact's writer. It is NOT
@@ -182,9 +172,10 @@ const GATED: ReadonlyArray<{
  * so a failure is a code change, not a `gen:` command.
  */
 const NO_GENERATOR: ReadonlyArray<{ check: string; why: string }> = [
-  // It computes and prints its counts, and commits none. A count here moves with a
+  // These two compute and print their counts, and commit none. What they fail on is a
   // hand-written ledger row, so there is nothing to regenerate.
   { check: 'check:liveness', why: 'audits whether declared spec properties have a reader — no artifact' },
+  { check: 'check:strictness-ledger', why: 'audits the hand-written strictness ledger against the source — no artifact' },
   { check: 'check:empty-state', why: 'audits empty-state coverage — no artifact' },
   { check: 'check:skill-examples', why: 'validates skill examples parse — no artifact' },
   { check: 'check:skill-served-sections', why: 'audits the skill sections the hosted MCP door serves (headings, JSON examples) against a hand-kept list — no artifact' },

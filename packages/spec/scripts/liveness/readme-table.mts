@@ -46,9 +46,8 @@
 //
 // So no count is committed. The gate computes them and prints them.
 //
-// WHERE THE AUTHOR'S CONFIRMATION IS. A count here moves in one of four ways, and the
-// first three are a hand-written line in the change's own diff that the gate fails
-// without:
+// WHAT MOVES A COUNT. One of four things, and the gate fails without the hand-written
+// line that each of the first three is:
 //   - a property enters or leaves the schema: its `liveness/<type>.json` row
 //     (UNCLASSIFIED without the row, an orphan with a row too many);
 //   - a verdict changes: the `status` in that row;

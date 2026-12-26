@@ -73,9 +73,7 @@
 # one per unit, and are not committed any more. This driver runs only in a LOCAL merge,
 # so in GitHub's merge two pull requests that moved one unit still met on its number
 # line: a conflict, or, when both wrote the same number, a wrong count that failed in
-# the merge queue. Each gate computes its counts now. The author's confirmation is in
-# the change's own diff: `packages/spec/scripts/lib/strictness-count-moves.ts` and
-# `packages/spec/scripts/liveness/readme-table.mts` say where.
+# the merge queue. Each gate computes and prints its counts now.
 #
 # The elevation census page (`content/docs/permissions/system-context.mdx`) was
 # routed here from #13646 to #22927 and is not any more. It joined as a `file:line`
