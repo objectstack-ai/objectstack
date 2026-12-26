@@ -3,6 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { coerceRow, defineOwnColumn, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import type { HookContext } from '@objectstack/spec/data';
+import { storedHookRow } from '../stored-hook-row.js';
 import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
@@ -103,11 +105,17 @@ import { declaredUserMessage, storedWriteOf, isUniqueViolationError, isEngineDup
  *
  * A write can answer an error although its row is in the store: an `after*` hook
  * left an answer the engine cannot give, and nothing took the write back. The
- * error says so ({@link storedNote}). Such a row is `created` or `updated`, is
- * in the undo log, and carries the error's sentence and code as a note. It is
- * never sent again, by a retry or by the row-by-row pass after a failed batch,
- * so a driver that takes a second row under one id (the in-memory one) does not
- * get it twice.
+ * error says so ({@link storedNote}). Such a row is `created` or `updated`, and
+ * carries the error's sentence and code as a note. It is never sent again, by a
+ * retry or by the row-by-row pass after a failed batch, so a driver that takes a
+ * second row under one id (the in-memory one) does not get it twice.
+ *
+ * It is in the undo log by its id. A row created alone, as one whose key the
+ * database makes is, has the id of the record the engine stored
+ * ({@link storedRecordOf}). A row of a batch has the id it was sent with,
+ * because one error answers for the whole batch and names one of its records at
+ * most. So where a `beforeInsert` hook of the app gave such a row another id,
+ * the row names the id it was sent with, and an undo does not find the record.
  */
 
 export type ImportAction = 'created' | 'updated' | 'skipped' | 'failed';
@@ -710,6 +718,16 @@ function storedNote(err: unknown, objectName: string): Pick<ImportRowResult, 'co
   if (storedWriteOf(err)?.object !== objectName) return undefined;
   const door = mapDataError(err, objectName).body;
   return { code: String(door.code), error: declaredUserMessage(err) ?? String(door.error) };
+}
+
+/**
+ * The record that a create of ONE row stored although it answered `err`: the row
+ * as the engine kept it before the first hook, which holds the id the database
+ * made. Not for a batch, whose one error is about one of its rows.
+ */
+function storedRecordOf(err: unknown): unknown {
+  const write = storedWriteOf(err);
+  return write && storedHookRow(write as HookContext).result;
 }
 
 /**
@@ -1720,7 +1738,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       const recovered = recoverSummaryStale(e);
       if (recovered) return reportCreated(row, recovered[0], undefined); // record written; summary stale
       const note = storedNote(e, objectName);
-      if (note) return reportCreated(row, undefined, undefined, note); // record written; nobody told us its id
+      if (note) return reportCreated(row, storedRecordOf(e), undefined, note); // record written; its answer refused
       errCount++;
       results[row.index] = isAnswerMissing(e, objectName)
         ? { row: row.rowNo, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN', error: outcomeUnknownMessage() }
@@ -2102,7 +2120,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               } catch (e) {
                 note = storedNote(e, objectName);
                 if (!note) throw e;
-                res2 = data; // stored, and only the id it was sent with is known
+                res2 = storedRecordOf(e) ?? data;
               }
               reportCreated({ index: i, rowNo }, res2, note ? undefined : responseDrops(res2), note);
             }

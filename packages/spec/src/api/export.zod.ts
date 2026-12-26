@@ -399,9 +399,13 @@ export type ImportRequestParsed = z.infer<typeof ImportRequestSchema>;
  * Per-row outcome so a UI can render an import report and offer a failed-row
  * re-export.
  *
- * Two optional report keys ride on an `ok` row, and neither changes its
+ * Four optional report keys ride on an `ok` row, and none changes its
  * `ok` / `action`:
  *
+ * - `code` and `error` are the failure keys of a `failed` row, and note on a
+ *   `created` or `updated` one what went wrong after it was stored: a roll-up
+ *   that was not recomputed (`code` alone), or an answer that a hook of the app
+ *   spoiled (both). A `skipped` row carries in `code` why it was skipped.
  * - `warnings` was SERVED before it was declared: the import runner's
  *   dry-run branch (`packages/core/src/utils/import-runner.ts`) copies the
  *   admitted findings of the engine's validate verdict onto the row, and both the
@@ -442,8 +446,8 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     .describe('What happened to the row'),
   id: z.string().optional().describe('Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to'),
   field: z.string().optional().describe('Field that caused a coercion/validation error (element 0 of `errors` when present)'),
-  code: z.string().optional().describe('Error code (failed rows; element 0 of `errors` when present). On an `ok` row, the code of what went wrong after the row was stored'),
-  error: z.string().optional().describe('Human-readable error message (failed rows; element 0 of `errors` when present). On an `ok` row, a note: the row is stored, but a hook of the app left an answer the write cannot give, so do not send the row again'),
+  code: z.string().optional().describe('Error code (failed rows; element 0 of `errors` when present). On a `created` or `updated` row, the code of what went wrong after the row was stored. On a `skipped` row, why it was skipped: nothing was stored'),
+  error: z.string().optional().describe('Human-readable error message (failed rows; element 0 of `errors` when present). On an `ok` row, a note: the row is stored, but a hook of the app left an answer the write cannot give, so do not send the row again. In an async job\'s `results`, an ok row\'s note reaches the reader only if the row falls inside that capped, failures-first sample'),
   errors: z.array(ValidateDataIssueSchema).optional().describe(
     'Every cell error of a failed row, one element per failed cell, in the validate verdict\'s issue shape '
     + '(`field`, `code`, `message`). The list holds the import\'s cell-coercion errors, and a cell error never '

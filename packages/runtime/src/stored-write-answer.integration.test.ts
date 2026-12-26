@@ -119,8 +119,7 @@ describe.each(TABLES)('a stored write says that it is stored: %s', (table) => {
     expect(rows.map((r) => r.name)).toEqual(['a', 'b', 'before']);
     body.results.forEach((result: Row, i: number) => {
       expect(result).toMatchObject({ row: i + 1, ok: true, action: 'created', code: 'INTERNAL_ERROR', error: expect.stringMatching(SAVED) });
-      // With no batch the runner makes no id, and the refused answer did not name one.
-      if (without.length < 2) expect(result.id).toBe(rows[i].id);
+      expect(result.id).toBe(rows[i].id);
     });
   });
 
@@ -130,6 +129,23 @@ describe.each(TABLES)('a stored write says that it is stored: %s', (table) => {
     expect(body).toMatchObject({ ok: 1, updated: 1, errors: 0, results: [{ ok: true, action: 'updated', id: 'r1', code: 'UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE', error: expect.stringMatching(SAVED) }] });
     expect(await stored()).toEqual([{ id: 'r1', name: 'after' }]);
   });
+});
+
+it('an import names a stored row by the id the database made', async () => {
+  const ql = (engine = new ObjectQL());
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true, schemaMode: 'external' } as any);
+  ql.registerDriver(driver as any, true);
+  await ql.init();
+  await driver.execute('CREATE TABLE numbered (id INTEGER PRIMARY KEY, name TEXT)');
+  await driver.execute(`INSERT INTO numbered (id, name) VALUES (40, 'before')`);
+  ql.registry.registerObject({ ...THING, external: { remoteName: 'numbered', writable: true }, tenancy: { enabled: false }, fields: { id: { type: 'text', name: 'id' }, ...THING.fields } } as any);
+  await ql.syncObjectSchema(THING.name);
+  // The first hook leaves another record in place of the stored one; the second leaves what cannot be carried back.
+  bind(ql, [`ctx.result = { id: 'x', name: 'x' };`, `ctx.result = () => 1;`].map((source) => ({ events: ['afterInsert'], source })));
+  const { body } = await openRoutes(ql, { userId: 'u1' })('POST', '/import', { format: 'json', writeMode: 'insert', rows: [{ name: 'a' }, { name: 'b' }] });
+  const note = { ok: true, action: 'created', code: 'INTERNAL_ERROR', error: expect.stringMatching(SAVED) };
+  expect(body).toMatchObject({ created: 2, errors: 0, results: [{ ...note, id: '41' }, { ...note, id: '42' }] });
+  expect(((await ql.find(THING.name, SYS)) as Row[]).map(({ id, name }) => `${id}: ${name}`).sort()).toEqual(['40: before', '41: a', '42: b']);
 });
 
 describe('a write that is rolled back says nothing of the kind', () => {
