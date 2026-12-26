@@ -1222,13 +1222,16 @@ leads there.
 - **Only the newest failure.** The job's last run must have failed, and the
   button works on its newest run only. After a success there is nothing to run
   again.
-- **Never beside another run.** The press takes the same lock as the job's
-  timer and keeps it until the run ends. While the job is running, on this server
-  or on another, a press starts nothing, and a tick of the schedule that comes
-  during a pressed run is skipped. As for scheduled runs, several servers are
-  kept apart only by a [shared cluster driver](#running-on-more-than-one-node).
+- **Never beside a scheduled run or another press.** The press takes the same
+  lock as the job's timer and keeps it until the run ends. While a scheduled run
+  or a pressed one is going, on this server or on another, a press starts
+  nothing, and a tick of the schedule that comes during a pressed run is skipped.
+  As for scheduled runs, several servers are kept apart only by a [shared cluster
+  driver](#running-on-more-than-one-node). A run that code started with
+  `trigger()` or `replay()` takes no lock: a press beside it starts a second run.
 - **The answer comes at once**, with the new run; its result is on that run, with
-  `trigger` `replay`. The audit log says who pressed.
+  `trigger` `replay`. The audit log says who pressed and for which job, also when
+  nothing was started.
 
 Some cases stay with a developer. A record whose earlier run left no result on
 record is not repeated by the button: the note on the run names it, and

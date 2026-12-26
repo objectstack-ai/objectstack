@@ -102,6 +102,8 @@ export interface ActionInvocationAuditEvent {
     status?: number;
     errorCode?: string;
     runId?: string;
+    /** Set by the run-again door only (`domains/jobs.ts`): the job, and the job run that started. */
+    job?: { name: string; runId?: string };
     /** `api` branch only: the action's declared `target` — see {@link actionInvocationTarget}. */
     target?: string;
     /** The forward mark this request arrived carrying (`<object>/<action>`), a hint only. */

@@ -376,15 +376,18 @@ export interface IJobService {
      * door, where {@link replay} is the developer's.
      *
      * It starts a job only when its last finished run is `failed`, `timeout` or
-     * `degraded`, and only when nothing else runs it: the run takes the same
-     * exclusion as the job's timer (its latch on this server, and the cluster
-     * lock) and keeps it until it ends. So two calls at once start one run, and
-     * a call beside a scheduled run starts none. How far the lock reaches is
-     * the cluster driver's: the in-memory one covers one process.
+     * `degraded`, and never beside a scheduled run of it or another call of this
+     * member: the run takes the same exclusion as the job's timer (its latch on
+     * this server, and the cluster lock) and keeps it until it ends. How far the
+     * lock reaches is the cluster driver's: the in-memory one covers one
+     * process. A run that code started with {@link trigger} or {@link replay}
+     * takes no lock, so a call beside it does start a second run.
      *
-     * The run is a `replay`: a scheduled flow does not repeat what is on record
-     * as delivered, and any other job does all of its work again. There is no
-     * `force` here.
+     * The run is a `replay`. A `timeRelative` flow leaves out the records that
+     * are on record as done. A flow on a schedule is refused while its current
+     * window is on record as delivered, and otherwise starts from its first
+     * step, as any other job starts from the beginning: what it did before it
+     * failed can happen twice. There is no `force` here.
      *
      * It answers as soon as the run is on record, not when the run ends; the
      * outcome is on that run. A refusal is an answer, not an error, and nothing

@@ -341,7 +341,7 @@ export class CronJobAdapter implements IJobService {
    */
   async holdRun(name: string): Promise<RunHoldAnswer> {
     if (this.scheduledInFlight.has(name)) return 'running';
-    const { fire, finish } = openScheduledFire();
+    const { fire, finish } = openScheduledFire(true);
     this.scheduledInFlight.set(name, fire);
     const free = (): void => {
       if (this.scheduledInFlight.get(name) === fire) this.scheduledInFlight.delete(name);

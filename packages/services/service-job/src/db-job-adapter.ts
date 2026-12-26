@@ -167,7 +167,11 @@ function withoutPolicy(options?: JobScheduleOptions): JobScheduleOptions | undef
  * {@link IJobService.replay}'s TSDoc, landed by #14766).
  */
 export type ReplayGuardDecision =
-  | { readonly allow: true }
+  | {
+      readonly allow: true;
+      /** Take back what the guard armed; called when the run did not start after all. */
+      abandon?(): void;
+    }
   | {
       readonly allow: false;
       /** Human-readable identity of the window that was already delivered. */
@@ -190,8 +194,8 @@ export type ReplayGuardDecision =
  *
  * A guard is asked once per replay and it also PREPARES: `{ allow: true }`
  * means the guard has already armed whatever its owner needs to let the
- * replayed run past its own idempotency gate. So this adapter never calls a
- * guard for a replay it then abandons.
+ * replayed run past its own idempotency gate. When the run then does not start,
+ * this adapter calls the answer's `abandon()`, so nothing stays armed.
  */
 export type ReplayGuard = (options: { readonly force: boolean }) => Promise<ReplayGuardDecision>;
 
@@ -568,7 +572,10 @@ export class DbJobAdapter implements IJobService {
     // between replaces it, and `inner.trigger()` reads the registration in this
     // same tick, so the claim names the wrapper that call will run.
     const registration = this.innerRegistration(name);
-    if (!registration) throw new Error(`Job "${name}" not found`);
+    if (!registration) {
+      decision?.abandon?.();
+      throw new Error(`Job "${name}" not found`);
+    }
     const claim: ReplayClaim = { wrapper: registration.handler, taken: false };
     await replayScope.run(claim, () => this.inner.trigger(name, data));
   }
@@ -604,7 +611,7 @@ export class DbJobAdapter implements IJobService {
         const timer = (this.cron ?? this.inner) as { holdRun?(name: string): Promise<RunHoldAnswer> };
         return timer.holdRun?.(name);
       },
-      isDelivered: async (name) => (await this.replayDecision(name, false))?.allow === false,
+      askGuard: (name) => this.replayDecision(name, false),
       start: (name) => this.startReplay(name),
     }, target);
   }

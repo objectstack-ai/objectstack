@@ -29,7 +29,10 @@ function makeEngine() {
       guard('find', table);
       const rows = (tables[table] ?? []).filter((row) => Object.entries(opts.where ?? {}).every(([key, value]) => {
         if (key.startsWith('$')) throw new Error(`fake engine: unsupported operator ${key}`);
-        return row[key] === value;
+        if (value === null || typeof value !== 'object') return row[key] === value;
+        const [[operator, operand], ...more] = Object.entries(value as Row);
+        if (operator !== '$ne' || more.length) throw new Error(`fake engine: unsupported operator ${JSON.stringify(value)}`);
+        return row[key] !== operand;
       }));
       for (const { field, order } of [...(opts.orderBy ?? [])].reverse()) {
         rows.sort((a, b) => (a[field] < b[field] ? -1 : a[field] > b[field] ? 1 : 0) * (order === 'desc' ? -1 : 1));
@@ -190,8 +193,10 @@ describe('runAgain (#45722)', () => {
     expect(await t.adapter.runAgain({ runId: first })).toEqual({
       started: false, reason: 'newer_run', job: JOB, newestRun: { id: newest.id, startedAt: newest.started_at },
     });
-    // A run that a crash left `running` is not the newest finished one.
-    t.runs().push({ id: 'crashed', job_name: JOB, status: 'running', started_at: new Date(Date.now() + 1000).toISOString(), attempt: 1 });
+    // Runs that crashes left `running` are not the newest finished one, however many.
+    for (let i = 0; i < 30; i += 1) {
+      t.runs().push({ id: `crashed_${i}`, job_name: JOB, status: 'running', started_at: new Date(Date.now() + 1000).toISOString(), attempt: 1 });
+    }
     expect((await t.adapter.runAgain({ runId: newest.id })).started).toBe(true);
     t.work.end();
     await settle();
@@ -216,17 +221,113 @@ describe('runAgain (#45722)', () => {
     expect(t.store.held.size).toBe(0);
   });
 
+  describe('a press that is refused costs no scheduled run', () => {
+    it.each([
+      ['newer_run', async (t: Awaited<ReturnType<typeof failedJob>>) => {
+        const older = t.runs()[0]!.id;
+        await settle();
+        const again = t.tick();
+        await settle();
+        t.work.end('still down');
+        await again;
+        return { runId: older };
+      }],
+      ['last_run_succeeded', async (t: Awaited<ReturnType<typeof failedJob>>) => {
+        const again = t.tick();
+        await settle();
+        t.work.end();
+        await again;
+        return { job: JOB };
+      }],
+    ])('%s: a tick beside every read of the press runs', async (reason, given) => {
+      const t = await failedJob();
+      const target = await given(t);
+      const began = t.work.contexts.length;
+      const { find } = t.engine;
+      let reads = 0;
+      let ticking = false;
+      t.engine.find = async (table, opts) => {
+        const rows = await find(table, opts);
+        if (ticking) return rows; // the timer's run reads too
+        // The timer comes now, and its run is over before the press reads on.
+        reads += 1;
+        ticking = true;
+        const tick = t.tick();
+        await settle();
+        t.work.ends.shift()?.(reason === 'newer_run' ? 'still down' : undefined);
+        await tick;
+        ticking = false;
+        return rows;
+      };
+      expect(await t.adapter.runAgain(target)).toMatchObject({ started: false, reason });
+      expect(reads).toBeGreaterThan(1);
+      expect(t.work.contexts.slice(began).map((c) => c.trigger)).toEqual(Array.from({ length: reads }, () => 'schedule'));
+    });
+
+    it('a tick skipped beside a press says that the job is held, not that a run is in flight', async () => {
+      const t = await failedJob();
+      const warn = vi.spyOn((t.cron as any).logger, 'warn');
+      await t.adapter.runAgain({ job: JOB });
+      await t.tick();
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/scheduled fire of "nightly" skipped — since .* keeps the job for a request to run it again/));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('still in flight'));
+      t.work.end();
+      await settle();
+    });
+  });
+
+  describe('what the replay guard prepared is taken back when nothing starts', () => {
+    async function guarded() {
+      const t = await failedJob();
+      const abandon = vi.fn();
+      t.adapter.setReplayGuard(JOB, async () => ({ allow: true, abandon }));
+      return { ...t, abandon };
+    }
+
+    it('the run cannot be put on record', async () => {
+      const t = await guarded();
+      t.engine.down.add('insert sys_job_run');
+      expect(await t.adapter.runAgain({ job: JOB })).toMatchObject({ started: false, reason: 'unavailable' });
+      expect(t.abandon).toHaveBeenCalledTimes(1);
+      expect(t.work.contexts).toHaveLength(1);
+    });
+
+    it('the job is gone by the time the guard has answered: a press and a replay() alike', async () => {
+      for (const ask of [
+        (t: Row) => t.adapter.runAgain({ job: JOB }).then((a: Row) => expect(a).toMatchObject({ started: false, reason: 'not_loaded' })),
+        (t: Row) => expect(t.adapter.replay(JOB)).rejects.toThrow('not found'),
+      ]) {
+        const t = await guarded();
+        t.adapter.setReplayGuard(JOB, async () => {
+          await t.adapter.cancel(JOB);
+          return { allow: true, abandon: t.abandon };
+        });
+        await ask(t);
+        expect(t.abandon).toHaveBeenCalledTimes(1);
+        expect(t.store.held.size).toBe(0);
+      }
+    });
+
+    it('and is left to the run that starts, however that run ends', async () => {
+      const t = await guarded();
+      expect((await t.adapter.runAgain({ job: JOB })).started).toBe(true);
+      t.work.end('still down');
+      await settle();
+      expect(t.abandon).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a press that starts nothing leaves the job free', () => {
     it.each(['insert sys_job_run', 'find sys_job_run'])('when `%s` fails', async (op) => {
       const t = await failedJob();
       const newest = t.runs()[0]!.id;
       const failures = t.job().failures_in_a_row;
       const release = vi.fn();
-      // Reading the run by its id comes before the hold, the job's runs after it.
+      // The job's runs are read before the hold and under it; the second read fails.
       const find = t.engine.find;
       if (op.startsWith('find')) {
         t.engine.find = async (table, opts) => {
-          if (table === 'sys_job_run' && opts?.where?.job_name) {
+          if (table === 'sys_job_run' && opts?.where?.job_name && t.store.held.size > 0) {
             release(t.store.held.has(`job:${JOB}`));
             throw new Error('database away');
           }

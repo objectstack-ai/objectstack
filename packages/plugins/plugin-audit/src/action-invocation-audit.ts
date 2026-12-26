@@ -48,7 +48,8 @@
  *    params the caller sent are not recorded (a param can carry a credential);
  *  - `metadata`: `surface`, `action_name`, `branch`, `outcome`, and on a
  *    failure the HTTP `status` and the error's machine code; `run_id` for a
- *    `resume_run`; and `performed_by` / `on_behalf_of` when an agent performed
+ *    `resume_run`; `job_name` and `job_run_id` for a press on Run Again
+ *    (#45722); and `performed_by` / `on_behalf_of` when an agent performed
  *    the call (ADR-0090 D10 rule 4, the same pair the CRUD mirror writes),
  *    with `conversation_id` / `confirmation_id` / `agent_run_id` beside an
  *    in-product AI agent (`agent_run_id`, never this row's own `run_id`),
@@ -120,6 +121,12 @@ export interface ActionInvocationAuditEvent {
   errorCode?: string;
   /** `resume_run` only: the paused run the call continued. */
   runId?: string;
+  /**
+   * `run_again` only (#45722): the job a person asked to run again, on a refusal
+   * too, and the job run that started. The job run is not {@link runId}: that
+   * one is a flow run.
+   */
+  job?: { name: string; runId?: string };
   /** `api` branch only: the action's declared `target` (the outer row of a forward). */
   target?: string;
   /** The forward mark the call arrived carrying (the inner row of a forward) — a hint only. */
@@ -206,6 +213,10 @@ export function buildActionInvocationAuditRow(
   }
   const runId = nonEmpty(event.runId);
   if (runId) metadata.run_id = runId;
+  const jobName = nonEmpty(event.job?.name);
+  if (jobName) metadata.job_name = jobName;
+  const jobRunId = nonEmpty(event.job?.runId);
+  if (jobRunId) metadata.job_run_id = jobRunId;
   const target = event.branch === 'api' ? nonEmpty(event.target) : undefined;
   if (target) metadata.target = target;
   const forwardedFrom = nonEmpty(event.forwardedFrom);

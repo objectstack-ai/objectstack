@@ -235,7 +235,8 @@ replay that found nothing to run is `degraded` too, and says so.
 - Two processes that call `replay()` for one job at the same moment can both run
   a failed record. **Run Again** in Setup (`IJobService.runAgain`) is a plain
   replay under the job's lock, so two presses, or a press beside the sweep, run
-  it once.
+  it once. Across processes that needs a shared cluster driver: the in-memory
+  lock covers one process.
 - When the database does not take the result of a repaired record, the record
   still counts as failed, and a further replay runs it again. The job run is then
   `degraded` and names it. After a first run the record has no result instead,

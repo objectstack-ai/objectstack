@@ -142,7 +142,9 @@ export async function handleJobsRunAgainRequest(
         // A reason this door does not know yet has no sentence of its own.
         : refusalOf(result.reason) ?? { status: 409, code: 'RESOURCE_CONFLICT', message: `The job service started nothing (${result.reason}).` };
 
-    // The run's own row says `replay`, not who asked for it; this one does.
+    // The run's own row says `replay`, not who asked for it; this one does. It
+    // names the job as well: the run history is cleaned up long before the audit log.
+    const job = result.job ?? ('job' in target ? target.job : undefined);
     await recordActionInvocation(deps, context, context.environmentId, {
         context: withActionSurface(ec, 'rest'),
         actionName: ACTION_NAME,
@@ -151,7 +153,7 @@ export async function handleJobsRunAgainRequest(
         ...('runId' in target ? { recordId: target.runId } : {}),
         branch: 'api',
         outcome: result.started ? 'succeeded' : 'failed',
-        ...(result.started && result.runId ? { runId: result.runId } : {}),
+        ...(job ? { job: { name: job, ...(result.started && result.runId ? { runId: result.runId } : {}) } } : {}),
         ...(refusal ? { status: refusal.status, errorCode: refusal.code } : {}),
         forwardedFrom: actionInvocationForwardedFrom(context, API_FORWARD_MARK_HEADER),
     });
@@ -160,7 +162,7 @@ export async function handleJobsRunAgainRequest(
         const answer = deps.success({ job: result.job, ...(result.runId ? { runId: result.runId } : {}) });
         return { handled: true, response: { ...answer, status: 202 } };
     }
-    const { reason, job, newestRun } = result;
+    const { reason, newestRun } = result;
     const caller = { locale: requestLocaleOf(context) ?? ec?.locale, workspaceLocale: ec?.workspaceLocale };
     const params = { job: job ?? '', startedAt: newestRun ? inZone(newestRun.startedAt, ec?.timezone) : '' };
     return {

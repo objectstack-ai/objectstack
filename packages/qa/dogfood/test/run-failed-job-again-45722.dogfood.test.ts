@@ -145,6 +145,7 @@ describe('a failed background job is run again from Setup', () => {
     const rows = (await find('sys_audit_log', { action: 'action_invocation' })).filter((r) => JSON.stringify(r).includes(runId));
     expect(rows).toHaveLength(1);
     expect(rows[0].user_id).toBeTruthy();
+    expect(JSON.parse(rows[0].metadata)).toMatchObject({ action_name: 'run_again', job_name: JOB, job_run_id: runId });
   }, 60_000);
 
   it('a scheduled flow: runs again and shows as such, and a delivered window is refused in words', async () => {

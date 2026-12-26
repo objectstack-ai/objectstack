@@ -253,7 +253,7 @@ export class IntervalJobAdapter implements IJobService {
    */
   async holdRun(name: string): Promise<RunHoldAnswer> {
     if (this.scheduledInFlight.has(name)) return 'running';
-    const { fire, finish } = openScheduledFire();
+    const { fire, finish } = openScheduledFire(true);
     this.scheduledInFlight.set(name, fire);
     return {
       release: async () => {

@@ -792,7 +792,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     job_run_again_unavailable:
       'The server could not check the runs of this job, or could not record a new one, so nothing was started. Try again later.',
     job_run_again_unsupported:
-      'Jobs cannot be run again on this deployment: its job service does not support it. It has to keep the job runs in the database.',
+      'Jobs cannot be run again on this deployment: its job service does not support it.',
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
@@ -966,7 +966,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     job_run_again_unavailable:
       '服务器无法查询该任务的执行记录，或无法记录新的执行，因此没有启动。请稍后重试。',
     job_run_again_unsupported:
-      '此部署不能重新运行任务：其任务服务不支持此操作。任务服务需要把执行记录保存在数据库中。',
+      '此部署不能重新运行任务：其任务服务不支持此操作。',
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
@@ -1186,7 +1186,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     job_run_again_unavailable:
       'サーバーがこのジョブの実行履歴を確認できないか、新しい実行を記録できないため、何も開始していません。しばらくしてからもう一度お試しください。',
     job_run_again_unsupported:
-      'このデプロイメントではジョブを再実行できません。ジョブサービスが対応していません。ジョブの実行履歴をデータベースに保存する必要があります。',
+      'このデプロイメントではジョブを再実行できません。ジョブサービスが対応していません。',
   },
   'es-ES': {
     permission_denied:
@@ -1422,7 +1422,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     job_run_again_unavailable:
       'El servidor no pudo consultar las ejecuciones de esta tarea, o no pudo registrar una nueva, así que no se inició nada. Inténtelo más tarde.',
     job_run_again_unsupported:
-      'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite. Tiene que guardar las ejecuciones en la base de datos.',
+      'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite.',
   },
 };
 

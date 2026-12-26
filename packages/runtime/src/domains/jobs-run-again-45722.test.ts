@@ -70,11 +70,25 @@ describe('POST /jobs/run-again (#45722)', () => {
         expect(audit).toHaveBeenCalledTimes(1);
         expect(audit.mock.calls[0]![0]).toMatchObject({
             context: { userId: 'u_admin', surface: 'rest' },
-            actionName: 'run_again', objectName: 'sys_job_run', recordId: 'run_1', runId: 'run_2', outcome: 'succeeded',
+            actionName: 'run_again', objectName: 'sys_job_run', recordId: 'run_1', job: { name: 'nightly', runId: 'run_2' }, outcome: 'succeeded',
         });
+        // `runId` is the paused flow run of a `resume_run`, never a job's run.
+        expect(audit.mock.calls[0]![0]).not.toHaveProperty('runId');
         await press({ job: 'nightly' });
         expect(runAgain.mock.calls[1]).toEqual([{ job: 'nightly' }]);
         expect(audit.mock.calls[1]![0]).toMatchObject({ objectName: 'sys_job', outcome: 'succeeded' });
+    });
+
+    it('records the job of a refused press too, and no run', async () => {
+        const { press, audit } = rig({ started: false, reason: 'last_run_succeeded', job: 'nightly' });
+        await press();
+        expect(audit.mock.calls[0]![0]).toMatchObject({ outcome: 'failed', status: 409, job: { name: 'nightly' } });
+        expect(audit.mock.calls[0]![0].job).toEqual({ name: 'nightly' });
+        // Named by the caller only: no job of that name, and no such run.
+        const unknown = rig({ started: false, reason: 'not_found' });
+        await unknown.press({ job: 'nobody' });
+        await unknown.press();
+        expect(unknown.audit.mock.calls.map(([event]) => event.job)).toEqual([{ name: 'nobody' }, undefined]);
     });
 
     it.each([
