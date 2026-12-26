@@ -143,6 +143,7 @@ import {
 import type { TenancyService } from './tenancy-service.js';
 import { OtpSendGuard, assertOtpCooldownSeconds } from './otp-send-guard.js';
 import { assertPasswordResetEndsSessions } from './password-reset-ends-sessions.js';
+import { warnRetiredProvidersArray } from './retired-providers-notice.js';
 import { assertIdentityLinkConfig, type IdentityLinkConfig } from './identity-link.js';
 import { assertNoHostSessionCache } from './host-session-cache-retired.js';
 import type { CounterStore } from './rate-limit-storage.js';
@@ -2124,6 +2125,10 @@ export class AuthManager {
     // provider are refused here, never dropped (`identity-link.ts`).
     // `applyConfigPatch` re-runs it on the merged result.
     assertIdentityLinkConfig(config as IdentityLinkConfig);
+
+    // The retired `providers` array is named, not refused: nothing read it,
+    // so the deployment runs exactly as it did (`retired-providers-notice.ts`).
+    warnRetiredProvidersArray(config, config.logger);
 
     // WebContainer (StackBlitz) compatibility — install a synchronous
     // AsyncLocalStorage polyfill for better-auth's request-state global

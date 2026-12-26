@@ -1292,7 +1292,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Para agrupamento e relatórios. Em uma unidade do tipo “Empresa”, o formulário inclui também o perfil da empresa: razão social, número fiscal, endereço, conta bancária e logotipo. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
+        help: "Um registro novo pertence a uma unidade do tipo Empresa, normalmente a mais próxima acima do proprietário; uma unidade de topo que tem empresas abaixo dela nunca é usada. Em uma unidade do tipo “Empresa”, o formulário inclui também o perfil da empresa: razão social, número fiscal, endereço, conta bancária e logotipo. Os outros tipos servem para agrupamento e relatórios. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
         options: {
           company: "Empresa",
           division: "Divisão",
@@ -3890,6 +3890,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Atualizado em"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Executar novamente",
+        confirmText: "Executar {{ record.name }} novamente agora? A última execução, de {{ record.last_run_at | datetime }}, não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
+        successMessage: "{{ result.job }} foi iniciada. A nova execução está nesta lista."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           title: "Nenhuma execução de tarefa",
           message: "Nenhuma tarefa em segundo plano foi executada ainda."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Executar novamente",
+        confirmText: "Executar {{ record.job_name }} novamente agora? A execução de {{ record.started_at | datetime }} não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
+        successMessage: "{{ result.job }} foi iniciada. A nova execução está nesta lista."
       }
     }
   },

@@ -24,6 +24,7 @@ import { lazySchema } from '../shared/lazy-schema';
 import { NON_BLANK_STRING } from '../shared/refinement-projection';
 import { retryPolicyShape } from '../shared/retry-policy.zod';
 import { strictObject } from '../shared/strict-object';
+import { enumWithRetiredValues } from '../shared/retired-key';
 import { collectFlowGraphs, parseFlowNodeRegions } from './control-flow.zod';
 import { predicateSlotRefusal, resolveFlowNodeExpressions, type FlowNodeSiblingBlocks } from './flow-node-expression-paths';
 import { flowNodeConfigRefusals } from './flow-node-config-refusals';
@@ -1053,6 +1054,17 @@ export const FlowEdgeSchema = lazySchema(() => strictObject(
 }));
 
 /**
+ * What `errorHandling.strategy: 'continue'` is answered with. The conversion
+ * `flow-error-strategy-continue-removed` writes `'fail'`, what the word always
+ * did; the replacement is the author's choice, so the message offers both.
+ */
+const FLOW_ERROR_STRATEGY_CONTINUE_RETIRED =
+  "`flow.errorHandling.strategy: 'continue'` was removed in @objectstack/spec 19.1.0 (ADR-0049) — it never had an "
+  + "effect: such a flow stopped at the failed node, as `'fail'` does. Write `strategy: 'continue_on_error'` for a flow "
+  + "that goes on past a failed node, or `strategy: 'fail'` for one that stops there. "
+  + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
  * Flow Schema
  * Visual Business Logic Orchestration.
  * 
@@ -1429,8 +1441,20 @@ export const FlowSchema = lazySchema(() => strictObject(
    * contract, one number: whatever this block parses to is what runs.
    *
    * The retry knobs are read **only** under `strategy: 'retry'`; `'fail'` and
-   * `'continue'` ignore them (a fully spelled-out block under `'fail'` is
-   * common and stays legal).
+   * `'continue_on_error'` ignore them (a fully spelled-out block under `'fail'`
+   * is common and stays legal).
+   *
+   * **`'continue_on_error'` passes over a failed node.** The node is recorded
+   * as failed and the run goes on down its ordinary out-edges, inside `loop`
+   * and `parallel` bodies too; the `try` region of a `try_catch` is the
+   * exception, because its `catch` is the handling the author drew. What still
+   * ends the run: a node that decides the way and could not (a `decision`, an
+   * edge condition, an approval, screen or wait that did not open), a guard or
+   * schema refusal, a refusing `end`, and a failure inside an open transaction.
+   * A later node that reads what the failed node would have written fails too,
+   * so no blank value is sent. The run completes, and `summary.failed` counts
+   * the failed nodes. The rule lives in
+   * `packages/services/service-automation/src/continue-on-error.ts`.
    *
    * **A durable pause ENDS the retry-governed segment** — ruled deliberate,
    * not an omission. `strategy: 'retry'` describes ONE synchronous dispatch;
@@ -1503,7 +1527,13 @@ export const FlowSchema = lazySchema(() => strictObject(
       'The retry keys are now the converged `RetryPolicySchema` contract, so a spelling ' +
       'learned on `job.retryPolicy` or a `try_catch` node\'s `retry` is correct here too.',
   }, {
-    strategy: z.enum(['fail', 'retry', 'continue']).default('fail').describe("How to handle node execution errors. 'retry' governs ONE synchronous dispatch: a durable pause (approval/screen/wait) ends the retry-governed segment, so a failure after the run resumes is not retried."),
+    // `'continue'` was accepted and never read until protocol 19: such a flow
+    // stopped at the failed step, as `'fail'` does. The working value carries a
+    // NEW word because the old one is converted to `'fail'` at every load of a
+    // stored flow, so it must never gain a second meaning.
+    strategy: enumWithRetiredValues(['fail', 'retry', 'continue_on_error'], { continue: FLOW_ERROR_STRATEGY_CONTINUE_RETIRED })
+      .default('fail')
+      .describe("How to handle node execution errors. 'fail' ends the run at the failed node. 'retry' starts the whole flow over, and governs ONE synchronous dispatch: a durable pause (approval/screen/wait) ends the retry-governed segment, so a failure after the run resumes is not retried. 'continue_on_error' records the failed node and goes on down its ordinary out-edges; a `fault` edge on the node is taken first, and a node that decides the way (a decision, an approval, a screen, a wait), a refusal and an open transaction still end the run."),
 
     // ── The retry policy itself: ONE declaration (#4964) ────────────────
     // `maxRetries` / `backoffMs` / `backoffMultiplier` / `maxRetryDelayMs` /

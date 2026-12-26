@@ -50,9 +50,11 @@
  * refuses the whole INSERT for.
  */
 
-import { appAutomationElevationOf } from '@objectstack/core';
 import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import { QUEUE_FIELD, writesQueue } from './ownership-queue-gate.js';
+
+// Whether a write is an action body's: the engine's owning-company stamp asks the same one.
+export { isActionBodyElevation } from '@objectstack/core';
 
 /** The row-ownership anchor column (`applySystemFields`, objectql). */
 export const OWNER_FIELD = 'owner_id';
@@ -106,15 +108,6 @@ export function stampEmptyOwner(row: Record<string, unknown>, stamp: EmptyOwnerS
   else if (stamp.userId) row.owner_id = stamp.userId;
   // [ADR-0138 D1 item 5]
   else if (stamp.guest && row.owner_id === '') row.owner_id = null;
-}
-
-/**
- * Is `context` an action body's elevation — `isSystem` with the `'action'`
- * mark and no flow run? The flow run wins over a mark, as the identity-write
- * refusal's source reading has it (`flow-system-identity-write-refusal.ts`).
- */
-export function isActionBodyElevation(context: { isSystem?: unknown; flowRunId?: unknown } | null | undefined): boolean {
-  return !!context?.isSystem && !context.flowRunId && appAutomationElevationOf(context) === 'action';
 }
 
 /**

@@ -554,6 +554,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
       },
+      owningCompany: {
+        label: "Origine de l’entreprise",
+        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Champs de recherche",
+        helpText: "Noms des champs de recherche de cet objet, dans l’ordre où ils sont consultés. Le premier qui est rempli et dont l’enregistrement a une entreprise la donne au nouvel enregistrement."
+      },
       sharingModel: {
         label: "Modèle de partage",
         helpText: "Visibilité par défaut des enregistrements à l’échelle de l’organisation pour les utilisateurs internes. Un objet personnalisé qui l’omet est résolu en private à l’exécution (ADR-0090 D1).",
@@ -3987,15 +3995,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Gestion des erreurs",
-        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue)"
+        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Quand une étape échoue",
-        helpText: "Arrêter termine l’exécution avec une erreur, et Continuer fait de même aujourd’hui. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé.",
+        helpText: "Arrêter termine l’exécution avec une erreur. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé. Continuer marque l’étape comme échouée et passe à la suivante ; si une décision, une approbation, un écran ou une attente échoue, l’exécution se termine quand même.",
         options: {
           fail: "Arrêter",
           retry: "Réessayer",
-          continue: "Continuer"
+          continue_on_error: "Continuer"
         }
       },
       "errorHandling.maxRetries": {

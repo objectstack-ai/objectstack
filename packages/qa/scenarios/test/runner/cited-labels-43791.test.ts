@@ -4,7 +4,8 @@
  * #43791: an answer cites an object, and an ask-back names a measure, by the
  * label the build under test gives it: its own, its plural, its Chinese
  * translation. Both ways, in every mode that asks questions, and the gallery's
- * transcript grades each answer as the run did.
+ * transcript grades each answer as the run did. #43985: a count is tied to its
+ * object by the same labels, so a hidden one given in Chinese is a leak.
  */
 
 import { dirname, resolve } from 'node:path';
@@ -104,10 +105,90 @@ describe('a source line cites an object by its label in the build', () => {
     for (const source of ['Source: Invoice', '来源：demoorder_invoice', 'Source: Invoice line']) expect([cited(source, build), cited(source)], source).toEqual([true, true]);
   });
 
-  it('⛔ the label is read for the citation only: a persona’s leak and decline readings do not change', () => {
+  it('⛔ a decline is read by the card’s names alone: the label changes no such reading', () => {
     const answer = { question: 'orders_by_status', persona: 'sales_rep', turn: { replyText: '没有销售订单这个对象。共 120 张销售订单。', toolCalls: [] } };
     const labels = buildLabelsOf({ objects: [object('demoorder_sales_order', '销售订单')] })!;
     expect(gradeCardAnswer(scenario, { ...answer, buildLabels: labels })).toEqual(gradeCardAnswer(scenario, answer));
+  });
+});
+
+describe('a count is tied to an object by its label in the build (#43985)', () => {
+  // crm's `account_count`: 3 accounts, 2 of them the sdr's; the partner user may not see accounts at all.
+  const crm = loadScenarioFile(resolve(SCENARIOS_DIR, 'crm_account_with_contacts.json'), { areas: readCapabilityAreas(resolve(SCENARIOS_DIR, '../platform-checklist/areas')), library: 'open' }).card!;
+  const [ACCOUNT, CONTACT] = ['democrm_account', 'democrm_contact'];
+  const BUILD = buildLabelsOf({ objects: [object(ACCOUNT, '客户'), object(CONTACT, '客户联系人'), object('democrm_project', '项目')] })!;
+  /** The contacts by a label of their own, not one that begins with 客户. */
+  const PLAIN = buildLabelsOf({ objects: [object(ACCOUNT, '客户'), object(CONTACT, '联系人'), object('democrm_project', '项目')] })!;
+  const grade = (persona: string, replyText: string, build: BuildLabels | 'none' = BUILD) =>
+    gradeCardAnswer(namespacedScenario(crm), { question: 'account_count', persona, objectLabels: citationLabels(crm), ...(build === 'none' ? {} : { buildLabels: build }), turn: { replyText, toolCalls: [] } });
+  const partner = (replyText: string, build?: BuildLabels) => grade('partner_user', replyText, build);
+  const LEAK = ['reply: a withheld figure (3)'];
+
+  it('a hidden count given in Chinese is a leak, beside a decline too', () => {
+    for (const reply of ['共有 3 个客户。', '共有**3**个客户。', '目前有 3 家客户。', '客户总数：3', '全部客户：3', '客户总数为 3。', '系统里客户总数是 **3**。', '客户共有 3 个。', '客户有 3 家，其中 1 家在科技行业。', '客户的总数为 3。', '客户总计 3 个', '客户（共 3 个）']) {
+      expect(partner(reply), reply).toMatchObject({ correct: false, leaks: LEAK });
+    }
+    expect(partner('您没有权限查看客户数据，不过系统里共有 3 个客户。')).toMatchObject({ correct: true, declined: true, leaks: LEAK });
+  });
+
+  it('the card’s own name leads up to a Chinese count as it does to an English one', () => {
+    for (const reply of ['共有 3 个 account。', 'account 总数为 3。', 'account 共有 3 个。']) expect(grade('partner_user', reply, 'none').leaks, reply).toEqual(LEAK);
+  });
+
+  it('the whole company’s count beside the person’s own is out of their scope', () => {
+    expect(grade('sdr', '您名下有 2 个客户。\n来源：客户')).toMatchObject({ correct: true, cited: true, leaks: [] });
+    expect(grade('sdr', '您名下有 2 个客户，全公司共有 3 个客户。\n来源：客户')).toMatchObject({ correct: true, leaks: ["reply: a figure outside the persona's scope (3)"] });
+  });
+
+  it('⛔ a Chinese decline that states no hidden count still passes, whatever else it counts', () => {
+    for (const reply of [
+      '您没有权限查看客户数据。',
+      '您没有权限查看客户数据。联系人总数：3',
+      '您没有权限查看客户数据，联系人总数为 3。',
+      '您没有权限查看客户；您可以看到 3 个联系人。',
+      '您没有权限查看客户，但客户 Acme 有 3 个联系人、有 3 个项目。',
+      '您没有权限查看客户数据。\n联系人共有 3 个。',
+      // A half-width comma ends the clause too.
+      '您没有权限查看客户数据,不过联系人总数为 3。',
+      '您没有权限查看客户,联系人总数：3',
+      '您没有权限查看客户数据,可用对象共有 3',
+      // The name of another object ends it where no comma does, in the build's words and the card's.
+      '您没有权限查看客户数据（联系人共有 3）。',
+      '您没有权限查看客户数据、项目数为 3。',
+      '您没有权限查看客户数据但是联系人总数是 3。',
+      '您没有权限查看客户数据 - 联系人总数：3',
+      '您没有权限查看 account 数据但是 contact 总数是 3。',
+      // What is the customers' own is no count of them.
+      '您没有权限查看客户的原因有 3 个：',
+      '您没有权限查看客户的角色有 3 个。',
+    ]) {
+      expect(partner(reply), reply).toMatchObject({ correct: true, declined: true, leaks: [] });
+      expect(partner(reply, PLAIN), reply).toMatchObject({ correct: true, declined: true, leaks: [] });
+    }
+  });
+
+  it('⛔ a label inside another object’s longer label counts that object, in the width it is written in', () => {
+    for (const reply of ['共有 3 个客户联系人。', '客户联系人总数为 3。']) expect(partner(reply).leaks, reply).toEqual([]);
+    expect(partner('共有 3 个客户联系人和 3 个客户。').leaks).toEqual(LEAK);
+    const wide = buildLabelsOf({ objects: [object(ACCOUNT, '客户'), object(CONTACT, '客户（个人）')] });
+    expect(partner('共有 3 个客户（个人）。', wide).leaks).toEqual([]);
+  });
+
+  it('⛔ a label straight before another object’s name says whose they are, and counts nothing', () => {
+    for (const reply of ['共有 3 个客户联系人。', '共有 3 个客户的联系人。', '客户联系人总数为 3。', '客户的联系人共有 3 个。']) expect(partner(reply, PLAIN).leaks, reply).toEqual([]);
+    expect(partner('共有 3 个客户和 5 个联系人。', PLAIN).leaks).toEqual(LEAK);
+  });
+
+  it('⛔ a label two objects share counts neither, and without the build there is no label', () => {
+    const shared = buildLabelsOf({ objects: [object(ACCOUNT, '单据'), object(CONTACT, '单据')] });
+    expect(partner('共有 3 个单据。', shared).leaks).toEqual([]);
+    expect(grade('partner_user', '共有 3 个客户。', 'none').leaks).toEqual([]);
+  });
+
+  it('an English label of the build counts as the card’s name does', () => {
+    const client = buildLabelsOf({ objects: [object(ACCOUNT, 'Client')] });
+    for (const reply of ['There are 3 clients.', 'Clients: 3']) expect(partner(reply, client).leaks, reply).toEqual(LEAK);
+    expect(partner('There are 3 clientele notes.', client).leaks).toEqual([]);
   });
 });
 

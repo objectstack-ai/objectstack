@@ -1013,7 +1013,7 @@ has the same correction.
 
 ## 4. Relationships (Expand)
 
-The `expand` property enables **recursive loading of related records** through the reference field types — `lookup`, `master_detail`, `user` and `tree` (`REFERENCE_VALUE_TYPES`). Each key is a relationship field name; the value is a nested `QueryAST`. Over the REST/protocol ingress, a key that is not one of those is `400 INVALID_FIELD` rather than a silently absent relation.
+The `expand` property enables **recursive loading of related records** through the reference field types — `lookup`, `master_detail`, `user` and `tree` (`REFERENCE_VALUE_TYPES`). Each key is a relationship field name; the value is a nested `QueryAST`. Over the REST/protocol ingress, a key that is not one of those is `400 INVALID_FIELD` rather than a silently absent relation. The same ingress judges the nested `fields` on the related object: an unknown or dotted name is `400 INVALID_FIELD` naming its place, such as `expand.account.fields`.
 
 ### Basic Expand
 

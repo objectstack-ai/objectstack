@@ -326,6 +326,14 @@ const PROBES: readonly Probe[] = [
     re: /shouldDenyAnonymous\s*\(/g,
     key: () => 'data:domains/data.ts:anonymous-gate',
   },
+  // #45722 — the run-a-failed-job-again door. Same GATE-pin shape: delete its
+  // floor and the covering `jobs-run-again-session` row goes STALE → red CI.
+  {
+    kind: 'GATE_PIN',
+    file: 'packages/runtime/src/domains/jobs.ts',
+    re: /shouldDenyAnonymous\s*\(/g,
+    key: () => 'jobs:domains/jobs.ts:anonymous-gate',
+  },
 
   // ── a probe whose POPULATION WAS DELETED, re-declared for what it is ────
   //
@@ -1103,6 +1111,8 @@ describe('the ledger-sourced population and its baseline bite', () => {
       'dispatcher-domain:route-ledger.ts:/data',
       // [#22432] classified by `anonymous-deny-i18n`.
       'dispatcher-domain:route-ledger.ts:/i18n',
+      // [#45722] classified by `jobs-run-again-session`: it arrived classified.
+      'dispatcher-domain:route-ledger.ts:/jobs/run-again',
       // [ADR-0138 D2] classified by `anonymous-deny-keys`.
       'dispatcher-domain:route-ledger.ts:/keys',
       'dispatcher-domain:route-ledger.ts:/mcp',
@@ -1375,6 +1385,7 @@ const DOMAIN_FLOOR_GATE_KEYS = [
   'share-links:domains/share-links.ts:anonymous-gate',
   'ui:domains/ui.ts:anonymous-gate',
   'data:domains/data.ts:anonymous-gate',
+  'jobs:domains/jobs.ts:anonymous-gate',
 ] as const;
 
 /** Every row recording a door class carries this id prefix, and no other row may. */
