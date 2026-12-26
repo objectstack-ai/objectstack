@@ -1833,6 +1833,15 @@ export const CEILINGS = new Map([
   // `ctx.api` section) and "surfaces as a hook error" on an undeclared capability (the
   // troubleshooting entry). 42368 -> 42350 bytes; pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
+  // 10588 -> 10588 (#45316, the sentence its ruling orders for the data skill): NOT MOVED.
+  // § `result` says that an `afterInsert` hook never sets `ctx.result` to empty or to anything
+  // but a record, and that a field is hidden with `delete ctx.result.field`. PAID IN FULL inside
+  // the file, no raise, each cut keeping its other home: the `afterUpdate` comment of that
+  // block (gotcha 1, which it now names, and the `ctx.result` row of the sandbox table), "the
+  // row: `ctx.previous.id`" in gotcha 1 and on the `afterDelete` comment (the `ctx.input` row
+  // of the sandbox table), and "(mutable)" twice in the Can-modify row (the row's own label).
+  // 42350 -> 42350 bytes; the row stays AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
   ['skills/objectstack-data/references/data-hooks.md', 10588],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
@@ -1993,7 +2002,27 @@ export const CEILINGS = new Map([
   // another restatement and none was found. 19640 -> 19745 bytes (+105), the measured
   // remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19745 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4937],
+  // 4937 -> 4936 (#45435, #45390): LOWERED. § Enhanced Types takes `address` out of the
+  // "No config" list and teaches `requiredParts` (the five parts, when they must be filled,
+  // what is refused). § Lookup says that a field's own `{ $record }` filters also resolve in a
+  // lookup cell of a line grid, what the line holds there, and that a path to the parent reads
+  // the header as it stands on screen. PAID IN FULL inside the file, no raise, each cut keeping
+  // its other home: the `### Formula` example (the `formula` row of § Calculated, `SKILL.md`
+  // § Field Type Selection, and objectstack-formula for the `F` import), the "Critical" line on
+  // option values (`rules/naming.md` rule 3, the example under it), "Prefer `secret` for
+  // credentials" (`SKILL.md` § Field Type Selection, the `secret` row), `set_null` refused on
+  // `master_detail`, a `tree` naming another object refused and a `user` field's declared
+  // delete behaviour (`rules/relationships.md`, the type table and § Delete Behaviors), the
+  // yes/no flag's literal and "not the `NOT NULL` dial" (`SKILL.md` § Field Type Selection and
+  // trap 1), "(approver, reviewer)" on the optional person (the `user` row of § Relational,
+  // `SKILL.md` § Relationship Patterns), and seven clauses that said their own sentence again
+  // ("No other per-type display knob exists", "encrypted on write", "decimal places are
+  // `scale`", "never `$`", "with it" after "so never `'fixed'`", "(at most one dot)", "`in`
+  // takes none"). The roll-up sentence keeps "so never `'fixed'`": it names `defaultCurrency`,
+  // and `currency-mode-family-closure.pin.test.ts` rule A reads the `fixed` condition there.
+  // 19745 -> 19741 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19741 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4936],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
