@@ -781,6 +781,22 @@ describe('[#35761] list_metadata_items with contract: true answers the type\'s c
     expect(whole.body.contract).toEqual({ form: 'full', path: '', schema: FLOW_SCHEMA });
   });
 
+  it('a drilled part is answered alone: no item listing is sent, and none is read', async () => {
+    const { authoring, calls } = await withEntries();
+    calls.length = 0;
+    const drilled = await call(authoring, 'list_metadata_items', { type: 'flow', contract: true, contractPath: '/properties/name' });
+    expect(drilled.isError).toBe(false);
+    expect(drilled.body).toEqual({ type: 'flow', contract: { form: 'full', path: '/properties/name', schema: { type: 'string' } } });
+    expect(calls.map(([name]) => name)).not.toContain('getMetaItems');
+  });
+
+  it('an answer is written without indentation', async () => {
+    const { authoring } = await withEntries();
+    const read = await authoring.registry.execute({ toolCallId: 't', toolName: 'list_metadata_items', input: { type: 'flow', contract: true } }, CONTEXT);
+    const text = read.output.value;
+    expect(text).toBe(JSON.stringify(JSON.parse(text)));
+  });
+
   it('contractPath is refused without contract: true, as a non-pointer, and on a type with no schema, before any listing is read', async () => {
     const { authoring, calls } = await withEntries();
     for (const input of [
