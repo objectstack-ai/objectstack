@@ -453,29 +453,36 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "启用或禁用系统功能"
       },
       "enable.trackHistory": {
-        label: "历史跟踪"
+        label: "历史跟踪",
+        helpText: "在记录的时间线上显示字段的变更。"
       },
       "enable.fieldHistory": {
         label: "字段修改值",
         helpText: "在记录的活动时间线上显示被修改字段的旧值 → 新值。默认为开。关：整个对象都不显示值，无论字段如何设置。"
       },
       "enable.searchable": {
-        label: "可搜索"
+        label: "可搜索",
+        helpText: "让全局搜索能找到此对象的记录。"
       },
       "enable.apiEnabled": {
-        label: "已启用 API"
+        label: "已启用 API",
+        helpText: "通过 API 提供此对象的记录。关闭后，通过 API 读取这些记录的页面也无法使用。"
       },
       "enable.files": {
-        label: "文件"
+        label: "文件",
+        helpText: "在记录上显示附件面板。关闭后，不能给记录添加附件。"
       },
       "enable.feeds": {
-        label: "动态"
+        label: "动态",
+        helpText: "允许用户对记录发表评论。关闭后，新评论会被拒绝。"
       },
       "enable.activities": {
-        label: "活动"
+        label: "活动",
+        helpText: "在时间线上保留记录何时创建、修改或删除。"
       },
       "enable.clone": {
-        label: "克隆"
+        label: "克隆",
+        helpText: "允许用户复制一条记录。"
       },
       "enable.approvalsVisibleToReaders": {
         label: "审批对读者可见",
@@ -668,13 +675,37 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "列表",
         helpText: "列表页工具栏，写作 {\"pinned\": [...], \"more\": [...]}：放在列表工具栏上的动作名称；$import / $export 只能放在 pinned。最多固定 3 个。未固定时，页面仍显示自己的导入 / 导出菜单。os validate 会拒绝不是本对象动作、或未放在列表工具栏上的名称；这样的名称什么也不显示。"
       },
+      "actionLayout.list.pinned": {
+        label: "按钮",
+        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。空列表会把所有动作移到“更多”中。"
+      },
+      "actionLayout.list.more": {
+        label: "“更多”菜单",
+        helpText: "排在“更多”菜单最前面的动作名称，按此顺序排列。其余动作按原来的顺序跟在后面。"
+      },
       "actionLayout.record": {
         label: "记录",
         helpText: "记录页头（记录页、侧边预览、手机底栏），写作 {\"pinned\": [...], \"more\": [...]}：放在记录页头或其「更多」菜单中的动作名称。最多固定 3 个。os validate 会拒绝不是本对象动作、或未放在记录页上的名称；这样的名称什么也不显示。"
       },
+      "actionLayout.record.pinned": {
+        label: "按钮",
+        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。空列表会把所有动作移到“更多”中。"
+      },
+      "actionLayout.record.more": {
+        label: "“更多”菜单",
+        helpText: "排在“更多”菜单最前面的动作名称，按此顺序排列。其余动作按原来的顺序跟在后面。"
+      },
       "actionLayout.selection": {
         label: "选中项",
         helpText: "网格选中两行或以上时显示的选中栏（本对象的每个网格视图都显示），写作 {\"pinned\": [...], \"more\": [...]}：放在 selection 的动作名。最多固定 3 个；[] 不固定任何动作，所有动作（包括删除）都进入选中栏的「更多」。设置后，视图自己的批量动作定义排在「更多」最前；未设置时排在选中栏最前。os validate 会拒绝不是本对象动作、或未放在 selection 的名称；这样的名称不会显示。"
+      },
+      "actionLayout.selection.pinned": {
+        label: "按钮",
+        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。空列表会把所有动作移到“更多”中。"
+      },
+      "actionLayout.selection.more": {
+        label: "“更多”菜单",
+        helpText: "排在“更多”菜单最前面的动作名称，按此顺序排列。其余动作按原来的顺序跟在后面。"
       },
       editMode: {
         label: "编辑方式",
@@ -1193,10 +1224,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case 标识符（创建后不可修改）"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "用户看到的钩子名称。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "写明钩子做什么、为什么需要它，方便维护的人查看。"
       },
       object: {
         label: "对象",
@@ -1284,6 +1317,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       onError: {
         label: "错误处理",
+        helpText: "钩子出错时怎么办。“中止”会拒绝这次操作并显示错误；“记录日志”只记下错误，操作继续。",
         options: {
           abort: "中止",
           log: "记录日志"
@@ -1892,6 +1926,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "外观",
         helpText: "允许的可视化（表格 / 看板 / 日历 / …）与描述是否显示"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "显示描述",
+        helpText: "在列表上方显示描述。"
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "允许的可视化",
+        helpText: "用户可以用哪些形式查看这个列表。只选一种时，页面固定用这一种。"
+      },
       "interfaceConfig.userFilters": {
         label: "用户筛选器",
         helpText: "终端用户筛选栏：None（不显示筛选栏）/ Tabs（命名预设）/ Dropdown（按字段）。None 会移除该配置。"
@@ -1900,19 +1942,82 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "用户操作",
         helpText: "工具栏开关（搜索、排序、筛选、行高）"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "排序",
+        helpText: "允许用户对记录排序"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "搜索",
+        helpText: "允许用户搜索记录"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "筛选",
+        helpText: "允许用户筛选记录"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "行高",
+        helpText: "允许用户调整行的高度。"
+      },
+      "interfaceConfig.userActions.group": {
+        label: "分组",
+        helpText: "允许用户更改列表的分组方式。"
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "行内编辑",
+        helpText: "允许有权编辑记录的用户直接在列表里修改。"
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "隐藏字段",
+        helpText: "允许用户自行隐藏和显示列。"
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "行颜色",
+        helpText: "允许用户在工具栏中给行设置颜色。"
+      },
       "interfaceConfig.addRecord": {
         label: "添加记录",
         helpText: "添加记录的入口"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "已启用"
+        label: "已启用",
+        helpText: "显示用来添加记录的按钮。"
       },
       "interfaceConfig.addRecord.position": {
-        label: "位置"
+        label: "位置",
+        helpText: "添加记录的按钮放在哪里。",
+        options: {
+          top: "工具栏中",
+          bottom: "列表下方",
+          both: "两处都有"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "空状态",
         helpText: "列表没有记录时页面显示的内容：标题、说明、图标和一个链接。在此设置后，它将替换源视图的空状态。"
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "标题",
+        helpText: "列表没有记录时显示的标题。"
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "说明",
+        helpText: "标题下方的一行文字，例如告诉用户下一步做什么。"
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "图标",
+        helpText: "标题上方的图标。留空则显示默认图标。"
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "链接",
+        helpText: "说明下方的一个链接，例如指向操作指南。"
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "链接文字",
+        helpText: "用户点击的文字。"
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "地址",
+        helpText: "链接打开的页面或网址。"
       },
       "interfaceConfig.buttons": {
         label: "按钮",
@@ -1946,6 +2051,18 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       aria: {
         label: "无障碍",
         helpText: "无障碍标签与角色"
+      },
+      "aria.ariaLabel": {
+        label: "读屏名称",
+        helpText: "读屏软件对此页面的称呼。"
+      },
+      "aria.ariaDescribedBy": {
+        label: "说明元素",
+        helpText: "页面上某个元素的 ID，它的文字进一步说明此页面。"
+      },
+      "aria.role": {
+        label: "角色",
+        helpText: "读屏软件把此页面当作什么，例如 main 或 region。不确定时请留空。"
       }
     }
   },
@@ -1987,7 +2104,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "使用者看到的仪表盘标题。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句话写明此仪表盘展示什么，显示在标题下方。"
       },
       columns: {
         label: "列",
@@ -2567,6 +2685,22 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "品牌",
         helpText: "主色、辅色、Logo 与主题"
       },
+      "branding.primaryColor": {
+        label: "主色",
+        helpText: "打开此应用时页面的主要颜色，填写十六进制色值，例如 #1D4ED8。"
+      },
+      "branding.accentColor": {
+        label: "强调色",
+        helpText: "打开此应用时高亮项背后的颜色，填写十六进制色值。"
+      },
+      "branding.logo": {
+        label: "标志",
+        helpText: "标志图片的网址。请用至少 64 像素的正方形图片，最好是 SVG。"
+      },
+      "branding.favicon": {
+        label: "浏览器标签页图标",
+        helpText: "打开此应用时浏览器标签页上图标的网址。"
+      },
       requiredPermissions: {
         label: "所需权限",
         helpText: "访问该应用需要的权限"
@@ -2937,7 +3071,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case 唯一标识符"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "用户看到的报表名称。"
       },
       description: {
         label: "描述",
@@ -3031,6 +3166,144 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       chart: {
         label: "图表",
         helpText: "图表类型与配置"
+      },
+      "chart.type": {
+        label: "图表类型",
+        helpText: "图表画成什么样。图表必须填写这一项、横轴和纵轴。"
+      },
+      "chart.title": {
+        label: "标题",
+        helpText: "图表上方的标题。"
+      },
+      "chart.subtitle": {
+        label: "副标题",
+        helpText: "标题下方的小字。"
+      },
+      "chart.description": {
+        label: "读屏说明",
+        helpText: "图表展示了什么，由读屏软件朗读。"
+      },
+      "chart.xAxis": {
+        label: "横轴（分组）",
+        helpText: "图表按数据来源里的哪个分组画，填写分组的名称。"
+      },
+      "chart.yAxis": {
+        label: "纵轴（指标）",
+        helpText: "图表展示数据来源的哪个指标，填写指标名称。"
+      },
+      "chart.series": {
+        label: "系列",
+        helpText: "单独调整某个系列的样子。每行填写要调整的指标名称，或下方“拆分依据”的一个值。"
+      },
+      "chart.series.name": {
+        label: "名称"
+      },
+      "chart.series.label": {
+        label: "显示名称"
+      },
+      "chart.series.type": {
+        label: "图表类型",
+        helpText: "把这个系列画成柱状图、折线图或面积图。选其他类型不起作用。"
+      },
+      "chart.series.color": {
+        label: "颜色"
+      },
+      "chart.series.stack": {
+        label: "堆叠组"
+      },
+      "chart.series.yAxis": {
+        label: "坐标轴位置",
+        options: {
+          left: "左",
+          right: "右"
+        }
+      },
+      "chart.series.variant": {
+        label: "用途",
+        options: {
+          primary: "主要",
+          comparison: "对比"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "虚线样式"
+      },
+      "chart.series.opacity": {
+        label: "不透明度"
+      },
+      "chart.colors": {
+        label: "颜色",
+        helpText: "图表使用的颜色，按先后顺序取用。"
+      },
+      "chart.height": {
+        label: "高度（像素）",
+        helpText: "固定高度，以像素计。留空则为 280。"
+      },
+      "chart.showLegend": {
+        label: "显示图例",
+        helpText: "显示每种颜色代表什么。"
+      },
+      "chart.showDataLabels": {
+        label: "显示数值",
+        helpText: "在图表上标出数字。"
+      },
+      "chart.annotations": {
+        label: "参考线和参考带",
+        helpText: "画在图表上的线或色带，例如目标值。"
+      },
+      "chart.annotations.type": {
+        label: "种类",
+        options: {
+          line: "线",
+          region: "色带"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "坐标轴",
+        options: {
+          x: "横轴",
+          y: "纵轴"
+        }
+      },
+      "chart.annotations.value": {
+        label: "值"
+      },
+      "chart.annotations.endValue": {
+        label: "结束值"
+      },
+      "chart.annotations.color": {
+        label: "颜色"
+      },
+      "chart.annotations.label": {
+        label: "显示名称"
+      },
+      "chart.annotations.style": {
+        label: "线条样式",
+        options: {
+          solid: "实线",
+          dashed: "虚线",
+          dotted: "点线"
+        }
+      },
+      "chart.interaction": {
+        label: "交互",
+        helpText: "用户可以在图表上做什么。"
+      },
+      "chart.interaction.tooltips": {
+        label: "悬停时显示详情",
+        helpText: "指针停在图表上时显示对应的数字。"
+      },
+      "chart.interaction.brush": {
+        label: "范围选择器",
+        helpText: "在图表下方显示滑块，用来放大其中一段。"
+      },
+      "chart.seriesBy": {
+        label: "拆分依据",
+        helpText: "数据来源里第二个分组的名称，图表为它的每个值画一个系列。不能与横轴相同。饼图、环形图、漏斗图、矩形树图和桑基图不能拆分。"
+      },
+      "chart.showEmptyGroups": {
+        label: "显示空分组",
+        helpText: "横轴上没有记录的选项也显示出来。适用于柱状图、柱形图、条形图、折线图、面积图、雷达图和组合图。"
       },
       dateRange: {
         label: "日期范围",
@@ -3355,6 +3628,35 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       errorHandling: {
         label: "错误处理",
         helpText: "节点失败时的处理方式（fail / retry / continue）"
+      },
+      "errorHandling.strategy": {
+        label: "步骤失败时",
+        helpText: "“停止”会结束这次运行并报错；“继续”目前和“停止”效果相同。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。",
+        options: {
+          fail: "停止",
+          retry: "重试",
+          continue: "继续"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "重试次数",
+        helpText: "最多再试几次，1 到 10。选择重试时请填写此项。"
+      },
+      "errorHandling.backoffMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重试前等待多久，以毫秒计。"
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "等待倍数",
+        helpText: "之后每次等待都是上一次乘以这个数。填 1 则每次等待相同。"
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "最长等待（毫秒）",
+        helpText: "两次重试之间的等待不会超过这个时长，以毫秒计。"
+      },
+      "errorHandling.jitter": {
+        label: "随机调整等待",
+        helpText: "随机缩短每次等待，避免同时失败的运行在同一时刻一起重试。"
       },
       successMessage: {
         label: "成功提示消息",
@@ -4040,17 +4342,94 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "模型",
         helpText: "AI 模型配置（模型名、温度等）"
       },
+      "model.model": {
+        label: "模型",
+        helpText: "此智能体使用的 AI 模型。留空则使用此环境的默认模型。"
+      },
+      "model.temperature": {
+        label: "温度",
+        helpText: "回答的变化程度，0 到 2。数值越低越稳定，越高越自由。留空为 0.7。"
+      },
+      "model.maxTokens": {
+        label: "回答上限（token）",
+        helpText: "模型一次回答最多写多长，以 token 计。"
+      },
+      "model.topP": {
+        label: "Top P 值",
+        helpText: "另一种设置回答变化程度的方式，大于 0，最大为 1。它与温度只设置一个；有些模型两者都不接受。"
+      },
       planning: {
         label: "规划",
         helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后智能体停止（1–1000，默认 10）。"
+      },
+      "planning.maxIterations": {
+        label: "步数上限",
+        helpText: "一次运行最多调用模型多少次，1 到 1000，达到后停止。留空为 10。"
       },
       memory: {
         label: "记忆",
         helpText: "长期记忆：按用户保存的提炼笔记，在每次会话前召回，并每隔 reflectionInterval 次已送达的交互由一次反思写入。启用长期记忆时，maxEntries 与 reflectionInterval 为必填。由云端 AI 运行时强制执行。"
       },
+      "memory.longTerm": {
+        label: "长期记忆",
+        helpText: "为每个用户保存的笔记，开始会话时取回。"
+      },
+      "memory.longTerm.enabled": {
+        label: "启用",
+        helpText: "把笔记从一次会话保留到下一次。启用后，请填写下面两个数字。"
+      },
+      "memory.longTerm.maxEntries": {
+        label: "保留的笔记数",
+        helpText: "为每个用户保留多少条笔记。超出后先丢弃最旧的。"
+      },
+      "memory.reflectionInterval": {
+        label: "两条笔记之间的回复数",
+        helpText: "智能体每回复这么多次，就写一条新笔记。未启用长期记忆时请留空。"
+      },
       structuredOutput: {
         label: "结构化输出",
         helpText: "智能体最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
+      },
+      "structuredOutput.format": {
+        label: "格式",
+        helpText: "最终回答必须是什么。只要填写了这里的其他项，就必须填写此项。",
+        options: {
+          json_object: "JSON 对象",
+          json_schema: "符合结构定义的 JSON"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON 结构定义",
+        helpText: "回答必须具有的结构，用 JSON Schema 编写。"
+      },
+      "structuredOutput.strict": {
+        label: "严格匹配",
+        helpText: "回答必须与结构定义完全一致。"
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "检查不通过时重试",
+        helpText: "回答没有通过检查时，让模型重新回答。"
+      },
+      "structuredOutput.maxRetries": {
+        label: "重试次数",
+        helpText: "让模型重新回答的次数。留空为 3。"
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "备用格式",
+        helpText: "重试次数用完后，改用此格式检查最后一次回答。",
+        options: {
+          json_object: "JSON 对象",
+          json_schema: "符合结构定义的 JSON"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "对回答的处理",
+        helpText: "使用回答之前对它做哪些处理。",
+        options: {
+          trim: "去除首尾空格",
+          parse_json: "按 JSON 读取",
+          validate: "按结构定义检查"
+        }
       },
       skills: {
         label: "技能",
@@ -4105,8 +4484,17 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "护栏",
         helpText: "安全规则与内容策略"
       },
-      "model.model": {
-        label: "模型"
+      "guardrails.maxTokensPerInvocation": {
+        label: "token 上限",
+        helpText: "一轮对话最多使用多少 token，达到后停止。"
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "时限（秒）",
+        helpText: "一轮对话最多用多久，以秒计。"
+      },
+      "guardrails.blockedTopics": {
+        label: "禁用的工具和动作",
+        helpText: "智能体不能使用什么。填写工具的准确名称、工具类别，或 action_ 加上动作类型。"
       }
     }
   },
