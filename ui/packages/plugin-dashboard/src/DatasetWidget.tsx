@@ -89,6 +89,8 @@ import {
   getSortValue,
   compareSortValues,
   type ChartSegmentClickEvent,
+  comparePeriodLabelKey,
+  COMPARE_PERIOD_LABELS,
   type CompareToConfig,
   type DatasetResultField,
   type DatasetDrillRange,
@@ -231,50 +233,6 @@ export function buildPivot(
 /** Column the executor attaches a comparison window's value under. */
 const COMPARE_SUFFIX = '__compare';
 const compareColumn = (measure: string) => `${measure}${COMPARE_SUFFIX}`;
-
-/**
- * English fallbacks for the `dashboard.trend.*` keys — the SAME vocabulary the
- * inline `MetricWidget` / `ObjectMetricWidget` label their trend with, so a
- * dataset-bound and an inline KPI comparing the same window read identically.
- * No new key is introduced here.
- */
-const TREND_LABEL_DEFAULTS: Record<string, string> = {
-  vsLastQuarter: 'vs last quarter',
-  vsLastMonth: 'vs last month',
-  vsLastWeek: 'vs last week',
-  vsLastYear: 'vs last year',
-  vsYesterday: 'vs yesterday',
-  vsPreviousPeriod: 'vs previous period',
-};
-
-/**
- * The `dashboard.trend.*` key a comparison is labelled with on THIS path, read
- * off `compareTo.kind` alone (objectui#11632).
- *
- * The dataset executor decides the comparison window from the kind: for
- * `previousPeriod` it is the equal-length window immediately before the
- * resolved one, and for `previousYear` the same window one calendar year back
- * (`DatasetCompareTo` in `@objectstack/spec`). So each kind's label holds for
- * every window it is applied to. "vs previous period" is true of a 30-day
- * window and of a quarter alike.
- *
- * ⛔ Not `compareToTrendLabelKey` from `@object-ui/core`. That helper guesses
- * the window from the RAW filter's date-macro tokens (`{today}` reads
- * "vs yesterday"). The guess is faithful on the inline path, where
- * `shiftFilterByCompareTo` really does swap `{today}` for `{yesterday}`. Here
- * no token is swapped, because the executor shifts the whole resolved window.
- * A dashboard date range of `last_30_days` (`{30_days_ago}` to `{today}`)
- * compared the previous 30 days and was labelled "vs yesterday".
- *
- * Both keys already exist (`TREND_LABEL_DEFAULTS` above), so a dataset-bound
- * and an inline KPI comparing one year back still read the same. `satisfies`
- * makes a third kind added to `CompareToConfig` a compile error here instead
- * of a comparison with no label of its own.
- */
-const COMPARE_KIND_TREND_KEY = {
-  previousPeriod: 'vsPreviousPeriod',
-  previousYear: 'vsLastYear',
-} as const satisfies Record<CompareToConfig['kind'], string>;
 
 // The good/bad colour of a delta by the measure's declared polarity is
 // `deltaToneClass` in `./utils` (objectstack#26602): one rule shared with the
@@ -1543,16 +1501,19 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const comparedValues = compareTo
     ? values.filter((m) => state.rows.some((r) => r[compareColumn(m)] != null))
     : [];
-  // Window label from the SAME `dashboard.trend.*` vocabulary the inline metric
-  // widget uses, read off `compareTo.kind` and never off the filter's macro
-  // tokens (objectui#11632). The executor shifts the whole resolved window, so
-  // the kind is all there is to say about which window was compared. See
-  // `COMPARE_KIND_TREND_KEY`. This one label names the window on every surface
-  // below: the KPI delta, the table's comparison column header, the cross-tab
-  // caption and the chart's comparison series.
-  const compareTrendKey = compareTo ? COMPARE_KIND_TREND_KEY[compareTo.kind] : '';
-  const compareLabel = compareTo
-    ? tt(`dashboard.trend.${compareTrendKey}`, TREND_LABEL_DEFAULTS[compareTrendKey] ?? 'vs previous period')
+  // One label names the window on every surface below: the KPI delta, the
+  // table's comparison column header, the cross-tab caption and the chart's
+  // comparison series. It is read off the window SENT, by the helper the inline
+  // tile, the object chart and the report share (`comparePeriodLabelKey`),
+  // because the executor steps back the whole resolved window and never reads
+  // the filter's date words. The window is the one the executor picks: the
+  // dimension `compareTo` names, else the only one there is.
+  const comparedWindow = compareTo?.dimension
+    ? compareWindows.find((w) => w.dimension === compareTo.dimension)
+    : compareWindows[0];
+  const compareLabelKey = compareTo ? comparePeriodLabelKey(compareTo, comparedWindow?.dateRange) : undefined;
+  const compareLabel = compareLabelKey
+    ? tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey])
     : '';
 
   // --- Drill-through (shared by table/pivot AND chart) -------------------
@@ -1932,7 +1893,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
         );
       };
       // One caption names the comparison window for the whole table. The
-      // stacked numbers are otherwise unlabeled, and repeating "vs last year"
+      // stacked numbers are otherwise unlabeled, and repeating "vs previous year"
       // in every cell would drown the grid it annotates. The flat table
       // qualifies its comparison COLUMN header instead; a cross-tab has no
       // per-window header to qualify, which is exactly what stacking traded.

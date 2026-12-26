@@ -2155,9 +2155,10 @@ const ja = {
       vsLastWeek: "先週比",
       vsLastYear: "前年比",
       vsYesterday: "昨日比",
+      vsPreviousMonth: "前月比",
+      vsPreviousQuarter: "前四半期比",
+      vsPreviousYear: "前年比",
       vsPreviousPeriod: "前期比",
-      vsThisMonth: "今月比",
-      vsThisQuarter: "今四半期比",
     },
   },
   appDesigner: {

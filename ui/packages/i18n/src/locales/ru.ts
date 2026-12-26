@@ -2263,9 +2263,10 @@ const ru = {
       vsLastWeek: "пред. неделя",
       vsLastYear: "пред. год",
       vsYesterday: "вчера",
+      vsPreviousMonth: "пред. месяц",
+      vsPreviousQuarter: "пред. квартал",
+      vsPreviousYear: "пред. год",
       vsPreviousPeriod: "пред. период",
-      vsThisMonth: "тек. месяц",
-      vsThisQuarter: "тек. квартал",
     },
   },
   appDesigner: {

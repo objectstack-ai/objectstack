@@ -2635,9 +2635,10 @@ const en = {
       vsLastWeek: 'vs last week',
       vsLastYear: 'vs last year',
       vsYesterday: 'vs yesterday',
+      vsPreviousMonth: 'vs previous month',
+      vsPreviousQuarter: 'vs previous quarter',
+      vsPreviousYear: 'vs previous year',
       vsPreviousPeriod: 'vs previous period',
-      vsThisMonth: 'vs this month',
-      vsThisQuarter: 'vs this quarter',
     },
     inPageEdit: {
       edit: 'Edit',

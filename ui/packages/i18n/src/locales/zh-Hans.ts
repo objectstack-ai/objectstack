@@ -2211,9 +2211,10 @@ const zh = {
       vsLastWeek: '较上周',
       vsLastYear: '较去年',
       vsYesterday: '较昨日',
+      vsPreviousMonth: '较上月',
+      vsPreviousQuarter: '较上季度',
+      vsPreviousYear: '较上年',
       vsPreviousPeriod: '较上期',
-      vsThisMonth: '较本月',
-      vsThisQuarter: '较本季度',
     },
     inPageEdit: {
       edit: '编辑',

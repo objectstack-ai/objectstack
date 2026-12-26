@@ -2363,9 +2363,10 @@ const ar = {
       vsLastWeek: "مقابل الأسبوع الماضي",
       vsLastYear: "مقابل العام الماضي",
       vsYesterday: "مقابل أمس",
+      vsPreviousMonth: "مقابل الشهر السابق",
+      vsPreviousQuarter: "مقابل الربع السابق",
+      vsPreviousYear: "مقابل العام السابق",
       vsPreviousPeriod: "مقابل الفترة السابقة",
-      vsThisMonth: "مقابل هذا الشهر",
-      vsThisQuarter: "مقابل هذا الربع",
     },
   },
   appDesigner: {
