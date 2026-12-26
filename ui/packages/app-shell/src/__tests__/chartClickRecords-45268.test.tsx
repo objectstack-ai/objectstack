@@ -271,27 +271,27 @@ describe('a click on a bar of the comparison period (objectstack#45463)', () => 
   // February holds `d`. January holds `b` and `c`, and `c` and `d` have no stage.
   it('lists the records of the period before, group by group', async () => {
     expect(await bars({ field: 'stage' }, { kind: 'previousPeriod' }, during('month'))).toEqual([
-      ['(None)', 'd'], ['(None) × Previous month', 'c'], ['Won × Previous month', 'b'],
+      ['(None)', 'd'], ['(None) × vs previous month', 'c'], ['Won × vs previous month', 'b'],
     ]);
   });
 
   it('lists the records of the year before', async () => {
     expect(await bars({ field: 'region' }, { kind: 'previousYear' }, during('year'))).toEqual([
-      ['Apac', 'bd'], ['Emea', 'ce'], ['Emea × Previous year', 'a'],
+      ['Apac', 'bd'], ['Emea', 'ce'], ['Emea × vs previous year', 'a'],
     ]);
   });
 
   it('lists the records of a date group that only the period before has', async () => {
     const month = { field: 'closed_on', dateGranularity: 'month' };
     expect(await bars(month, { kind: 'previousPeriod' }, during('month'))).toEqual([
-      ['Feb 2026', 'd'], ['Jan 2026 × Previous month', 'bc'],
+      ['Feb 2026', 'd'], ['Jan 2026 × vs previous month', 'bc'],
     ]);
   });
 
   it('keeps the rest of the chart filter, and moves a period that an authored filter repeats', async () => {
     const authored = { drillDown: { filter: { ...during('month'), region: '${event.category}' } } };
     expect(await bars({ field: 'region' }, { kind: 'previousPeriod' }, { ...during('month'), stage: 'won' }, authored)).toEqual([
-      ['Apac × Previous month', 'b'],
+      ['Apac × vs previous month', 'b'],
     ]);
   });
 
@@ -300,7 +300,7 @@ describe('a click on a bar of the comparison period (objectstack#45463)', () => 
     const surface = document.querySelector('.recharts-wrapper')!;
     const beside = (clientX: number) => drawerOf(() => fireEvent.click(surface, { clientX, clientY: 20 }));
     expect(await beside(200)).toEqual(['Feb 2026', 'd']);
-    expect(await beside(500)).toEqual(['Jan 2026 × Previous month', 'bc']);
+    expect(await beside(500)).toEqual(['Jan 2026 × vs previous month', 'bc']);
   });
 });
 
@@ -311,7 +311,7 @@ describe('a click on a bar of the comparison period of a dataset chart (objectst
     filter: { closed_on: { $gte: '2026-01-01', $lte: '2026-03-31' }, region: 'emea' },
   };
 
-  // The quarter counts `c` in January and `e` in March; the 90 days before it count `a`, in December.
+  // The quarter counts `c` in January and `e` in March; the quarter before it counts `a`, in December.
   const drawn = async (answer: Row) => {
     datasetAnswer = {
       rows: [{ closed: '2026-01', n: 1, n__compare: 0 }, { closed: '2026-03', n: 1, n__compare: 1 }],
@@ -333,7 +333,7 @@ describe('a click on a bar of the comparison period of a dataset chart (objectst
       const marks = await drawn({ compareDrillRanges: [{}, month('2025-12-01', '2026-01-01')] });
       const drawers: Array<[string, string]> = [];
       for (const i of [0, 1, 2]) drawers.push(await drawerOf(() => fireEvent.click(marks()[i])));
-      expect(drawers).toEqual([['Jan 2026', 'c'], ['Mar 2026', 'e'], ['Mar 2026 / vs previous period', 'a']]);
+      expect(drawers).toEqual([['Jan 2026', 'c'], ['Mar 2026', 'e'], ['Mar 2026 / vs previous quarter', 'a']]);
     } finally {
       RECORDS.pop();
     }

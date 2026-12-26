@@ -804,7 +804,7 @@ function resolveCompareDimension(selection: DatasetSelection): string {
  * Compute the comparison window for a [start,end] range.
  *
  * `previousPeriod` is `previousWindow` (`@objectstack/spec/shared`), the one
- * statement of the rule, which the Console's object path is to read too: a
+ * statement of the rule, which the Console's object path reads too: a
  * window of whole calendar months steps back by that many months, any other
  * window by its number of days (#45811, ruling record 8094090530).
  *

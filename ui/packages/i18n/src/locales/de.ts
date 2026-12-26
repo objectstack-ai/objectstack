@@ -2169,9 +2169,10 @@ const de = {
       vsLastWeek: "vs. letzte Woche",
       vsLastYear: "vs. letztes Jahr",
       vsYesterday: "vs. gestern",
+      vsPreviousMonth: "vs. Vormonat",
+      vsPreviousQuarter: "vs. Vorquartal",
+      vsPreviousYear: "vs. Vorjahr",
       vsPreviousPeriod: "vs. vorherige Periode",
-      vsThisMonth: "vs. diesen Monat",
-      vsThisQuarter: "vs. dieses Quartal",
     },
   },
   appDesigner: {

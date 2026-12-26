@@ -43,14 +43,14 @@ const CASES = [
     preset: 'next_month' as const,
     currentFrom: iso(new Date(today.getFullYear(), today.getMonth() + 1, 1)),
     previous: [iso(new Date(today.getFullYear(), today.getMonth(), 1)), iso(new Date(today.getFullYear(), today.getMonth() + 1, 0))],
-    label: /vs this month/i,
+    label: /vs previous month/i,
     staleLabel: /vs last month/i,
   },
   {
     preset: 'next_quarter' as const,
     currentFrom: iso(quarterStart(1)),
     previous: [iso(quarterStart(0)), iso(new Date(quarterStart(1).getFullYear(), quarterStart(1).getMonth(), 0))],
-    label: /vs this quarter/i,
+    label: /vs previous quarter/i,
     staleLabel: /vs last quarter/i,
   },
   {
