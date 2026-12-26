@@ -6095,8 +6095,8 @@ const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
       '`dimension` is not read on a metric tile: it names the dataset time dimension the analytics executor '
       + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and compares the '
       + 'window its own `filter` resolves to: `previousPeriod` steps a window of whole calendar months back by that '
-      + 'many months and any other window by its number of days, and `previousYear` reads the same date macros one '
-      + 'year back. Delete the key and state the window in the tile\'s `filter`, with a start and an end.',
+      + 'many months and any other window by its number of days, and `previousYear` reads the same window one '
+      + 'calendar year back. Delete the key and state the window in the tile\'s `filter`, with a start and an end.',
   },
 }, {
   kind: DashboardWidgetSchema.shape.compareTo.unwrap().shape.kind,
@@ -6235,7 +6235,7 @@ export const ObjectMetricPropsSchema = lazySchema(() => strictObject({
    * comparison's by reference; `dimension` is refused by name.
    */
   compareTo: ObjectMetricCompareToSchema.optional()
-    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` (the window just before the one the tile's own `filter` states: whole calendar months step back by that many months, any other window by its number of days) or `previousYear` (the filter's date macros one year back). A `previousPeriod` needs a window with a start and an end; without one the tile draws no comparison. `dimension` is refused: this tile never reads a dataset time dimension"),
+    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` (the window just before the one the tile's own `filter` states: whole calendar months step back by that many months, any other window by its number of days) or `previousYear` (the same window one calendar year back, whether the filter writes it with date macros or with dates). Without a window with a start and an end `previousPeriod` draws no comparison, and neither does `previousYear` unless the filter holds a date macro. `dimension` is refused: this tile never reads a dataset time dimension"),
   /**
    * [#27347] Which direction of change is good news for the tile's number —
    * the dataset measure's {@link DatasetMeasurePolarity}, BY REFERENCE: one

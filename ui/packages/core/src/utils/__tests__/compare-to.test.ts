@@ -307,6 +307,68 @@ describe('shiftFilterByCompareTo', () => {
       expect(out!.d.$gte).toBe('2025-04-01');
       expect(out!.d.$lte).toBe('2025-06-30');
     });
+
+    // objectstack#46032 — a range of plain dates holds no date word, so it stood
+    // still and was compared with itself: 0%, whatever the figures.
+    describe('a hand-picked range (objectstack#46032)', () => {
+      const shift = (filter: unknown) => shiftFilterByCompareTo(filter, { kind: 'previousYear' }, now) as any;
+      const picked = { $gte: '2026-12-03', $lte: '2026-12-20' };
+      const yearBefore = { $gte: '2025-12-03', $lte: '2025-12-20' };
+
+      it('is compared with the same dates one year earlier, in every shape a filter arrives in', () => {
+        expect(shift({ d: picked, stage: 'won' })).toEqual({ d: yearBefore, stage: 'won' });
+        expect(shift({ d: { $between: ['2026-12-03', '2026-12-20'] } })).toEqual({ d: { $between: ['2025-12-03', '2025-12-20'] } });
+        expect(shift({ $and: [{ d: picked }, { stage: 'won' }] })).toEqual({ $and: [{ d: yearBefore }, { stage: 'won' }] });
+        expect(shift([['d', '>=', '2026-12-03'], ['d', '<=', '2026-12-20']])).toEqual([['d', '>=', '2025-12-03'], ['d', '<=', '2025-12-20']]);
+        expect(shift({ d: { $gt: '2026-12-02', $lt: '2026-12-21' } })).toEqual({ d: { $gt: '2025-12-02', $lt: '2025-12-21' } });
+        expect(shift({ d: '2026-12-03' })).toEqual({ d: '2025-12-03' });
+        // Over a year end, and longer than a year.
+        expect(shift({ d: { $gte: '2025-12-20', $lte: '2027-01-05' } })).toEqual({ d: { $gte: '2024-12-20', $lte: '2026-01-05' } });
+      });
+
+      it('29 February goes to 28 February, and a range around it keeps its own dates', () => {
+        expect(shift({ d: { $gte: '2024-02-01', $lte: '2024-02-29' } })).toEqual({ d: { $gte: '2023-02-01', $lte: '2023-02-28' } });
+        expect(shift({ d: '2024-02-29' })).toEqual({ d: '2023-02-28' });
+        expect(shift({ d: { $gte: '2025-02-01', $lte: '2025-03-31' } })).toEqual({ d: { $gte: '2024-02-01', $lte: '2024-03-31' } });
+      });
+
+      it('beside a date word: the period moves, and a condition stays', () => {
+        // The picked range is the period; the open end is a condition, read at `now`.
+        expect(shift({ created: { $gte: '{12_months_ago}' }, d: picked })).toEqual({ created: { $gte: '2025-05-25' }, d: yearBefore });
+        // The month is the period; the plain dates are a condition.
+        expect(shift({ created: { $gte: '{month_start}', $lte: '{month_end}' }, d: picked }))
+          .toEqual({ created: { $gte: '2025-05-01', $lte: '2025-05-31' }, d: picked });
+        // One window, closed by a word and by a date: both ends move.
+        expect(shift({ d: { $gte: '2026-01-10', $lte: '{today}' } })).toEqual({ d: { $gte: '2025-01-10', $lte: '2025-05-25' } });
+      });
+
+      it('answers undefined when nothing moves, or when no one range is the period', () => {
+        expect(shift({ stage: 'won' })).toBeUndefined();
+        expect(shift(undefined)).toBeUndefined();
+        expect(shift({ d: { $gte: '2026-12-03' } })).toBeUndefined();
+        expect(shift({ $or: [{ d: picked }, { stage: 'won' }] })).toBeUndefined();
+        expect(shift({ a: picked, b: picked })).toBeUndefined();
+        expect(shift({ a: picked, b: picked, created: { $gte: '{12_months_ago}' } })).toBeUndefined();
+      });
+
+      it('a date word that closes no window still moves with the year', () => {
+        expect(shift({ d: { $gte: '{year_start}' } })).toEqual({ d: { $gte: '2025-01-01' } });
+      });
+
+      it('a second filter that repeats the range moves with it, and only it', () => {
+        const kind = { kind: 'previousYear' } as const;
+        const own = { d: picked, stage: 'won' };
+        expect(shiftRepeatedPeriod(own, own, kind, now)).toEqual({ d: yearBefore, stage: 'won' });
+        expect(shiftRepeatedPeriod({ d: '2026-12-04' }, own, kind, now)).toEqual({ d: '2026-12-04' });
+        expect(shiftRepeatedPeriod({ stage: 'won' }, own, kind, now)).toEqual({ stage: 'won' });
+        // The same days, picked in one filter and written with words in the other.
+        const words = { d: { $gte: '{month_start}', $lte: '{month_end}' } };
+        const dates = { d: { $gte: '2026-05-01', $lte: '2026-05-31' } };
+        const may2025 = { d: { $gte: '2025-05-01', $lte: '2025-05-31' } };
+        expect(shiftRepeatedPeriod(words, dates, kind, now)).toEqual(may2025);
+        expect(shiftRepeatedPeriod(dates, words, kind, now)).toEqual(may2025);
+      });
+    });
   });
 
   // Replaces the retired `offset` block (objectstack#5011 removed that arm).
@@ -331,11 +393,11 @@ describe('shiftFilterByCompareTo', () => {
 
     it('never treats the dimension name as a filter key', () => {
       const out = shiftFilterByCompareTo(
-        { status: 'open' },
+        { status: 'open', d: '{today}' },
         { kind: 'previousYear', dimension: 'close_date' },
         now,
       );
-      expect(out).toEqual({ status: 'open' });
+      expect(out).toEqual({ status: 'open', d: '2025-05-25' });
       expect(out).not.toHaveProperty('close_date');
     });
   });

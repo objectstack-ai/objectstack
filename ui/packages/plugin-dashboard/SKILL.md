@@ -63,7 +63,7 @@ object, so an unknown key is rejected rather than ignored:
 | Key | Meaning |
 |---|---|
 | `kind: 'previousPeriod'` | The window just before the current one, by the one rule every surface reads (`previousWindow`, `@objectstack/spec`): a window of **whole calendar months** (a month, a quarter, a year, February to April) steps back by that many months, so March is compared with February; **any other window** (a week, the last 30 days, a hand-picked range) steps back by its number of days. |
-| `kind: 'previousYear'` | The same window shifted back one calendar year. An `object-metric` tile or an `object-chart` reads its filter's date macros one year back, so write that window with date macros. |
+| `kind: 'previousYear'` | The same window shifted back one calendar year. Date macros are read one year back, and a hand-picked range moves its own dates: 3 to 20 December 2026 is compared with 3 to 20 December 2025. 29 February is compared with 28 February; the other way round, a chart by day leaves the earlier 29 February out, and its totals still count it. |
 | `dimension` | Optional. Names the dataset time dimension whose window is shifted. **Omit it** unless the widget's window covers more than one date field — the executor resolves it, and says so loudly (listing the candidates) when there is not exactly one. |
 
 The earlier spellings are retired: the bare strings `"previousPeriod"` /
@@ -86,7 +86,7 @@ leaves nothing to shift, and the widget surfaces the executor's error instead of
 rendering a comparison that silently isn't one. An `object-metric` tile and an
 `object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
 too; with no window closed on both ends they draw their number without a
-comparison.
+comparison (`previousYear` still moves a date macro that stands alone).
 
 ### Trend label i18n
 

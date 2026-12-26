@@ -183,7 +183,7 @@ describe('ObjectChart — inline compareTo overlay under { kind }', () => {
 
 // objectstack#45811 — the window compared with is the one the filter resolves to.
 describe('ObjectChart — the window and the values of the earlier period', () => {
-  const chart = (filter: unknown, fn: string, dataSource: unknown) =>
+  const chart = (filter: unknown, fn: string, dataSource: unknown, kind = 'previousPeriod') =>
     render(
       <ObjectChart
         schema={{
@@ -193,7 +193,7 @@ describe('ObjectChart — the window and the values of the earlier period', () =
           aggregate: { field: 'amount', function: fn, groupBy: 'stage' },
           filter,
           xAxisKey: 'stage',
-          compareTo: { kind: 'previousPeriod' },
+          compareTo: { kind },
         } as any}
         dataSource={dataSource}
       />,
@@ -213,6 +213,21 @@ describe('ObjectChart — the window and the values of the earlier period', () =
     });
     expect(lastSchema.data[0]).toMatchObject({ amount: 120, amount__comparison: 100 });
     expect(lastSchema.series[1].label).toBe('vs previous period');
+  });
+
+  it('under previousYear it compares with the same dates a year earlier, not with itself (objectstack#46032)', async () => {
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) => [
+        { stage: 'won', amount: q.filter.close_date.$gte === '2026-03-03' ? 120 : 100 },
+      ]),
+    };
+    chart(PICKED, 'sum', src, 'previousYear');
+    await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toContainEqual({
+      $gte: '2025-03-03', $lte: '2025-03-20',
+    });
+    expect(lastSchema.data[0]).toMatchObject({ amount: 120, amount__comparison: 100 });
+    expect(lastSchema.series[1].label).toBe('vs previous year');
   });
 
   it('draws no comparison when the filter closes no window', async () => {

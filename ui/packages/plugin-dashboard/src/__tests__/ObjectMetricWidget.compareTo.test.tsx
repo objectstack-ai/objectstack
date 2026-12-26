@@ -62,13 +62,17 @@ const comparisonFilterOf = (src: { aggregate: any }) => {
   return call?.[1].filter.close_date;
 };
 
-const renderWidget = (compareTo: unknown, dataSource: unknown) =>
+const renderWidget = (
+  compareTo: unknown,
+  dataSource: unknown,
+  filter: unknown = { close_date: { $gte: '{current_quarter_start}', $lte: '{current_quarter_end}' } },
+) =>
   render(
     <ObjectMetricWidget
       objectName="deal"
       label="Revenue"
       aggregate={{ field: 'amount', function: 'sum' }}
-      filter={{ close_date: { $gte: '{current_quarter_start}', $lte: '{current_quarter_end}' } }}
+      filter={filter as any}
       compareTo={compareTo as any}
       dataSource={dataSource as any}
     />,
@@ -101,6 +105,29 @@ describe('ObjectMetricWidget — compareTo under { kind }', () => {
 
     expect(await screen.findByText('20%')).toBeInTheDocument();
     expect(await screen.findByText(/vs previous quarter/i)).toBeInTheDocument();
+  });
+
+  it('previousYear compares a hand-picked range with the same dates a year earlier, never with itself (objectstack#46032)', async () => {
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) => [
+        { amount_sum: q.filter.close_date.$gte === '2026-12-03' ? 121 : 100 },
+      ]),
+    };
+    renderWidget({ kind: 'previousYear' }, src, { close_date: { $gte: '2026-12-03', $lte: '2026-12-20' } });
+    expect(await screen.findByText('21%')).toBeInTheDocument();
+    expect(await screen.findByText(/vs previous year/i)).toBeInTheDocument();
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toEqual([
+      { $gte: '2026-12-03', $lte: '2026-12-20' },
+      { $gte: '2025-12-03', $lte: '2025-12-20' },
+    ]);
+  });
+
+  it('previousYear draws the number alone when no condition moves with the year (objectstack#46032)', async () => {
+    const src = { aggregate: vi.fn(async () => [{ amount_sum: 7 }]) };
+    renderWidget({ kind: 'previousYear' }, src, { stage: 'won' });
+    expect(await screen.findByText('7')).toBeInTheDocument();
+    expect(src.aggregate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/vs previous/i)).not.toBeInTheDocument();
   });
 
   it('carries a dimension without letting it touch the query', async () => {
