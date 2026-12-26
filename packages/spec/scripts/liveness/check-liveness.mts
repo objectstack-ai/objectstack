@@ -1360,9 +1360,10 @@ report.countsRetired = retiredCountErrors(RETIRED_LIVENESS_COUNTS, (p) => exists
 
 // ── the fold's arithmetic (#13083) ──
 // Outside the README block above on purpose: everything there reads the README, and
-// is satisfied by a fold that silently dropped a status. This one reads the WALK — `types.<type>.classified`,
-// counted by its own `++` and never through `byStatus` — so it is the only
-// comparison here whose two sides are not the same measurement twice. It must
+// is satisfied by a fold that silently dropped a status. This one reads the WALK —
+// `types.<type>.classified`, counted by its own `++` and never through `byStatus` —
+// so it is the only comparison here whose two sides are not the same measurement
+// twice. It must
 // therefore run even when the README is gone, which is why it is not nested.
 report.countsTotalErrors = reconcileStateCountTotals({
   governed: GOVERNED,
@@ -1777,8 +1778,7 @@ if (asJson) {
       '   Fix the VALUE in packages/spec/liveness/<type>.json — it is almost always a\n' +
       "   misspelling of the verdict the author meant. ⛔ Never widen STATUS_COLUMNS to\n" +
       '   accept it: a new name there needs a column of its own (see the totals failure\n' +
-      '   below). A\n' +
-      '   DELIBERATE vocabulary change is a different act with its own checklist —\n' +
+      '   below). A DELIBERATE vocabulary change is a different act with its own checklist —\n' +
       "   `live-elsewhere` (#13483) is the precedent: the column sites, both evidence-scan\n" +
       '   sets, and the criteria the new verdict must carry, all moved together.',
     );
