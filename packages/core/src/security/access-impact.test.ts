@@ -726,6 +726,8 @@ describe('computeAccessImpact: a capability the object requires', () => {
     qa_open: { name: 'qa_open' },
     qa_order: { name: 'qa_order' },
     qa_line: { name: 'qa_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', required: true, reference: 'qa_order' } } },
+    qa_note: { name: 'qa_note' },
+    qa_reply: { name: 'qa_reply', access: { default: 'private' }, sharingModel: 'controlled_by_parent', fields: { note: { type: 'master_detail', required: true, reference: 'qa_note' } } },
     qa_part: { name: 'qa_part', sharingModel: 'controlled_by_parent', fields: { line: { type: 'master_detail', required: true, reference: 'qa_line' } } },
   };
   const SUPER = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
@@ -827,6 +829,15 @@ describe('computeAccessImpact: a capability the object requires', () => {
     // An object without details has no line to give.
     const open = (own: object) => ({ qa_open: { allowRead: true, allowDelete: true, ...own } });
     expect(await change(beside(open({})), { ...DELETES.objects, ...open({ allowDeleteOwn: true }) })).toEqual(nothing);
+  });
+
+  it('a private line is deleted by no plain wildcard, and by a super-user one', async () => {
+    const plain = { allowRead: true, allowDelete: true };
+    const own = (wild: object, note: object = wild) => ({ '*': wild, qa_note: { ...note, allowDeleteOwn: true } });
+    const OWN_NOTE = [{ object: 'qa_note', cells: ['allowDeleteOwn'] }];
+    expect(await change({ ...DELETES, objects: { '*': plain, qa_note: plain } }, own(plain))).toEqual({ changed: true, gained: OWN_NOTE, lost: [] });
+    expect(await change({ ...DELETES, objects: own(plain) }, { '*': plain, qa_note: plain })).toEqual({ changed: true, gained: [], lost: OWN_NOTE });
+    expect(await change({ ...DELETES, objects: { '*': SUPER, qa_note: SUPER } }, own(SUPER))).toEqual({ changed: false, gained: [], lost: [] });
   });
 
   it('nor for Modify All on every object, unless the set\'s own entry for a line withholds it', async () => {
