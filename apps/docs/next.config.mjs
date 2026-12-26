@@ -3,7 +3,7 @@ import { createMDX } from 'fumadocs-mdx/next';
 import { docsVersionInputs } from './docs-version-inputs.mjs';
 import { referenceRedirects } from './reference-redirects.mjs';
 import { toNextRedirects } from './redirects.mjs';
-import { onSourceBranch, sourceBranch } from './source-branch.mjs';
+import { onSourceRef, sourceRef } from './source-ref.mjs';
 
 const withMDX = createMDX();
 
@@ -168,13 +168,13 @@ const config = {
     }));
   },
   async redirects() {
-    // The table is `main`'s, also on a release branch. Once a page has moved on
+    // The table is `main`'s, also beside a release's pages. Once a page has moved on
     // `main`, its row would send readers of the released docs away from a page
     // they have, so a row whose source is a page here is dropped. The rows for
     // another host (`has`) describe that host's addresses, not ours.
-    // The rows that lead to a reference page on GitHub lead to this build's branch.
-    const branch = sourceBranch(inputs.OS_DOCS_CHANNEL, inputs.OS_DOCS_RELEASE);
-    const reference = referenceRedirects.map(([source, destination]) => [source, onSourceBranch(destination, branch)]);
+    // The rows that lead to a reference page on GitHub lead to what this build's text comes from.
+    const ref = sourceRef(inputs.OS_DOCS_CHANNEL, inputs.OS_DOCS_RELEASE);
+    const reference = referenceRedirects.map(([source, destination]) => [source, onSourceRef(destination, ref)]);
     return toNextRedirects(reference).filter((row) => row.has || !isOwnPage(row.source));
   },
   async rewrites() {

@@ -23,7 +23,7 @@
  * the build's values, not the environment of the server that answers.
  */
 
-import { sourceBranch } from '../source-branch.mjs';
+import { sourceRef } from '../source-ref.mjs';
 
 export type DocsChannel = 'next' | 'released';
 
@@ -82,5 +82,5 @@ export const DOCS_VERSION = parseDocsVersion(
   process.env.OS_DOCS_RELEASE,
 );
 
-/** The branch this build's text comes from. */
-export const SOURCE_BRANCH = sourceBranch(DOCS_VERSION.channel, DOCS_VERSION.release);
+/** What this build's text comes from: `main`, or the tag of the release. */
+export const SOURCE_REF = sourceRef(DOCS_VERSION.channel, DOCS_VERSION.release);

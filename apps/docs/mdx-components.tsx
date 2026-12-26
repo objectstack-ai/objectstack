@@ -8,13 +8,13 @@ import {
   ThreeInterfacesFigure,
   ThreeRoutesFigure,
 } from '@/components/figures';
-import { SOURCE_BRANCH } from '@/lib/version';
-import { onSourceBranch } from '@/source-branch.mjs';
+import { SOURCE_REF } from '@/lib/version';
+import { onSourceRef } from '@/source-ref.mjs';
 
 /** The same link, leading to this build's branch when it names a reference page on GitHub. */
 function onThisBranch<P extends { href?: string }>(Link: ComponentType<P>) {
-  return function SourceBranchLink(props: P) {
-    return <Link {...props} href={props.href && onSourceBranch(props.href, SOURCE_BRANCH)} />;
+  return function SourceRefLink(props: P) {
+    return <Link {...props} href={props.href && onSourceRef(props.href, SOURCE_REF)} />;
   };
 }
 

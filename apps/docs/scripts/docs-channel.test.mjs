@@ -1,112 +1,38 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, test } from 'vitest';
 import {
   CHANNELS,
-  TWO_CHANNEL_FILE,
-  branchProblem,
+  CORRECTIONS,
   liveProblem,
   pageUrl,
   refuseRun,
-  releaseBranch,
-  rulesProblem,
+  releaseLockfile,
+  stableRelease,
   yamlScalar,
 } from './docs-channel.mjs';
 
 const MAIN = 'refs/heads/main';
-const SCRIPT = fileURLToPath(new URL('./docs-channel.mjs', import.meta.url));
+const APP = fileURLToPath(new URL('..', import.meta.url));
 const TAG = '@objectstack/spec@1.0.0';
-
-// The shape GitHub answers `GET /repos/OWNER/REPO/rules/branches/main` with, read
-// on this repository: a list, `parameters` only on the types that have any.
-const source = { ruleset_source_type: 'Repository', ruleset_source: 'o/r', ruleset_id: 1 };
-const reviewed = (count, settings) => ({
-  type: 'pull_request',
-  parameters: {
-    required_approving_review_count: count,
-    dismiss_stale_reviews_on_push: true,
-    required_reviewers: [],
-    require_code_owner_review: false,
-    require_last_push_approval: true,
-    allowed_merge_methods: ['merge', 'squash', 'rebase'],
-    ...settings,
-  },
-  ...source,
-});
-const RULES = [{ type: 'creation', ...source }, { type: 'deletion', ...source }, { type: 'non_fast_forward', ...source }, reviewed(1)];
 
 test('a run without the deploy token is refused', () => {
   assert.throws(() => refuseRun({ ref: MAIN, hasToken: false }), /VERCEL_TOKEN/);
   assert.doesNotThrow(() => refuseRun({ ref: MAIN, hasToken: true }));
 });
 
-test('only main may deploy, a release branch in the picker no more than any other', () => {
-  for (const ref of ['refs/heads/claude/issue-1-x', 'refs/heads/docs-release/19', undefined]) {
+test('only main may deploy', () => {
+  for (const ref of ['refs/heads/claude/issue-1-x', `refs/tags/${TAG}`, undefined]) {
     assert.throws(() => refuseRun({ ref, hasToken: true }), /runs only from main/);
   }
 });
 
-test('a latest with no release branch is refused, and the branch to cut is named', () => {
-  assert.match(branchProblem({ latest: '20.0.0', branch: undefined }), /no branch docs-release\/20\b/);
-});
-
-test('a release branch that describes another version is refused', () => {
-  assert.match(branchProblem({ latest: '19.0.1', branch: { release: '19.0.0' } }), /docs-release\/19 describes 19\.0\.0/);
-  assert.match(branchProblem({ latest: '19.0.1', branch: { release: undefined } }), /no release/);
-});
-
-test('a branch with the right number and other content is refused, and says what differs', () => {
-  const problem = (branch) => branchProblem({ latest: '19.0.1', branch: { release: '19.0.1', twoChannels: true, ...branch } });
-  assert.equal(problem({ sameSpec: true, unreleasedPages: [] }), undefined);
-  assert.match(problem({ sameSpec: false, unreleasedPages: [] }), /packages\/spec\/src is not the one of the tag\./);
-  const pages = problem({ sameSpec: true, unreleasedPages: ['content/docs/new.mdx'] });
-  assert.match(pages, /1 docs page\(s\) the tag does not have \(content\/docs\/new\.mdx\)/);
-  assert.doesNotMatch(pages, /packages\/spec\/src/);
-});
-
-test('a branch that is still the bare tag is refused, and says that the cut is not merged', () => {
-  const problem = branchProblem({
-    latest: '19.0.0',
-    branch: { release: '19.0.0', twoChannels: false, sameSpec: true, unreleasedPages: [] },
-  });
-  assert.match(problem, /The cut of 19\.0\.0 is not merged yet: docs-release\/19 has no apps\/docs\/lib\/other-channel\.ts/);
-  // The mark is read from other trees by its path, so this tree has to have it there.
-  assert.ok(existsSync(new URL(`../../../${TWO_CHANNEL_FILE}`, import.meta.url)));
-});
-
-test('a release branch without one of its rules is refused, and says which and where to set it', () => {
-  const problem = (rules) => rulesProblem({ branch: 'docs-release/19', rules });
-  assert.equal(problem(RULES), undefined);
-  assert.equal(problem([...RULES, reviewed(0)]), undefined);
-  for (const { type } of RULES) {
-    const without = problem(RULES.filter((rule) => rule.type !== type));
-    assert.match(without, new RegExp(`Missing: [^(,]*\\(${type}\\)\\. .*"Who may change a release branch"`));
-  }
-  const none = [...RULES.slice(0, 3), reviewed(0)];
-  assert.match(problem(none), /Missing: a pull request with at least 1 approval \(pull_request\)\./);
-  assert.match(problem([]), /pull_request.*creation.*deletion.*non_fast_forward/);
-  for (const other of [undefined, null, {}, { message: 'Not Found' }]) assert.match(problem(other), /not a list of rules/);
-});
-
-test('an approval counts only when a later push voids it and the pushing account cannot give it', () => {
-  const problem = (...reviews) => rulesProblem({ branch: 'docs-release/19', rules: [...RULES.slice(0, 3), ...reviews] });
-  for (const setting of ['dismiss_stale_reviews_on_push', 'require_last_push_approval']) {
-    for (const value of [false, undefined]) {
-      const without = reviewed(1, { [setting]: value });
-      assert.match(problem(without), new RegExp(`Missing: [^(,]*\\(${setting}\\)\\. `));
-      // Beside the rule that has it, or a rule without approvals, nothing changes.
-      assert.equal(problem(without, reviewed(1)), undefined);
-      assert.match(problem(without, reviewed(0)), new RegExp(`\\(${setting}\\)`));
-    }
-  }
-});
-
 test('an unreadable or prerelease latest is refused, never guessed', () => {
-  for (const latest of [undefined, '', '20.0.0-next.1']) assert.throws(() => releaseBranch(latest), /npm serves/);
+  for (const latest of [undefined, '', '20.0.0-next.1']) assert.throws(() => stableRelease(latest), /npm serves/);
 });
 
 test('only the released channel deploys to production', () => {
@@ -138,14 +64,81 @@ test('pages are listed under the address and the title the site gives them', () 
   }
 });
 
+test('a listed correction is a file of this tree, under a release', () => {
+  for (const [release, files] of Object.entries(CORRECTIONS)) {
+    assert.equal(stableRelease(release), release);
+    for (const file of files) {
+      assert.match(file, /^(content\/docs|packages\/spec)\//);
+      assert.ok(existsSync(new URL(`../../../${file}`, import.meta.url)), file);
+    }
+  }
+});
+
+test('the lockfile of the released docs is that of main, with the versions the release was built with', () => {
+  const lockfile = ({ zod, site, fixed = '1.0.0', extra = '', format = '9.0' }) => `lockfileVersion: '${format}'
+
+overrides:
+  '@x/fixed@<3.0.0': ^2.0.0
+
+importers:
+
+  apps/docs:
+    dependencies:
+      next:
+        version: ${site}
+
+  packages/spec:
+    dependencies:
+      '@x/fixed':
+        version: ${fixed}
+      zod:
+        version: ${zod}
+
+packages:
+
+  next@${site}:
+    resolution: {integrity: ${site}}
+
+  zod@${zod}:
+    resolution: {integrity: ${zod}}
+
+snapshots:
+
+  next@${site}:
+    dependencies:
+      zod: ${zod}
+
+  shared@1.0.0:
+    dependencies:
+      zod: ${zod}
+
+  zod@${zod}: {}
+${extra}`;
+  const main = lockfile({ zod: '5.0.0', site: '17.0.0', fixed: '2.0.0' });
+  const tag = lockfile({ zod: '4.0.0', site: '16.0.0', extra: '\n  only-the-tag@1.0.0: {}\n' });
+  const merged = releaseLockfile(main, tag);
+  const count = (text) => merged.split(text).length - 1;
+  assert.match(merged, /packages\/spec:\n    dependencies:\n      '@x\/fixed':\n        version: 2\.0\.0\n      zod:\n        version: 4\.0\.0/);
+  assert.match(merged, /apps\/docs:\n    dependencies:\n      next:\n        version: 17\.0\.0/);
+  for (const key of ['  zod@4.0.0: {}', '  zod@5.0.0: {}', '  only-the-tag@1.0.0: {}', '  zod@4.0.0:\n']) assert.equal(count(key), 1, key);
+  // An entry both have is main's.
+  assert.match(merged, /shared@1\.0\.0:\n    dependencies:\n      zod: 5\.0\.0/);
+  assert.equal(count('  shared@1.0.0:'), 1);
+  // Nothing moved in packages/spec: main's file, byte for byte.
+  assert.equal(releaseLockfile(main, lockfile({ zod: '5.0.0', site: '16.0.0', fixed: '2.0.0' })), main);
+  assert.throws(() => releaseLockfile(main, lockfile({ zod: '4.0.0', site: '16.0.0', format: '6.0' })), /another format/);
+});
+
 // The real script against a real repository: an origin with a release 1.0.0 and a
 // `main` that moved on under the same number, and a clone as shallow as the
-// deploy job's. Only npm and GitHub's answer about the rules are stand-ins.
-describe('plan, on a repository between two releases', () => {
+// deploy job's. Stand-ins: npm, and the corrections, which name releases of this
+// repository. So the script runs from a copy that lists two of the fixture's own.
+describe('the real script, on a repository between two releases', () => {
   const root = mkdtempSync(join(tmpdir(), 'docs-channel-'));
   const origin = join(root, 'origin');
   const clone = join(root, 'clone');
   const bin = join(root, 'bin');
+  const script = join(root, 'app/scripts/docs-channel.mjs');
   const env = {
     // A git hook exports the location of ITS repository, which outranks `cwd`.
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
@@ -165,43 +158,42 @@ describe('plan, on a repository between two releases', () => {
     git(origin, 'add', '-A');
     git(origin, 'commit', '-qm', message);
   };
-  const standIn = (name) => (script) => {
-    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
-    chmodSync(join(bin, name), 0o755);
+  const npmAnswers = (script) => {
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(bin, 'npm'), 0o755);
   };
-  const npmAnswers = standIn('npm');
-  const ghAnswers = standIn('gh');
-  /** GitHub's answer to the one address that is right for `docs-release/1`. */
-  const rulesAre = (rules) =>
-    ghAnswers(`[ "$1 $2" = "api repos/objectstack-ai/objectstack/rules/branches/docs-release%2F1?per_page=100" ] || exit 9
-cat <<'EOF'
-${JSON.stringify(rules)}
-EOF`);
-  /** Runs the script in `cwd`, and returns what it printed and wrote. */
-  const run = (cwd, ...args) => {
+  const LOCKFILE = (zod) =>
+    `lockfileVersion: '9.0'\n\nimporters:\n\n  packages/spec:\n    zod: ${zod}\n\npackages:\n\n  zod@${zod}: {}\n\nsnapshots:\n\n  zod@${zod}: {}\n`;
+  /** Runs the script in the clone, and returns what it printed and wrote. */
+  const run = (args, runEnv = {}) => {
     const file = join(root, 'other.json');
     rmSync(file, { force: true });
-    const withFile = args[0] === 'check' ? args : [...args, '--other-file', file];
-    const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, ...withFile], {
-      cwd,
-      env: { ...env, GITHUB_REF: MAIN, GITHUB_OUTPUT: '', VERCEL_TOKEN: 'x' },
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script, ...args], {
+      cwd: clone,
+      env: { ...env, GITHUB_REF: MAIN, GITHUB_OUTPUT: '', VERCEL_TOKEN: 'x', ...runEnv },
       encoding: 'utf8',
     });
     return { status, stdout, stderr, other: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined };
   };
-  const planReleased = () => run(clone, 'plan', '--channel', 'released');
-  /** `docs-release/1` as the runbook cuts it: the release's text, `main`'s site code. */
-  const cut = () => {
-    git(origin, 'checkout', '-qB', 'docs-release/1', TAG);
-    git(origin, 'restore', '--source=main', '--staged', '--worktree', '--', '.', ':(exclude)content/docs', ':(exclude)packages/spec');
-    commit('docs: docs-release/1 describes 1.0.0');
+  const plan = (channel, runEnv) => run(['plan', '--channel', channel, '--other-file', join(root, 'other.json')], runEnv);
+  const refused = (result, reason) => {
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, reason);
+    assert.doesNotMatch(result.stdout, /^(release|prod)=/m);
   };
+  const read = (file) => readFileSync(join(clone, file), 'utf8');
 
+  beforeEach(() => npmAnswers('echo 1.0.0'));
   beforeAll(() => {
     mkdirSync(origin);
     mkdirSync(bin);
-    npmAnswers('echo 1.0.0');
-    rulesAre(RULES);
+    for (const file of ['scripts/docs-channel.mjs', 'docs-version-inputs.mjs', 'redirects.mjs', 'reference-redirects.mjs', 'source-ref.mjs']) {
+      cpSync(join(APP, file), join(root, 'app', file));
+    }
+    const listed = "export const CORRECTIONS = {\n  '1.0.0': ['content/docs/fixed.mdx'],\n  '0.9.0': ['packages/spec/src/a.ts'],\n";
+    const text = readFileSync(script, 'utf8');
+    assert.ok(text.includes('export const CORRECTIONS = {\n'));
+    writeFileSync(script, text.replace('export const CORRECTIONS = {\n', listed));
     git(origin, 'init', '-q', '-b', 'main');
     write('packages/spec/CHANGELOG.md', '# spec\n\n## 1.0.0\n');
     write('packages/spec/src/a.ts', 'export const a = 1;\n');
@@ -209,129 +201,106 @@ EOF`);
     write('packages/spec/src/kernel/protocol-version.ts', "export const PROTOCOL_VERSION = '1.0.0';\n");
     write('content/docs/index.mdx', '---\ntitle: Start\n---\n');
     write('content/docs/a.mdx', '---\ntitle: "A"\n---\n\n3 plugins\n');
+    write('content/docs/gone.mdx', '---\ntitle: Gone\n---\n');
+    write('content/docs/fixed.mdx', '---\ntitle: Wrong\n---\n');
+    write('site.ts', 'old\n');
+    write('pnpm-lock.yaml', LOCKFILE('1.0.0'));
     commit('release');
     git(origin, 'tag', '-a', TAG, '-m', TAG);
     write('packages/spec/src/a.ts', 'export const a = 2;\n');
     write('content/docs/new.mdx', '---\ntitle: New\n---\n');
     write('content/docs/folded.mdx', '---\ntitle: >-\n  Folded\n---\n');
-    write(TWO_CHANNEL_FILE, 'export {};\n');
+    rmSync(join(origin, 'content/docs/gone.mdx'));
+    write('content/docs/fixed.mdx', '---\ntitle: Right\n---\n');
+    write('site.ts', 'new\n');
+    write('pnpm-lock.yaml', LOCKFILE('2.0.0'));
     commit('main moves on');
     git(root, 'clone', '-q', '--depth=1', '--no-tags', '--branch=main', pathToFileURL(origin).href, clone);
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  test('a release branch that is main is refused', () => {
-    git(origin, 'branch', '-f', 'docs-release/1', 'main');
-    const { status, stderr } = planReleased();
-    assert.equal(status, 1);
-    assert.match(stderr, /docs-release\/1 does not hold 1\.0\.0/);
-    assert.match(stderr, /packages\/spec\/src is not the one of the tag, and it has 2 docs page/);
-  });
-
-  test('a release branch that main was merged into is refused', () => {
-    cut();
-    git(origin, 'merge', '-q', '-X', 'theirs', '--no-edit', 'main');
-    const { status, stderr } = planReleased();
-    assert.equal(status, 1);
-    assert.match(stderr, /does not hold 1\.0\.0.*content\/docs\/new\.mdx/);
-  });
-
-  test('a branch cut from the tag passes, and still does with a page corrected', () => {
-    cut();
-    const first = planReleased();
-    assert.equal(first.status, 0, first.stderr);
-    write('content/docs/a.mdx', '---\ntitle: "A"\n---\n\n0 plugins\n');
-    commit('docs: correct the count');
-    const { status, stdout, stderr } = planReleased();
-    assert.equal(status, 0, stderr);
-    assert.match(stdout, new RegExp(`^sha=${git(origin, 'rev-parse', 'docs-release/1')}$`, 'm'));
-    assert.match(stdout, /^prod=--prod$/m);
-  });
-
-  test('the check before a push asks the same of a local commit', () => {
-    assert.equal(run(origin, 'check', '--commit', 'docs-release/1').status, 0);
-    const { status, stderr } = run(origin, 'check', '--commit', 'main');
-    assert.equal(status, 1);
-    assert.match(stderr, /does not hold 1\.0\.0/);
-  });
-
-  test('until the cut is merged the branch is the bare tag, and is refused', () => {
-    cut();
-    git(origin, 'branch', 'cut', 'docs-release/1');
-    git(origin, 'reset', '-q', '--hard', TAG);
-    const { status, stderr } = planReleased();
-    assert.equal(status, 1);
-    assert.match(stderr, /The cut of 1\.0\.0 is not merged yet/);
-    // The next docs are published meanwhile, with links to the released start page.
-    const next = run(clone, 'plan', '--channel', 'next');
-    assert.equal(next.status, 0, next.stderr);
-    assert.deepEqual(next.other.pages, {});
-    git(origin, 'reset', '-q', '--hard', 'cut');
-    assert.equal(planReleased().status, 0);
-  });
-
-  test('a correct branch is refused without its rules, and without an answer about them', () => {
-    const refused = (reason) => {
-      const { status, stdout, stderr } = planReleased();
-      assert.equal(status, 1);
-      assert.match(stderr, reason);
-      assert.doesNotMatch(stdout, /^sha=/m);
-    };
-    rulesAre([]);
-    refused(/stays as it is: docs-release\/1 is not under the rules/);
-    rulesAre(RULES.filter(({ type }) => type !== 'creation'));
-    refused(/Missing: restricted creations \(creation\)\./);
-    rulesAre([...RULES.slice(0, 3), reviewed(1, { dismiss_stale_reviews_on_push: false })]);
-    refused(/Missing: stale approvals dismissed on a push \(dismiss_stale_reviews_on_push\)\./);
-    rulesAre([...RULES.slice(0, 3), reviewed(1, { require_last_push_approval: false })]);
-    refused(/Missing: approval of the most recent push \(require_last_push_approval\)\./);
-    rulesAre({ message: 'Not Found' });
-    refused(/not a list of rules/);
-    ghAnswers('echo "<html>"');
-    refused(/not a list of rules/);
-    ghAnswers('echo "gh: Forbidden (HTTP 403)" >&2; exit 1');
-    refused(/did not say which rules docs-release\/1 is under \(gh: Forbidden \(HTTP 403\)\)/);
-    // The next docs do not ask.
-    assert.equal(run(clone, 'plan', '--channel', 'next').status, 0);
-    rulesAre(RULES);
-    assert.equal(planReleased().status, 0);
-  });
-
-  test('a release npm serves before its tag is pushed is answered with the number, not with a git error', () => {
+  test('the released docs are red, and nothing is deployed, when there is no release to build', () => {
+    npmAnswers('exit 1');
+    refused(plan('released'), /https:\/\/objectstack\.ai stays as it is: npm did not say/);
     npmAnswers('echo 1.0.1');
-    const { status, stderr } = planReleased();
-    assert.equal(status, 1);
-    assert.match(stderr, /docs-release\/1 describes 1\.0\.0\. Advance the branch/);
+    refused(plan('released'), /stays as it is: npm serves 1\.0\.1 as latest and there is no tag @objectstack\/spec@1\.0\.1/);
+    npmAnswers('echo 2.0.0-next.1');
+    refused(plan('released'), /stays as it is: npm serves "2\.0\.0-next\.1"/);
     npmAnswers('echo 1.0.0');
-  });
-
-  test('a title that cannot be read costs one link, names its file and stops nothing', () => {
-    const { status, stdout, other } = planReleased();
-    assert.equal(status, 0);
-    assert.match(stdout, /::warning::.*content\/docs\/folded\.mdx/);
-    assert.deepEqual(Object.keys(other.pages), [
-      '/docs/a',
-      '/docs',
-      '/docs/new',
-      '/docs/protocol-upgrade',
-      '/docs/protocol-upgrade/1',
-    ]);
+    refused(plan('released', { VERCEL_TOKEN: '' }), /VERCEL_TOKEN is not visible/);
+    refused(plan('released', { GITHUB_REF: 'refs/heads/claude/issue-1-x' }), /runs only from main/);
   });
 
   test('npm is asked again once', () => {
     npmAnswers(`[ -e "${root}/asked" ] && echo 1.0.0 || { touch "${root}/asked"; exit 1; }`);
-    assert.equal(planReleased().status, 0);
+    assert.equal(plan('released').status, 0);
   });
 
-  test('without an answer from npm the next docs still build, with the number of their changelog', () => {
-    npmAnswers('exit 1');
-    const released = planReleased();
-    assert.equal(released.status, 1);
-    assert.match(released.stderr, /npm did not say/);
-    const next = run(clone, 'plan', '--channel', 'next');
-    assert.equal(next.status, 0, next.stderr);
-    assert.match(next.stdout, /::warning::.*npm did not say/);
-    assert.equal(next.other.release, '1.0.0');
-    assert.deepEqual(next.other.pages, {});
+  test('the released docs are planned for production, with the pages of main to link to', () => {
+    const { status, stdout, stderr, other } = plan('released');
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /^release=1\.0\.0$/m);
+    assert.match(stdout, /^prod=--prod$/m);
+    // A title that cannot be read costs one link, names its file and stops nothing.
+    assert.match(stdout, /::warning::.*content\/docs\/folded\.mdx/);
+    assert.deepEqual(Object.keys(other.pages), ['/docs/a', '/docs/fixed', '/docs', '/docs/new', '/docs/protocol-upgrade', '/docs/protocol-upgrade/1']);
+  });
+
+  test('the next docs link to the pages of the release', () => {
+    const { status, stdout, stderr, other } = plan('next');
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /^release=$/m);
+    assert.match(stdout, /^prod=$/m);
+    assert.equal(other.release, '1.0.0');
+    assert.ok(other.pages['/docs/gone']);
+    assert.equal(other.pages['/docs/new'], undefined);
+    // The listed page is main's.
+    assert.equal(other.pages['/docs/fixed'], 'Right');
+  });
+
+  test('without a release to link to the next docs still build, with links to the start page', () => {
+    for (const [answer, reason] of [['exit 1', /::warning::.*npm did not say/], ['echo 1.0.1', /::warning::.*no tag/]]) {
+      npmAnswers(answer);
+      const { status, stdout, stderr, other } = plan('next');
+      assert.equal(status, 0, stderr);
+      assert.match(stdout, reason);
+      assert.equal(other.release, answer === 'exit 1' ? '1.0.0' : '1.0.1');
+      assert.deepEqual(other.pages, {});
+    }
+  });
+
+  const verify = (release = '1.0.0') => run(['verify', '--release', release]);
+  test('main is not the release, and is refused under its number', () => {
+    refused(verify(), /The tree to build is not 1\.0\.0: 4 file\(s\) are not the tag's \(content\/docs\/folded\.mdx, content\/docs\/gone\.mdx, content\/docs\/new\.mdx, \.\.\.\)/);
+  });
+
+  test('the tree is the text of the tag with the site code and the listed page of main', () => {
+    writeFileSync(join(clone, 'site.ts'), 'mine\n');
+    refused(run(['tree', '--release', '1.0.0']), /has changes/);
+    writeFileSync(join(clone, 'site.ts'), 'new\n');
+    const made = run(['tree', '--release', '1.0.0']);
+    assert.equal(made.status, 0, made.stderr);
+    assert.equal(read('site.ts'), 'new\n');
+    assert.equal(read('packages/spec/src/a.ts'), 'export const a = 1;\n');
+    assert.ok(existsSync(join(clone, 'content/docs/gone.mdx')));
+    assert.match(read('content/docs/fixed.mdx'), /Right/);
+    assert.ok(!existsSync(join(clone, 'content/docs/new.mdx')));
+    assert.match(read('pnpm-lock.yaml'), /packages\/spec:\n    zod: 1\.0\.0\n/);
+    assert.equal(git(clone, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', `${TAG}^{commit}`));
+    assert.equal(verify().status, 0, verify().stderr);
+  });
+
+  test('that tree is refused with another number, another page or another schema', () => {
+    refused(verify('1.0.1'), /no tag/);
+    git(clone, 'tag', '@objectstack/spec@1.0.1', TAG);
+    refused(verify('1.0.1'), /describes 1\.0\.0, not 1\.0\.1/);
+    for (const [file, text] of [['content/docs/a.mdx', '0 plugins\n'], ['content/docs/new.mdx', 'new\n'], ['packages/spec/src/a.ts', 'export {};\n']]) {
+      const before = existsSync(join(clone, file)) ? read(file) : undefined;
+      writeFileSync(join(clone, file), text);
+      refused(verify(), new RegExp(`is not 1\\.0\\.0: 1 file\\(s\\) are not the tag's \\(${file}\\)`));
+      if (before === undefined) rmSync(join(clone, file));
+      else writeFileSync(join(clone, file), before);
+    }
+    assert.equal(verify().status, 0);
   });
 });

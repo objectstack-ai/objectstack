@@ -66,8 +66,8 @@ To serve what you built: `pnpm docs:start` from the repository root, or `pnpm st
 
 ## Deployment
 
-`.github/workflows/docs-deploy.yml` publishes both versions. Which branch each is built from and how
-the release branch is cut: [`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
+`.github/workflows/docs-deploy.yml` publishes both versions. What each is built from and how a
+released page is corrected: [`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
 
 ## Features
 

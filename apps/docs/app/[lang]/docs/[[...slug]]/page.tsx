@@ -16,7 +16,7 @@ import { i18n } from '@/lib/i18n';
 import { footerNeighbours } from '@/lib/client-page-tree';
 import { nextOnlyTitle, OTHER_CHANNEL } from '@/lib/other-channel';
 import { absoluteUrl, canonicalLink } from '@/lib/site';
-import { DOCS_VERSION, docsVersionSentence, SOURCE_BRANCH } from '@/lib/version';
+import { DOCS_VERSION, docsVersionSentence, SOURCE_REF } from '@/lib/version';
 import {
   breadcrumbList,
   compact,
@@ -196,7 +196,7 @@ export default async function Page(props: {
         <LLMCopyButton markdownUrl={`${page.url}.mdx`} />
         <ViewOptions
           markdownUrl={`${page.url}.mdx`}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${SOURCE_BRANCH}/content/docs/${page.path}`}
+          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${SOURCE_REF}/content/docs/${page.path}`}
         />
       </div>
       <DocsBody>

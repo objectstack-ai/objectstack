@@ -13,13 +13,13 @@
  * pointer to one major's page keeps resolving after the next major opens.
  * `docs/protocol-upgrade-guide.md` is a committed pointer stub naming them.
  *
- * The docs are built twice: the released ones from a release branch, the next
+ * The docs are built twice: the released ones from the release tag, the next
  * ones from `main` (`docs/releases-maintenance.md`, "The docs site"). `main` can
  * carry a protocol major no release ships yet: in Changesets pre mode
  * `PROTOCOL_VERSION` may already name the major the pending release will publish
  * (`src/kernel/protocol-version.ts`). So every page says which state its major
  * is in, read from the tree's own `@objectstack/spec` version — `released`,
- * `prerelease` or `unreleased` — and nothing on a page names the branch it was
+ * `prerelease` or `unreleased` — and nothing on a page names what it was
  * built from: the text is the same on both.
  *
  * This module only ASSEMBLES pages; it imports no registry, so it is pinned by
