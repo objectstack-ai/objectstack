@@ -196,6 +196,28 @@ export function editedViewsNotPutBack(
     return [...new Set(failed.filter((f) => singularPlanType(f) === 'view' && edited.has(f.name)).map((f) => f.name))];
 }
 
+/** The namespace declaration's ceiling (`ManifestSchema.shape.namespace`); the parse after the derivation holds it. */
+const NAMESPACE_MAX_LENGTH = 20;
+const COPY_NAMESPACE_SUFFIX = '_copy';
+
+/**
+ * [#44947] The namespace a duplicate takes by default when the one derived
+ * from its id is the source's own: the source's namespace with `_copy`, held
+ * to the namespace's 20 characters. The source part is cut the way
+ * `deriveNamespaceFromPackageId` cuts a long segment — at the end of a word, so
+ * the prefix of every copied object name does not read as a typo — and inside
+ * a word only when no whole word fits (`customer_success_hub` →
+ * `customer_copy`, `abcdefghijklmnopqrst` → `abcdefghijklmno_copy`).
+ */
+export function copyNamespaceOf(sourceNamespace: string): string {
+    const room = NAMESPACE_MAX_LENGTH - COPY_NAMESPACE_SUFFIX.length;
+    if (sourceNamespace.length <= room) return `${sourceNamespace}${COPY_NAMESPACE_SUFFIX}`;
+    const cut = sourceNamespace.slice(0, room);
+    const words = sourceNamespace[room] === '_' ? cut : cut.replace(/_+[^_]*$/, '');
+    const base = (words.length > 0 ? words : cut).replace(/_+$/, '');
+    return `${base}${COPY_NAMESPACE_SUFFIX}`;
+}
+
 export class ProtocolPackageCommitsFacet {
     /** The body of `ObjectStackProtocolImplementation#revertStoredPackage`; the method's docblock there is its contract. */
     static async revertStoredPackage(host: Pick<ProtocolHost, 'discardDraftInItsScope' | 'ensureOverlayIndex' | 'findEnvironmentRows' | 'getOverlayRepo' | 'refuseOrganizationScopedWrite' | 'rethrowUnlessMetadataStoreUnprovisioned'>, request: {
@@ -345,7 +367,17 @@ export class ProtocolPackageCommitsFacet {
         const sourceNs: string =
             (srcPkg?.manifest?.namespace as string) ?? (deriveNamespaceFromPackageId(request.sourcePackageId) ?? '');
         const explicitNs = request.targetNamespace;
-        const targetNs: string | null = explicitNs ?? deriveNamespaceFromPackageId(request.targetPackageId);
+        // [#44947] ⭐ A DERIVED DEFAULT IS THE COPY'S OWN, NEVER THE SOURCE'S.
+        // The derivation holds a namespace to 20 characters, so for a long
+        // source the `-copy` both duplicate dialogs append falls past the cut
+        // and the copy derived the source's own namespace — which the install
+        // then refused (`422 NAMESPACE_CONFLICT`) on the id the dialog
+        // prefilled. Only the DERIVED branch is redirected: an explicit
+        // `targetNamespace` still wins as written, and a redirected namespace
+        // that another package really holds is still refused by the install.
+        const derivedNs = explicitNs == null ? deriveNamespaceFromPackageId(request.targetPackageId) : null;
+        const targetNs: string | null = explicitNs
+            ?? (derivedNs !== null && derivedNs === sourceNs ? copyNamespaceOf(sourceNs) : derivedNs);
         // `?? ''` because the declaration is `.optional()`: an ABSENT value
         // passes it, and a derivation that produced nothing must not.
         const declaredTargetNs = ManifestSchema.shape.namespace.safeParse(targetNs ?? '');
