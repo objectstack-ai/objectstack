@@ -9,6 +9,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The protocol reaches a dynamic `import('@objectstack/lint')` (metadata diagnostics): pay its load at collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const DEAL = { name: 'deal', fields: { closed_at: { name: 'closed_at', type: 'datetime' } } };

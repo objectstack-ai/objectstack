@@ -12,7 +12,7 @@ Ruling-ref: https://github.com/objectstack-ai/objectstack/issues/45463#issuecomm
 
 <!-- adr-0087: registered object-query-date-groups-in-the-organization-zone -->
 
-**Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. `POST /data/:object/query` with a `dateGranularity` over a `datetime` field cut its groups on UTC days. It now cuts them on the days of that zone, for every caller: a page chart over an object, the client SDK, and any program that calls the door. **Figures at the edge of a day, week, month, quarter or year move to the neighbouring group. The total does not change.**
+**Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. `POST /data/:object/query` with a `dateGranularity` over a `datetime` field cut its groups on UTC days. It now cuts them on the days of that zone, for every caller: a page chart over an object, the client SDK, and any program that calls the door. **Figures at the edge of a day, week, month, quarter or year move to the neighbouring group. The total over all groups does not change.** A query that cuts its groups with `having` or `limit` can keep other groups than before.
 
 - The filter of the same query already read its days in that zone. In Asia/Shanghai, a query for December put a record of December 1, 06:00 in November; it is in December now, as on a dataset chart.
 - A click on a group of a page chart lists the records of the same days.

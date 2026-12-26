@@ -662,7 +662,8 @@ export class ProtocolDataCrudFacet {
                 search: options.search,
                 searchFields: options.searchFields,
                 // [#45463] The filter reads a bare day in this zone, so the
-                // groups are cut on its days too; unset reads UTC in both.
+                // groups are cut on its days too. An anonymous request
+                // carries none and groups in UTC.
                 timezone: options.context?.timezone,
                 context: options.context,
             };

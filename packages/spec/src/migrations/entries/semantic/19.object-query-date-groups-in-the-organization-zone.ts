@@ -21,7 +21,8 @@ export const entry: SemanticMigration = {
     + 'one answer mixed two calendars: in a zone ahead of UTC, a query for December put a record of the first hours of '
     + 'December 1 in November, and a page chart disagreed with a dashboard chart over the same records. The groups '
     + 'now follow the effective zone: the organization\'s own setting, else the deployment\'s default. A record near '
-    + 'the edge of a period moves to the neighbouring group and the total stays the same. Where the effective zone is '
+    + 'the edge of a period moves to the neighbouring group. The total over all groups stays the same; a query that cuts '
+    + 'its groups with having or limit can keep other groups than before. Where the effective zone is '
     + 'UTC, for an anonymous request, and for a date field, every group holds what it did.',
   acceptanceCriteria:
     'Read the effective time zone first; if it is UTC, nothing to check. Otherwise find the page charts over an object '
