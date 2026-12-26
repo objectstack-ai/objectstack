@@ -18,7 +18,7 @@ import knex from 'knex';
 import { forObject } from './builder-object.js';
 import { SqlDriver } from './sql-driver.js';
 import { assertExactKeyText, assertExactRowKeys, primeKeyColumnTypes, type KeyTextFilterHost } from './sql-driver-federated-key-text.js';
-import { DIALECT_CELLS, EXPECT_MSSQL_FEDERATION, MSSQL_FEDERATION_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
+import { DIALECT_CELLS, EXPECT_MSSQL_FEDERATION, MSSQL_FEDERATION_CELL, PG_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const ORDERS = 'os44967_orders';
 const REQUIRED = 'os44967_required';
@@ -243,6 +243,24 @@ for (const cell of DIALECT_CELLS) {
     }
   });
 }
+
+declareDialectCell(PG_CELL, 'a lookup over a domain', (cell) => {
+  it(`is judged by the scale of the type under the domain (${cell.label})`, async () => {
+    const driver = new SqlDriver({ ...cell.config(), schemaMode: 'external' } as never);
+    try {
+      await driver.getKnex().raw('create domain os44967_whole as numeric(20,0)');
+      await driver.getKnex().raw('create domain os44967_key as os44967_whole');
+      await driver.getKnex().raw(`create table ${NOTES} (id text primary key, parent os44967_key)`);
+      driver.registerExternalObject({ name: NOTES, external: { remoteName: NOTES }, fields: { ...FIELDS, parent: { type: 'lookup', reference: KEYED } } } as never);
+      await expect(driver.create(NOTES, { id: 'n1', parent: '1.4' }, BYPASS)).rejects.toMatchObject(refusing('parent'));
+      expect(await driver.create(NOTES, { id: 'n1', parent: '1.0' }, BYPASS)).toMatchObject({ id: 'n1', parent: '1' });
+    } finally {
+      await driver.getKnex().raw(`drop table if exists ${NOTES}`);
+      await driver.getKnex().raw('drop domain if exists os44967_key, os44967_whole');
+      await driver.disconnect();
+    }
+  });
+});
 
 if (MSSQL_FEDERATION_CELL.available) {
   // knex refuses the conflict clause of every upsert on SQL Server.

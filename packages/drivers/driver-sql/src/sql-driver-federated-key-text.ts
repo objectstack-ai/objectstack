@@ -21,7 +21,7 @@
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
  * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit, and one with digits that is not a plain number |
- * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
+ * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number that is compared; of one that is stored, a fraction longer than the column's scale |
  * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
  * | an integer or a `bit` on SQL Server | a fraction, an exponent, a text with no letter and no digit |
  * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit, one with digits that is not a plain number |
