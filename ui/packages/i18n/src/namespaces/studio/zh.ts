@@ -5670,7 +5670,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.paging.marker_is_link': '对方用网址链接表示下一页，同步还不能跟着链接读取。如果对方也支持页码或跳过多少条，请选那一种再试读。',
   'engine.studio.sync.paging.zero_based': '对方的页码从 0 开始，同步从 1 开始，会漏掉第一页。如果对方支持跳过多少条，请选那一种再试读。',
   'engine.studio.sync.paging.second_page_empty': '对方说还有更多，但第 2 页是空的。请换一种翻页方式或参数名，再重新试读。',
-  'engine.studio.sync.paging.second_page_failed': '第 1 页读到了，但第 2 页没有读到记录{status}。如果返回结果里有说明“还有没有更多”的位置，例如 body.next，请填在下面；如果对方不会有更多记录，请选“不翻页”；否则请换一种翻页方式或参数名。然后重新试读。',
+  'engine.studio.sync.paging.second_page_failed': '第 1 页读到了，但试读中有的请求没有读到记录{status}。如果对方响应慢或正忙，请稍后重新试读。如果返回结果里有说明“还有没有更多”的位置，例如 body.next，请填在下面；否则请换一种翻页方式或参数名。只有这些就是对方的全部记录时，才选“不翻页”。然后重新试读。',
   'engine.studio.sync.outcome.no_records': '对方有回应，但一条记录也没有，所以无法选择字段。等对方有了记录再试读。',
   'engine.studio.sync.outcome.no_list': '返回结果里没有找到成组的记录，请核对读取的地址。',
   'engine.studio.sync.outcome.not_json': '返回结果不是可以读取的格式（JSON），请核对读取的地址。',
