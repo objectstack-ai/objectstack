@@ -8,6 +8,7 @@ import type { AutomationEngine } from '../engine.js';
 import { resolveValueSlotMap } from './value-slot-map.js';
 import { refuseNode } from '../guard-refusal.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
+import { takeChildRunFailure } from '../child-run-failure.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
 
@@ -80,6 +81,19 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       if (!parsed.ok) return parsed.refusal;
       const cfg = parsed.config;
       const flowName = cfg.flowName;
+
+      // The child paused, and failed after that: the engine runs this step again
+      // with its failure (`child-run-failure.ts`). The same answer as the
+      // failure arm below gives. The child's totals are on the step that paused.
+      const failed = takeChildRunFailure(variables, node.id);
+      if (failed) {
+        return {
+          success: false,
+          error: `subflow '${flowName}' failed: ${failed.error}`,
+          ...carriedRefusalOfResult(failed),
+          childRunIds: [failed.runId],
+        };
+      }
 
       // Cycle guard: depth rides on the context so it accumulates across nesting.
       const depth = Number((context as { $subflowDepth?: number } | undefined)?.$subflowDepth ?? 0);

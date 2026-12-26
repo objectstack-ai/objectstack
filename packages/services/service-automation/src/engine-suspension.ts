@@ -172,6 +172,7 @@ export class SuspensionModule {
             (run) => this.admission.claimFailedAncestor(run),
             (runId) => this.admission.releaseFailedAncestor(runId),
             (runId) => this.evictConsumedSuspension(runId),
+            (...a) => this.resolveResumeTarget(...a),
         );
     }
 
