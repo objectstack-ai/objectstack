@@ -64,6 +64,12 @@ export const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], per
 const SETTLE_CHUNK = 200;
 /** Person rows removed in one transaction. */
 const REMOVE_CHUNK = 1000;
+/**
+ * Person rows found by one read. ⛔ Not one group: each read passes over the rows that
+ * PostgreSQL has not yet cleaned up behind the removals, so a read for every group
+ * makes the time grow with the square of their number.
+ */
+const REMOVE_READ = 50_000;
 /** How long a pass waits for held rows with nothing settled before it fails. */
 export const PATIENCE_MS = 10_000;
 const FIRST_PAUSE_MS = 50;
@@ -553,18 +559,18 @@ export class UnitRulePass {
       source: 'rule', source_id: this.rule.id,
       $or: [{ recipient_type: { $nin: [...UNIT_WORDS] } }, { object_name: { $ne: this.rule.object_name } }],
     };
-    const [any] = await this.port.engine.find(SHARE_TABLE, { where, fields: ['id'], limit: 1, context: SYSTEM_CTX });
-    while (any) {
-      const removed = await this.untilDone(() => this.underRuleLock(async ({ options, rules }) => {
-        if (!this.unchanged(rules)) throw new Overtaken();
-        const share = unitRuleDriver(this.port.engine, SHARE_TABLE);
-        const rows = await share.find(SHARE_TABLE, { ...this.query(SHARE_TABLE, where, ['id']), limit: REMOVE_CHUNK } as DriverQuery, options);
-        if (rows.length > 0) await share.deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, { id: { $in: rows.map(idOf) } }), options);
-        return rows.length;
-      }));
-      if (removed === 0) return;
-      this.counts.grantsRevoked += removed;
-      this.bulk += removed;
+    const share = unitRuleDriver(this.port.engine, SHARE_TABLE);
+    for (;;) {
+      const found = await share.find(SHARE_TABLE, { ...this.query(SHARE_TABLE, where, ['id']), limit: REMOVE_READ } as DriverQuery, inTransaction({}));
+      if (found.length === 0) return;
+      for (const chunk of chunksOf(found.map(idOf), REMOVE_CHUNK)) {
+        const removed = await this.untilDone(() => this.underRuleLock(async ({ options, rules }) => {
+          if (!this.unchanged(rules)) throw new Overtaken();
+          return share.deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, { ...where, id: { $in: chunk } }), options);
+        }));
+        this.counts.grantsRevoked += removed;
+        this.bulk += removed;
+      }
     }
   }
 

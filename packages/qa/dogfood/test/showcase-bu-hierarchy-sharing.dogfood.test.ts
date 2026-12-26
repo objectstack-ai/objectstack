@@ -5,9 +5,9 @@
 // unit's members AND every subordinate (descendant) unit's members gain access
 // via the `sys_business_unit` tree (BFS). This is the honest re-homing of the
 // broken `unit_and_subordinates` (sys_position.parent never existed) onto the
-// working business-unit tree. Proven end-to-end: the rule materialises
-// sys_record_share rows; a non-owner in the unit subtree can then read a
-// private record.
+// working business-unit tree. Proven end-to-end: the rule materialises one
+// sys_record_share row that names the unit and the width (ADR-0170 D1); a
+// non-owner in the unit subtree can then read a private record.
 //
 // [#7807] The widening rule below used to be authored as `business_unit`, and
 // it passed — because the runtime routed BOTH recipient kinds through the same
@@ -133,16 +133,17 @@ describe('showcase: business-unit hierarchy sharing rule (ADR-0057 D6 / #2077)',
 
   afterAll(async () => { await stack?.stop(); });
 
-  it('materialises sys_record_share rows for the BU subtree', async () => {
+  /** Whom the rule's rows on `recordId` name, one entry per row. */
+  const grantedTo = async (recordId: string): Promise<string[]> => {
     const shares = await ql.find('sys_record_share', {
-      where: { object_name: 'showcase_private_note', record_id: noteId, source: 'rule' },
+      where: { object_name: 'showcase_private_note', record_id: recordId, source: 'rule' },
       context: SYS,
     });
-    const recipients = (shares ?? []).map((s: any) => s.recipient_id);
-    const mgrId = (await ql.findOne('sys_user', { where: { email: 'bu-mgr@verify.test' }, context: SYS }))?.id;
-    const contribId = (await ql.findOne('sys_user', { where: { email: 'bu-contrib@verify.test' }, context: SYS }))?.id;
-    expect(recipients, 'parent-BU member granted').toContain(mgrId);
-    expect(recipients, 'child-BU (subordinate) member granted via hierarchy').toContain(contribId);
+    return (shares ?? []).map((s: any) => `${s.recipient_type}:${s.recipient_id}`);
+  };
+
+  it('materialises one sys_record_share row, for the unit and those below it', async () => {
+    expect(await grantedTo(noteId)).toEqual(['unit_and_subordinates:bu_h_parent']);
   });
 
   it('a manager in the unit can READ the owner\'s private note', async () => {
@@ -166,17 +167,8 @@ describe('showcase: business-unit hierarchy sharing rule (ADR-0057 D6 / #2077)',
   // differs. Before #7807 every assertion in this block failed: the
   // `business_unit` rule walked the subtree exactly like the one above.
 
-  it('materialises grants for the anchor unit ONLY (no subtree)', async () => {
-    const shares = await ql.find('sys_record_share', {
-      where: { object_name: 'showcase_private_note', record_id: exactNoteId, source: 'rule' },
-      context: SYS,
-    });
-    const recipients = (shares ?? []).map((s: any) => s.recipient_id);
-    const mgrId = (await ql.findOne('sys_user', { where: { email: 'bu-mgr@verify.test' }, context: SYS }))?.id;
-    const contribId = (await ql.findOne('sys_user', { where: { email: 'bu-contrib@verify.test' }, context: SYS }))?.id;
-    expect(recipients, 'anchor-unit member granted').toContain(mgrId);
-    expect(recipients, 'subordinate-unit member NOT granted — business_unit is exactly one unit')
-      .not.toContain(contribId);
+  it('materialises one row for the anchor unit ONLY (no subtree)', async () => {
+    expect(await grantedTo(exactNoteId)).toEqual(['business_unit:bu_h_parent']);
   });
 
   it('a manager in the anchor unit can READ the exact-width note', async () => {
