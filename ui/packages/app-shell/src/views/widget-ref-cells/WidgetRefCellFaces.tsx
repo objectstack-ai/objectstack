@@ -10,7 +10,8 @@
  * The console's faces for the widget-hinted reference keys of
  * `@object-ui/fields` (objectui#12613). A textual field declaring
  * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'queue-ref'`,
- * `widget: 'sharing-rule-ref'` or `widget: 'setting-ref'` resolves to that key
+ * `widget: 'sharing-rule-ref'`, `widget: 'setting-ref'` or `widget: 'job-ref'`
+ * resolves to that key
  * (`resolveCellRendererType`), and these name what the
  * stored value references instead of printing the api name — the Sharing Rules
  * list read `crm_account` and `sales_manager` where the edit form reads
@@ -33,7 +34,7 @@ import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
-import { useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
+import { useJobRefLabel, useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
 import { useRecipientObjectDenied } from './recipientObjectAccess.js';
 
 /**
@@ -200,6 +201,22 @@ export function SettingRefCellFace({ value, field, dependentValues }: CellRender
   }
   if (ref.state === 'unresolved') return <Unresolved text={stored} />;
   return <TextCellRenderer value={value} field={field} />;
+}
+
+/**
+ * `job-ref`: the name of the platform job a stored job name names
+ * (objectstack#45905), in the reader's language, with the same name as its
+ * tooltip. Any other job (an app's own, a flow's) has no such name and draws
+ * the stored text as the text cell does: that text is its name, not a miss.
+ */
+export function JobRefCellFace({ value, field }: CellRendererProps) {
+  const label = useJobRefLabel(value);
+  if (label === undefined) return <TextCellRenderer value={value} field={field} />;
+  return (
+    <span className="block max-w-full truncate" title={label}>
+      {label}
+    </span>
+  );
 }
 
 /**
