@@ -32,7 +32,7 @@
  * compiled to SQL by the driver the deployed server uses.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -902,5 +902,52 @@ describe('[#30955] export route — the ledger hears of every export it streams'
     const answer = await run('task', { format: 'csv' });
     expect(answer.status).toBe(200);
     expect(parseCsv(answer.text).slice(1)).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [#45725] More records than the first page of an export, over the real read.
+// ---------------------------------------------------------------------------
+describe('[#45725] an export of more than one page — real engine + protocol integration', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  const exportRows = async (route: any, object: string): Promise<string[][]> => {
+    const { res, chunks, getStatus, getJson } = makeRes();
+    await route.handler({ params: { object }, query: { format: 'csv' }, headers: {} } as any, res);
+    expect([getStatus(), getJson()]).toEqual([200, undefined]);
+    return parseCsv(chunks.join('')).slice(1);
+  };
+
+  // The engine answers such a record with `id: null`, never without the key.
+  it.each([
+    ['an external table', { external: { remoteName: 'code' } }],
+    ['a table', {}],
+  ])('%s without an `id` column: all 700 rows', async (_name, extra) => {
+    const { engine, route } = await boot();
+    const knex = (engine as any).drivers.values().next().value.knex;
+    await knex.schema.createTable('code', (t: any) => { t.string('code'); t.string('name'); });
+    await knex.batchInsert('code', Array.from({ length: 700 }, (_, i) => ({ code: `c${i}`, name: `n${i}` })), 100);
+    engine.registry.registerObject({
+      name: 'code', label: 'Code', systemFields: false, ...extra,
+      fields: { code: { name: 'code', type: 'text', label: 'Code' }, name: { name: 'name', type: 'text', label: 'Name' } },
+    } as any);
+    const rows = await exportRows(route, 'code');
+    expect(new Set(rows.map(String)).size).toBe(700);
+    expect(rows).toHaveLength(700);
+  });
+
+  it.each([
+    [{}],
+    [{ OS_DATA_MAX_PAGE_SIZE: '1000' }],
+    [{ OS_DATA_MAX_PAGE_SIZE: '300' }],
+    [{ OS_DATA_QUERY_ROW_BUDGET: '100000' }],
+    [{ OS_DATA_MAX_PAGE_SIZE: '1000', OS_DATA_QUERY_ROW_BUDGET: '702' }],
+  ])('702 records under the read limits %o: each once', async (env) => {
+    const { engine, route } = await boot();
+    for (let i = 3; i <= 702; i++) await engine.insert('task', { id: String(i), title: `t${i}` });
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const rows = await exportRows(route, 'task');
+    expect(rows).toHaveLength(702);
+    expect(new Set(rows.map((row) => row[0])).size).toBe(702);
   });
 });
