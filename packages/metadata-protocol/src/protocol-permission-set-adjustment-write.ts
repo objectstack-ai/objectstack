@@ -26,7 +26,11 @@
  * no published type declares: any other write of a changed row is refused
  * there.
  *
- * `judgeOnly: true` writes nothing: a row to store is asked of the type's
+ * The judgement without the write is a member of its own,
+ * `ObjectStackProtocolImplementation#judgePermissionSetAdjustment`
+ * ({@link judgePermissionSetAdjustment}), never a flag on the write: a caller
+ * can tell whether a protocol has it before it asks, and its host names no
+ * member that saves or deletes. A row to store is asked of the type's
  * registered authoring gate exactly as the save asks it (same row, same
  * pair, `active`, the caller's locales, skipped on the package author's
  * channel as the save skips it), and its refusal is thrown as the save would
@@ -39,7 +43,7 @@
  *
  * A write, the deletion included, answers `advisories` when it has something to
  * report: the approval flows of any package the change breaks
- * (`adjustment-advisories.ts`). They refuse nothing. `judgeOnly` answers none.
+ * (`adjustment-advisories.ts`). They refuse nothing. The judgement answers none.
  */
 
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
@@ -70,27 +74,33 @@ export interface PermissionSetAdjustmentWriteRequest {
      * (`SaveMetaItemRequestSchema.userTextLocales`). Absent: `en`.
      */
     userTextLocales?: readonly string[];
-    /**
-     * Judge the row as the save would (the type's authoring gate) and write
-     * nothing (module note). Absent: write.
-     */
-    judgeOnly?: boolean;
 }
 
-/** What the write did (`judged`: `judgeOnly`, nothing refused, nothing written). */
+/** What the write did. */
 export interface PermissionSetAdjustmentWriteOutcome extends AdjustmentAdvisories {
-    published: 'written' | 'deleted' | 'judged';
+    published: 'written' | 'deleted';
 }
+
+/** The row the Setup door asks to be judged, as the write would store it. A deletion is never judged, so there is no `null` here. */
+export interface PermissionSetAdjustmentJudgeRequest
+    extends Pick<PermissionSetAdjustmentWriteRequest, 'name' | 'packageId' | 'userTextLocales'> {
+    /** The row the write would store (`PermissionExtensionSchema`). */
+    item: Record<string, unknown>;
+}
+
+/** The members of the protocol host the judgement reads: none of them saves or deletes, so a write in it does not compile. */
+export type PermissionSetAdjustmentJudgeHost = Pick<ProtocolHost,
+    'runAuthoringGate' | 'authoringChannel' | 'readMetaItem' | 'unknownGrantObjectSaveRefusal'>;
 
 /**
- * The members of the protocol host this body reads. The save is the audited
+ * The members of the protocol host the write reads. The save is the audited
  * door, and the delete goes through its audited door's own body
  * (`ProtocolDiffDeleteLoadFacet.deleteMetaItem`, the body the facade's
  * method forwards to), so each records its refusal audit as that door does.
  */
 export type PermissionSetAdjustmentWriteHost = Pick<ProtocolHost,
-    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'runAuthoringGate' | 'authoringChannel'
-    | 'readMetaItem' | 'unknownGrantObjectSaveRefusal'> & AdjustmentAdvisoryHost;
+    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'readMetaItem' | 'unknownGrantObjectSaveRefusal'>
+    & AdjustmentAdvisoryHost;
 
 /**
  * The objects the stored adjustment row already carries a cell for. The app's
@@ -98,7 +108,7 @@ export type PermissionSetAdjustmentWriteHost = Pick<ProtocolHost,
  * for both: an object that has gone since is not this write's to answer for.
  */
 async function storedAdjustmentObjects(
-    host: Pick<PermissionSetAdjustmentWriteHost, 'readMetaItem'>, name: string, packageId: string,
+    host: Pick<PermissionSetAdjustmentJudgeHost, 'readMetaItem'>, name: string, packageId: string,
 ): Promise<string[]> {
     try {
         const stored = (await host.readMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId }))?.item as { objects?: unknown } | undefined;
@@ -109,34 +119,50 @@ async function storedAdjustmentObjects(
     }
 }
 
+/**
+ * [#42847] A grant on an object nothing defines, refused as the save of
+ * a permission set refuses it. Judged as the app's set, by the app's
+ * package: what the set in force already grants on, the app's and the
+ * stored adjustment's, is not this write's.
+ */
+async function refuseUnknownGrantObject(
+    host: Pick<PermissionSetAdjustmentJudgeHost, 'readMetaItem' | 'unknownGrantObjectSaveRefusal'>,
+    { name, packageId, item }: PermissionSetAdjustmentJudgeRequest,
+): Promise<void> {
+    const grantRefusal = await host.unknownGrantObjectSaveRefusal(
+        'permission', item, name, undefined, undefined, 'save',
+        await storedAdjustmentObjects(host, name, packageId), customizationBasePackageId(packageId),
+    );
+    if (grantRefusal) throw grantRefusal;
+}
+
+/**
+ * The body of `ObjectStackProtocolImplementation#judgePermissionSetAdjustment`:
+ * throws the refusal the write of this row would throw for a grant on an
+ * object nothing defines or at the type's authoring gate, and answers nothing
+ * when both admit it (module note).
+ */
+export async function judgePermissionSetAdjustment(
+    this: PermissionSetAdjustmentJudgeHost,
+    request: PermissionSetAdjustmentJudgeRequest,
+): Promise<void> {
+    const { name, packageId, item, userTextLocales } = request;
+    await refuseUnknownGrantObject(this, request);
+    // The gate the save asks (`protocol-save.ts`), on the row the save would store.
+    if (this.authoringChannel === 'package-author') return;
+    await this.runAuthoringGate({
+        type: PERMISSION_EXTENSION_TYPE, name, state: 'active', body: item, packageId,
+        ...(userTextLocales !== undefined ? { userTextLocales } : {}),
+    });
+}
+
 /** The body of `ObjectStackProtocolImplementation#writePermissionSetAdjustment`; the method's docblock there points here. */
 export async function writePermissionSetAdjustment(
     this: PermissionSetAdjustmentWriteHost,
     request: PermissionSetAdjustmentWriteRequest,
 ): Promise<PermissionSetAdjustmentWriteOutcome> {
     const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
-    if (item !== null) {
-        // [#42847] A grant on an object nothing defines, refused as the save of
-        // a permission set refuses it. Judged as the app's set, by the app's
-        // package: what the set in force already grants on, the app's and the
-        // stored adjustment's, is not this write's.
-        const grantRefusal = await this.unknownGrantObjectSaveRefusal(
-            'permission', item, name, undefined, undefined, 'save',
-            await storedAdjustmentObjects(this, name, packageId), customizationBasePackageId(packageId),
-        );
-        if (grantRefusal) throw grantRefusal;
-    }
-    if (request.judgeOnly === true) {
-        // The gate the save asks (`protocol-save.ts`), on the row the save
-        // would store, with nothing written; a deletion is never judged.
-        if (item !== null && this.authoringChannel !== 'package-author') {
-            await this.runAuthoringGate({
-                type: PERMISSION_EXTENSION_TYPE, name, state: 'active', body: item, packageId,
-                ...(userTextLocales !== undefined ? { userTextLocales } : {}),
-            });
-        }
-        return { published: 'judged' };
-    }
+    if (item !== null) await refuseUnknownGrantObject(this, { name, packageId, item });
     const address = { type: PERMISSION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
     // The note goes on the one history row the write leaves, the deletion's
     // included (restoring every cell removes the row).
