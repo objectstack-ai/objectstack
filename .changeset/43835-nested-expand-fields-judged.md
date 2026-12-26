@@ -12,6 +12,7 @@ Skills-docs: none — no published skill teaches the nested projection's refusal
 
 - **a name the related object does not have**, such as `expand: { account: { object: 'account', fields: ['name', 'industri'] } }`. It was dropped, so the related record came back without it. Fix: correct the name; the message suggests a close one.
 - **a dotted name**, such as `fields: ['owner.name']`. The related record was not read and its bare id came back. Fix: name `owner` and expand it one level further: `expand: { account: { object: 'account', fields: ['owner'], expand: { owner: { object: 'user', fields: ['name'] } } } }`.
+- **an entry that is not a string**, such as `fields: [{ field: 'name' }]` or `fields: ['name', 5]`. It was dropped, or the related record was not read and its bare id came back. Fix: write the field's name, `fields: ['name']`.
 
 The message names the place, `expand.account.fields`, at every level.
 

@@ -68,6 +68,8 @@ function refuseUnservedExpandProjection(
     } else {
         const [head, ...rest] = first.split('.');
         const crossesRelation = REFERENCE_VALUE_TYPES.has(gate.fields[head]?.type);
+        // The object the relation points at, as the nested entry has to name it.
+        const next = crossesRelation ? referenceTargetOf(gate.fields[head]) ?? head : head;
         message = (crossesRelation
             ? `Field '${first}' on object '${target}' follows the relationship '${head}' into another object`
             : `Field '${first}' on object '${target}' is a dotted path into the value of '${head}'`)
@@ -75,7 +77,8 @@ function refuseUnservedExpandProjection(
             + 'path failed the read of the related record, which answered its bare id.'
             + (crossesRelation
                 ? ` Name '${head}' here and expand it one level further, beside these fields: `
-                  + `\`expand: { ${head}: { object: '${head}', fields: ['${rest.join('.')}'] } }\`.`
+                  + `\`expand: { ${head}: { object: '${next}', fields: ['${rest[0]}'] } }\`.`
+                  + (rest.length > 1 ? ` Every further relation of the path takes an 'expand' of its own in the same way.` : '')
                 : ` Name the whole column ('${head}') and read into its value in the caller.`);
     }
     const err: any = new Error(message);

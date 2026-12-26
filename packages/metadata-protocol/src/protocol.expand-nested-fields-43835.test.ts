@@ -103,7 +103,14 @@ describe('[#43835] a nested expand projection is refused by name', () => {
             code: 'INVALID_FIELD', status: 400, param: 'expand.account.fields', object: 'nf_account', field: 'manager.name', fields: ['manager.name'],
         });
         expect(err.message).toContain("follows the relationship 'manager'");
-        expect(err.message).toContain('expand: { manager: ');
+        expect(err.message).toContain("expand: { manager: { object: 'sys_user', fields: ['name'] } }");
+        expect(err.message).not.toContain('Every further relation');
+    });
+
+    it('a path over several relationships is shown one level at a time, never as another dotted name', async () => {
+        const err = await refusal({ account: { object: 'nf_account', fields: ['manager.team.name'] } });
+        expect(err.message).toContain("expand: { manager: { object: 'sys_user', fields: ['team'] } }");
+        expect(err.message).toContain('Every further relation');
     });
 
     it('a dotted name into a value of the related record answers 400 and says to read the whole column', async () => {
