@@ -13,7 +13,7 @@
 - **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)): a dated note under **Leaves unchanged** records the second producer of `performedBy`, the in-product AI path. The status line above is left as it is.
 - **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)): a dated note under [D3](#d3--its-authority-its-own-grants-under-the-agent-ceiling) records that the agent ceiling also clears `viewAllFields`. The status line above is left as it is.
 - **Amended** (2026-12-11, [#40913](https://github.com/objectstack-ai/objectstack/issues/40913)): two dated notes, under [D5](#d5--attribution-the-account-is-the-subject-so-its-id-is-the-name-on-the-row) and under [Non-goals](#non-goals), record what [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md) changes for a run the platform makes as an account: such a run's writes name the agent and the run, and that one case of running as an account is decided. The status line above is left as it is.
-- **Amended** (2026-12-27, #PR): a dated note under [Non-goals](#non-goals) records what [#43657](https://github.com/objectstack-ai/objectstack/pull/43657) built — an AI service account runs a server-side action only where its author opted it into the AI surface. The status line above is left as it is.
+- **Amended** (2026-12-27, #46263): a dated note under [Non-goals](#non-goals) records what [#43657](https://github.com/objectstack-ai/objectstack/pull/43657) built — an AI service account runs a server-side action only where its author opted it into the AI surface. The status line above is left as it is.
 
 ---
 
