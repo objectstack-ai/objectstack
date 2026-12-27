@@ -136,6 +136,24 @@ nothing:
 [preview it](/docs/api/data-api#post-datasys_business_unitcompany-changepreview)
 first.
 
+**Positions say which companies they cover, from the same second company on.** A
+position held at a business unit covers the company at or above that unit and every
+company below it. Held without a unit, it covers what the person's own units do.
+The interface shows it in two places:
+
+- **Setup → Positions**, on a position's **Members** tab: under each member's
+  department, and in the dialogs that add, change or move a member, for the
+  department chosen there;
+- **Setup → Users**, on a person's **Permission Sets** tab: for each position held
+  now, and once for what the person holds without a position.
+
+A department at the head office, with no company above or below it, reads "Covers
+no company", and so does what a person holds without a business unit while they
+belong to none. What you may not be told stays blank; it never reads as none.
+The interface only shows it and refuses no assignment; which records a person can
+see depends on their permissions. The same answer is served over the API
+([details](/docs/permissions/explain#which-companies-a-post-covers)).
+
 Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |

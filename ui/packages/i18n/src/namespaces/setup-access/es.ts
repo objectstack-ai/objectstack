@@ -501,6 +501,19 @@ const es = {
       },
     },
 
+    companies: {
+      title: "Empresas que abarca",
+      hint: "Las empresas que abarca una asignación dependen de su departamento. Aquí solo se muestran; los registros que la persona puede ver dependen de sus permisos.",
+      covers: "Abarca {{companies}}",
+      none: "No abarca ninguna empresa",
+      unnamed: "empresas cuyo nombre no puede ver",
+      showAll: "Mostrar todas las empresas",
+      followEach: "Las empresas que abarca dependen de los departamentos de cada persona.",
+      failed: "No se pudo leer qué empresas abarca.",
+      withoutPosition: "Permisos concedidos sin un puesto",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Para abrir esta página se necesita el permiso {{capability}}, el mismo que pide App Studio.",

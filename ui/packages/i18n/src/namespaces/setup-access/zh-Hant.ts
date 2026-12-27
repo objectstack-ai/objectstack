@@ -485,6 +485,19 @@ const zhHant = {
       },
     },
 
+    companies: {
+      title: "管到的公司",
+      hint: "每條職位分配管到哪些公司，由它的部門決定。這裡只是顯示出來；此人能看到哪些記錄，由其權限決定。",
+      covers: "管到{{companies}}",
+      none: "沒有管到任何公司",
+      unnamed: "你無權檢視名稱的公司",
+      showAll: "顯示全部公司",
+      followEach: "管到哪些公司，由每個人自己所在的部門決定。",
+      failed: "沒有讀到這些分配管到哪些公司。",
+      withoutPosition: "不經職位得到的權限",
+      sep: "、",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "開啟此頁需要 {{capability}} 權限，即進入應用搭建所需的權限。",
