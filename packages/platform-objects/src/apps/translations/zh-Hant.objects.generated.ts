@@ -3543,6 +3543,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "大小（位元組）"
       },
+      version_number: {
+        label: "版本",
+        help: "目前的檔案是第幾個版本。上傳第二個版本之前為空。"
+      },
       uploaded_by: {
         label: "上傳者"
       },

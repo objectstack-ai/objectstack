@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const esESObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Versión de adjunto",
+    pluralLabel: "Versiones de adjuntos",
+    description: "Los archivos que ha tenido un adjunto, una fila por versión",
+    fields: {
+      id: {
+        label: "ID de versión de adjunto"
+      },
+      attachment_id: {
+        label: "Adjunto",
+        help: "La fila de sys_attachment a la que pertenece esta versión"
+      },
+      version_number: {
+        label: "Versión",
+        help: "Aumenta desde 1 dentro de un mismo adjunto"
+      },
+      file_id: {
+        label: "Archivo",
+        help: "La fila de sys_file que guarda el contenido de esta versión"
+      },
+      file_name: {
+        label: "Nombre del archivo"
+      },
+      mime_type: {
+        label: "Tipo MIME"
+      },
+      size: {
+        label: "Tamaño (bytes)"
+      },
+      uploaded_by: {
+        label: "Subido por"
+      },
+      note: {
+        label: "Nota",
+        help: "Qué cambió en esta versión, escrito por quien la subió"
+      },
+      created_at: {
+        label: "Creado el"
+      }
+    }
+  },
   sys_file: {
     label: "Archivo del sistema",
     pluralLabel: "Archivos del sistema",

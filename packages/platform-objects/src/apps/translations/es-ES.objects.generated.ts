@@ -3543,6 +3543,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Tamaño (bytes)"
       },
+      version_number: {
+        label: "Versión",
+        help: "Qué versión es el archivo actual. Vacío hasta que se sube una segunda versión."
+      },
       uploaded_by: {
         label: "Subido por"
       },

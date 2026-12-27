@@ -726,6 +726,18 @@ export function installAttachmentAccessHooks(
       }
       data.uploaded_by = uploaderId;
 
+      // The version number is the platform's to write: it says which version the
+      // row's file is. `readonly: true` drops a caller's value on update only, so
+      // a create drops it here, before any gate reads the row.
+      if (Object.prototype.hasOwnProperty.call(data, 'version_number')) {
+        delete data.version_number;
+        logger.warn(
+          '[storage] sys_attachment: dropped version_number from a create that did not come from the storage service, ' +
+            'which alone writes it',
+          { object: 'sys_attachment', operation: 'insert', fields: ['version_number'], userId: uploaderId },
+        );
+      }
+
       const parentObject = data.parent_object;
       const parentId = data.parent_id;
       // Schema requires both — let validation report the miss.
