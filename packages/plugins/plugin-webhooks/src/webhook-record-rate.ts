@@ -12,6 +12,8 @@ import { SYS_HTTP_DELIVERY } from '@objectstack/service-messaging';
 export const WEBHOOK_RECORD_LIMIT = 1_000;
 /** The window {@link WEBHOOK_RECORD_LIMIT} counts in: the 60 minutes before the change. */
 export const WEBHOOK_RECORD_WINDOW_MS = 60 * 60_000;
+/** How far past now the range of counted keys goes: the clocks of two nodes differ by less. */
+const CLOCK_MARGIN_MS = 60_000;
 /** How long a notice waits for its count. Past it the notice is sent without the limit. */
 export const WEBHOOK_RECORD_READ_WAIT_MS = 5_000;
 
@@ -58,7 +60,7 @@ export async function answeredWithin<T>(ms: number, work: Promise<T>): Promise<{
  * row in the window. The key of a delivery ends in the change's time, so that is
  * one range of the existing unique index on `(source, dedup_key)`. When the
  * range has that many rows their keys are read, and a key counts when it is
- * exactly `kind` and a time. A row that was never sent (`dead` with 0 attempts,
+ * exactly `kind` and a time: databases do not all compare text by bytes. A row that was never sent (`dead` with 0 attempts,
  * `recordUndeliverable`) does not count, so a refusal does not prolong itself.
  *
  * Until the row that filled the count leaves the window the answer stays the
@@ -70,9 +72,9 @@ export async function answeredWithin<T>(ms: number, work: Promise<T>): Promise<{
  * counted.
  */
 export class WebhookRecordRate {
-    /** A failed read is said once, and again after a read has worked. */
+    /** A failed read is said, and said again only after a read has worked. */
     private readFailing = false;
-    /** Until when (epoch ms) the notices of an organization and `kind` are refused. */
+    /** Until when (epoch ms) the notices of one organization, webhook and `kind` are refused. */
     private readonly refusedUntil = new Map<string, number>();
 
     constructor(
@@ -87,7 +89,7 @@ export class WebhookRecordRate {
         const at = Date.parse(timestamp);
         if (Number.isNaN(at)) return undefined;
 
-        const held = `${notice.organizationId ?? ''}\n${kind}`;
+        const held = JSON.stringify([notice.organizationId ?? null, notice.refId, kind]);
         const until = this.refusedUntil.get(held);
         if (until !== undefined && at < until) return refusalReason(notice);
 
@@ -124,8 +126,8 @@ export class WebhookRecordRate {
                 ...page,
             }, { context: SYSTEM_CTX }) as Promise<Array<{ dedup_key: string }>>;
 
-        // Every timestamp sorts below `9999`.
-        let range: Record<string, string> = { $lte: `${kind}9999` };
+        const to = kind + new Date(Math.max(at, Date.now()) + CLOCK_MARGIN_MS).toISOString();
+        let range: Record<string, string> = { $lte: to };
         if ((await rows(range, { offset: WEBHOOK_RECORD_LIMIT - 1, limit: 1 })).length === 0) return undefined;
 
         let counted = 0;
@@ -133,7 +135,7 @@ export class WebhookRecordRate {
             const page = await rows(range, { limit: WEBHOOK_RECORD_LIMIT });
             for (const { dedup_key: key } of page) {
                 const time = key.slice(kind.length);
-                if (UTC_TIMESTAMP.test(time) && ++counted === WEBHOOK_RECORD_LIMIT) return Date.parse(time);
+                if (key.startsWith(kind) && UTC_TIMESTAMP.test(time) && ++counted === WEBHOOK_RECORD_LIMIT) return Date.parse(time);
             }
             if (page.length < WEBHOOK_RECORD_LIMIT) return undefined;
             range = { $lt: page[page.length - 1].dedup_key };

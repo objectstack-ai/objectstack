@@ -196,12 +196,21 @@ describe('the notices one webhook sends about one record', () => {
         const { settled, create, change, earlier } = await boot();
         const id = await create();
         await earlier(id, WEBHOOK_RECORD_LIMIT - 1, 20);
-        await earlier(`${id}:updated:5`, WEBHOOK_RECORD_LIMIT, 10);
-        await earlier(`${id}:updated:${new Date(Date.now() - 5 * MINUTE).toISOString()}`, 5, 5);
+        await earlier(`${id}:updated:${new Date(Date.now() - 5 * MINUTE).toISOString()}`, WEBHOOK_RECORD_LIMIT, 5);
         await change(id, 'the last one that goes out');
         expect((await settled(id, 1)).map((r) => r.status)).toEqual(['pending']);
         await change(id, 'the first one that does not');
         expect(refused(await settled(id, 2))).toHaveLength(1);
+    });
+
+    it('are read up to now and no further', async () => {
+        const { engine, settled, create, change, earlier } = await boot();
+        const id = await create();
+        await earlier(`${id}:updated:5`, WEBHOOK_RECORD_LIMIT, 10);
+        const find = vi.spyOn(engine, 'find');
+        await change(id, 'free');
+        expect((await settled(id, 1)).map((r) => r.status)).toEqual(['pending']);
+        expect(find.mock.calls.filter(([object, query]) => object === 'sys_http_delivery' && query?.where?.dedup_key?.$gte)).toHaveLength(1);
     });
 
     it('are counted for their own organization and no other', async () => {
@@ -308,6 +317,18 @@ describe('a notice that waits for its count', () => {
         expect(counts).toHaveLength(1);
         expect(enqueued.map((i) => [i.dedupKey.startsWith('sha256:'), i.undeliverableReason])).toEqual([[false, undefined], [true, undefined]]);
         await enqueuer.stop();
+    });
+
+    it.each([
+        ['ab', undefined],
+        ['AB', expect.stringContaining('Not sent:')],
+    ])('is held back by keys of its own only: %s', async (stored, reason) => {
+        // The engine answers that the range is full, then with the keys in it.
+        const answers = [[{ dedup_key: 'any' }], Array.from({ length: WEBHOOK_RECORD_LIMIT }, () => ({ dedup_key: `wh_1:probe_task:${stored}:updated:${at(0)}` }))];
+        const { realtime, enqueued, enqueuer } = await startOver(async () => answers.shift() ?? []);
+        await realtime.publish(update('AB', 1));
+        await enqueuer.stop();
+        expect(enqueued.map((i) => i.undeliverableReason)).toEqual([reason]);
     });
 
     it('goes out without the limit when the count does not answer in time, and the server log says so once', async () => {
