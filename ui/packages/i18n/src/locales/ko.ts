@@ -684,6 +684,7 @@ const ko = {
       noItemsAddHint: "아직 항목이 없습니다. “{{label}}”을(를) 클릭하여 시작하세요.",
       optionalColumns: "선택 열",
       computed: "자동 계산",
+      totalAwaitsSave: "금액이 없는 라인 항목은 저장할 때 합계에 더해집니다",
       openRow: "행 열기",
       duplicateRow: "행 복제",
       removeRow: "행 삭제",

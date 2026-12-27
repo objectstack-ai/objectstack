@@ -181,6 +181,10 @@ beside the action's other copy —
 `….reasons.<REASON>.message`), or `globalActions.<action>.refusals.…` for an
 action with no `objectName`; `os i18n extract` scaffolds the keys.
 
+A sentence that names a unit of measure writes `{{ unit | unit }}` over a param
+that holds the unit's code, or a list of codes. The caller reads the names, by
+the [same rules as in a hook](/docs/automation/hooks#refusing-in-the-users-language--refusals).
+
 A code the catalogue does not declare, a reason a code with `reasons` does not
 declare, or a throw with no code is refused loudly: at save when the body
 names it literally, otherwise when it runs, as a fault naming the action and
@@ -231,9 +235,9 @@ copy — `objects.<object>._actions.<action>.texts.<key>.message`, or
 
 A key the action does not declare is refused: at save when the body asks for
 it literally, otherwise when it runs, as a fault naming the action and the
-key. A string the body builds itself is written as it is. `texts` is read only
-for a `type: 'script'` action with a `js` body; on any other action it is
-refused.
+key. A string the body builds itself is written as it is. The `unit` formatter
+of `refusals` is refused in a text. `texts` is read only for a `type: 'script'`
+action with a `js` body; on any other action it is refused.
 
 ### Path B: a registered handler (full TypeScript)
 
@@ -598,7 +602,9 @@ dispatch then hands it that row as `ctx.record`.
   `onSuccess: { navigate, openIn }`. A failure toast shows `errorMessage` when
   the action declares one, else the refusal's `userMessage` when the handler
   threw one (the text it wrote for the user, in the request's locale), else
-  the error's own message.
+  the error's own message. It stays until the person closes it, or until the
+  same action runs again on the same record; a success toast leaves after a few
+  seconds.
 - **`undoable`** — on a single-record update, the success toast offers an
   **Undo** that restores the record's prior field values (`Ctrl+Z` works too).
   The runtime only captures the prior values when this flag is set, so an

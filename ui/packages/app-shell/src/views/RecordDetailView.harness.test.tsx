@@ -5751,7 +5751,7 @@ describe('RecordDetailView.actionTargetWhileLoading-44417', () => {
     await act(async () => { goTo.current(recordAddress('D-2')); });
     await press('Code in a tab');
     expect(open).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+    expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING, { duration: Infinity });
     await press('Slip in a tab');
     expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-2', '_blank', 'noopener,noreferrer');
     await page.answer('D-2');
@@ -5849,7 +5849,7 @@ describe('RecordDetailView.actionTargetWhileLoading-44417', () => {
       const { page } = await open_('step', [IF_CODE]);
       await press('If code');
       expect(sent(page)).toEqual([]);
-      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING, { duration: Infinity });
     });
 
     it('loaded: each of them runs as before', async () => {

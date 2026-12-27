@@ -92,6 +92,10 @@ function focusSearchBox(e: Event): void {
 
 export interface GridSelectCellProps {
   options: readonly InCellOption[];
+  /** What the closed cell shows for a held value `options` does not offer on this line. */
+  valueLabel?: string;
+  /** Drawn in the panel instead of the list, where the line offers nothing yet and the reason can be said. */
+  empty?: React.ReactNode;
   value: unknown;
   onPick: (value: string) => void;
   disabled?: boolean;
@@ -111,6 +115,8 @@ export interface GridSelectCellProps {
  */
 export function GridSelectCell({
   options,
+  valueLabel,
+  empty,
   value,
   onPick,
   disabled,
@@ -123,7 +129,7 @@ export function GridSelectCell({
   const [initialQuery, setInitialQuery] = React.useState<string | undefined>(undefined);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const current = value == null || value === '' ? null : String(value);
-  const shown = current == null ? null : options.find((o) => o.value === current)?.label ?? current;
+  const shown = current == null ? null : options.find((o) => o.value === current)?.label ?? valueLabel ?? current;
 
   const openList = (query?: string) => {
     setInitialQuery(query);
@@ -188,17 +194,19 @@ export function GridSelectCell({
           (neighbourTabbable(trigger, e.shiftKey) ?? trigger).focus();
         }}
       >
-        <InCellOptionList
-          options={options}
-          selected={current == null ? [] : [current]}
-          multiple={false}
-          initialQuery={initialQuery}
-          inputProps={{ 'aria-label': label }}
-          onPick={(v) => {
-            onPick(v);
-            setOpen(false);
-          }}
-        />
+        {empty ?? (
+          <InCellOptionList
+            options={options}
+            selected={current == null ? [] : [current]}
+            multiple={false}
+            initialQuery={initialQuery}
+            inputProps={{ 'aria-label': label }}
+            onPick={(v) => {
+              onPick(v);
+              setOpen(false);
+            }}
+          />
+        )}
       </PopoverContent>
     </Popover>
   );

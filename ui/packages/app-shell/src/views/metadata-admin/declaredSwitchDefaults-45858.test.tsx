@@ -9,6 +9,9 @@
  * the key, so a renderer's default and the declared one cannot part. The Gantt
  * keys are held in `@object-ui/plugin-gantt`, a report's `includeHeaders` in
  * `@object-ui/plugin-report`.
+ *
+ * objectstack#46035 — the same two halves for an object's `pinOverview` and
+ * `userActions.exportCsv`, drawn from the served object form.
  */
 
 import * as React from 'react';
@@ -16,14 +19,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { z } from 'zod';
-import { FieldSchema } from '@objectstack/spec/data';
+import { FieldSchema, ObjectSchema, objectForm } from '@objectstack/spec/data';
 import { InterfacePageConfigSchema, KanbanConfigSchema, ListViewSchema, viewForm } from '@objectstack/spec/ui';
 // SchemaForm reaches these through dynamic imports; their first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import { isObjectExportOffered } from '@object-ui/core';
 import { SchemaRendererProvider } from '@object-ui/react';
+import { RECORD_PAGE_PIN_MIN_WIDTH, recordPagePinsDetails } from '@object-ui/plugin-detail';
 import { ObjectKanban } from '@object-ui/plugin-kanban';
 import { ListView } from '@object-ui/plugin-list';
 import '@object-ui/plugin-grid';
@@ -33,20 +38,26 @@ import { SchemaForm, type FormFieldSpec } from './SchemaForm';
 beforeEach(() => window.sessionStorage.clear());
 afterEach(cleanup);
 
-const row = (field: string) =>
-  (viewForm.sections ?? [])
+type Face = { form: { sections?: ReadonlyArray<{ fields?: unknown }> }; served: Record<string, any> };
+const face = (form: Face['form'], schema: unknown): Face => ({
+  form,
+  served: z.toJSONSchema(schema as z.ZodType, { unrepresentable: 'any', io: 'output' }) as Record<string, any>,
+});
+const VIEW = face(viewForm as Face['form'], ListViewSchema);
+const OBJECT_FORM = face(objectForm as Face['form'], ObjectSchema);
+const row = ({ form }: Face, field: string) =>
+  (form.sections ?? [])
     .flatMap((s) => (s.fields ?? []) as Array<string | FormFieldSpec>)
     .find((f) => typeof f === 'object' && f.field === field) as FormFieldSpec;
-const served = z.toJSONSchema(ListViewSchema as unknown as z.ZodType, { unrepresentable: 'any', io: 'output' }) as Record<string, any>;
 
 let draft: Record<string, any>;
-function Harness({ field, initial }: { field: string; initial: Record<string, unknown> }) {
+function Harness({ field, initial, of = VIEW }: { field: string; initial: Record<string, unknown>; of?: Face }) {
   const [value, setValue] = React.useState(initial);
   React.useEffect(() => { draft = value; }, [value]);
-  const { visibleWhen: _gate, ...drawn } = row(field);
+  const { visibleWhen: _gate, ...drawn } = row(of, field);
   return (
     <SchemaForm
-      schema={{ type: 'object', properties: { [field]: served.properties[field] }, $defs: served.$defs }}
+      schema={{ type: 'object', properties: { [field]: of.served.properties[field] }, $defs: of.served.$defs }}
       form={{ type: 'simple', sections: [{ label: 'Layout', fields: [drawn] }] }}
       value={value}
       onChange={setValue}
@@ -93,6 +104,29 @@ describe('Studio draws an unset switch by its declared default', () => {
     render(<Harness field="gantt" initial={{ gantt: GANTT }} />);
     expect(switchAt('gantt.resourceView')).toHaveAttribute('aria-checked', 'false');
   });
+
+  it("an object's pinOverview: on while unset; a press writes false, the next one true", () => {
+    render(<Harness of={OBJECT_FORM} field="pinOverview" initial={{ name: 'deal' }} />);
+    expect(switchAt('pinOverview')).toHaveAttribute('aria-checked', 'true');
+    expect(draft).toEqual({ name: 'deal' });
+    fireEvent.click(switchAt('pinOverview'));
+    expect(draft).toEqual({ name: 'deal', pinOverview: false });
+    fireEvent.click(switchAt('pinOverview'));
+    expect(draft).toEqual({ name: 'deal', pinOverview: true });
+  });
+
+  it("an object's userActions.exportCsv: on in a block nobody wrote; the entries whose default follows the object stay off", () => {
+    render(<Harness of={OBJECT_FORM} field="userActions" initial={{ name: 'deal' }} />);
+    expect(switchAt('userActions.exportCsv')).toHaveAttribute('aria-checked', 'true');
+    for (const key of ['create', 'import', 'edit', 'delete', 'transfer']) {
+      expect(switchAt(`userActions.${key}`)).toHaveAttribute('aria-checked', 'false');
+    }
+    expect(draft).toEqual({ name: 'deal' });
+    fireEvent.click(switchAt('userActions.exportCsv'));
+    expect(draft).toEqual({ name: 'deal', userActions: { exportCsv: false } });
+    fireEvent.click(switchAt('userActions.exportCsv'));
+    expect(draft).toEqual({ name: 'deal', userActions: { exportCsv: true } });
+  });
 });
 
 const OBJECT = {
@@ -135,6 +169,19 @@ const countsRecords = async (value: boolean | undefined) => {
   return screen.getByTestId('count').textContent === '2';
 };
 
+/** Every `managedBy` bucket the object schema declares, and none. */
+const BUCKETS: ReadonlyArray<string | undefined> = [undefined, ...(OBJECT_FORM.served.properties.managedBy.enum as string[])];
+/** Whether Export is offered, one answer over every bucket: a declared default holds only if they agree. */
+const offersExport = async (value: boolean | undefined) => {
+  const answers = new Set(BUCKETS.map((managedBy) =>
+    isObjectExportOffered({ ...at('managedBy', managedBy as never), userActions: at('exportCsv', value) } as never)));
+  expect([...answers]).toHaveLength(1);
+  return [...answers][0];
+};
+/** Whether a wide full record page with another tab pins its overview. */
+const pinsOverview = async (value: boolean | undefined) =>
+  recordPagePinsDetails(RECORD_PAGE_PIN_MIN_WIDTH, { details: [], timeline: [{ type: 'record:activity' }], related: [] } as never, true, value);
+
 /** Whether the page does what the switch names, with the key at `value`. */
 const READERS: ReadonlyArray<[string, () => unknown, (value: boolean | undefined) => Promise<boolean>]> = [
   ['kanban.showFieldLabels', () => declared(KanbanConfigSchema, 'showFieldLabels'),
@@ -152,6 +199,10 @@ const READERS: ReadonlyArray<[string, () => unknown, (value: boolean | undefined
     async (v) => { await list(at('compactToolbar', v)); return screen.queryByTestId('toolbar-display-trigger') !== null; }],
   ['showOnCreate', () => declared(FieldSchema, 'showOnCreate'),
     async (v) => isFieldAskedOnFlow(at('showOnCreate', v), 'create')],
+  ['object pinOverview', () => declared(ObjectSchema, 'pinOverview'),
+    pinsOverview],
+  ['object userActions.exportCsv', () => OBJECT_FORM.served.properties.userActions.properties.exportCsv.default,
+    offersExport],
 ];
 
 describe('the declared default of a switch is what its reader does without the key', () => {

@@ -43,6 +43,58 @@ describe('dependentsEmptied', () => {
   });
 });
 
+/** objectstack#46040 — an option the line no longer offers goes when what its list is chosen by changes. */
+describe('dependentsEmptied: options', () => {
+  const fits = (value: string, product: string) => ({ value, label: value, visibleWhen: `record.product == '${product}'` });
+  const OPTIONS = [fits('p1-s', 'p1'), fits('p1-l', 'p1'), fits('p2-s', 'p2'), { value: 'any', label: 'any' }];
+  const pack = (type: 'select' | 'multiselect', dependsOn?: string[]): GridColumn =>
+    ({ name: 'pack', type, options: OPTIONS, dependsOn }) as GridColumn;
+
+  it.each([['with its parent declared', ['product']], ['by its condition alone', undefined]])('a select %s', (_name, dependsOn) => {
+    const cols = [pack('select', dependsOn)];
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'p1-s' }, { product: 'p2' }, none)).toEqual({ pack: null });
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'any' }, { product: 'p2' }, none)).toEqual({});
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'p1-s' }, { product: 'p2', pack: 'p2-s' }, none)).toEqual({});
+    // Another cell changed: a value that never fitted is left to the person.
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'p2-s' }, { note: 'x' }, none)).toEqual({});
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'p1-s' }, { product: 'p2' }, () => true)).toEqual({});
+  });
+
+  it('stays while its declared parent is empty, and is judged once one is chosen', () => {
+    const cols = [pack('select', ['product'])];
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'p1-s' }, { product: null }, none)).toEqual({});
+    expect(dependentsEmptied(cols, { product: null, pack: 'p1-s' }, { product: 'p2' }, none)).toEqual({ pack: null });
+  });
+
+  it('a list keeps the options that still fit', () => {
+    const cols = [pack('multiselect', ['product'])];
+    expect(dependentsEmptied(cols, { product: 'p1', pack: ['p1-s', 'any'] }, { product: 'p2' }, none)).toEqual({ pack: ['any'] });
+    expect(dependentsEmptied(cols, { product: 'p1', pack: ['p1-s'] }, { product: 'p2' }, none)).toEqual({ pack: null });
+  });
+
+  it('reads a referenced record as its id, and the person from the scope', () => {
+    const product = (id: string) => ({ id, name: id });
+    expect(dependentsEmptied([pack('select')], { product: product('p1'), pack: 'p1-s' }, { product: product('p2') }, none)).toEqual({ pack: null });
+    const options = [{ value: 'vip', label: 'vip', visibleWhen: "record.product == 'p1' || 'admin' in current_user.positions" }];
+    const cols = [{ name: 'pack', type: 'select', options } as unknown as GridColumn];
+    const edit = (positions: string[]) =>
+      dependentsEmptied(cols, { product: 'p1', pack: 'vip' }, { product: 'p2' }, none, { scope: { current_user: { positions } } });
+    expect(edit(['sales'])).toEqual({ pack: null });
+    expect(edit(['admin'])).toEqual({});
+  });
+
+  it('goes on to what hangs on the option', () => {
+    const cols = [lookup('bin', ['pack']), pack('select', ['product'])];
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'p1-s', bin: 'b1' }, { product: 'p2' }, none)).toEqual({ pack: null, bin: null });
+  });
+
+  it('a removed option is not gone for a change of the parent', () => {
+    const removed = { value: 'old', label: 'old', visibleWhen: "false && (record.product == 'p1')" };
+    const cols = [{ ...pack('select', ['product']), options: [...OPTIONS, removed] } as GridColumn];
+    expect(dependentsEmptied(cols, { product: 'p1', pack: 'old' }, { product: 'p2' }, none)).toEqual({});
+  });
+});
+
 describe('dependsOnLabelsOf', () => {
   it("names a parent by its column, else by its field's label", () => {
     const c = { ...lookup('contact', ['account', 'region']), dependsOnLabels: { account: 'Account', region: 'Region' } } as GridColumn;

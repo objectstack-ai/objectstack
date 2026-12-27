@@ -1630,7 +1630,7 @@ export async function bootSchemaStack(
   // declaration-phase composition suppressed (and which a host bringing its
   // OWN engine plugin displaces outright, since duplicate registration
   // overwrites by name). Drive that pass here, over the deferral this boot
-  // already armed, and record what it could NOT reach — so a partial plan says
+  // already armed (or DDL-free when it armed none), and record what it could NOT reach — so a partial plan says
   // so instead of reading as coverage. Runs only when this boot actually
   // composed a host; every other caller is untouched.
   const composedHost = opts.composeHostStack === true && composition.notes.length > 0;
@@ -1644,7 +1644,14 @@ export async function bootSchemaStack(
     );
   }
   if (composedHost) {
-    const measured = await underLock(measureComposedCoverage(kernel, plannedDrivers, defer, { ddlFree: skipSchemaSync }));
+    // A boot that neither defers nor skips its sync binds DDL-free too
+    // (`registerObjectMetadata`, the driver's binding that runs no DDL). Its
+    // sync ran in `start()`, before `kernel:ready` registered the installed
+    // apps' objects; unbound, the driver knows none of their field types and
+    // a JSON column reads back as the stored text (`'[]'`). Binding through
+    // `syncObjectSchema` instead would run DDL on a boot that never asked for
+    // it, so a plain boot still creates nothing for them.
+    const measured = await underLock(measureComposedCoverage(kernel, plannedDrivers, defer, { ddlFree: !defer }));
     composition.coverage = measured.coverage;
     composition.notes.push(...measured.notes);
   }

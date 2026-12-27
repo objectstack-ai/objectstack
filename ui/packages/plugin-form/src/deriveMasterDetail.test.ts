@@ -104,11 +104,11 @@ describe('deriveColumns', () => {
     expect(names).not.toContain('created_at');
   });
 
-  it('tells the cell which options were removed from the field, and no other condition (objectstack#45521)', () => {
+  it('tells the cell each option\'s condition, a removed one\'s included (objectstack#45521, objectstack#46040)', () => {
     const removed = { dialect: 'cel', source: "false && (record.a == 'b')" };
     const status = { type: 'select', options: [{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new', visibleWhen: "record.a == 'b'" }] };
     expect(deriveColumns({ name: 'line', fields: { status } } as never, { booleanLabel })[0].options)
-      .toEqual([{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new' }]);
+      .toEqual([{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new', visibleWhen: "record.a == 'b'" }]);
   });
 
   it('carries type, options, required and lookup reference through', () => {

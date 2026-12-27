@@ -465,6 +465,14 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
   get_record: {
     objectName: { label: '对象' },
     filter: { label: '筛选', help: '待匹配的字段 / 值对(如 status → active)。每个值是字面量,或公式。像 {"$ne": null} 这样的运算符值会被保留。' },
+    sort: {
+      label: '排序',
+      help: '读取记录的顺序,先排序再按数量上限截取;后面的行只在前面的行相同时起作用。留空则没有固定顺序。',
+      cols: {
+        field: { label: '字段' },
+        order: { label: '方向', help: '留空则为升序。', opts: { asc: '升序', desc: '降序' } },
+      },
+    },
     limit: { label: '数量上限' },
     outputVariable: { label: '输出变量' },
   },

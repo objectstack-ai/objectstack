@@ -57,13 +57,9 @@ To serve what you built: `pnpm docs:start` from the repository root, or `pnpm st
 
 ## Deployment
 
-`.github/workflows/docs-deploy.yml` publishes the latest release to objectstack.ai. A docs change on
-`main` is on the site after the next release; until then its text is `content/docs` on GitHub. How a
-page is corrected sooner: [`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
-
-The site code here is always `main`'s, so the home page, the navigation and the redirect targets may
-link only to pages that the latest release has: a link to a page only `main` has passes CI and answers
-404 on objectstack.ai until the next release.
+`.github/workflows/docs-deploy.yml` publishes objectstack.ai from the tag of the latest release, site
+code and text alike. A change here or in `content/docs` is on the site after the next release:
+[`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
 
 ## Features
 

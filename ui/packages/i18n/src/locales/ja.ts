@@ -684,6 +684,7 @@ const ja = {
       noItemsAddHint: "まだ項目がありません。「{{label}}」をクリックして開始してください。",
       optionalColumns: "オプションの列",
       computed: "自動計算",
+      totalAwaitsSave: "金額のない明細行は、保存時に合計へ加算されます",
       openRow: "行を開く",
       duplicateRow: "行を複製",
       removeRow: "行を削除",

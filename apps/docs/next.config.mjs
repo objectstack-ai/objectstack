@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { createMDX } from 'fumadocs-mdx/next';
 import { docsVersionInputs } from './docs-version-inputs.mjs';
 import { referenceRedirects } from './reference-redirects.mjs';
@@ -8,11 +7,6 @@ import { onSourceRef, sourceRef } from './source-ref.mjs';
 const withMDX = createMDX();
 
 const inputs = docsVersionInputs();
-
-/** Whether the tree being built has a page at this address. */
-const isOwnPage = (url) =>
-  /^\/docs(\/|$)/.test(url) &&
-  ['.mdx', '/index.mdx'].some((end) => existsSync(new URL(`../../content${url}${end}`, import.meta.url)));
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -154,14 +148,10 @@ const config = {
     }));
   },
   async redirects() {
-    // The table is `main`'s, also beside a release's pages. Once a page has moved on
-    // `main`, its row would send readers of the released docs away from a page
-    // they have, so a row whose source is a page here is dropped. The rows for
-    // another host (`has`) describe that host's addresses, not ours.
     // The rows that lead to a reference page on GitHub lead to what this build's text comes from.
     const ref = sourceRef(inputs.OS_DOCS_CHANNEL, inputs.OS_DOCS_RELEASE);
     const reference = referenceRedirects.map(([source, destination]) => [source, onSourceRef(destination, ref)]);
-    return toNextRedirects(reference).filter((row) => row.has || !isOwnPage(row.source));
+    return toNextRedirects(reference);
   },
   async rewrites() {
     return [
