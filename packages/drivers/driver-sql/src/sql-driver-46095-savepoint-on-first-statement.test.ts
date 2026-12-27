@@ -105,9 +105,9 @@ for (const cell of DIALECT_CELLS) {
           sent = [];
           expect(await caught(late(trx, async (sp) => { await write(sp); throw new Error('the body\'s own'); }))).toMatchObject({ message: 'the body\'s own' });
           expect(sent[0]).toBe('savepoint');
-          expect(sent.at(-1)).toBe('rollback');
+          expect(sent[sent.length - 1]).toBe('rollback');
           await late(trx, write);
-          expect(sent.at(-1)).toBe('release');
+          expect(sent[sent.length - 1]).toBe('release');
           await insert('after');
           await driver.commit(trx);
           expect(await ids()).toEqual(['after', 'before', 'mine']);
