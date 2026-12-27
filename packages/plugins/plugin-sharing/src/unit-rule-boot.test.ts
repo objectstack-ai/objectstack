@@ -170,6 +170,7 @@ describe('[ADR-0170 D7] the check between starts', () => {
     await start();
     const asked = [...((t.one.ql as any).hooks as Map<string, Array<any>>).values()].flat()
       .filter((entry) => entry.requireTransaction).map((entry) => String(entry.object));
-    expect(new Set(asked)).toEqual(new Set(RULE_WRITE_OBJECTS));
+    // A business unit's write asks for one too: the count of an organization's companies (`company-limit-guard.ts`).
+    expect(new Set(asked)).toEqual(new Set([...RULE_WRITE_OBJECTS, 'sys_business_unit']));
   });
 });
