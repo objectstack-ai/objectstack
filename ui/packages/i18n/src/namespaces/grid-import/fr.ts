@@ -272,7 +272,7 @@ const fr = {
         switchedOff: "l’unité commerciale est désactivée",
         membershipEnded: "l’utilisateur en faisait partie et cette appartenance a pris fin ; modifiez son champ « En vigueur jusqu’au » pour l’y remettre",
         unitNotAssigned: "l’unité commerciale n’a pas été attribuée",
-        heldElsewhere: "déjà occupé dans une autre unité commerciale",
+        heldElsewhere: "non ajouté : tant que la base de données n’est pas mise à jour avec « os migrate apply », un utilisateur ne peut occuper un poste que dans une seule unité commerciale ; déjà occupé dans une autre unité commerciale",
         heldWithoutUnit: "déjà occupé, sans unité commerciale",
         unreadable: "la cellule n’a pas pu être lue",
       },

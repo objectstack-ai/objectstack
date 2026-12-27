@@ -271,7 +271,7 @@ const zh = {
         switchedOff: '该业务单元已停用',
         membershipEnded: '该用户以前在这个业务单元，任职已到期；要重新加入，请修改「失效时间」',
         unitNotAssigned: '业务单元没有分配',
-        heldElsewhere: '已在另一个业务单元任职',
+        heldElsewhere: '未添加：在用「os migrate apply」更新数据库之前，一个人只能在一个业务单元担任同一岗位；已在另一个业务单元任职',
         heldWithoutUnit: '已任职，但没有指定业务单元',
         unreadable: '单元格内容无法识别',
       },

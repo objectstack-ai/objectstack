@@ -40,6 +40,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { usePreviewMode } from '@object-ui/react';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -320,7 +321,15 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * record, which this verdict cannot see.
    */
   const perms = usePermissions();
-  const canUpload = resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
+  /**
+   * On a design or preview surface (the Studio page editor) the record is a
+   * sample, and real. An upload, the caller's own delete and every rename go
+   * through the storage routes, past the data source that surface hands down,
+   * so the panel offers none of its writes there, nor a file's comments (a
+   * place to write one): it lists the files.
+   */
+  const previewing = usePreviewMode();
+  const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**
    * Rename follows the rename door's two limbs. The door renames the caller's
@@ -336,8 +345,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const callerId = user?.id ?? currentUserId ?? null;
   /** Whether the caller uploaded `row`: the comparison both storage doors make on `uploaded_by`. */
   const isOwnUpload = (row: AttachmentRow): boolean => !!callerId && uploaderIdOf(row) === callerId;
-  const canDeleteRow = (row: AttachmentRow): boolean => isOwnUpload(row) || canDelete;
-  const canRename = (row: AttachmentRow): boolean => isOwnUpload(row) || canEditAttachments;
+  const canDeleteRow = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canDelete);
+  const canRename = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canEditAttachments);
 
   // Same base-URL convention as RecordDetailView's raw API fetches: the
   // Vite dev console proxies same-origin `/api` unless VITE_SERVER_URL
@@ -781,7 +790,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     (o) => (o as { name?: unknown } | null)?.name === objectName,
   ) as { enable?: { feeds?: boolean } } | undefined;
   const feedsOn = parentObject?.enable?.feeds !== false;
-  const commentsOffered = feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
+  const commentsOffered = !previewing && feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
   const { comments: openThreads } = useRecordCounts({
     dataSource,
     objectName: 'sys_attachment',
@@ -1051,6 +1060,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         // that came back — a genuine 200-with-zero-rows.
         // An upload-capable reader gets one dashed line to drop on or pick
         // from, never a large card; a reader who cannot upload, the sentence.
+        // On a design or preview surface that sentence would ask for an upload
+        // nobody can make there, so the count stands in.
         <div
           className="flex min-h-10 flex-wrap items-center justify-center gap-x-1 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
           data-attachments-empty=""
@@ -1067,6 +1078,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 {t('detail.attachmentsChooseFile', { defaultValue: 'choose a file' })}
               </button>
             </>
+          ) : previewing ? (
+            t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
             t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })
           )}

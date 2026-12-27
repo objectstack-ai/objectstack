@@ -35,7 +35,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "Plattformrolle",
-        help: "Veralteter Rollenwert von better-auth (admin, user, …). ObjectStack schreibt ihn nicht mehr. Um den Status eines Plattformadministrators zu verleihen, tragen Sie die bestätigte E-Mail-Adresse des Benutzers in `OS_PLATFORM_OWNER_EMAIL` ein; im Mandantenmodus `single` verleiht ihn auch eine Zuweisung von `admin_full_access` ohne Bereich in `sys_user_permission_set`."
+        help: "Der Rollentext einer früheren Version. ObjectStack schreibt ihn nicht mehr. Um einen Benutzer zum Plattformadministrator zu machen, tragen Sie seine bestätigte E-Mail-Adresse in `OS_PLATFORM_OWNER_EMAIL` ein. Im Einzelmandantenmodus genügt es auch, ihm den Berechtigungssatz „Administrator — Vollzugriff“ ohne Bereich zuzuweisen."
       },
       banned: {
         label: "Gesperrt",
@@ -69,7 +69,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "Passwort geändert am",
-        help: "Zeitpunkt der letzten Passwortänderung. Grundlage für password_expiry_days; vom System verwaltet."
+        help: "Wann das Passwort zuletzt geändert wurde. Die Einstellung „Passwortablauf (Tage)“ zählt ab diesem Zeitpunkt. Vom System verwaltet."
       },
       phone_number: {
         label: "Telefonnummer",
@@ -89,7 +89,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA erforderlich seit",
-        help: "Wann die erzwungene MFA erstmals für diesen Benutzer galt (Uhr für die Übergangsfrist). Grundlage für mfa_required; vom System verwaltet."
+        help: "Wann die Einstellung „Mehrfaktor-Authentifizierung verlangen“ erstmals für diesen Benutzer galt. Die Schonfrist zählt ab diesem Zeitpunkt. Vom System verwaltet."
       },
       last_login_at: {
         label: "Letzte Anmeldung am",
@@ -101,7 +101,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "KI-Zugriff",
-        help: "Ob dieser Benutzer einen KI-Platz innehat. Ein Platz verleiht die Berechtigung `ai_seat`, die die KI-Assistenten in der App öffnet (Erstellen und Fragen). Wie viele Benutzer einen innehaben können, begrenzt die Zahl der Plätze in Ihrer Lizenz."
+        help: "Ob dieser Benutzer einen KI-Platz innehat. Ein Platz verleiht die Berechtigung, die die KI-Assistenten in der App öffnet, zum Erstellen und zum Fragen. Wie viele Benutzer einen innehaben können, begrenzt die Zahl der Plätze in Ihrer Lizenz."
       },
       principal_kind: {
         label: "Prinzipaltyp",
@@ -128,7 +128,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "Primäre Geschäftseinheit",
-        help: "Die primäre Geschäftseinheit des Benutzers – eine denormalisierte Projektion von sys_business_unit_member.is_primary, gepflegt von plugin-sharing. Damit kann ein Benutzer-Lookup Kandidaten nach Geschäftseinheit filtern, ohne die Mitgliedschaftstabelle zu durchlaufen. Nicht direkt bearbeiten; über die Mitgliedschaft in Geschäftseinheiten festlegen."
+        help: "Die primäre Geschäftseinheit des Benutzers, übernommen aus der Mitgliedschaft mit „Primäre Zuordnung“, damit sich Personen nach Geschäftseinheit filtern lassen. Nicht hier bearbeiten, sondern in der Mitgliedschaft festlegen."
       },
       source: {
         label: "Identitätsquelle",
@@ -573,7 +573,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Widerrufsgrund",
-        help: "Warum die Sitzung widerrufen wurde (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
+        help: "Warum die Sitzung vorzeitig endete: zu lange inaktiv (`idle_timeout`), Höchstdauer erreicht (`absolute_max`), zu viele Sitzungen (`concurrent_cap`), Adresse nicht erlaubt (`ip_not_allowed`), vom Benutzer (`user_revoked`) oder von einem Administrator (`admin`) beendet, Organisationsmitgliedschaft beendet (`organization_membership_ended`), Passwort vom Benutzer (`password_reset`) oder von einem Administrator (`admin_password_reset`) zurückgesetzt, Entwicklungspasswort stillgelegt (`dev_seed_retired`), Single-Sign-On-Anbieter gelöscht (`sso_provider_deleted`) oder neue Anmeldung nötig, weil die Sitzung nicht festhielt, wie sie angemeldet wurde (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "SSO-Anbieter",
@@ -698,7 +698,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "Frühere Passwort-Hashes",
-        help: "JSON-Array früherer Passwort-Hashes (begrenzt durch password_history_count); dient nur der Verhinderung der Wiederverwendung. Vom System verwaltet."
+        help: "Hashes früherer Passwörter als JSON. Sie dienen nur dazu, eine Wiederverwendung zu verhindern; die Einstellung „Passwortverlauf (keine Wiederverwendung)“ begrenzt, wie viele aufbewahrt werden. Vom System verwaltet."
       }
     },
     _views: {
@@ -1739,7 +1739,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Schlüssel",
-        help: "Einstellungsschlüssel (z. B. theme, locale, plugin.ai.auto_save)"
+        help: "Um welche Einstellung es geht, zum Beispiel das Design oder die Sprache."
       },
       value: {
         label: "Wert",
@@ -1913,7 +1913,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "Client-Discovery-ID",
-        help: "Undurchsichtige Kennung, mit der der Anbieter diesen Client auf dem Discovery-Pfad nachschlägt, getrennt von der öffentlichen `client_id`"
+        help: "Kennung, mit der der Anbieter diesen Client bei der Discovery findet. Sie ist nicht die öffentliche „Client-ID“."
       },
       client_secret: {
         label: "Client-Geheimnis",
@@ -1943,7 +1943,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "Authentifizierungsmethode am Token-Endpunkt",
-        help: "z. B. client_secret_basic, client_secret_post, none"
+        help: "Wie der Client sich ausweist, wenn er ein Token anfordert, zum Beispiel mit seinem Geheimnis im Anfrage-Header (`client_secret_basic`), mit seinem Geheimnis im Anfragetext (`client_secret_post`) oder gar nicht (`none`)."
       },
       grant_types: {
         label: "Grant-Typen",
@@ -1959,7 +1959,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "Bereiche für Client-Credentials",
-        help: "Als JSON serialisierte Liste der Bereiche, die der Client beim Grant client_credentials anfordern darf, bei dem kein Benutzer zustimmt – getrennt von `scopes`, das die vom Benutzer delegierten Grants regelt"
+        help: "Bereiche, die der Client anfordern darf, wenn er sich im eigenen Namen anmeldet, ohne dass ein Benutzer zustimmt, als JSON-Liste. Was er im Namen eines Benutzers anfordern darf, steht unter „Zulässige Bereiche“."
       },
       subject_type: {
         label: "Subjekttyp",
@@ -1967,11 +1967,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "JSON Web Key Set des Clients (für private_key_jwt / Prüfung signierter Anfragen)"
+        help: "Die öffentlichen Schlüssel des Clients (JWKS). Mit ihnen wird geprüft, was der Client signiert: seine Anfragen und sein Identitätsnachweis."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "URL des JSON Web Key Set des Clients"
+        help: "Webadresse, unter der der Client seine öffentlichen Schlüssel (JWKS) veröffentlicht."
       },
       dpop_bound_access_tokens: {
         label: "DPoP-gebundene Zugriffstoken",
@@ -2471,7 +2471,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "Claims nur aus dem ID-Token lesen",
-        help: "Nur OIDC. Liest E-Mail-Adresse, Name und Gruppen aus dem verifizierten ID-Token des Identitätsanbieters und ruft dessen Userinfo-Endpunkt nicht auf. Für Microsoft Entra ID einschalten: Dessen Userinfo-Antwort enthält keine Gruppen und kein preferred_username. Standardmäßig aus: Ein Anbieter mit Userinfo-Endpunkt liest seine Claims aus dieser Antwort. Änderung über „Anmeldeoptionen bearbeiten“."
+        help: "Nur OIDC. Liest E-Mail-Adresse, Name und Gruppen aus dem verifizierten ID-Token des Identitätsanbieters und ruft dessen Userinfo-Endpunkt nicht auf. Für Microsoft Entra ID einschalten: Dessen Userinfo-Antwort enthält keine Gruppen und keinen Benutzernamen. Standardmäßig aus: Ein Anbieter mit Userinfo-Endpunkt liest seine Claims aus dieser Antwort. Änderung über „Anmeldeoptionen bearbeiten“."
       },
       sign_out_of_idp: {
         label: "Auch von der Unternehmensanmeldung abmelden",
@@ -3190,7 +3190,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "Profilquelle",
-        help: "Die sys_scim_user-Projektion, die derzeit das Profil dieses Benutzers liefert"
+        help: "Der SCIM-Benutzer, aus dem das Profil dieses Benutzers derzeit stammt."
       },
       revision: {
         label: "Revision",
@@ -3450,7 +3450,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "Unterdrückte Kanäle",
-        help: "Kanäle, die bei der Verteilung übersprungen wurden, weil sie für diesen Mandanten nicht verfügbar sind, als [{channel, reason}]; reason stammt aus der geschlossenen Menge: transport_not_configured"
+        help: "Kanäle, über die diese Benachrichtigung nicht gesendet wurde, als JSON, jeweils mit Grund. Derzeit gibt es nur einen Grund: Der Versand über den Kanal ist nicht eingerichtet."
       },
       dedup_key: {
         label: "Deduplizierungsschlüssel",
@@ -3462,7 +3462,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Quelldatensatz",
-        help: "Datensatz-ID innerhalb von source_object"
+        help: "ID des zugehörigen Datensatzes. Sein Objekt steht unter „Quellobjekt“."
       },
       actor_id: {
         label: "Auslöser",
@@ -3531,11 +3531,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Datei",
-        help: "Der angehängte Speichereintrag aus sys_file"
+        help: "Die gespeicherte Datei, auf die dieser Anhang verweist."
       },
       file_name: {
         label: "Dateiname",
-        help: "Denormalisierte Kopie von sys_file.name für eine schnelle Listendarstellung"
+        help: "Der Name der gespeicherten Datei, hierher kopiert, damit Listen schnell laden."
       },
       mime_type: {
         label: "MIME-Typ"
@@ -3604,7 +3604,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Anhänge (JSON)",
-        help: "Anhänge als JSON-Array von { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Inhalte bis zum Budget von plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, insgesamt 256 KiB Rohdaten – im ungünstigsten Fall ~350 KB Base64) stehen als Base64 in `inline`; größere Inhalte gehen an die Dateispeicher-Funktion, und das Element trägt stattdessen `storageKey`, sodass die Zeile in jedem Fall begrenzt bleibt. filename/contentType/size/hash sind DAUERHAFTER Prüfnachweis; Inhalte außerhalb der Zeile sind ein Zustellartefakt und werden eine Kulanzfrist nach Erreichen eines Endzustands der Zeile gelöscht; dann wird `storageKey` durch `contentReclaimedAt` ersetzt."
+        help: "Die Anhänge als JSON: jeweils Name, Typ, Größe und Hash sowie der Inhalt oder sein Speicherort. Bis zu 256 KB insgesamt liegen hier; größere Inhalte kommen in den Dateispeicher und werden einige Zeit nach dem Ende des Versands gelöscht. Name, Typ, Größe und Hash bleiben als Prüfnachweis erhalten."
       },
       status: {
         label: "Status",
@@ -3634,7 +3634,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Zugehöriger Datensatz",
-        help: "Datensatz-ID innerhalb von related_object"
+        help: "ID des zugehörigen Datensatzes. Sein Objekt steht unter „Zugehöriges Objekt“."
       },
       sent_by: {
         label: "Gesendet von"
@@ -3690,7 +3690,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Anhänge (JSON)",
-        help: "Anhänge als JSON-Array von { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Inhalte bis zum Budget von plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, insgesamt 256 KiB Rohdaten – im ungünstigsten Fall ~350 KB Base64) stehen als Base64 in `inline`; größere Inhalte gehen an die Dateispeicher-Funktion, und das Element trägt stattdessen `storageKey`, sodass die Zeile in jedem Fall begrenzt bleibt. filename/contentType/size/hash sind DAUERHAFTER Prüfnachweis; Inhalte außerhalb der Zeile sind ein Zustellartefakt und werden eine Kulanzfrist nach Erreichen eines Endzustands der Zeile gelöscht; dann wird `storageKey` durch `contentReclaimedAt` ersetzt."
+        help: "Die Anhänge als JSON: jeweils Name, Typ, Größe und Hash sowie der Inhalt oder sein Speicherort. Bis zu 256 KB insgesamt liegen hier; größere Inhalte kommen in den Dateispeicher und werden einige Zeit nach dem Ende des Versands gelöscht. Name, Typ, Größe und Hash bleiben als Prüfnachweis erhalten."
       },
       status: {
         label: "Status",
@@ -3720,7 +3720,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Zugehöriger Datensatz",
-        help: "Datensatz-ID innerhalb von related_object"
+        help: "ID des zugehörigen Datensatzes. Sein Objekt steht unter „Zugehöriges Objekt“."
       },
       sent_by: {
         label: "Gesendet von"
@@ -3743,7 +3743,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Name",
-        help: "Kennung in snake_case mit Punkten (z. B. auth.password_reset)"
+        help: "Der Name, unter dem diese Vorlage versendet wird: kleingeschriebene Wörter, durch Punkte und Unterstriche verbunden, etwa `auth.password_reset`."
       },
       package_id: {
         label: "Paket",
@@ -3800,11 +3800,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "Variablen (JSON)",
-        help: "JSON-Array von {name,type,required,description}"
+        help: "Die Variablen der Vorlage als JSON-Liste: jeweils Name, Typ, Beschreibung und ob sie erforderlich ist."
       },
       managed_by: {
         label: "Verwaltet von",
-        help: "Herkunft des Datensatzes: platform = im Framework integriert / package = von App oder Paket deklariert (beim Start aus deklarierten email_template-Metadaten angelegt) / admin = in App Studio angelegt.",
+        help: "Woher die Vorlage stammt: „Plattform“ ist integriert, „Paket“ wird von einer App oder einem Paket deklariert und beim Serverstart hinzugefügt, „Administrator“ ist in App Studio angelegt.",
         options: {
           platform: "Plattform",
           package: "Paket",
@@ -3833,7 +3833,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Jobname",
-        help: "Eindeutige Jobkennung (snake_case), eindeutig in der gesamten Installation – der Jobkatalog ist eine Eigenschaft der Bereitstellung, nicht einer Organisation"
+        help: "Der Name des Jobs, eindeutig in der gesamten Installation. Jobs gehören zur Bereitstellung, nicht zu einer Organisation."
       },
       schedule_type: {
         label: "Zeitplantyp",
@@ -3979,7 +3979,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "Warteschlange",
-        help: "Logischer Name der Warteschlange (snake_case)"
+        help: "Die Warteschlange, in der diese Nachricht liegt."
       },
       idempotency_key: {
         label: "Idempotenzschlüssel",
@@ -3991,7 +3991,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "Metadaten (JSON)",
-        help: "Serialisierte Metadatensammlung (tenant_id, source_record, ...)"
+        help: "Zusätzliche Angaben zur Nachricht als JSON, etwa ihre Organisation und der Datensatz, aus dem sie stammt."
       },
       status: {
         label: "Status",
@@ -4166,7 +4166,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Paket-ID",
-        help: "Veraltete Zeichenfolge der Paketmanifest-ID. Für neue Datensätze package_version_id verwenden."
+        help: "ID des Pakets, zu dem dieses Element gehört. Leer, wenn es zu keinem Paket gehört."
       },
       package_version_id: {
         label: "Paketversion",
@@ -4428,7 +4428,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Elemente",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] – der Plan zum Zurücksetzen."
+        help: "Was dieser Commit geändert hat, als JSON: jeweils Typ und Name des Elements, ob es vorher schon bestand, und seine vorherige Version. Dient dazu, den Commit rückgängig zu machen."
       },
       item_count: {
         label: "Anzahl der Elemente"
@@ -4458,7 +4458,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Schlüssel",
-        help: "Spezifiziererschlüssel innerhalb des Namespace (snake_case)."
+        help: "Der Name der Einstellung innerhalb ihres Namensraums."
       },
       scope: {
         label: "Bereich",
@@ -4474,11 +4474,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "Wert",
-        help: "JSON-codierter Wert. Null bei encrypted=true (siehe value_enc)."
+        help: "Der Wert der Einstellung als JSON. Leer, wenn „Verschlüsselt“ eingeschaltet ist; der Wert steht dann in „Verschlüsselter Wert“."
       },
       encrypted: {
         label: "Verschlüsselt",
-        help: "Bei true wird der Wert verschlüsselt in value_enc gespeichert; die Spalte value ist null."
+        help: "Wenn eingeschaltet, wird der Wert verschlüsselt in „Verschlüsselter Wert“ gespeichert, und „Wert“ bleibt leer."
       },
       locked: {
         label: "Gesperrt",
@@ -4532,15 +4532,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Schlüssel",
-        help: "Spezifiziererschlüssel innerhalb des Namespace (snake_case)."
+        help: "Der Name der Einstellung innerhalb ihres Namensraums."
       },
       value: {
         label: "Wert",
-        help: "JSON-codierter Wert. Null bei encrypted=true (siehe value_enc)."
+        help: "Der Wert der Einstellung als JSON. Leer, wenn „Verschlüsselt“ eingeschaltet ist; der Wert steht dann in „Verschlüsselter Wert“."
       },
       encrypted: {
         label: "Verschlüsselt",
-        help: "Bei true wird der Wert verschlüsselt in value_enc gespeichert; die Spalte value ist null."
+        help: "Wenn eingeschaltet, wird der Wert verschlüsselt in „Verschlüsselter Wert“ gespeichert, und „Wert“ bleibt leer."
       },
       locked: {
         label: "Gesperrt",
@@ -4552,7 +4552,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "Verschlüsselter Wert",
-        help: "Handle der sys_secret-Zeile mit dem Geheimtext. Nur bei encrypted=true gesetzt."
+        help: "Verweist auf das Geheimnis mit dem verschlüsselten Wert. Nur gesetzt, wenn „Verschlüsselt“ eingeschaltet ist."
       },
       updated_by: {
         label: "Aktualisiert von",
@@ -4567,7 +4567,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Undurchsichtiges Handle. Der Verweis liegt in der eigenen Halterspalte des schreibenden Erzeugers – `sys_setting.value_enc`, ein `secret:`-Verweis in einer Geschäftszeile oder ein `credentialsRef` einer Datenquelle –, daher ist eine Zeile, auf die `sys_setting` nicht verweist, nicht schon deshalb unreferenziert."
+        help: "Kennung des Geheimnisses. Wer das Geheimnis nutzt, bewahrt diese Kennung auf: eine Einstellung, ein Geschäftsdatensatz, eine Datenquelle oder die Siegel des Audit-Protokolls. Ein Geheimnis, auf das keine Einstellung verweist, kann also trotzdem in Gebrauch sein."
       },
       created_at: {
         label: "Erstellt am",
@@ -4678,7 +4678,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "Anfrage-ID",
-        help: "Korreliert mit sys_audit_log / Tracing."
+        help: "ID der Anfrage, die die Änderung vorgenommen hat. Leer, wenn keine erfasst wurde."
       }
     },
     _views: {
@@ -4800,15 +4800,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Abweichung beobachtet am",
-        help: "Wann diese Bereitstellung zuletzt über einen Notausgang OS_ALLOW_LAX_* einen Wert ZUGELASSEN hat, den ihr eigener geprüfter Vertrag ablehnt. Löscht verified_at absichtlich NICHT: Es entzieht nur den unumkehrbaren Teil dessen, was das Zertifikat erlaubt – das Löschen von Bytes stoppt, Validierung und Grabsteine laufen weiter. Wird durch den nächsten Lauf im Anwendungsmodus gelöscht."
+        help: "Wann diese Bereitstellung seit dem letzten Lauf, der Änderungen geschrieben hat, zum ersten Mal einen Wert zugelassen hat, den ihre eigenen geprüften Regeln ablehnen, weil eine Ausnahme (`OS_ALLOW_LAX_*`) aktiv war. Seitdem werden Dateiinhalte nicht mehr endgültig gelöscht; Prüfungen und Löschmarkierungen laufen weiter, und „Geprüft am“ bleibt erhalten. Der nächste Lauf, der Änderungen schreibt, leert das Feld."
       },
       deviation_detail: {
         label: "Abweichungsdetail (JSON)",
-        help: "JSON-codiertes erstes Gegenbeispiel hinter deviation_observed_at (Objekt, Feld, Typ, Parse-Problem), damit ein Betreiber den Wert findet, der das unumkehrbare Tor geschlossen hat."
+        help: "Der erste Wert hinter „Abweichung beobachtet am“ als JSON: Objekt, Feld, Typ und was daran falsch war. Damit finden Sie den Wert, der das endgültige Löschen gestoppt hat."
       },
       columns_moved_at: {
         label: "Spalten verschoben am",
-        help: "Wann diese Bereitstellung zuletzt die SPALTENVERSCHIEBUNG für diese Migration abgeschlossen hat – den Schritt, der die migrierten Spalten neu typisiert und ihre Werte in die neue Codierung umschreibt. Ein eigener Nachweis neben applied_at und verified_at, die nur die Nachbefüllung und ihre Selbstprüfung bestätigen: Eine Bereitstellung kann beide tragen und dennoch die alte Codierung speichern. Null sagt genau das aus und ist ein erwarteter Dauerzustand, kein Fehler – davon muss ein Verbraucher ausgehen, der dieses Feld nicht lesen kann."
+        help: "Wann diese Bereitstellung die Spalten dieser Migration zuletzt vollständig umgestellt hat: neuer Typ und Werte im neuen Format. „Angewendet am“ und „Geprüft am“ decken diesen Schritt nicht ab; beide können gesetzt sein, während die Werte noch im alten Format vorliegen. Leer bedeutet genau das. Es ist ein normaler Zustand, kein Fehler."
       },
       created_at: {
         label: "Erstellt am"
@@ -4828,11 +4828,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "Ausführungs-ID",
-        help: "Kennzeichnet einen Lauf eines Plans. Jede Zeile ist durch (run_id, seq) eindeutig."
+        help: "Kennzeichnet einen Lauf eines Plans. „Laufende Nummer“ nummeriert die Einträge innerhalb des Laufs."
       },
       seq: {
         label: "Laufende Nummer",
-        help: "Innerhalb eines Laufs ab 0 aufsteigende Nummer. Sie bestimmt die Reihenfolge: created_at kann bei grober Uhrauflösung gleich sein und abweichen, deshalb sortiert die Wiederherstellung nie danach."
+        help: "Die Nummer des Eintrags innerhalb seines Laufs, aufsteigend ab 0. Sie bestimmt die Reihenfolge, nicht „Erstellt am“: Zwei Einträge können dieselbe Zeit haben, und Uhren können abweichen."
       },
       kind: {
         label: "Art",
@@ -4848,7 +4848,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "Migrations-ID",
-        help: "Die benannte Migration, zu der dieser Lauf gehört, falls vorhanden; verweist auf sys_migration.id."
+        help: "Die benannte Migration, zu der dieser Lauf gehört, falls vorhanden."
       },
       plan_hash: {
         label: "Plan-Hash",
@@ -4887,7 +4887,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "Metadatentyp",
-        help: "Registrierungstyp des Elements ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+        help: "Welche Art von Element diese Zeile ein- oder ausschaltet, zum Beispiel ein Flow, eine Aktion, ein Berechtigungssatz oder ein Webhook."
       },
       name: {
         label: "Name",
@@ -4925,7 +4925,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Quelle",
-        help: "Herkunft des Schlüssels. `local`: auf diesem Host mit `os plugin trust add` hinzugefügt. `platform` und `cloud` sind für Schlüssel reserviert, die aus der Signaturkette des Marketplace zwischengespeichert werden; bisher schreibt sie nichts.",
+        help: "Woher der Schlüssel stammt. „Lokal“: auf diesem Host mit `os plugin trust add` hinzugefügt. „Plattform“ und „Cloud“ sind für Schlüssel aus den Signaturen des Marktplatzes reserviert; noch verwendet sie kein Schlüssel.",
         options: {
           local: "Lokal",
           platform: "Plattform",
@@ -4942,7 +4942,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "Hinzugefügt von",
-        help: "Wer den Schlüssel hinzugefügt hat: bei einem `local`-Schlüssel das Betriebssystemkonto, das `os plugin trust add` ausgeführt hat."
+        help: "Wer den Schlüssel hinzugefügt hat. Bei der Herkunft „Lokal“ ist es das Betriebssystemkonto, das `os plugin trust add` ausgeführt hat."
       },
       added_at: {
         label: "Hinzugefügt am",
@@ -4968,11 +4968,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "Uhr-ID",
-        help: "Festgelegte Uhr-ID. `lifecycle` ist die Lebenszyklus-Bereinigung von ObjectQL, `sharing_passed_dates` der Lauf, der die Daten von Mitgliedschaften in Geschäftseinheiten und von Positionszuweisungen anwendet, sobald sie verstrichen sind. Eine Zeile je Uhr."
+        help: "Welche Uhr diese Zeile führt: die der Bereinigung alter Daten oder die des Laufs, der die Termine von Mitgliedschaften in Geschäftseinheiten und von Positionszuweisungen anwendet, sobald sie verstreichen. Eine Zeile pro Uhr."
       },
       last_swept_at: {
         label: "Letzte Bereinigung",
-        help: "`lifecycle`: wann die Bereinigung auf diesem Datenspeicher zuletzt ohne Richtlinienfehler abgeschlossen wurde; bei einem Datenspeicher, den der Prozess leer angelegt hat, der Zeitpunkt, an dem er leer vorgefunden wurde, da dort keine Zeile älter sein kann. `sharing_passed_dates`: der Zeitpunkt, bis zu dem jedes verstrichene Datum angewendet wurde."
+        help: "Bei der Bereinigung alter Daten: wann sie auf diesem Datenspeicher zuletzt ohne Richtlinienfehler fertig wurde, oder, wenn der Server den Speicher leer angelegt hat, wann er als leer erkannt wurde. Bei den Terminen von Mitgliedschaften und Zuweisungen: der Zeitpunkt, bis zu dem alle verstrichenen Termine angewendet sind."
       },
       created_at: {
         label: "Erstellt am"
@@ -5005,7 +5005,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "Momentaufnahme",
-        help: "Die Löschkaskade zum Zeitpunkt des Löschens: zuerst der Hauptdatensatz, dann seine Detaildatensätze in Kaskadenreihenfolge, dazu die set_null-Verweise, die das Löschen geleert hat. Verweise des Geheimniskanals sind ausgelassen."
+        help: "Die gelöschten Datensätze, wie sie beim Löschen waren: zuerst der Hauptdatensatz, dann seine Detaildatensätze, dann die Verknüpfungen zu ihnen, die das Löschen geleert hat. Geheimnisse sind nicht enthalten."
       },
       deleted_by: {
         label: "Gelöscht von",
@@ -5021,7 +5021,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Endgültige Löschung ab",
-        help: "Frist für die endgültige Löschung, beim Löschen als deleted_at plus retention_days eingetragen. Kein Eintrag wird vorher endgültig gelöscht."
+        help: "Ab wann der Eintrag endgültig entfernt werden darf: „Gelöscht am“ plus „Aufbewahrung (Tage)“, beim Löschen festgelegt. Vorher wird er nicht automatisch entfernt; wer den Papierkorb verwaltet, kann ihn früher entfernen."
       },
       organization_id: {
         label: "Organisation",

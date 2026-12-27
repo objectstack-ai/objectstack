@@ -351,7 +351,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "المصدر",
-        help: "نطاق المصدر، مثل 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "ما الذي أرسل الطلب، مثل Webhook أو تدفق."
       },
       ref_id: {
         label: "معرّف المرجع",
@@ -359,7 +359,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "مفتاح إزالة التكرار",
-        help: "UNIQUE(source, dedup_key) لضمان الإدراج في قائمة الانتظار مرة واحدة على الأكثر"
+        help: "يضمن دخول الطلب نفسه إلى قائمة الانتظار مرة واحدة فقط. فريد ضمن كل «المصدر»."
       },
       label: {
         label: "التسمية",
@@ -401,7 +401,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "القسم",
-        help: "hash(ref_id) mod partitionCount — محسوب مسبقًا لعبارة WHERE منخفضة الكلفة"
+        help: "الجزء من قائمة الانتظار الذي ينتمي إليه هذا التسليم. يُحسب مسبقًا ليجد كل عامل تسليماته بسرعة."
       },
       status: {
         label: "الحالة",

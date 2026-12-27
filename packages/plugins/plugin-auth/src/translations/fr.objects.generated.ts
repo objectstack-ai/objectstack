@@ -19,7 +19,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "Secret client OIDC",
-        help: "Secret client OAuth émis par l’IdP, conservé dans le canal d’identifiants chiffré du moteur. Chiffré au repos dans sys_secret ; la lecture renvoie un masque, jamais le secret. Écrit et relu uniquement par la couche d’adaptation better-auth (enregistrement / mise à jour du fournisseur / rappel)."
+        help: "Secret client OAuth émis par le fournisseur d’identité. Il est stocké chiffré, et sa lecture renvoie un masque, jamais le secret. Il ne sert qu’à l’enregistrement et à la mise à jour du fournisseur, et à la connexion."
       }
     }
   }

@@ -25,7 +25,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "添付ファイル",
-        help: "このバージョンが属する sys_attachment の行"
+        help: "このバージョンが属する添付ファイル。"
       },
       version_number: {
         label: "バージョン",
@@ -33,7 +33,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "ファイル",
-        help: "このバージョンの内容を持つ sys_file の行"
+        help: "このバージョンの内容を保存しているファイル。"
       },
       file_name: {
         label: "ファイル名"
@@ -146,7 +146,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "削除日時",
-        help: "トゥームストーンのタイムスタンプ——添付スコープのファイルへの最後の sys_attachment 参照が削除されたときに設定され、猶予期間の後にライフサイクル TTL が行(および sys_file リープガード経由でストレージバイト)を回収します。存続中の行は NULL。"
+        help: "ファイルに削除の印が付いた日時。最後の添付が外されたとき、レコードのファイル項目で使われなくなったとき、またはリンクからアップロードされてまだどのレコードにも追加されていないときに付きます。猶予期間が過ぎると、ファイルとその内容は削除されます。レコードがファイルを使い始めるとクリアされます。"
       }
     }
   },

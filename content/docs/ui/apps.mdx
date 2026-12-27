@@ -476,8 +476,17 @@ screen, onboarding and cross-object workbenches.
 
 An **area** partitions one app's navigation by business domain — Sales, Service,
 Settings — and each area carries its own independent navigation tree. The active
-area's tree is what the sidebar renders; the shell offers a switcher above it
-once more than one area is visible.
+area's tree is what the sidebar renders. Once more than one area is visible, the
+Console's app menu lists them under the app's name, and the first row of the
+sidebar reads *App / Area*.
+
+Pressing an area opens the page the person last had open in it, in this
+browser, and otherwise the first entry of the area they can open. Pressing
+another app with areas opens the area they last used there, and otherwise the
+app's [`landing`](#landing-per-audience). A page opened from a link or the
+search shows the area that holds its entry. On a phone the sheet that switches
+apps lists the areas the same way, and the app's home shows the area last used,
+else the one holding the `landing` entry, else the first.
 
 ### When to use an area instead of a top-level group
 
@@ -500,7 +509,7 @@ switches between rather than sections they scan.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `string` | ✅ | Unique area identifier (`snake_case`) — the switcher's identity and active-area state key |
+| `id` | `string` | ✅ | Unique area identifier (`snake_case`) — what the shell remembers the area and its last page by, and the key its label is translated by (`apps.<app>.navigation.<id>`), so give no entry of the app the same `id` |
 | `label` | `string` | ✅ | Area display label |
 | `icon` | `string` | optional | Area icon (Lucide) |
 | `description` | `string` | optional | Authoring annotation only — no surface renders it today |
@@ -521,12 +530,13 @@ the same thing in either one. What differs is which tree the shell renders:
 - **Declaration order is display order.** Both the sidebar and
   `AppSchemaRenderer` iterate the `areas` array exactly as authored — nothing
   sorts areas. To rearrange them, reorder the array itself.
-- **The first visible area is the initial one**, and the switcher appears only
-  when *more than one* area is visible. A single-area app renders as an ordinary
-  sidebar with no switcher chrome.
+- **The areas are listed only when *more than one* is visible.** A single-area
+  app renders as an ordinary sidebar, and its row in the app menu is an ordinary
+  row. Where no page and nothing remembered says otherwise, the first visible
+  area is the initial one.
 - **Area visibility is derived, never authored.** An area is offered if and only
   if at least one item inside it survives the item-level gates below. An area
-  whose every item is gated away disappears from the switcher instead of
+  whose every item is gated away disappears from the app menu instead of
   stranding the user on an empty tree, and it is never auto-activated.
 
 ### Server-side and client-side gates are not symmetric

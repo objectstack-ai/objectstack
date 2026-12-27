@@ -41,7 +41,7 @@ import {
   isNowDefaultToken,
 } from '@objectstack/spec/data';
 import type { SchemaDiffEntry } from '@objectstack/spec/shared';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { PLATFORM_SYSTEM_FIELD_NAMES, SystemFieldName } from '@objectstack/spec/system';
 
 import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
 import { widenedIntegerColumn } from './integer-column-widening.js';
@@ -664,6 +664,24 @@ export function ceremonyOwnedDropFinding(entry: Pick<ManagedDriftEntry, 'message
 
 /** Columns the driver creates unconditionally — never metadata fields. */
 export const BUILTIN_COLUMNS = new Set(['id', 'created_at', 'updated_at']);
+
+/**
+ * Is this physical column the `owning_business_unit_id` that earlier versions
+ * of the platform created on nearly every table, and that no metadata declares
+ * now? The platform stopped adding it, and ADR-0117's 2026-12-25 note keeps what
+ * is in a database: 「库里已有的列和值不删」. So the orphan pass below leaves it
+ * out. Reported, it would be one `drop_column` per table at every boot, and a
+ * runtime pinned to an artifact would refuse to start until an operator dropped
+ * the column with its values (`artifact-boot-migration.ts`, `@objectstack/cli`).
+ *
+ * The platform's column was always nullable. A NOT NULL one is something else,
+ * and it would refuse every insert, so it is still reported. A nullable one an
+ * app leaves behind when it removes its own field of this name reads the same,
+ * and is not reported either.
+ */
+function isWithdrawnPlatformColumn(col: { name: string; nullable?: boolean }): boolean {
+  return col.name === SystemFieldName.OWNING_BUSINESS_UNIT_ID && col.nullable !== false;
+}
 
 /**
  * Suffix of a HASH-SHADOW column — the driver-owned column that carries a
@@ -2297,6 +2315,7 @@ export function diffManagedTable(args: {
     // silently disable the UNIQUE constraint it carries.
     if (isHashShadowColumn(col.name)) continue;
     if (expectedColumns.has(col.name)) continue;
+    if (isWithdrawnPlatformColumn(col)) continue;
     out.push({
       kind: 'unmapped_column',
       remoteName: table,
@@ -2894,14 +2913,16 @@ const IMPLICIT_INDEX_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_det
 
 /**
  * The platform's own system column names. The injection pass puts
- * `created_by` / `updated_by` / `owner_id` / `owning_business_unit_id` on
+ * `created_by` / `updated_by` / `owner_id` / `owning_company_id` on
  * nearly every object, and the tenant column has the registry-provisioned
  * tenant index already, so none of them is implicitly indexed AS A REFERENCE
  * (#31882 seat ruling, scope B: their write cost is not paid for by a measured
  * read). Two system keys have that measured read now and are indexed by
- * {@link IMPLICIT_SYSTEM_COLUMN_KEYS} instead.
+ * {@link IMPLICIT_SYSTEM_COLUMN_KEYS} instead. `owning_business_unit_id` is not
+ * among them: a field of that name is the application's own (ADR-0117), indexed
+ * as any other reference of its own.
  */
-const SYSTEM_COLUMN_NAMES: ReadonlySet<string> = new Set<string>(Object.values(SystemFieldName));
+const SYSTEM_COLUMN_NAMES: ReadonlySet<string> = PLATFORM_SYSTEM_FIELD_NAMES;
 
 /**
  * The system-column keys schema sync indexes without a declaration (#33695).

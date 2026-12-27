@@ -89,7 +89,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "Base Row Created At",
-        help: "The created_at stamp of the base's package-store row when the copy landed; a later base under the same id has another."
+        help: "When the base package was created, read from the package store at the time of the copy. A base created later under the same ID has a different time."
       }
     }
   }

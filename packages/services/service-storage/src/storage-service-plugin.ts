@@ -53,11 +53,13 @@ import type {
   IDataEngine,
   II18nService,
   ISecurityService,
+  IFileDownloadControlService,
   ISharingService,
   IStorageService,
   IFileAccessDelegate,
   AuthSessionApi,
 } from '@objectstack/spec/contracts';
+import { FILE_DOWNLOAD_CONTROL_SERVICE } from '@objectstack/spec/contracts';
 import {
   OBSERVABILITY_METRICS_SERVICE,
   NoopMetricsRegistry,
@@ -90,6 +92,7 @@ import {
   installAttachmentAccessHooks,
   installAttachmentFileReferenceGate,
   installAttachmentReadVisibility,
+  mayEditAttachmentParent,
 } from './attachment-access-hooks.js';
 import { contributeAttachmentDeleteFloorAlternate } from './attachment-delete-floor-alternate.js';
 import { contributeAttachmentMemberGrant } from './attachment-member-grant.js';
@@ -119,7 +122,7 @@ import { SysAttachment } from '@objectstack/platform-objects/audit';
 // consumes the ADR-0104 file-as-reference flag, which gates its released-file
 // collection (#3459 PR-5b).
 import { mayActIrreversibly } from '@objectstack/platform-objects/system';
-import { FILE_REFERENCES_MIGRATION_ID } from '@objectstack/spec/system';
+import { FILE_REFERENCES_MIGRATION_ID, hasPlatformObjectPrefix } from '@objectstack/spec/system';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { SwappableStorageService } from './swappable-storage-service.js';
 import { S3SettingsIncompleteError, storageTestCopy } from './storage-test-copy.js';
@@ -1507,7 +1510,7 @@ function resolveUploadLinkDoor(registry: StorageGateRegistry): () => UploadLinkD
  * [#30892] What the record-file verbs on `FileAttachmentService` are bound
  * over, from the kernel — each answer the existing door's own:
  *
- *  - `judgeFileRead`: the download door's verdict ({@link judgeFileRead}),
+ *  - `judgeFileRead`: the download door's verdict ({@link judgeFileAccess}),
  *    under the door's wiring fact as the file-reference rule reads it (a
  *    kernel with no `auth` service binds no download gate, so every file is
  *    served there).
@@ -1539,7 +1542,7 @@ function bindRecordFileAccess(
       const engine = getEngine();
       if (!engine) return 'deny';
       if (!resolveGateAuthService(registry)) return 'allow';
-      return judgeFileRead(registry, engine, file, context);
+      return judgeFileAccess(registry, engine, file, context);
     },
     isServable: async (file) => {
       if (file.status === 'committed') return true;
@@ -2040,7 +2043,7 @@ function buildFileReadAuthorizer(
       });
       if (!context?.userId) return 'unauthenticated';
 
-      return await judgeFileRead(registry, engine, file, context);
+      return await judgeFileAccess(registry, engine, file, context);
     } catch (err) {
       // [commit 6a180e42d] A permission-store outage is not a read verdict. Re-raised so
       // the file-read door answers the 503 it is instead of a silent 'deny'
@@ -2193,8 +2196,15 @@ async function judgeFileRead(
 
   // Otherwise: readable via any parent record this file is attached to, as an
   // attachment's current file or as one of its versions.
-  const parents = (await findAttachmentParentsOfFiles(engine as any, [file.id], { limit: 500 })).get(String(file.id)) ?? [];
+  for (const [parentObject, ids] of await attachmentParentsOf(engine, file)) {
+    if ((await recordsReadOf(engine, parentObject, ids, context)).length > 0) return 'allow';
+  }
+  return 'deny';
+}
 
+/** The records an attachments-scope file is attached to, by object. */
+async function attachmentParentsOf(engine: IDataEngine, file: FileRecord): Promise<Map<string, string[]>> {
+  const parents = (await findAttachmentParentsOfFiles(engine as any, [file.id], { limit: 500 })).get(String(file.id)) ?? [];
   const byObject = new Map<string, Set<string>>();
   for (const parent of parents) {
     if (parent.object === 'sys_attachment') continue;
@@ -2202,21 +2212,155 @@ async function judgeFileRead(
     if (!ids) byObject.set(parent.object, (ids = new Set()));
     ids.add(parent.id);
   }
-  for (const [parentObject, idSet] of byObject) {
-    const ids = [...idSet];
-    try {
-      const visible = (await (engine as any).find(parentObject, {
-        where: { id: { $in: ids } },
-        fields: ['id'],
-        limit: ids.length,
-        context,
-      })) as Array<Record<string, unknown>>;
-      if (visible.length) return 'allow';
-    } catch {
-      // unknown/failing parent object — try the next
-    }
+  return new Map([...byObject].map(([object, ids]) => [object, [...ids]]));
+}
+
+/** Those of these records the caller reads. An unknown or failing object is read by nobody. */
+async function recordsReadOf(
+  engine: IDataEngine,
+  object: string,
+  ids: string[],
+  context: ExecutionContext,
+): Promise<string[]> {
+  try {
+    const visible = (await (engine as any).find(object, {
+      where: { id: { $in: ids } },
+      fields: ['id'],
+      limit: ids.length,
+      context,
+    })) as Array<Record<string, unknown>>;
+    return visible.map((row) => String(row.id));
+  } catch {
+    return [];
   }
-  return 'deny';
+}
+
+/**
+ * [#46121] {@link judgeFileRead}, and then whether the reader may also take a
+ * copy: `'view'` when this deployment restricts downloads and they may not.
+ *
+ * Where nothing restricts downloads (no file-download-control service, or one
+ * that answers `false`) this is `judgeFileRead`'s own answer and no further
+ * question is asked: whoever may read a file may download it.
+ */
+async function judgeFileAccess(
+  registry: StorageGateRegistry,
+  engine: IDataEngine,
+  file: FileRecord,
+  context: ExecutionContext,
+): Promise<'allow' | 'view' | 'deny'> {
+  if ((await judgeFileRead(registry, engine, file, context)) !== 'allow') return 'deny';
+  if (!(await downloadsAreRestricted(registry, file, context))) return 'allow';
+  return (await mayDownloadReadableFile(registry, engine, file, context)) ? 'allow' : 'view';
+}
+
+/**
+ * [#46121] Whether the organization `file` belongs to restricts downloads: the
+ * file's own, since a caller may read files of several, else the caller's
+ * active one. No service: never. A failed read throws, and no door falls open
+ * on it.
+ */
+async function downloadsAreRestricted(
+  registry: StorageGateRegistry,
+  file: FileRecord,
+  context: ExecutionContext,
+): Promise<boolean> {
+  let control: IFileDownloadControlService | undefined;
+  try {
+    control = registry.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE) ?? undefined;
+  } catch {
+    return false; // not registered: this distribution does not offer the restriction
+  }
+  if (!control) return false;
+  const organizationId = file.organization_id ?? context.tenantId;
+  return control.isRestricted(organizationId ? { organizationId } : {});
+}
+
+/**
+ * [#46121] Whether a caller who may READ `file` may also download it, on a
+ * deployment that restricts downloads. Any one of these admits:
+ *
+ *  - they uploaded it;
+ *  - they are the platform administrator, who on an object nobody may edit (a
+ *    read-only external one) would otherwise lock everyone out;
+ *  - no record holds it (an upload in progress), so there is no record to ask
+ *    about;
+ *  - {@link mayDownloadFilesOf} the record that holds it: the owning record of
+ *    a field file, the record that let a released file go, or any one record
+ *    an attachment hangs off that they read it through.
+ */
+async function mayDownloadReadableFile(
+  registry: StorageGateRegistry,
+  engine: IDataEngine,
+  file: FileRecord,
+  context: ExecutionContext,
+): Promise<boolean> {
+  if (file.owner_id && String(file.owner_id) === String(context.userId)) return true;
+  if (context.posture === 'PLATFORM_ADMIN') return true;
+  if (file.ref_object && file.ref_id != null && file.ref_id !== '') {
+    return mayDownloadFilesOf(registry, engine, String(file.ref_object), [String(file.ref_id)], context);
+  }
+  const releasing = releasingRecordOf(file);
+  if (releasing) return mayDownloadFilesOf(registry, engine, releasing.object, [releasing.id], context);
+  if (file.scope !== 'attachments') return true;
+
+  for (const [object, ids] of await attachmentParentsOf(engine, file)) {
+    const read = await recordsReadOf(engine, object, ids, context);
+    if (read.length > 0 && (await mayDownloadFilesOf(registry, engine, object, read, context))) return true;
+  }
+  return false;
+}
+
+/**
+ * [#46121] Whether the caller may download the files of these records of
+ * `object`, all of which they read: they may edit one of them, by the parent-EDIT
+ * verdict that lets them attach a file to it ({@link mayEditAttachmentParent}).
+ *
+ * A platform object's files follow the business record its rows are about,
+ * where the object names a service that knows it: a file filed with an approval
+ * decision is judged on the record under approval
+ * (`IFileAccessDelegate.recordOfFileOwner`). Otherwise they keep the read rule:
+ * a profile picture belongs to no record that somebody edits.
+ */
+async function mayDownloadFilesOf(
+  registry: StorageGateRegistry,
+  engine: IDataEngine,
+  object: string,
+  recordIds: string[],
+  context: ExecutionContext,
+): Promise<boolean> {
+  const service = <T>(name: string): T | undefined => {
+    try {
+      return registry.getService<T>(name) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  if (hasPlatformObjectPrefix(object)) {
+    const delegateName = (engine as any).getObject?.(object)?.fileAccessDelegate;
+    const delegate = delegateName ? service<IFileAccessDelegate>(String(delegateName)) : undefined;
+    if (typeof delegate?.recordOfFileOwner !== 'function') return true;
+    for (const id of recordIds) {
+      const about = await delegate.recordOfFileOwner(id);
+      if (!about) continue;
+      // A record of a platform object is nobody's business record either.
+      if (hasPlatformObjectPrefix(about.object)) return true;
+      if (await mayDownloadFilesOf(registry, engine, about.object, [about.recordId], context)) return true;
+    }
+    return false;
+  }
+  for (const id of recordIds) {
+    const mayEdit = await mayEditAttachmentParent(
+      { getSharing: () => service<ISharingService>('sharing'), getSecurity: () => service<ISecurityService>('security'), logger: {} },
+      object,
+      id,
+      context,
+      'file download',
+      async () => (await recordsReadOf(engine, object, [id], context))[0],
+    );
+    if (mayEdit) return true;
+  }
+  return false;
 }
 
 /**
@@ -2232,6 +2376,10 @@ async function judgeFileRead(
  * there, and so every file may be referenced — the reference rule is never
  * stronger or weaker than the door it mirrors.
  *
+ * [#46121] Where downloads are restricted, a file the caller may only view may
+ * not be referenced: the copy would be on a record they write, whose files
+ * they may download, so taking it is the download they are refused.
+ *
  * A throw is not a verdict. An authorization-store outage is re-raised so the
  * write fails as the outage it is, never as an answer about the file; every
  * other fault fails closed, as at the door.
@@ -2245,7 +2393,8 @@ function buildFileReferenceReadAuthorizer(
     if (file.acl === 'public_read') return true;
     if (!context?.userId) return false;
     try {
-      return (await judgeFileRead(registry, engine, file as unknown as FileRecord, context)) === 'allow';
+      // `'view'` is not enough: the writer of a record may download its files.
+      return (await judgeFileAccess(registry, engine, file as unknown as FileRecord, context)) === 'allow';
     } catch (err) {
       if (isAuthzStoreUnavailableError(err)) throw err;
       return false; // fail closed

@@ -28,6 +28,8 @@
 
 import { keysetWalk } from '@objectstack/types';
 
+import { deleteInParts } from './delete-in-parts.js';
+
 /** System-elevated context for the plugin's own queries / mutations. */
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -129,10 +131,9 @@ export interface OrphanSweepSubject {
  * [#5103] Delete every row of `table` that belongs to records just deleted from
  * `object`.
  *
- * Set-based and chunked, so its cost tracks the number of ids, not the number
- * of rows. Returns nothing: counting would need a read the hot delete path
- * should not pay for, and callers that need a count (tests, the sweep) can read
- * the table.
+ * Set-based and chunked by id, each chunk in parts (`delete-in-parts.ts`), so
+ * the number of rows a record has does not decide whether they go. Returns
+ * nothing: callers that need a count (tests, the sweep) can read the table.
  */
 export async function deleteRowsForDeletedRecords(
   engine: OrphanCleanupEngine,
@@ -143,11 +144,7 @@ export async function deleteRowsForDeletedRecords(
   if (!table || !object || recordIds.length === 0) return;
   for (let i = 0; i < recordIds.length; i += RECORD_SCOPED_DELETE_CHUNK) {
     const batch = recordIds.slice(i, i + RECORD_SCOPED_DELETE_CHUNK);
-    await engine.delete(table, {
-      where: { object_name: object, record_id: { $in: batch } },
-      multi: true,
-      context: SYSTEM_CTX,
-    } as any);
+    await deleteInParts(engine, table, { object_name: object, record_id: { $in: batch } });
   }
 }
 

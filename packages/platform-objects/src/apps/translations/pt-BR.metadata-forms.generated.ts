@@ -548,8 +548,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Propriedade",
         helpText: "Modelo de propriedade dos registros. Ausente equivale a user.",
         options: {
-          user: "Usuário — owner_id reatribuível mais owning_business_unit_id",
-          business_unit: "Unidade de negócio — apenas owning_business_unit_id, sem owner_id",
+          user: "Usuário — owner_id reatribuível mais owning_company_id",
+          business_unit: "Unidade de negócio — sem owner_id",
           org: "Organização",
           none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
         }

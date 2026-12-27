@@ -132,7 +132,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "委派自",
-        help: "此列所承載權限的委派人（職務代理）。設定了 delegated_from 的列本身不可再委派、也不可自行續期——鏈條雙向切斷。"
+        help: "此職位指派所代理的人（職務代理），權限來自此人。代理人不能再轉委派，也不能自行續期。"
       },
       last_certified_at: {
         label: "最近認證時間",
@@ -195,7 +195,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "部署層級決定",
-        help: "由持有 manage_metadata 能力的人為整個部署接受或忽略該建議時為 true。只有帶此標記且已接受的記錄才會擴大「所有人」職位的授權；沒有此標記的已處理記錄，要麼是系統觀察到的，要麼是在接受成為部署層級決定之前由租戶管理員作出的，除非基準已包含該權限集，否則會重新開啟。"
+        help: "由有權管理中繼資料的人為整個部署接受或忽略該建議時為 true。只有帶此標記且已接受的記錄才會擴大「所有人」職位的授權；沒有此標記的已處理記錄，要麼是系統觀察到的，要麼是在接受成為部署層級決定之前由租戶管理員作出的，除非基準已包含該權限集，否則會重新開啟。"
       },
       resolved_by: {
         label: "處理人",

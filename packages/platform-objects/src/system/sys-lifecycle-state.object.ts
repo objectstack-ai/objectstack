@@ -64,8 +64,9 @@ export const SysLifecycleState = ObjectSchema.create({
       label: 'Clock ID',
       required: true,
       readonly: true,
-      description: 'Well-known clock id: `lifecycle` is the ObjectQL lifecycle sweep, `sharing_passed_dates` the pass that ' +
-        'applies unit membership and position assignment dates as they pass. One row per clock.',
+      description:
+        'Which clock this row keeps: that of the clean-up of old data, or that of the pass that applies the ' +
+        'dates of business unit memberships and position assignments as they pass. One row per clock.',
     }),
 
     last_swept_at: Field.datetime({
@@ -73,10 +74,9 @@ export const SysLifecycleState = ObjectSchema.create({
       required: true,
       readonly: true,
       description:
-        '`lifecycle`: when the sweep last completed with no policy error on this datastore; on a ' +
-        'datastore the process created from empty, the time the store was found empty, since no row ' +
-        'there can be older. `sharing_passed_dates`: the instant up to which every passed date has ' +
-        'been applied.',
+        'For the clean-up of old data: when it last finished on this data store without a policy error, or, ' +
+        'if the server created the store from empty, when the store was found empty. For the membership and ' +
+        'assignment dates: the time up to which every passed date has been applied.',
     }),
 
     created_at: Field.datetime({

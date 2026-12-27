@@ -10,10 +10,10 @@ import { t, tFormat } from './i18n';
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-// The source under test reaches dynamic `import('@objectstack/formula')` and
+// The source under test reaches dynamic `import('@objectstack/formula/formula-return')` and
 // `import('@objectstack/lint')` (the spec form's CEL fields); pay those loads
 // during collection, never inside a case's clocked window.
-import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 // …and the tool-binding field's lazy `import('@objectstack/metadata-core')`.
 import '@objectstack/metadata-core';
@@ -39,13 +39,14 @@ vi.mock('../../runtime-config', async (importOriginal) => ({
 // via SchemaForm and talks to `/api/v1/packages`. apiJson uses the raw global
 // fetch (fetch → res.text() → JSON.parse), so we stub fetch and mirror the
 // runtime's { success, data } envelope.
+/** The writes the dialog sent; its reads are not listed. */
 let calls: Array<{ url: string; init: RequestInit }>;
 
 function stubOk() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
-      calls.push({ url, init });
+      if (init.method) calls.push({ url, init });
       const body = init.body ? JSON.parse(init.body as string) : {};
       const manifest = body.manifest ?? body;
       return {

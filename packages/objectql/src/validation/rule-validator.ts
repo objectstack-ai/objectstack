@@ -3526,8 +3526,8 @@ function advisoryRecordRef(
  * `applySystemFields` injects from. That matters for correctness, not just for
  * tidiness: the answer is per-object (`ownership: 'org'` carries no `owner_id`;
  * `systemFields: false` carries nothing at all), so a hand-kept literal would be
- * wrong on exactly the objects that differ, and would drift the moment a tier
- * like ADR-0117's `owning_business_unit_id` is added.
+ * wrong on exactly the objects that differ, and would drift the moment a column
+ * like ADR-0117's `owning_company_id` is added.
  *
  * INSERT is deliberately excluded: a row being born is precisely when its
  * advisory rules SHOULD speak, and that is the one ring 「按行不按写入」
