@@ -291,6 +291,56 @@ for (const cell of CELLS) {
         expect(errors.filter((line) => line.includes('is NOT stored'))).toEqual([]);
       });
 
+      // [#46095] The hook's first statement opens its savepoint.
+      describe('the savepoints of a list of 200 with five hooks', () => {
+        const rows = Array.from({ length: 200 }, (_, i) => ({ title: `t${i}` }));
+        /** How many savepoint steps `work` sent, by their first word. */
+        const steps = async (work: () => Promise<unknown>) => {
+          const sent: Record<string, number> = {};
+          const count = ({ sql }: { sql: string }) => {
+            const word = /^(savepoint|release|rollback to)\b/i.exec(sql)?.[1]?.toLowerCase();
+            if (word) sent[word] = (sent[word] ?? 0) + 1;
+          };
+          const { knex } = driver as any;
+          knex.on('query', count);
+          try { await work(); } finally { knex.off('query', count); }
+          return sent;
+        };
+        const withHooks = async (last: Hook) => {
+          const engine = await newEngine();
+          for (let i = 0; i < 4; i++) ask(engine, 'afterInsert', async () => {});
+          ask(engine, 'afterInsert', last);
+          return engine;
+        };
+
+        it('none when no hook sends anything', async () => {
+          const engine = await withHooks(async () => {});
+          expect(await steps(() => engine.insert(ITEM, rows))).toEqual({});
+          expect(begun).toBe(1);
+          expect(await titles(other, ITEM)).toHaveLength(200);
+        });
+
+        it('one per record when one hook writes a row, or two at once', async () => {
+          const one = await withHooks((ctx) => note(ctx, ctx.result.title));
+          expect(await steps(() => one.insert(ITEM, rows))).toEqual({ savepoint: 200, release: 200 });
+          expect(await titles(other, NOTE)).toHaveLength(200);
+          const two = await withHooks((ctx) => Promise.all([note(ctx, 'a'), note(ctx, 'b')]));
+          expect(await steps(() => two.insert(ITEM, rows))).toEqual({ savepoint: 200, release: 200 });
+          expect(await titles(other, NOTE)).toHaveLength(600);
+        });
+
+        it('a hook whose first statement is refused leaves what earlier hooks wrote, and the write', async () => {
+          await driver.create(NOTE, { id: 'taken', title: 'taken', slug: 'taken' });
+          const engine = await newEngine();
+          ask(engine, 'afterInsert', (ctx) => note(ctx, 'earlier'));
+          ask(engine, 'afterInsert', (ctx) => note(ctx, 'refused', 'taken').catch(() => {}));
+          ask(engine, 'afterInsert', (ctx) => note(ctx, 'later'));
+          const undone = cell.label === 'PostgreSQL';
+          expect(await steps(() => engine.insert(ITEM, { title: 'kept' }))).toEqual(undone ? { savepoint: 3, release: 2, 'rollback to': 1 } : { savepoint: 3, release: 3 });
+          expect([await titles(other, ITEM), await titles(other, NOTE)]).toEqual([['kept'], ['earlier', 'later', 'taken']]);
+        });
+      });
+
       it('writes a hook makes at once, each with hooks of its own, all belong to the transaction', async () => {
         const engine = await newEngine();
         let fail = false;

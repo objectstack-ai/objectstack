@@ -61,6 +61,7 @@ import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -274,6 +275,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   /**
    * The ONE field-gate step every layout draws through (`gateFormFields`,
@@ -890,7 +893,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
 
       const sectionsFormSchema: FormSchema = {
         ...baseFormSchema,
-        fields: allFields,
+        fields: withCompany(allFields),
       };
       return <SchemaRenderer schema={sectionsFormSchema} />;
     }
@@ -939,7 +942,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
       const groupedFieldClass = CONTAINER_GRID_COLS[columns];
       const groupedFormSchema: FormSchema = {
         ...baseFormSchema,
-        fields: allFields,
+        fields: withCompany(allFields),
         columns,
         ...(groupedFieldClass ? { fieldContainerClass: groupedFieldClass } : {}),
       };
@@ -957,7 +960,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
 
     const flatFormSchema: FormSchema = {
       ...baseFormSchema,
-      fields: autoLayoutResult.fields,
+      fields: withCompany(autoLayoutResult.fields),
       columns: autoLayoutResult.columns,
       ...(containerFieldClass ? { fieldContainerClass: containerFieldClass } : {}),
     };

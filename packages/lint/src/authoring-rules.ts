@@ -455,7 +455,8 @@ export interface AuthoringRuleContext {
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
-   * (`RuntimeStackContext.flows` on an object or a permission-set write). Read by the
+   * (`RuntimeStackContext.flows` on an object or a permission-set write,
+   * `RuntimeStackContext.hooks` on an object write). Read by the
    * reference-integrity suite, the one entry whose members declare a subject;
    * the gate runs no other entry on that pass.
    */

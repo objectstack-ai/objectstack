@@ -240,7 +240,30 @@ export default defineStack({
 }, { strict: false });
 `;
 
-const dirs = { multi: '', single: '' };
+/**
+ * [#44318] The single package again, with an approval step that only a position
+ * can answer: the registry grades that shape `info`, so this list holds both
+ * kinds of finding.
+ */
+const CONFIG_INFO = CONFIG_SINGLE.replace(
+  '}, { strict: false });',
+  `  flows: [{
+    name: 'bs_review', label: 'Review', type: 'autolaunched', status: 'active',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'bs_thing', triggerType: 'record-after-create' } },
+      { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'position', value: 'reviewer' }] } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'review' },
+      { id: 'e2', source: 'review', target: 'end', label: 'approve' },
+      { id: 'e3', source: 'review', target: 'end', label: 'reject' },
+    ],
+  }],
+}, { strict: false });`,
+);
+
+const dirs = { multi: '', single: '', info: '' };
 
 function plant(config: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'os-bcount-'));
@@ -262,6 +285,7 @@ describe("#18780 — `os build`'s text face prints every advisory its summary li
   beforeAll(async () => {
     dirs.multi = plant(CONFIG_MULTI);
     dirs.single = plant(CONFIG_SINGLE);
+    dirs.info = plant(CONFIG_INFO);
     multiText = await runCli(['build'], dirs.multi);
     multiJson = await runCli(['build', '--json'], dirs.multi);
   }, 180_000);
@@ -350,5 +374,25 @@ describe("#18780 — `os build`'s text face prints every advisory its summary li
       expect(out).not.toMatch(TRUNCATION_NOTICE);
       expect(renderedAdvisoryCount(out)).toBe(Number(summary?.[1]));
     });
+  }, 180_000);
+
+  it('[#44318] counts an information finding as a note, not as a warning', async () => {
+    const run = await runCli(['build'], dirs.info);
+    expect(run.code, `${run.stdout}\n${run.stderr}`).toBe(0);
+    const out = stripAnsi(run.stdout);
+    // The `rule:` line closes an entry, so the line that opened it carries the sign.
+    const signs: string[] = [];
+    let sign = '';
+    for (const line of out.split('\n')) {
+      const opened = /^ {2}([ℹ⚠]) /.exec(line);
+      if (opened) sign = opened[1];
+      if (/^ {4}rule: /.test(line)) signs.push(sign);
+    }
+    const notes = signs.filter((g) => g === 'ℹ').length;
+    const warnings = signs.filter((g) => g === '⚠').length;
+    expect(notes, `no information finding in:\n${out}`).toBeGreaterThan(0);
+    expect(warnings, `no warning in:\n${out}`).toBeGreaterThan(0);
+    expect(out).toContain(`⚠ ${warnings} author-time warning(s) — see above`);
+    expect(out).toContain(`ℹ ${notes} author-time note(s) — see above`);
   }, 180_000);
 });

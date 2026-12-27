@@ -666,10 +666,21 @@ defineAction({
 Only the browser knows the zone. A same-origin target goes through the action
 door, which rebuilds the request from the declaration: the Console sends the
 zone with the click (the `browserTimeZone` member of the `/actions` body) and
-the door fills the hole from it. A call that sends none — an agent over MCP, a
+the door fills the hole from it. From code, pass it as the `browserTimeZone`
+option of `client.actions.invoke`. A call that sends none — an agent over MCP, a
 REST call without the member — is refused **400** naming the hole, as for any
-hole the door cannot fill, and a `browserTimeZone` that is not shaped like an
-IANA name is refused as an invalid body. A misspelling such as
+hole the door cannot fill. A `browserTimeZone` that is not shaped like an IANA
+name is refused as an invalid body, with the field code `invalid_format`.
+
+The Console may send no zone: a browser can report none, or an offset such as
+`+01:00`, which is not an IANA name, and the Console withholds both. An action
+whose same-origin target reads the hole is then refused with the 400, which
+tells the person to choose a named time zone in the settings of their device.
+Every other action still runs. A target the browser opens or fetches itself (a
+`url` action, another origin) is sent with an empty value (`?timezone=`), so its
+endpoint needs a default.
+
+A misspelling such as
 `${ctx.timezone}` or `${ctx.tz}` is refused when the action is saved or
 validated (`os validate`), naming `${ctx.browserTimeZone}`: on an action's
 `target`, an `element:button`'s inline action, and a page's `action:button`,
@@ -989,10 +1000,16 @@ no param contract to check, yet it would execute with system privileges, so the
 server declines it:
 
 ```
-Action 'recalc' on 'crm_account' has no declaration — add
-`defineAction({ name: 'recalc', … })`, or register the handler under a declared
-action's `target`.
+There is no action 'recalc' on 'crm_account' that you can run. It may not be
+shown to you, for example because it names a field that you may not read, or it
+may not be declared: an app declares it with `defineAction({ name: 'recalc', … })`,
+or registers the handler under a declared action's `target`.
 ```
+
+An action that is declared but names a field the caller may not read, for
+example in its `visible`, is answered with the same `404` and the same words, so
+the answer never tells a caller that a hidden action exists. The startup log is
+where to look for a handler without a declaration.
 
 If server-side logic should never be reachable over HTTP at all, do not register
 it as an action — export a plain function and call it from your own code.

@@ -727,7 +727,7 @@ export async function backfillOrgAdminGrants(
   // membership rows (e.g. legacy duplicates) is one pair, and qualifies when
   // ANY of its rows carries an owner/admin role.
   const members = new Map<string, { userId: string; orgId: string; admin: boolean }>();
-  await readAllPages(ql, 'sys_member', {}, pageSize, logger, (rows) => {
+  const readMembers = () => readAllPages(ql, 'sys_member', {}, pageSize, logger, (rows) => {
     for (const m of rows) {
       const pair = pairOf(m);
       if (!pair) continue;
@@ -737,7 +737,6 @@ export async function backfillOrgAdminGrants(
       else members.set(pair.key, { userId: pair.userId, orgId: pair.orgId, admin });
     }
   });
-  summary.scanned = members.size;
 
   // [ADR-0131 D4] The grants of either variant, by NAME. [ADR-0105 D4] Both
   // variants: a boot that changed posture leaves grants of the superseded set
@@ -751,8 +750,13 @@ export async function backfillOrgAdminGrants(
       }
     }).then(() => out);
   };
-  const current = await holders(orgAdminSetNameForPosture(posture, suppressUnbounded));
-  const superseded = await holders(supersededOrgAdminSetName(posture, suppressUnbounded));
+  // [#46223] Three independent reads, sent together: this pass runs at every start.
+  const [, current, superseded] = await Promise.all([
+    readMembers(),
+    holders(orgAdminSetNameForPosture(posture, suppressUnbounded)),
+    holders(supersededOrgAdminSetName(posture, suppressUnbounded)),
+  ]);
+  summary.scanned = members.size;
 
   const reconcile = (userId: string, orgId: string) =>
     reconcileOrgAdminGrant(ql, userId, orgId, {

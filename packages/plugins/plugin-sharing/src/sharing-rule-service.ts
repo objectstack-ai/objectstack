@@ -71,6 +71,7 @@ import { RulePassProgress, withoutPlace, type RulePass, type RulePassPlace } fro
 import {
   DeclaredRuleReconcileStopped,
   RECONCILE_GROUP_PAIRS,
+  filterFieldNames,
   isConfirmedCriteriaRefusal,
   keysetPages,
   readEveryKeysetPage,
@@ -453,6 +454,57 @@ function ruleGrantScope(rule: SharingRuleRow): Record<string, unknown> {
   const where: Record<string, unknown> = { source: 'rule', source_id: rule.id };
   if (isDeclaredSharingRule(rule) && !isDeploymentWideSharingRule(rule)) where.organization_id = rule.organization_id;
   return where;
+}
+
+/** Every value a criteria compares with, nested ones included. A yes or no is left out: it is nobody's data. */
+function comparedValues(criteria: unknown): string[] {
+  if (Array.isArray(criteria)) return criteria.flatMap(comparedValues);
+  if (criteria instanceof Date) return [criteria.toISOString()];
+  if (criteria && typeof criteria === 'object') return Object.values(criteria).flatMap(comparedValues);
+  return criteria == null || typeof criteria === 'boolean' ? [] : [String(criteria)];
+}
+
+/**
+ * The failure `err` of a read of `rule`'s records, with a text a log can carry.
+ *
+ * A failed read can quote the value the criteria compare with, which may be
+ * personal data: the engine's `INVALID_FILTER` does, and so do a database's
+ * own diagnostic and the statement in front of it. The SQL driver keeps its
+ * diagnostic out of the message (`DATABASE_ERROR`), other drivers may not, so
+ * the text decides and not the code: one that holds no part of a compared value
+ * is kept, `err` itself. Any other is replaced whole, since no cut takes a value
+ * out of a foreign sentence reliably, by one that names the rule, the object,
+ * the code and the fields. The code and the status stay for whoever asks them;
+ * the error it replaces is not attached, since a logger prints a `cause` too.
+ */
+function withoutComparedValues(rule: SharingRuleRow, err: unknown): Error & { code?: unknown } {
+  const e = (err ?? {}) as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; httpStatus?: unknown; statusCode?: unknown };
+  const text = String(e.message ?? err).toLowerCase();
+  // By the head of each word, so that a value cut short or written another way is still seen.
+  const quoted = comparedValues(rule.criteria).some((value) =>
+    (value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [value]).some((word) => word !== '' && text.includes(word.slice(0, 4))));
+  if (!quoted) return err instanceof Error ? err : Object.assign(new Error(String(e.message ?? err)), e);
+  const said = new Error(
+    `the records of '${rule.object_name}' could not be read for sharing rule '${rule.name ?? rule.id}' ` +
+      `(${String(e.code ?? e.name ?? 'no code')}). The criteria compare these fields: ${[...filterFieldNames(rule.criteria)].join(', ')}. ` +
+      'What the read failed with is left out, because it may quote a value they are compared with.',
+  );
+  for (const key of ['code', 'status', 'httpStatus', 'statusCode'] as const) if (e[key] !== undefined) Object.assign(said, { [key]: e[key] });
+  return said;
+}
+
+/**
+ * Did the engine refuse the read of a `field` rule for a column its object does
+ * not have? As sure as {@link isConfirmedCriteriaRefusal} where the object's
+ * fields are known. Where they are not, the declared `INVALID_FIELD` is all there
+ * is to go by, and it is enough: an outage never carries it.
+ */
+function recipientColumnRefused(err: unknown, schema: unknown, rule: SharingRuleRow, fields: readonly string[]): boolean {
+  if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) return true;
+  const e = (err ?? {}) as { code?: unknown; status?: unknown; httpStatus?: unknown; statusCode?: unknown };
+  const known = (schema as { fields?: object } | null | undefined)?.fields;
+  return Object.keys(known ?? {}).length === 0
+    && e.code === 'INVALID_FIELD' && (e.status ?? e.httpStatus ?? e.statusCode ?? 400) === 400;
 }
 
 /**
@@ -1350,14 +1402,17 @@ export class SharingRuleService implements ISharingRuleService {
     if (filter.recipientType) where.recipient_type = filter.recipientType;
     const ids = filter.recipientIds ? [...filter.recipientIds] : null;
     if (ids?.length === 0) return [];
-    const out: SharingRuleRow[] = [];
-    const CHUNK = 200;
-    for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
-      const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
-      const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
-      out.push(...rows.map(rowFromRule));
-    }
-    return [...out, ...await this.declaredRules(context, filter)].sort(byName);
+    const stored = async (): Promise<SharingRuleRow[]> => {
+      const out: SharingRuleRow[] = [];
+      const CHUNK = 200;
+      for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
+        const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
+        const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
+        out.push(...rows.map(rowFromRule));
+      }
+      return out;
+    };
+    return (await Promise.all([stored(), this.declaredRules(context, filter)])).flat().sort(byName);
   }
 
   /**
@@ -1402,13 +1457,17 @@ export class SharingRuleService implements ISharingRuleService {
     if (rules.length === 0 || scopes.length === 0) return [];
     // [ADR-0131 D6 regime C] A declared rule the activation ledger switches off
     // is served nowhere: the row is deployment-level, so it covers every scope.
-    const off = await this.readSwitchedOffDeclaredRules(rules.map((r) => r.name), onFailedLedgerRead);
+    // And every holder: one this read misses leaves the declaration granting
+    // beside its row. Read together: neither answer decides what the other asks.
+    const names = rules.map((r) => r.name);
+    const [off, holders] = await Promise.all([
+      this.readSwitchedOffDeclaredRules(names, onFailedLedgerRead),
+      this.readEveryRow('sys_sharing_rule', { name: { $in: names } }, ['id', 'name', 'organization_id']),
+    ]);
     if (off.size > 0) rules = rules.filter((r) => !off.has(r.name));
     if (rules.length === 0) return [];
 
     const single = this.declaredScopes?.includes(DEPLOYMENT_WIDE_SCOPE) === true;
-    // Every holder: one this read misses leaves the declaration granting beside its row.
-    const holders = await this.readEveryRow('sys_sharing_rule', { name: { $in: rules.map((r) => r.name) } }, ['id', 'name', 'organization_id']);
     const held = new Set<string>();
     for (const row of holders) {
       held.add(single ? String(row.name) : `${String(row.name)}::${String(row.organization_id)}`);
@@ -1986,9 +2045,18 @@ export class SharingRuleService implements ISharingRuleService {
       return this.reconcileEachOrganization(projections, shouldStop, half, onFailedLedgerRead, run);
     }
     const context = (criteriaReadsADay(projections[0].criteria) && this.criteriaContext(projections[0])) || SYSTEM_CTX;
+    const count = this.keysetCount(context);
+    // The pass logs what a read failed with, so a read of the records fails with a text that can be logged.
+    const read = async <T>(object: string, answer: () => Promise<T>): Promise<T> => {
+      try {
+        return await answer();
+      } catch (err) {
+        throw object === projections[0].object_name ? withoutComparedValues(projections[0], err) : err;
+      }
+    };
     const pass = await reconcileDeclaredRuleAcrossOrganizations({
-      find: (object, options) => this.engine.find(object, { ...options, context }),
-      count: this.keysetCount(context),
+      find: (object, options) => read(object, () => this.engine.find(object, { ...options, context })),
+      count: count && ((object, options) => read(object, () => count(object, options))),
       getSchema: this.schemaReader(),
       isInert: (rule) => this.isInertMatchAll(rule),
       recipientsOnRow: (rule, row) => this.recipientsNamedOnRecord(rule, row),
@@ -2221,9 +2289,13 @@ export class SharingRuleService implements ISharingRuleService {
   async sweepOrphanedRuleGrants(): Promise<number> {
     const port = this.systemReadPort();
     const live = new Set<string>();
-    for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
-      for (const r of page) live.add(String(r.id));
-    }
+    const readStored = async (): Promise<void> => {
+      for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
+        for (const r of page) live.add(String(r.id));
+      }
+    };
+    // Both before the grants are read: a rule made in between is live, not an orphan's.
+    const [declared] = await Promise.all([this.declaredRules(SYSTEM_CTX, {}), readStored()]);
     // [ADR-0131 D2] A declared rule's grants carry its NAME, and they are live
     // exactly where it is served: deployment-wide (every organization's
     // records — {@link DeploymentWideSharingRule}) under `single`, its
@@ -2231,7 +2303,7 @@ export class SharingRuleService implements ISharingRuleService {
     // code, or answered in an organization by a row of its name, leaves grants
     // no projection claims — swept here.
     const liveDeclared = new Map<string, Set<string>>();
-    for (const rule of await this.declaredRules(SYSTEM_CTX, {})) {
+    for (const rule of declared) {
       if (isDeploymentWideSharingRule(rule)) live.add(rule.id);
       else liveDeclared.set(rule.id, (liveDeclared.get(rule.id) ?? new Set<string>()).add(String(rule.organization_id)));
     }
@@ -2356,9 +2428,10 @@ export class SharingRuleService implements ISharingRuleService {
     const pass: RuleEvaluationPass = {};
     for (const rule of rules) {
       // [#29362] Best-effort per rule, as {@link evaluateAllRulesForObject} is:
-      // a rule whose recipients cannot be read (a membership read that failed
-      // now refuses instead of answering nobody) leaves ITS grants as they
-      // were and is reported, and the record's other rules still reconcile.
+      // a rule whose recipients, or whose record, cannot be read (a read that
+      // failed refuses instead of answering nobody or no match) leaves ITS
+      // grants as they were and is reported, and the record's other rules
+      // still reconcile.
       try {
         // An inactive rule desires nothing; skip the criteria query entirely.
         // [#15072] The match read answers with the ROW, not a boolean: for a
@@ -2378,6 +2451,7 @@ export class SharingRuleService implements ISharingRuleService {
           object,
           recordId,
           rule: rule.name ?? rule.id,
+          code: err?.code,
           error: err?.message,
         });
       }
@@ -2399,7 +2473,7 @@ export class SharingRuleService implements ISharingRuleService {
       { ...ruleGrantScope(rule), record_id: recordId },
       ['id', 'record_id', 'recipient_id', 'access_level'],
     );
-    const matched = rule.active ? await this.matchRecord(rule, recordId, !run.first) : null;
+    const matched = rule.active ? await this.matchRecord(rule, recordId) : null;
     const users = matched ? await this.expandRecipientForRecord(rule, matched, pass) : [];
     if (owed) for (const user of users) owed.add(recordGrantKey(rule.id, recordId, user, rule.access_level));
     return this.reconcileForRecord(rule, recordId, existing, matched !== null, users, run);
@@ -2462,6 +2536,7 @@ export class SharingRuleService implements ISharingRuleService {
         this.logger?.warn?.('[sharing-rule] object reconcile failed for rule', {
           object,
           rule: projections[0].name ?? projections[0].id,
+          code: err?.code,
           error: err?.message,
         });
       }
@@ -3113,28 +3188,30 @@ export class SharingRuleService implements ISharingRuleService {
       const rows = await readEveryKeysetPage(this.readPortIn(context), rule.object_name, filter, ['id']);
       return rows.map((r) => String(r.id)).filter(Boolean);
     } catch (err) {
-      if (this.criteriaReadRefused(rule, err, ['id'])) return [];
-      throw err;
+      this.criteriaReadRefused(rule, err, ['id']);
+      return [];
     }
   }
 
   /**
    * A read of the rule's object failed with `err`: is it a confirmed verdict on
    * the criteria ({@link isConfirmedCriteriaRefusal}), so the rule matches
-   * nothing? Either answer is reported; on `false` the caller rethrows.
+   * nothing? Then `true`. Any other failure is thrown on, in a text its many
+   * catchers can log ({@link withoutComparedValues}). Either is reported.
    */
-  private criteriaReadRefused(rule: SharingRuleRow, err: any, fields: string[]): boolean {
+  private criteriaReadRefused(rule: SharingRuleRow, err: any, fields: string[]): true {
     const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
     if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) {
       this.reportCriteriaRefusedOnce(rule, err);
       return true;
     }
+    const error = withoutComparedValues(rule, err);
     this.logger?.warn?.(
       '[sharing-rule] criteria read failed — this pass of the rule stopped there and revoked nothing on the ' +
         'strength of it; the grants it had not reached are unchanged until a later pass reads every matching record',
-      { rule: rule.name, error: err?.message },
+      { rule: rule.name, object: rule.object_name, code: error.code, error: error.message },
     );
-    return false;
+    throw error;
   }
 
   /**
@@ -3150,7 +3227,12 @@ export class SharingRuleService implements ISharingRuleService {
       `[sharing-rule] sharing rule '${rule.name ?? rule.id}' has criteria the engine refuses (${String(err.code)}), ` +
       'so it matches no record and its grants are revoked. Remedy: fix the rule\'s criteria to name fields the ' +
       'object has, with values of their type, then evaluate the rule again.';
-    const meta = { rule: rule.name ?? rule.id, object: rule.object_name, code: err.code, error: err.message };
+    // The fields the criteria name, never the values they compare with: those may be personal data.
+    // An `INVALID_FILTER` message quotes the refused value, so it stays out; an `INVALID_FIELD` one names fields only.
+    const meta = {
+      rule: rule.name ?? rule.id, object: rule.object_name, criteriaFields: [...filterFieldNames(rule.criteria)],
+      code: err.code, ...(err.code === 'INVALID_FIELD' ? { error: err.message } : {}),
+    };
     if (this.logger?.error) this.logger.error(message, meta);
     else this.logger?.warn?.(message, meta);
   }
@@ -3164,11 +3246,15 @@ export class SharingRuleService implements ISharingRuleService {
    * "whom does it name" together and the two can never be read from two
    * versions of the row. Every other kind still projects `id` alone.
    *
-   * A read that fails is no match. Under `refuseFailedRead`, a pass confirming
-   * the grants it wrote, only a refusal of the criteria itself is one
-   * ({@link isConfirmedCriteriaRefusal}); any other failure rejects.
+   * [ruling 7454950364] A read that fails is no match only where the engine
+   * refused the criteria ({@link isConfirmedCriteriaRefusal}) or a `field`
+   * rule's recipient column ({@link recipientColumnRefused}): no later read can
+   * answer either. Any other failure, an outage or a timeout included, rejects,
+   * so the rule's grants on the record stay as they are until a later pass.
+   * Refused criteria are reported ({@link reportCriteriaRefusedOnce}): the
+   * write goes on, so nobody else says that the rule shares nothing.
    */
-  private async matchRecord(rule: SharingRuleRow, recordId: string, refuseFailedRead: boolean): Promise<Record<string, unknown> | null> {
+  private async matchRecord(rule: SharingRuleRow, recordId: string): Promise<Record<string, unknown> | null> {
     if (this.isInertMatchAll(rule)) return null;
     const context = this.sweepContextOrReport(rule);
     if (!context) return null;
@@ -3187,16 +3273,20 @@ export class SharingRuleService implements ISharingRuleService {
       });
       return Array.isArray(rows) && rows[0] ? (rows[0] as Record<string, unknown>) : null;
     } catch (err: any) {
-      if (refuseFailedRead) {
-        const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
-        if (!isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) throw err;
+      const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
+      // Judged on the criteria alone: a recipient column the object lacks is
+      // another defect, with a warning of its own below.
+      if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, ['id'])) {
+        this.reportCriteriaRefusedOnce(rule, err);
+        return null;
       }
-      // [#15072] For a `field` rule the read carries the recipient column, so
-      // a failure here is most likely the rule naming a column the object
-      // does not have (`INVALID_FIELD`) — an authoring defect that must be
-      // loud (ADR-0078), once per rule. The verdict stays fail-closed: no
-      // match, no grant, and the record's stale grants are revoked.
-      if (rule.recipient_type === 'field') this.warnFieldRuleOnce(rule, 'read-failed', err?.message);
+      const error = withoutComparedValues(rule, err);
+      if (rule.recipient_type !== 'field' || !recipientColumnRefused(err, schema, rule, fields)) throw error;
+      // [#15072] The rule names a column the object does not have — an
+      // authoring defect that must be loud (ADR-0078), once per rule. The
+      // verdict is fail-closed: no match, no grant, and the record's stale
+      // grants are revoked.
+      this.warnFieldRuleOnce(rule, 'read-failed', error.message);
       return null;
     }
   }

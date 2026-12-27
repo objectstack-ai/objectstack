@@ -249,6 +249,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
+  '19:resume-output-takes-a-free-place': {
+    class: 'deployment',
+    why: 'what clients, producers and host code send to resume a paused run',
+  },
   '19:resume-supplies-what-the-step-asks-for': {
     class: 'deployment',
     why: 'what clients, producers and host code send to resume a paused run',
@@ -411,6 +415,7 @@ const FORM_VIEW = [
 ];
 const FIELD = [
   'system-work-names-the-organization-day',
+  'null-test-on-an-optional-read-no-guard-refused',
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
   'field-title-keys-to-parent-retired',
@@ -450,6 +455,7 @@ const VALIDATION = [
   'validation-rule-nullable-related-field-operand-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'insert-previous-read-the-null-guard-leaves-refused',
+  'null-test-on-an-optional-read-no-guard-refused',
   'injected-lookup-hop-judged',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
@@ -547,6 +553,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-condition-unbound-root-and-insert-previous-refused',
       'injected-column-field-type-judged',
       'insert-previous-read-the-null-guard-leaves-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
@@ -575,6 +582,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
       'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
       'flow-error-strategy-continue-retired',
@@ -607,7 +615,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'translations[]',
     stack: { translations: [{ en: {} }] },
-    entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+    entries: ['refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['package-run-resolves-the-whole-artifact', 'incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull', 'pull-writes-its-jobs-organization-only', 'sourced-mapping-judged-at-the-door'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },

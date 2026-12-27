@@ -13,7 +13,8 @@
  * admission gates and reached its branch (script, api, flow, declarative
  * update), whatever the branch then answered. The run-again door
  * (`domains/jobs.ts`, `POST /jobs/run-again`, #45722) calls it as well, once
- * per press that the job service answered, and names no surface. A call a gate
+ * per press that the job service answered, except one answered 501 (the service
+ * cannot run a job again), and names no surface. A call a gate
  * refused ahead of that (not found, the `sys_*` / `ai.exposed` / ADR-0066 D4 / ADR-0126
  * activation gates, the param contract, the confirmation gate) writes no row:
  * nothing ran.

@@ -6,8 +6,9 @@
  * translations, read by `scenario-screens.ts` `buildLabelsOf` off the artifact
  * the app was booted from. An agent sees those labels in the app and cites
  * them (`来源：发票`) and counts by them (`共有 3 个客户`), so the graders read
- * them beside the card's own names: in a citation, and where a number is tied
- * to the object it counts ({@link labelledTexts}).
+ * them beside the card's own names: in a citation, where a number is tied to
+ * the object it counts, and where a hidden object is said absent
+ * (`没有客户这个对象`; {@link labelledTexts}).
  *
  * A build's label is read more strictly than a card's name, because a build
  * may call two things nearly the same:

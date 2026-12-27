@@ -51,6 +51,7 @@ export {
 } from './synth/buildDefaultPageSchema';
 export { isWideFieldType } from './autoLayout';
 export { prefetchRelatedCounts, relatedCountTargetsIn } from './useRelatedCounts';
+export { useRecordCounts } from './comments/recordCounts';
 export { COMPACT_RELATED_ROWS, RELATED_TAB_WINDOW } from './relatedListCompact';
 export { normalizeSortSpec as normalizeRelatedListSort } from './relatedListSort';
 export { relatedCreateSeedOf } from './relatedParentScope';

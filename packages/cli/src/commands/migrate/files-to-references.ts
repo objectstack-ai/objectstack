@@ -20,11 +20,16 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
+  engineWithinReach,
   installedPackagesOf,
+  objectsUnreached,
   printInstalledPackages,
   flushBeforeWriting,
+  refuseWithoutAppObjects,
   rewritingBoot,
+  unexaminedFields,
   verifiedRunIncomplete,
+  verifiedRunRecordedOver,
   verifiedRunRefusal,
 } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -120,9 +125,15 @@ async function confirm(question: string): Promise<boolean> {
  * and checked with the rest. A full-scope `--apply` is refused, naming the app,
  * while one of them could not be read: the flag would vouch for its records,
  * and the column step would retype its columns. The refusal is given on a boot
- * that writes nothing, before the boot that writes. A directory with neither a
- * config nor a compiled artifact composes nothing, installed apps included,
- * and is refused as before.
+ * that writes nothing, before the boot that writes. With neither a config nor a
+ * compiled artifact the installed apps are converted and checked alone, and
+ * `--apply` is refused while the database holds rows in a table that nothing
+ * composed declares: they may be a project's, run from elsewhere. Where an
+ * object made in Studio is loaded too, that `--apply` records the flag, as it
+ * did before, over such a table and over an app this release does not load, and
+ * names what it did not examine. An object kept in a datasource that could not be
+ * connected is treated as such an app is, and is never read elsewhere. An install record that cannot be read at all is
+ * refused over there as well.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -273,7 +284,7 @@ export default class MigrateFilesToReferences extends Command {
     try {
       // The deployment's composition with the apps installed on it, whose
       // datasources are connected as `os serve` connects them. Without a config
-      // or a compiled artifact it composes nothing (`plan`'s rule).
+      // or a compiled artifact the installed apps are composed alone.
       const composed = {
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -320,12 +331,7 @@ export default class MigrateFilesToReferences extends Command {
       // rather than "verify" a database the scan never actually looked at.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the scan would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'scan');
       // [#21644] Before anything is converted: the scan keeps only the
       // candidates it covers, so a name this registry does not declare would
       // be dropped without a word, and the run would read as clean.
@@ -357,7 +363,8 @@ export default class MigrateFilesToReferences extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const result = await runFilesToReferencesMigration(engine, getStorage, logger, {
+      // An object whose datasource could not be connected is left out, and the answer names it.
+      const result = await runFilesToReferencesMigration(engineWithinReach(engine, stack.composition), getStorage, logger, {
         apply,
         objects: flags.object,
         maxRecordsPerObject: flags['max-records'],
@@ -388,14 +395,18 @@ export default class MigrateFilesToReferences extends Command {
       // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
       const incomplete = verifiedRunIncomplete(stack.composition, 'The self-check passed',
         describeUnloadableHostConfig(stack.composition));
+      const recordedOver = verifiedRunRecordedOver(stack.composition,
+        'Self-check passed over what was examined, and the deployment flag was recorded (adr-0104-file-references).');
 
       if (flags.json) {
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
-          // What a full-scope `--apply` is refused over here, or `null`: the check did not cover it.
+          // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
+          // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
           incomplete: incomplete?.error ?? null,
+          ...unexaminedFields(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -445,9 +456,12 @@ export default class MigrateFilesToReferences extends Command {
       if (narrowedNote) {
         // [#21644] Every sentence below would promise the flag or the
         // enforcement it turns on, and a narrowed run records neither.
+        const unreached = objectsUnreached(stack.composition, flags.object);
         if (!result.gatePassed) {
           for (const failure of result.gateFailures) printError(`Gate not passed: ${failure}`);
           printWarning('Fix the records listed above, then re-run.');
+        } else if (unreached !== null) {
+          printWarning(`Not converted or checked: ${unreached}. The self-check passed over any other object named.`);
         } else if (apply) {
           printSuccess('Self-check passed over the named object(s); their conversions are written.');
         } else if (result.backfill.converted > 0) {
@@ -459,7 +473,9 @@ export default class MigrateFilesToReferences extends Command {
         }
         printInfo(narrowedNote);
       } else if (result.gatePassed) {
-        if (apply) {
+        if (apply && recordedOver !== null) {
+          printWarning(recordedOver);
+        } else if (apply) {
           printSuccess(
             'Self-check passed — deployment flag recorded (adr-0104-file-references). ' +
               'Media value shapes are now ENFORCED on this deployment: a malformed ' +

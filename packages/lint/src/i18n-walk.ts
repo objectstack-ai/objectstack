@@ -125,6 +125,7 @@
  *                          (same shape as object actions)
  *   apps.<app>.label / .description
  *   apps.<app>.navigation.<id>.label
+ *     ^ an area (`areas[]`) and every entry inside it too, by their ids
  *     ^ an item another package CONTRIBUTES into the app through
  *       `manifest.navigationContributions` too, keyed under the TARGET app
  *       (#24993; see `navigationContributionsOf`)
@@ -1993,6 +1994,14 @@ export function collectExpectedEntries(
     }
     const nav: any[] = Array.isArray(app.navigation) ? app.navigation : [];
     walkNavigation(nav, appName, out);
+    // An area's name and the entries inside it are keyed in the same map, the
+    // area by its own `id`: the ids `translation-target-unknown` accepts and
+    // the resolver reads.
+    const areas: any[] = Array.isArray(app.areas) ? app.areas : [];
+    walkNavigation(areas, appName, out);
+    for (const area of areas) {
+      if (Array.isArray(area?.navigation)) walkNavigation(area.navigation, appName, out);
+    }
   }
 
   // ── Contributed navigation (ADR-0029 D7, #24993) ─────────────────

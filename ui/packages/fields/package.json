@@ -49,6 +49,7 @@
     "lowlight": "^3.3.0",
     "lucide-react": "^1.43.0",
     "markdown-it": "^14.3.3",
+    "pdfjs-dist": "^6.5.438",
     "prosemirror-markdown": "^1.14.1",
     "qrcode": "^1.5.4",
     "react-markdown": "^10.1.0",

@@ -25,6 +25,7 @@ import {
 } from "@objectstack/spec/browser-safe"
 import type { ViewFilterRule } from "@objectstack/spec/ui"
 import type { DateRangePreset } from "@objectstack/spec/data"
+import { filterValueScopeOf } from "@object-ui/core"
 import { SchemaRendererContext, useSettledSchema } from "@object-ui/react"
 import {
   FILTER_DATE_LIKE_TYPES,
@@ -3088,6 +3089,9 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
       try {
         const params: any = { $top: 50 }
         if (search && search.trim()) params.$search = search.trim()
+        // objectstack#44083 — a company column offers companies, not departments.
+        const scope = filterValueScopeOf(field.value, referenceTo)
+        if (scope) params.$filter = scope
         const result = await dataSource.find(referenceTo, params)
         const records: any[] = result?.data ?? result ?? []
         setOptionRecords(records)
@@ -3106,7 +3110,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
         setLoading(false)
       }
     },
-    [dataSource, referenceTo, hasDataSource, idField],
+    [dataSource, referenceTo, hasDataSource, idField, field.value],
   )
 
   // Resolve labels for already-selected ids that we haven't seen yet

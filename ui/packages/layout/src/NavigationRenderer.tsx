@@ -134,6 +134,31 @@ const HIDDEN_ICON_LABEL_NOT_FOCUSABLE =
   'group-data-[state=collapsed]:group-data-[collapsible=icon]:invisible ' +
   'group-data-[state=collapsed]:group-data-[collapsible=icon]:transition-[margin,opacity,visibility]';
 
+/** A group heading's tap target and text size on a phone. */
+const PHONE_HEADING = 'min-h-[44px] rounded-xl text-[15px]';
+
+/**
+ * The text of a first-level group heading (objectstack#46234): the primitive's
+ * 12px, 15px on a phone, in the page's foreground colour at 68%, or at 95% when
+ * the group holds the current page. Stronger, not bolder.
+ * `text-sidebar-foreground` is a lighter colour: at 68% it falls under a
+ * contrast of 4.5 on the light sidebar. The text starts within a pixel of the
+ * rows' icons, which stand at 6px in the app menu and at 8px in Studio's.
+ */
+const groupHeadingText = ({ isMobile, holdsCurrent = false }: { isMobile: boolean; holdsCurrent?: boolean }) =>
+  cn('ps-[7px]', isMobile && PHONE_HEADING, holdsCurrent ? 'text-foreground/95' : 'text-foreground/[0.68]');
+
+/**
+ * The space around a first-level group (objectstack#46234): two closed groups
+ * stand 36px apart, and an open one keeps 16px between its last row and the next
+ * heading. The collapsed icon rail keeps the primitive's own 8px.
+ */
+const groupHeadingSpace = (open: boolean) =>
+  cn(open ? 'pt-1 pb-3' : 'py-1', 'group-data-[state=collapsed]:group-data-[collapsible=icon]:py-2');
+
+/** The 4px between a heading and its first row, the same as between two rows; none in the icon rail. */
+const HEADING_TO_ROWS = 'pt-1 group-data-[state=collapsed]:group-data-[collapsible=icon]:pt-0';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -934,7 +959,7 @@ export function drawnNavigationEntries(
 
 /**
  * How many entries a navigation tree would actually render under the given
- * guards — the count a collapsed group shows beside its label
+ * guards — the count a collapsed nested group shows beside its label
  * (objectstack#25876), so a closed group holding one entry no longer looks
  * like one holding ten.
  *
@@ -1360,7 +1385,9 @@ export function resolveHref(
  *
  * Ranking, most→least specific:
  *   record deep-link > filters slice > named view > exact non-object href
- *   ≈ exact bare object > object sub-route (weak claim) > boundary prefix.
+ *   with its query > exact non-object href ≈ exact bare object > object
+ *   sub-route (weak claim) > exact non-object path without its query >
+ *   boundary prefix.
  *
  * A bare object item weak-claims ALL of its object's sub-routes (`/record`,
  * `/new`, `/view/*`, `/data`) so the user keeps orientation even when no
@@ -1369,8 +1396,10 @@ export function resolveHref(
 const MATCH_RECORD = 50;
 const MATCH_FILTERS = 40;
 const MATCH_VIEW = 30;
+const MATCH_EXACT_QUERY = 26;
 const MATCH_EXACT = 25;
 const MATCH_OBJECT_SUBROUTE = 10;
+const MATCH_OTHER_QUERY = 7;
 const MATCH_PREFIX = 5;
 
 /** Collect `filter[<field>]=<value>` search params into a map. */
@@ -1394,6 +1423,7 @@ function stripViewQualifier(objectName: string, view: string): string {
 function itemMatchScore(
   item: NavigationItem,
   pathname: string,
+  search: URLSearchParams,
   filterParams: Map<string, string>,
   basePath: string,
   ctx: NavTemplateContext | undefined,
@@ -1447,16 +1477,26 @@ function itemMatchScore(
     return segs.length === 0 ? MATCH_EXACT : MATCH_OBJECT_SUBROUTE;
   }
 
-  // Non-object types match against their canonical href (metadata component
-  // hrefs may carry a query string — compare pathnames only).
-  const hrefPath = href.split('?')[0];
-  if (pathname === hrefPath) return MATCH_EXACT;
+  // Non-object types match against their canonical href. When it carries a
+  // query, the entry whose query the page carries wins (objectstack#46233). One
+  // whose query the page lacks still claims its path when nothing else does:
+  // a page may drop or change a param, as Setup's Positions does with `scope`.
+  const [hrefPath, hrefQuery] = href.split('?');
+  if (pathname === hrefPath) {
+    const want = [...new URLSearchParams((hrefQuery ?? '').split('#')[0])];
+    if (want.length === 0) return MATCH_EXACT;
+    return want.every(([key, value]) => search.getAll(key).includes(value)) ? MATCH_EXACT_QUERY : MATCH_OTHER_QUERY;
+  }
 
   // Directory/index components (e.g. `metadata:directory`) link to a parent
   // route that also hosts more-specific child items (`metadata:resource`
   // pointing at `/metadata/:type`) — the index never claims sub-routes.
   const ref = (item as any).componentRef as string | undefined;
   if (ref && ref.split(':')[1] === 'directory') return 0;
+
+  // The app's own root is the address above every page of the app, so an entry
+  // that opens it is marked there alone (objectstack#46233).
+  if (hrefPath === basePath) return 0;
 
   return pathname.startsWith(`${hrefPath}/`) ? MATCH_PREFIX : 0;
 }
@@ -1475,6 +1515,7 @@ export function resolveActiveNavItem(
   basePath: string,
   templateContext?: NavTemplateContext,
 ): NavigationItem | null {
+  const searchParams = new URLSearchParams(search);
   const filterParams = parseFilterParams(search);
   let best: NavigationItem | null = null;
   let bestScore = 0;
@@ -1485,7 +1526,7 @@ export function resolveActiveNavItem(
         visit(node.children);
         continue;
       }
-      const score = itemMatchScore(node, pathname, filterParams, basePath, templateContext);
+      const score = itemMatchScore(node, pathname, searchParams, filterParams, basePath, templateContext);
       if (score > bestScore) {
         best = node;
         bestScore = score;
@@ -1927,7 +1968,11 @@ export interface NavigationGroupSectionProps {
   onOpenChange: (open: boolean) => void;
   /** Drawn open whatever `open` says: the icon rail lists every group's rows. */
   forceOpen?: boolean;
-  /** The number the header shows while the group is closed; nothing is drawn without one. */
+  /** Whether the group lists the current page. Its heading is darker then, open or closed. */
+  holdsCurrent?: boolean;
+  /** A group inside a group: a smaller label with more room around it. */
+  nested?: boolean;
+  /** The number a nested group's header shows while it is closed; nothing is drawn without one. */
   closedCount?: number;
   /** The phone drawer's sizing: a 44 px tap target, larger text and chevron. */
   isMobile?: boolean;
@@ -1952,6 +1997,8 @@ export function NavigationGroupSection({
   open,
   onOpenChange,
   forceOpen = false,
+  holdsCurrent = false,
+  nested = false,
   closedCount,
   isMobile = false,
   labelId,
@@ -1961,17 +2008,27 @@ export function NavigationGroupSection({
 }: NavigationGroupSectionProps) {
   return (
     <Collapsible open={open || forceOpen} onOpenChange={onOpenChange}>
-      <SidebarGroup className={className} data-testid={testId}>
-        <SidebarGroupLabel asChild className={cn(HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
-          <CollapsibleTrigger id={labelId} className={cn('flex w-full items-center justify-between', isMobile && 'min-h-[44px] text-[15px] rounded-xl')}>
-            {label}
-            {/* objectstack#25876 — a collapsed group says how much it holds.
-                Open, its entries are in view and the count is noise; a group
-                holding the current route is forced open, so it never shows
-                one. `aria-hidden`: the disclosure's name stays the label, and
+      <SidebarGroup className={cn(!nested && groupHeadingSpace(open), className)} data-testid={testId}>
+        <SidebarGroupLabel
+          asChild
+          className={cn(
+            HIDDEN_ICON_LABEL_NO_POINTER,
+            HIDDEN_ICON_LABEL_NOT_FOCUSABLE,
+            !nested && groupHeadingText({ isMobile, holdsCurrent }),
+          )}
+        >
+          <CollapsibleTrigger
+            id={labelId}
+            className={cn('flex w-full items-center justify-between', nested && isMobile && PHONE_HEADING)}
+            // The row of the current page says so itself while it is in view.
+            aria-current={holdsCurrent && !open && !forceOpen ? 'true' : undefined}
+          >
+            {nested ? label : <span className="min-w-0 truncate">{label}</span>}
+            {/* objectstack#25876 — a collapsed nested group says how much it holds.
+                Open, its entries are in view and the count is noise. `aria-hidden`: the disclosure's name stays the label, and
                 it already announces collapsed. In icon mode it hides under
                 the very classes the label does. */}
-            {!open && closedCount !== undefined && (
+            {nested && !open && closedCount !== undefined && (
               <Badge
                 variant="secondary"
                 aria-hidden="true"
@@ -1985,12 +2042,18 @@ export function NavigationGroupSection({
               </Badge>
             )}
             <ChevronRight
-              className={cn(open ? 'ms-auto' : 'ms-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
+              className={cn(
+                nested && !open ? 'ms-1' : 'ms-auto',
+                'transition-transform',
+                isMobile ? 'h-5 w-5' : 'h-4 w-4',
+                open && 'rotate-90',
+                !nested && 'opacity-70',
+              )}
             />
           </CollapsibleTrigger>
         </SidebarGroupLabel>
         <CollapsibleContent>
-          <SidebarGroupContent>
+          <SidebarGroupContent className={nested ? undefined : HEADING_TO_ROWS}>
             <SidebarMenu aria-labelledby={labelId}>{children}</SidebarMenu>
           </SidebarGroupContent>
         </CollapsibleContent>
@@ -2156,7 +2219,9 @@ function NavigationItemRow({
         open={isOpen}
         onOpenChange={setIsOpen}
         forceOpen={inIconRail}
-        closedCount={isOpen ? undefined : countVisibleNavigationItems(children, guardOptions)}
+        nested={inList}
+        holdsCurrent={groupHoldsActiveItem(item, activeNavId)}
+        closedCount={inList && !isOpen ? countVisibleNavigationItems(children, guardOptions) : undefined}
         isMobile={isMobile}
       >
         {children.map((child) => (
@@ -2531,9 +2596,9 @@ export function NavigationRenderer({
   const favoritesListId = React.useId();
   const favoritesTitle = tProp ? tProp('console.nav.favorites', { defaultValue: 'Favorites' }) : 'Favorites';
   const favoritesSection = showPinned || hasExtraFavorites ? (
-    <SidebarGroup data-testid="nav-favorites-section">
+    <SidebarGroup className={groupHeadingSpace(favoritesOpen)} data-testid="nav-favorites-section">
       {favoritesToggle ? (
-        <SidebarGroupLabel asChild className={cn(HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+        <FavoritesLabel asChild>
           <button
             type="button"
             aria-expanded={favoritesOpen}
@@ -2545,18 +2610,18 @@ export function NavigationRenderer({
             {favoritesTitle}
             <ChevronRight
               aria-hidden="true"
-              className={cn('ms-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
+              className={cn('ms-auto h-4 w-4 opacity-70 transition-transform', favoritesOpen && 'rotate-90')}
             />
           </button>
-        </SidebarGroupLabel>
+        </FavoritesLabel>
       ) : (
-        <SidebarGroupLabel className={cn('flex items-center gap-1.5', HIDDEN_ICON_LABEL_NO_POINTER, HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+        <FavoritesLabel>
           <Star className="h-3.5 w-3.5" />
           {favoritesTitle}
-        </SidebarGroupLabel>
+        </FavoritesLabel>
       )}
       {favoritesOpen && (
-      <SidebarGroupContent id={favoritesListId}>
+      <SidebarGroupContent id={favoritesListId} className={HEADING_TO_ROWS}>
         {showPinned && (onPinnedReorder ? (
           <PinnedNavigationList items={pinnedItems} onReorder={onPinnedReorder} rowProps={itemProps} />
         ) : (
@@ -2683,6 +2748,24 @@ export function NavigationRenderer({
         {favoritesBelow}
       </ActiveNavIdContext.Provider>
     </NavMobileSource>
+  );
+}
+
+/** The Favorites section's heading, drawn like the group headings beside it (objectstack#46234). */
+function FavoritesLabel({ asChild, children }: { asChild?: boolean; children: React.ReactNode }) {
+  const isMobile = React.useContext(NavIsMobileContext);
+  return (
+    <SidebarGroupLabel
+      asChild={asChild}
+      className={cn(
+        'flex items-center gap-1.5',
+        HIDDEN_ICON_LABEL_NO_POINTER,
+        HIDDEN_ICON_LABEL_NOT_FOCUSABLE,
+        groupHeadingText({ isMobile }),
+      )}
+    >
+      {children}
+    </SidebarGroupLabel>
   );
 }
 

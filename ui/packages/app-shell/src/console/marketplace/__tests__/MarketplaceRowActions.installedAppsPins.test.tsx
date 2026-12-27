@@ -126,7 +126,7 @@ async function serve(
       const path = new URL(String(input), 'http://console.test').pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
       calls.push({ path, method });
-      if (path === '/api/v1/packages') {
+      if (path === '/api/v1/packages/summary') {
         const loaded = ledger.some((e) => e.manifestId === 'com.example.todo' && !e.notLoaded);
         return reply(200, { success: true, data: { packages: [...(loaded ? [LOADED_ROW] : []), ...served] } });
       }

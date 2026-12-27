@@ -261,8 +261,9 @@ create/update payload.
   flow needs filled in). Send the screen's field values in \`values\`, keyed by
   the names in \`screen.fields\`, and always the screen's \`nodeId\` as
   \`screenNodeId\`: values sent twice are then refused, not taken by the next
-  screen. The run completes, or pauses again on its next screen, which you fill
-  with another \`resume_run\`. Only the user whose call
+  screen, as long as the author gave the screens of the flow, and of the flows
+  it calls, different node ids. The run completes, or pauses again on its next
+  screen, which you fill with another \`resume_run\`. Only the user whose call
   started the run can resume it, under the same gates as \`run_action\`
   (the person's confirmation, in your client or in the app, for an action its
   author declared \`requiresConfirmation\`, the refusal of a call that sends \`confirm\`,

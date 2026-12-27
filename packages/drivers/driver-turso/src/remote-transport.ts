@@ -104,7 +104,7 @@ import {
   uniqueIndexesFromFields,
   normalizeDeclaredIndex,
   implicitReferenceIndexes,
-  organizationKeyPartSql,
+  nullSafeKeyPartSql,
   type DeclaredIndexInput,
   type ExpectedIndex,
 } from '@objectstack/driver-sql';
@@ -1667,7 +1667,7 @@ export class RemoteTransport {
       // with an opaque 500 out of `mapDataError`. The reference-versus-name
       // line #13714 and #14113 drew puts this position on the NAME side.
       selectParts.push(
-        outKey === field ? `"${field}"` : `"${field}" AS ${this.aliasIdentifierSql(outKey)}`,
+        outKey === field ? quoteSqliteIdentifier(field) : `${quoteSqliteIdentifier(field)} AS ${this.aliasIdentifierSql(outKey)}`,
       );
     }
 
@@ -1717,7 +1717,7 @@ export class RemoteTransport {
         fieldSql = '*';
       } else {
         this.assertSafeIdentifier(field);
-        fieldSql = `"${field}"`;
+        fieldSql = quoteSqliteIdentifier(field);
       }
       // The default alias spells itself with the function NAME (`count_stage`)
       // while the emitted SQL uses the lowering table's VALUE, so that table is
@@ -1771,7 +1771,7 @@ export class RemoteTransport {
       // only. SQLite would happily group by the output name, which is exactly
       // the mistake that would make an aliased group silently correct here and
       // wrong on a dialect that resolves GROUP BY against the input columns.
-      sql += ` GROUP BY ${groupBy.map((g) => `"${g.field}"`).join(', ')}`;
+      sql += ` GROUP BY ${groupBy.map((g) => quoteSqliteIdentifier(g.field)).join(', ')}`;
     }
 
     // [#20424] The backend's error leaves this method as it was raised. A
@@ -1848,7 +1848,7 @@ export class RemoteTransport {
 
     const sql = columns.length === 0
       ? `INSERT INTO ${this.tableSql(table)} DEFAULT VALUES`
-      : `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
+      : `INSERT INTO ${this.tableSql(table)} (${columns.map(quoteSqliteIdentifier).join(', ')}) VALUES (${placeholders})`;
 
     // Read the inserted row back, to return the complete record. The database
     // makes only a rowid key, so the last rowid of the connection names the row.
@@ -1899,7 +1899,7 @@ export class RemoteTransport {
     await this.ensureConnected();
 
     const columns = Object.keys(data);
-    const setClauses = columns.map((col) => `"${col}" = ?`).join(', ');
+    const setClauses = columns.map((col) => `${quoteSqliteIdentifier(col)} = ?`).join(', ');
     const values = columns.map((col) => this.serializeValue(data[col]));
 
     // [#21226] The key AND, on a scoped call, the tenant scope — on the write
@@ -2041,17 +2041,17 @@ export class RemoteTransport {
 
     // Build ON CONFLICT ... DO UPDATE SET
     const updateCols = columns.filter((c) => !mergeKeys.includes(c) && !insertOnlyColumns.includes(c));
-    const updateClauses = updateCols.map((col) => `"${col}" = excluded."${col}"`).join(', ');
+    const updateClauses = updateCols.map((col) => `${quoteSqliteIdentifier(col)} = excluded.${quoteSqliteIdentifier(col)}`).join(', ');
 
-    let sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
-    sql += ` ON CONFLICT(${mergeKeys.map((k) => `"${k}"`).join(', ')})`;
+    let sql = `INSERT INTO ${this.tableSql(table)} (${columns.map(quoteSqliteIdentifier).join(', ')}) VALUES (${placeholders})`;
+    sql += ` ON CONFLICT(${mergeKeys.map(quoteSqliteIdentifier).join(', ')})`;
     if (updateClauses) {
       sql += ` DO UPDATE SET ${updateClauses}`;
       // [#21185] The organization fence, inside the statement: the merge leg
       // runs only on a row whose stored tenant column `IS` (NULL-safe) the one
       // this row is written under. The written value is never NULL on a fenced
       // call, so a platform row with no organization is fenced off as well.
-      if (fence) sql += ` WHERE ${this.tableSql(table)}."${fence.column}" IS excluded."${fence.column}"`;
+      if (fence) sql += ` WHERE ${this.tableSql(table)}.${quoteSqliteIdentifier(fence.column)} IS excluded.${quoteSqliteIdentifier(fence.column)}`;
     } else {
       sql += ` DO NOTHING`;
     }
@@ -2074,10 +2074,10 @@ export class RemoteTransport {
     // and a read-back that found another organization's row would hand its
     // columns to the caller. Not found means the predicate above left the row
     // alone.
-    const fenceSql = fence ? ` AND "${fence.column}" = ?` : '';
+    const fenceSql = fence ? ` AND ${quoteSqliteIdentifier(fence.column)} = ?` : '';
     const fenceArgs = fence ? [this.serializeValue(fence.value)] : [];
     const readBack: InStatement = {
-      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
+      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `${quoteSqliteIdentifier(k)} = ?`).join(' AND ')}${fenceSql}`,
       args: [...keyColumns.map((k) => this.serializeValue(toUpsert[k])), ...fenceArgs],
     };
 
@@ -2104,7 +2104,7 @@ export class RemoteTransport {
    * clause when it compiles, so an INSERT of no rows asks it and writes nothing.
    */
   private async assertConflictTargetBacked(object: string, table: string, mergeKeys: string[]): Promise<void> {
-    const target = mergeKeys.map((k) => `"${k}"`).join(', ');
+    const target = mergeKeys.map(quoteSqliteIdentifier).join(', ');
     try {
       await this.sendStatement({
         sql: `INSERT INTO ${this.tableSql(table)} (${target}) SELECT ${mergeKeys.map(() => 'NULL').join(', ')} WHERE 0 ON CONFLICT(${target}) DO NOTHING`,
@@ -2181,7 +2181,7 @@ export class RemoteTransport {
     this.assertSafeIdentifier(object);
     this.assertSafeIdentifier(field);
     const { whereClauses, args } = this.buildWhereSQL(object, where);
-    let sql = `SELECT DISTINCT "${field}" FROM ${this.tableSql(table)}`;
+    let sql = `SELECT DISTINCT ${quoteSqliteIdentifier(field)} FROM ${this.tableSql(table)}`;
     if (whereClauses) sql += ` WHERE ${whereClauses}`;
     return { sql, args };
   }
@@ -2262,7 +2262,7 @@ export class RemoteTransport {
     await this.ensureConnected();
 
     const columns = Object.keys(data);
-    const setClauses = columns.map((col) => `"${col}" = ?`).join(', ');
+    const setClauses = columns.map((col) => `${quoteSqliteIdentifier(col)} = ?`).join(', ');
     const setValues = columns.map((col) => this.serializeValue(data[col]));
 
     const { whereClauses, args: whereArgs } = this.scopedWhereSQL(object, query?.where, scope);
@@ -2411,7 +2411,7 @@ export class RemoteTransport {
           const type = (field as any).type || 'string';
           if (type === 'formula') continue; // Virtual — no column
           this.assertSafeIdentifier(name);
-          addColumns.push(`ALTER TABLE "${tableName}" ADD COLUMN "${name}" ${this.columnDeclarationSQL(field, false, populated)}`);
+          addColumns.push(`ALTER TABLE "${tableName}" ADD COLUMN ${quoteSqliteIdentifier(name)} ${this.columnDeclarationSQL(field, false, populated)}`);
           materialized.add(name);
         }
         // [#37413] The rows of a populated table take the instant a withheld
@@ -2573,7 +2573,7 @@ export class RemoteTransport {
           const type = (field as any).type || 'string';
           if (type === 'formula') continue;
           this.assertSafeIdentifier(name);
-          ddlStatements.push(`ALTER TABLE "${object}" ADD COLUMN "${name}" ${this.columnDeclarationSQL(field, false, populated.has(i))}`);
+          ddlStatements.push(`ALTER TABLE "${object}" ADD COLUMN ${quoteSqliteIdentifier(name)} ${this.columnDeclarationSQL(field, false, populated.has(i))}`);
           materialized.add(name);
         }
         // [#37413] In the same write batch, after this table's ADD COLUMNs.
@@ -2602,7 +2602,7 @@ export class RemoteTransport {
 
   async dropTable(object: string): Promise<void> {
     await this.ensureConnected();
-    await this.sendStatement(`DROP TABLE IF EXISTS "${object}"`);
+    await this.sendStatement(`DROP TABLE IF EXISTS ${this.tableSql(object)}`);
   }
 
   /**
@@ -2806,13 +2806,17 @@ export class RemoteTransport {
    * `String()` mirrors the sibling face, so a non-string a JS caller put in
    * `alias` is escaped rather than concatenated.
    *
-   * ⛔ NOT for column references — those keep {@link assertSafeIdentifier}.
+   * A column reference is quoted by the same function, `quoteSqliteIdentifier`:
+   * every column name this package writes into a statement goes through it. The
+   * positions that also hold a reference to {@link assertSafeIdentifier} keep
+   * that check. The read and write doors do not: a declared column of a table
+   * this platform does not own may be named outside that shape.
    *
    * [#17609] It also spells a declared index NAME in
    * {@link buildDeclaredIndexDDL}: one name, never a reference.
    */
   private aliasIdentifierSql(alias: string): string {
-    return `"${String(alias).replace(/"/g, '""')}"`;
+    return quoteSqliteIdentifier(alias);
   }
 
   /**
@@ -2858,7 +2862,7 @@ export class RemoteTransport {
         const type = (field as any).type || 'string';
         if (type === 'formula') continue; // Virtual — no column
         this.assertSafeIdentifier(name);
-        sql += `, "${name}" ${this.columnDeclarationSQL(field, name === tenantField)}`;
+        sql += `, ${quoteSqliteIdentifier(name)} ${this.columnDeclarationSQL(field, name === tenantField)}`;
       }
     }
 
@@ -3150,7 +3154,7 @@ export class RemoteTransport {
 
     const nullSafe = new Set(index.nullSafeColumns ?? []);
     const parts = index.columns.map((c) =>
-      nullSafe.has(c) ? organizationKeyPartSql(`"${c}"`) : `"${c}"`,
+      nullSafe.has(c) ? nullSafeKeyPartSql(c, quoteSqliteIdentifier(c)) : quoteSqliteIdentifier(c),
     );
     // `IF NOT EXISTS` is what makes a concurrent creator (two instances
     // booting against one database) a no-op rather than an error — and it is
@@ -3395,7 +3399,7 @@ export class RemoteTransport {
     scope?: RemoteTenantScope,
   ): { sql: string; args: any[] } {
     const fields = query.fields && Array.isArray(query.fields) && query.fields.length > 0
-      ? query.fields.map((f: string) => `"${this.mapSortField(f)}"`).join(', ')
+      ? query.fields.map((f: string) => quoteSqliteIdentifier(this.mapSortField(f))).join(', ')
       : '*';
 
     let sql = `SELECT ${fields} FROM ${this.tableSql(table)}`;
@@ -3414,8 +3418,9 @@ export class RemoteTransport {
       const orderParts = query.orderBy
         .filter((item: any) => item.field)
         .map((item: any) => {
-          const column = `"${this.mapSortField(item.field)}"`;
-          const direction = (item.order || 'asc').toUpperCase();
+          const column = quoteSqliteIdentifier(this.mapSortField(item.field));
+          // One of the two directions `SortNodeSchema` declares.
+          const direction = String(item.order).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
           const codes = optionOrder?.get(item.field);
           if (codes === undefined) return `${column} ${direction}`;
           // Always ascending: `desc` reverses the listed positions, so an
@@ -3907,7 +3912,7 @@ export class RemoteTransport {
         }
       } else if (isOperatorMap(value)) {
         // Field-level operators: { age: { $gt: 18 } }
-        const column = `"${this.mapSortField(key)}"`;
+        const column = quoteSqliteIdentifier(this.mapSortField(key));
         const field = this.comparisonColumn(object, key, column);
         // How many clauses this field's map is required to produce (#1066):
         // a comparand that compiles to NOTHING is the same failure family as
@@ -4235,7 +4240,7 @@ export class RemoteTransport {
         if (jsonClass !== undefined) {
           throw this.jsonColumnOperator(key, '=', true, jsonClass, filters);
         }
-        const column = `"${this.mapSortField(key)}"`;
+        const column = quoteSqliteIdentifier(this.mapSortField(key));
         clauses.push(`${column} IS NULL`);
       } else {
         // Simple equality: { name: 'Alice' }, and every comparand that is a
@@ -4249,7 +4254,7 @@ export class RemoteTransport {
         // implicit-equality position than in explicit `$eq` position, so it
         // takes the same gate (#1058); a plain object was read as an operator
         // map above and a bad one already threw (#1004).
-        const column = `"${this.mapSortField(key)}"`;
+        const column = quoteSqliteIdentifier(this.mapSortField(key));
         const bind = this.serializeComparand(object, key, '$eq', value);
         // [#21178] The bare `{ field: value }` spelling is an implicit `=`, so
         // the column-type gate applies here too — after the comparand gate, the

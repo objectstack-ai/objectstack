@@ -545,7 +545,7 @@ describe('a list block whose bound value is not a list (objectstack#45445)', () 
     },
   ];
 
-  async function drawPanel({ type, properties }: (typeof CASES)[number], designing: boolean) {
+  async function drawPanel({ type, properties, line }: (typeof CASES)[number], designing: boolean) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const apiFetch = vi.fn(async () => new Response(JSON.stringify(HOME), { status: 200 }));
     render(
@@ -560,7 +560,10 @@ describe('a list block whose bound value is not a list (objectstack#45445)', () 
       </I18nProvider>,
     );
     const panel = await screen.findByTestId(`${type}-datasource-error`);
-    const warned = warn.mock.calls.map((call) => String(call[0]));
+    const said = () => warn.mock.calls.map((call) => String(call[0]));
+    // The block writes its line in an effect, which can run after the panel is on the page.
+    await waitFor(() => expect(said()).toContainEqual(expect.stringContaining(line)));
+    const warned = said();
     warn.mockRestore();
     return { text: panel.textContent, warned };
   }
