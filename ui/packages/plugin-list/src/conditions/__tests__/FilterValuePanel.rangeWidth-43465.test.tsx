@@ -70,3 +70,29 @@ describe('FilterValuePanel — a custom range fits the panel (objectstack#43465)
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ value: ['2026-12-23', '2026-12-26'] }));
   });
 });
+
+/**
+ * objectstack#39768: beside a long field name the operator was cut to "is…",
+ * because the two shared the shortage. The name gives way and keeps its full
+ * text as `title`; the operator keeps its words, up to a share of the row that
+ * still leaves the name room (a long operator in another language).
+ */
+describe('FilterValuePanel — a long field name does not cut the operator (objectstack#39768)', () => {
+  it('the name shrinks, the operator does not', () => {
+    const label = 'Expected close date agreed with the customer';
+    render(
+      <FilterValuePanel
+        field={{ value: 'close', label, type: 'text' }}
+        row={{ id: 'r', field: 'close', operator: 'equals', value: '' }}
+        onChange={() => {}}
+      />,
+    );
+    const name = screen.getByText(label);
+    expect(name.classList).toContain('truncate');
+    expect(name.getAttribute('title')).toBe(label);
+    const operator = screen.getByTestId('filter-values-operator');
+    expect(operator.classList).toContain('shrink-0');
+    expect(operator.classList).not.toContain('min-w-0');
+    expect(operator.classList).toContain('max-w-[60%]');
+  });
+});

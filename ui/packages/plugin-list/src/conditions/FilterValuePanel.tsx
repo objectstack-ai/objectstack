@@ -127,10 +127,12 @@ export function FilterValuePanel({ field, fields = [], row, onChange, onBack, te
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         )}
-        <span className="truncate text-sm font-medium">{field.label}</span>
+        {/* A long field name gives way, with its full text as `title`; the
+            operator keeps its words up to three fifths of the row (objectstack#39768). */}
+        <span className="min-w-0 truncate text-sm font-medium" title={field.label}>{field.label}</span>
         <Select value={row.operator} onValueChange={setOperator}>
           <SelectTrigger
-            className="ms-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
+            className="ms-auto h-7 w-auto max-w-[60%] shrink-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
             aria-label={t('listConditions.filter.operator')}
             data-testid={`${testId}-operator`}
           >

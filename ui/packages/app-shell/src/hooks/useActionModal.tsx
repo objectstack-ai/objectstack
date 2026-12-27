@@ -55,8 +55,10 @@ import { actionRecordOf, servedPackageId, type ActionContext, type ActionDef } f
 import { ActionRecordProvider, SchemaRenderer, useMetadata } from '@object-ui/react';
 import type { ActionRecord } from '@object-ui/types';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { metadataText } from './useNavTargetLabel.js';
 import { useActionDialogReturnFocus } from '../views/actionDialogReturnFocus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
+import { pageKindNode } from '../views/pageKindNode.js';
 import { recordFormSubforms } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
@@ -193,7 +195,7 @@ export function useActionModal(dataSource?: any) {
   const metadata = useMetadata();
   const { getItem, ensureType } = metadata;
   // The object form's title when the descriptor names none (below).
-  const { t, direction } = useObjectTranslation();
+  const { t, direction, language } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
 
   // What had the focus when the bottom drawer opened (below).
@@ -262,16 +264,21 @@ export function useActionModal(dataSource?: any) {
         return null;
       }
       // Rendered exactly like PageView does it: the page item IS the schema
-      // node, with `type` naming the page kind ('record' | 'utility' | …).
+      // node, and `pageKindNode` writes its kind ('record' | 'utility' | …)
+      // into `type` and `pageType`.
+      // The container that draws the title draws the description under it, and
+      // the page then draws neither. A record page draws none anywhere.
+      const kind = pageKindNode(page as { type?: string });
       return {
         placement: d.placement ?? 'center',
         size: d.size ?? 'xl',
         title: d.title ?? (page as any).label ?? undefined,
-        description: d.description,
-        content: { ...(page as any), type: (page as any).type || 'page' },
+        description: d.description
+          ?? ((kind.pageType ?? 'record') === 'record' ? undefined : metadataText((page as any).description, language)),
+        content: { ...(page as any), ...kind },
       };
     },
-    [getItem],
+    [getItem, language],
   );
 
   // The runner hands over the action beside its target. An action started from

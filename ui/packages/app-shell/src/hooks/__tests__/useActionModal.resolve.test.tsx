@@ -253,3 +253,54 @@ describe('useActionModal — a page opened from an action shows its title once (
     expect(await openPage({ ...react, type: 'app' }, { targetName: 'handover', placement, title: '' }, true)).toEqual(['H1']);
   });
 });
+
+/**
+ * objectstack#39768: the dialog handed the page over with its kind in `type`
+ * alone, so `PageRenderer` drew an app, home or utility page as a record page:
+ * the record width, and no description anywhere.
+ */
+describe('useActionModal — a page in a dialog is drawn as its own kind (objectstack#39768)', () => {
+  const BODY = 'Pick the new owner';
+  const page = (extra: Record<string, unknown>) => ({
+    name: 'handover', label: 'Hand over', description: 'Give this account to a colleague',
+    regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
+    ...extra,
+  });
+
+  afterEach(cleanup);
+
+  async function open(item: Record<string, unknown>, target: unknown = 'handover') {
+    const { wrapper: Metadata } = makeWrapper({ page: [item] });
+    let run!: (schema: unknown) => Promise<unknown>;
+    function Host() {
+      const { modalHandler, modalElement } = useActionModal();
+      React.useEffect(() => { run = modalHandler; }, [modalHandler]);
+      return <ActionProvider>{modalElement}</ActionProvider>;
+    }
+    render(<Metadata><Host /></Metadata>);
+    await act(async () => { void run(target); });
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(BODY);
+    return dialog;
+  }
+  const kindOf = (dialog: HTMLElement) => dialog.querySelector('[data-page-type]')?.getAttribute('data-page-type');
+
+  it.each(['app', 'home', 'utility'])('an `%s` page: its own layout, and its description once, under the title', async (type) => {
+    const dialog = await open(page({ type }));
+    expect(kindOf(dialog)).toBe(type);
+    expect(within(dialog).getAllByText('Give this account to a colleague')).toHaveLength(1);
+    expect(dialog.getAttribute('aria-describedby')).toBe(within(dialog).getByText('Give this account to a colleague').id);
+  });
+
+  it('a description the action passes wins over the page\'s', async () => {
+    const dialog = await open(page({ type: 'utility' }), { targetName: 'handover', description: 'From the action' });
+    expect(within(dialog).getByText('From the action')).toBeTruthy();
+    expect(within(dialog).queryByText('Give this account to a colleague')).toBeNull();
+  });
+
+  it.each([['record', { type: 'record' }], ['no', {}]])('control: a page of %s type stays a record page, with no description', async (_kind, extra) => {
+    const dialog = await open(page(extra));
+    expect(kindOf(dialog)).toBe('record');
+    expect(within(dialog).queryByText('Give this account to a colleague')).toBeNull();
+  });
+});

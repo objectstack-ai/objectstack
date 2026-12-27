@@ -41,6 +41,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import * as React from 'react';
+import { FIELD_TYPES, isCredentialFieldType } from '@objectstack/spec/data';
 import {
   getCellRenderer,
   isMaskedFieldType,
@@ -121,6 +122,16 @@ describe('objectui#8686 — CENSUS: the predicate agrees with the resolver on ev
       [...masked].sort(),
       'with nothing registered at runtime, the masked types are exactly the declared set',
     ).toEqual([...MASKED_FIELD_TYPES].sort());
+  });
+});
+
+describe('objectstack#39768 — the declared set is the credential list its readers share', () => {
+  // A record copy and a bulk edit's undo skip these types by this set: their
+  // read answers a placeholder, never the stored value.
+  it("holds exactly the spec's credential types, over every field type", () => {
+    const byTheSpec = FIELD_TYPES.filter((type) => isCredentialFieldType(type));
+    expect(byTheSpec.length).toBeGreaterThan(0);
+    expect([...MASKED_FIELD_TYPES].sort()).toEqual([...byTheSpec].sort());
   });
 });
 

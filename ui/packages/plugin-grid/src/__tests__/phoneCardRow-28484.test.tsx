@@ -171,3 +171,55 @@ describe('the phone list card row: title, one subtitle line, one status chip (ob
     expect(screen.getAllByText('Atlas Construction').length).toBeGreaterThan(0);
   });
 });
+
+/**
+ * objectstack#39768: a phone number or an email on the card kept its copy
+ * button, shown on hover only. A finger never saw it, yet it left a gap after
+ * the value and took the tap meant for the card. The email was also drawn at a
+ * link button's 14px beside the line's 12px.
+ *
+ * jsdom applies no stylesheet, so these hold the classes the card carries and
+ * the attribute they select.
+ */
+describe('a phone number and an email on the card (objectstack#39768)', () => {
+  const PEOPLE = [{ id: 'p1', full_name: 'Ada Lovelace', email: 'ada@example.com', mobile: '+44 20 7946 0958' }];
+  const people = {
+    find: vi.fn(async () => ({ data: PEOPLE, total: 1, hasMore: false, pageSize: 50 })),
+    getObjectSchema: async (name: string) => ({
+      name,
+      nameField: 'full_name',
+      fields: {
+        id: { type: 'text' },
+        full_name: { type: 'text', label: 'Name' },
+        email: { type: 'email', label: 'Email' },
+        mobile: { type: 'phone', label: 'Mobile' },
+      },
+    }),
+  } as never;
+
+  it('hides both copy buttons and draws the links at the size of their line', async () => {
+    setWidth(390);
+    render(
+      <ActionProvider>
+        <SchemaRendererProvider dataSource={people}>
+          <ObjectGrid
+            schema={{
+              type: 'object-grid', objectName: 'person_39768',
+              columns: [{ field: 'full_name' }, { field: 'email' }, { field: 'mobile' }],
+              pagination: { pageSize: 50 },
+            } as never}
+            dataSource={people}
+          />
+        </SchemaRendererProvider>
+      </ActionProvider>,
+    );
+    await waitFor(() => expect(document.querySelector('a[href="mailto:ada@example.com"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('a[href^="tel:"]')).not.toBeNull());
+    const card = cardOf('Ada Lovelace');
+    expect(card.querySelectorAll('[data-cell-copy]'), 'control: the cells still draw the button').toHaveLength(2);
+    expect(card.classList).toContain('[&_[data-cell-copy]]:hidden');
+    const line = within(card).getByTestId('grid-card-subtitle');
+    expect(line.classList).toContain('text-xs');
+    expect(line.classList).toContain('[&_a]:text-[length:inherit]');
+  });
+});

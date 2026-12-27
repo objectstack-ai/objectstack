@@ -391,7 +391,12 @@ export function PhoneCardSubtitle({
   return (
     <div
       data-testid="grid-card-subtitle"
-      className={cn('mt-0.5 min-w-0 overflow-hidden text-xs text-muted-foreground', spread && '@xl:mt-1 @xl:flex-1')}
+      // A link a cell draws (an email, a web address) has the size of the line
+      // it stands in, not a link button's own (objectstack#39768).
+      className={cn(
+        'mt-0.5 min-w-0 overflow-hidden text-xs text-muted-foreground [&_a]:text-[length:inherit] [&_a]:leading-[inherit]',
+        spread && '@xl:mt-1 @xl:flex-1',
+      )}
     >
       <div
         className={cn(
