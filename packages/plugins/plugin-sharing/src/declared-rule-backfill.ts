@@ -51,7 +51,8 @@
  * recipients the rule does not reach now. It creates no grant, and its cost
  * grows with the rule's holders, not with its records
  * (`declared-rule-recipient-check.ts`). What the checks read of every rule is
- * read once for all of them.
+ * read once for all of them. A check that fails is reported at `error`, and the
+ * rule's whole pass, both halves, runs after listening.
  *
  * ## A pass a stopped process owed
  *
@@ -88,6 +89,8 @@ import type { RulePassProgress, RulePassRow } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult } from './sharing-rule-service.js';
 import { normalizeStoredAccessLevel } from './access-level.js';
 import { criteriaReadsADay } from './rule-criteria.js';
+import { reportError } from './after-commit-repeat.js';
+import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
 
 /** The object the completed versions are recorded in. */
 export const DECLARED_RULE_BACKFILL_OBJECT = 'sys_sharing_rule_backfill';
@@ -198,9 +201,15 @@ export interface DeclaredRuleBackfillReport {
   ms: number;
 }
 
-/** What the revoke half left for the grant half. */
+/** What the revoke half and the recipient check left for the background. */
 export interface DeclaredRuleBackfillPlan {
-  pending: Array<{ name: string; version: string; revokeComplete: boolean }>;
+  pending: Array<{
+    name: string;
+    version: string;
+    revokeComplete: boolean;
+    /** Both halves run after listening: the rule's recipients could not be checked before. */
+    whole?: boolean;
+  }>;
   report: DeclaredRuleBackfillReport;
 }
 
@@ -331,9 +340,14 @@ export async function prepareDeclaredRuleBackfill(deps: {
           });
         }
       } catch (err: any) {
-        logger?.warn?.(
-          'SharingServicePlugin: declared rule recipient check failed — grants of recipients the rule no longer reaches ' +
-            'may stand until the next boot checks again',
+        // The rule's whole pass withdraws the same grants. Its version goes, as before any pass, so the
+        // next boot runs one if this boot's does not complete. Where it cannot go, that boot checks again.
+        if (marker) await deleteMarker(engine, marker.id).catch(() => undefined);
+        plan.pending.push({ name: rule.name, version, revokeComplete: true, whole: true });
+        reportError(
+          logger,
+          `SharingServicePlugin: the recipient check of declared sharing rule '${rule.name}' failed, so recipients the rule no ` +
+            `longer reaches may keep its grants until its pass in the background has completed. Remedy: ${RULE_PASS_REMEDY}.`,
           { rule: rule.name, error: err?.message },
         );
       }
@@ -404,7 +418,7 @@ async function standingPasses(
 
 /**
  * After the server listens: the grant half of every rule {@link prepareDeclaredRuleBackfill}
- * left pending, from the place a stopped pass reached. Records a rule's version
+ * left pending, and both halves of one whose recipient check failed, from the place a stopped pass reached. Records a rule's version
  * when both halves completed with no record changing under them. Never throws. `shouldStop` is asked between
  * rules, pages and organizations; a stopped pass records nothing.
  */
@@ -418,13 +432,13 @@ export async function runDeclaredRuleBackfill(deps: {
   const start = Date.now();
   const { engine, rules, plan, logger, shouldStop } = deps;
   const report = plan.report;
-  for (const { name, version, revokeComplete } of plan.pending) {
+  for (const { name, version, revokeComplete, whole } of plan.pending) {
     if (shouldStop?.()) {
       report.failed.push(name);
       continue;
     }
     try {
-      const pass = await rules.reconcileDeclaredRule(name, { half: 'grant', shouldStop, resume: true });
+      const pass = await rules.reconcileDeclaredRule(name, { half: whole ? 'both' : 'grant', shouldStop, resume: true });
       if (!pass) {
         report.unserved.push(name);
         continue;

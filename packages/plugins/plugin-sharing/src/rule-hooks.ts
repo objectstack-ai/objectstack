@@ -319,28 +319,50 @@ export function bindRuleHooks(
      * Inside a transaction both halves run after its commit, on the committed
      * state: the revoke once more, and then the re-grant. The mark commits with
      * the first revoke, so it stands before either of them runs.
+     *
+     * A revoke that fails does not stop the pass: each rule's whole pass
+     * withdraws what the rule no longer gives, so it is the repair too. The
+     * failure is said at `error`, by the run after the commit when there is one.
      */
     const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
-      await service.revokeRuleGrantsForObject(objectName);
-      if (awaitsCommit(engine)) {
+      const open = awaitsCommit(engine);
+      let withdrawn = true;
+      try {
+        await service.revokeRuleGrantsForObject(objectName);
+      } catch (err: any) {
+        withdrawn = false;
+        if (open) {
+          logger?.warn?.(
+            '[sharing-rule] withdrawing the rule grants on an object failed inside a transaction — it is done again after the commit',
+            { object: objectName, error: err?.message },
+          );
+        } else {
+          reportFollowUpFailure('withdrawing its rule grants', err);
+        }
+      }
+      if (open) {
         await repeatAfterCommit(engine, ctx, `rule-hooks:revoke:${objectName}`, [], async () => {
+          let again = true;
           try {
             await service.revokeRuleGrantsForObject(objectName);
           } catch (err: any) {
+            again = false;
             reportFollowUpFailure('withdrawing its rule grants again', err);
           }
-          queueRegrant(reason);
+          queueRegrant(reason, again);
         });
         return;
       }
-      queueRegrant(reason);
+      queueRegrant(reason, withdrawn);
     };
 
-    const queueRegrant = (reason: string): void => {
+    const queueRegrant = (reason: string, withdrawn: boolean): void => {
       logger?.warn?.(
-        '[sharing-rule] a bulk write touched more rows than can be recomputed inline — every rule grant on ' +
-          'this object was revoked and is being re-granted in the background; recipients may briefly lose ' +
-          'access to records they still qualify for (a restart re-runs the same reconcile)',
+        '[sharing-rule] a bulk write touched more rows than can be recomputed inline — ' + (withdrawn
+          ? 'every rule grant on this object was revoked and is being re-granted in the background; recipients may ' +
+            'briefly lose access to records they still qualify for (a restart re-runs the same reconcile)'
+          : 'its rule grants are being recomputed in the background, which also withdraws what the rules no longer ' +
+            'give (a restart re-runs the same reconcile)'),
         { object: objectName, reason, cap: RULE_RECOMPUTE_ROW_CAP },
       );
       ruleRegrantQueue.enqueue(

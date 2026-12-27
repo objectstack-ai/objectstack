@@ -232,7 +232,11 @@ export function pendingQueueRecipientRegrants(): number {
 export interface RecomputeTiming {
   /** The transaction is still open: revoke now, and leave the re-grant to the run after its commit. */
   readonly beforeCommit?: boolean;
-  /** The run after the commit: a revocation that fails is reported at `error`, for no write is left to fail. */
+  /**
+   * The write has committed: the run after its commit, or the one run of a write with no
+   * transaction. A revocation that fails is reported at `error`, for no write is left to
+   * fail. A caller whose write fails with it sets neither.
+   */
   readonly committed?: boolean;
 }
 
@@ -353,6 +357,13 @@ export function bindQueueRecipientRecompute(
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(QUEUE_RECIPIENT_RECOMPUTE_PACKAGE);
   }
+  /** A recompute that could not start, after its write has committed: which rules it owes is not known. */
+  const reportNotRecomputed = (source: { object: string; event: string }, names: Iterable<string>, err: any): void => reportError(
+    logger,
+    `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming the queue could not be ` +
+      `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+    { ...source, queues: [...names], error: err?.message },
+  );
   /** Recompute the rules naming `names` in the write, and once more after its commit when a transaction is open. */
   const recompute = async (hookCtx: any, names: ReadonlySet<string>, source: { object: string; event: string }): Promise<void> => {
     if (names.size === 0) return;
@@ -362,26 +373,27 @@ export function bindQueueRecipientRecompute(
         try {
           await recomputeQueueRecipientRules(service, every, logger, source, { committed: true });
         } catch (err: any) {
-          reportError(
-            logger,
-            `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming the queue could not be ` +
-              `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
-            { ...source, queues: [...every], error: err?.message },
-          );
+          reportNotRecomputed(source, every, err);
         }
       });
     }
-    await recomputeQueueRecipientRules(service, names, logger, source, { beforeCommit });
+    await recomputeQueueRecipientRules(service, names, logger, source, { beforeCommit, committed: !beforeCommit });
   };
   for (const object of [QUEUE_OBJECT, QUEUE_MEMBER_OBJECT]) {
     for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
       engine.registerHook(
         event,
         async (hookCtx: any) => {
+          let names = new Set<string>();
           try {
-            await recompute(hookCtx, queueNamesOf(object, hookCtx), { object, event });
+            names = queueNamesOf(object, hookCtx);
+            await recompute(hookCtx, names, { object, event });
           } catch (err: any) {
             // A hook must not fail an operator's write.
+            if (!awaitsCommit(engine)) {
+              reportNotRecomputed({ object, event }, names, err);
+              return;
+            }
             logger?.warn?.('[sharing-rule] queue-recipient recompute failed', { object, event, error: err?.message });
           }
         },

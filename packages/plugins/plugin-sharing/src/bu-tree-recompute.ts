@@ -325,14 +325,17 @@ export function bindBusinessUnitTreeRecompute(
         return;
       }
       logger?.warn?.(
-        '[sharing-rule] business-unit revocation failed — this rule may still grant access to '
-          + 'recipients it no longer reaches until the next reconcile',
+        '[sharing-rule] business-unit revocation failed inside a transaction — this rule may still grant access to '
+          + 'recipients it no longer reaches until the run after the commit, or the next reconcile',
         { rule: rule.name ?? rule.id, object: objectName, error: err?.message },
       );
     }
   };
 
-  /** Which halves one recompute runs, and whether the write it follows has already committed. */
+  /**
+   * Which halves one recompute runs, and whether the write it follows has already
+   * committed: in the run after a commit, and in the one run of a write with no transaction.
+   */
   interface Halves { readonly revoke: boolean; readonly regrant: boolean; readonly committed: boolean }
 
   const recompute = async (objectName: string, event: string, halves: Halves): Promise<void> => {
@@ -362,27 +365,34 @@ export function bindBusinessUnitTreeRecompute(
     }
   };
 
+  /** A recompute that could not start, after its write has committed: which rules it owes is not known. */
+  const reportNotRecomputed = (objectName: string, event: string, err: any): void => reportError(
+    logger,
+    `[sharing-rule] a write to '${objectName}' committed, and the sharing rules reading the business-unit tree ` +
+      `could not be recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+    { object: objectName, event, error: err?.message },
+  );
+
   const onGraphWrite = (objectName: string, event: string) => async (hookCtx: any): Promise<void> => {
+    const open = awaitsCommit(engine);
     try {
       if (!writeCanChangeExpansion(objectName, event, hookCtx)) return;
-      const open = awaitsCommit(engine);
       if (open) {
         await repeatAfterCommit(engine, hookCtx, `bu-tree:${objectName}`, [], async () => {
           try {
             await recompute(objectName, event, { revoke: event !== 'afterInsert', regrant: true, committed: true });
           } catch (err: any) {
-            reportError(
-              logger,
-              `[sharing-rule] a write to '${objectName}' committed, and the sharing rules reading the business-unit tree ` +
-                `could not be recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
-              { object: objectName, event, error: err?.message },
-            );
+            reportNotRecomputed(objectName, event, err);
           }
         });
       }
-      await recompute(objectName, event, { revoke: true, regrant: !open, committed: false });
+      await recompute(objectName, event, { revoke: true, regrant: !open, committed: !open });
     } catch (err: any) {
       // A hook must not fail an operator's write.
+      if (!open) {
+        reportNotRecomputed(objectName, event, err);
+        return;
+      }
       logger?.warn?.('[sharing-rule] business-unit recompute failed', {
         object: objectName,
         event,

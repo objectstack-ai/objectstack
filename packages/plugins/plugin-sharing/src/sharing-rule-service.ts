@@ -81,6 +81,7 @@ import {
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
 import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconcile.js';
+import { deleteInParts } from './delete-in-parts.js';
 import { findOrphanedRuleGrants } from './orphaned-rule-grants.js';
 import {
   readHoldersOfDeclaredRules,
@@ -2547,15 +2548,16 @@ export class SharingRuleService implements ISharingRuleService {
   /**
    * [#4779] Revoke every rule-materialised grant on `object`, set-based.
    *
-   * The cheap, uncapped half of the ruling: one predicate delete over
-   * `sys_record_share`, whose cost does not grow with the number of records
-   * the triggering write touched. It is what lets a bulk write proceed
+   * The uncapped half of the ruling: a set-based delete over
+   * `sys_record_share`, in parts ({@link deleteInParts}), whose cost follows the
+   * object's rule grants and not the number of records the triggering write
+   * touched. It is what lets a bulk write proceed
    * without the recompute bound leaking out as a limit on how many rows an
    * admin may change — the write lands, every grant that may have gone stale
    * is gone before it returns, and {@link evaluateAllRulesForObject} puts
    * back the deserved ones asynchronously.
    *
-   * `multi: true` is required, not decorative: `ObjectQL.delete` refuses a
+   * Its `multi: true` is required, not decorative: `ObjectQL.delete` refuses a
    * predicate-shaped call that does not declare bulk intent
    * (`resolveEngineDeleteDispatch`), which is precisely the shape that made
    * every `DELETE /sharing/rules/:id` answer 500 in #4434.
@@ -2586,11 +2588,7 @@ export class SharingRuleService implements ISharingRuleService {
     }
     // [ADR-0170 D5] A unit rule may have a row for each record of the object, more than one engine delete takes.
     if (unitRules.length > 0) await this.unitRules!.withdrawFrom(object, unitRules);
-    await this.engine.delete('sys_record_share', {
-      where: { source: 'rule', object_name: object },
-      multi: true,
-      context: SYSTEM_CTX,
-    } as any);
+    await deleteInParts(this.engine, 'sys_record_share', { source: 'rule', object_name: object });
   }
 
   /**
@@ -2602,18 +2600,15 @@ export class SharingRuleService implements ISharingRuleService {
    * binding a thousand parameters is a portability trap (SQLite's default
    * `SQLITE_MAX_VARIABLE_NUMBER` is 999 on older builds). Chunking keeps this
    * O(ids/CHUNK) statements instead of O(ids), which is still set-based in
-   * the sense that matters.
+   * the sense that matters. A chunk whose records have many grants is deleted
+   * in parts ({@link deleteInParts}).
    */
   async revokeRuleGrantsForRecords(object: string, recordIds: readonly string[]): Promise<void> {
     if (!object || recordIds.length === 0) return;
     const CHUNK = 200;
     for (let i = 0; i < recordIds.length; i += CHUNK) {
       const batch = recordIds.slice(i, i + CHUNK);
-      await this.engine.delete('sys_record_share', {
-        where: { source: 'rule', object_name: object, record_id: { $in: batch } },
-        multi: true,
-        context: SYSTEM_CTX,
-      } as any);
+      await deleteInParts(this.engine, 'sys_record_share', { source: 'rule', object_name: object, record_id: { $in: batch } });
     }
   }
 
@@ -2659,7 +2654,9 @@ export class SharingRuleService implements ISharingRuleService {
    * under a system context `revoke` is itself a scalar-id delete with no
    * event and no audit trail, so per-row revocation would buy nothing and
    * cost one statement per grant on a path whose whole justification is that
-   * it stays cheap. Chunked at 200 for the same `$in` portability reason.
+   * it stays cheap. Chunked at 200 for the same `$in` portability reason, and
+   * each chunk in parts ({@link deleteInParts}): the number of grants the
+   * retired recipients hold does not decide whether they are withdrawn.
    *
    * `onFailedLedgerRead: 'refuse'` rejects, withdrawing nothing, when the
    * activation ledger cannot say whether a position the rule reaches is on:
@@ -2699,14 +2696,10 @@ export class SharingRuleService implements ISharingRuleService {
 
     const CHUNK = 200;
     for (let i = 0; i < stale.length; i += CHUNK) {
-      await this.engine.delete('sys_record_share', {
-        where: {
-          ...ruleGrantScope(rule),
-          recipient_id: { $in: stale.slice(i, i + CHUNK) },
-        },
-        multi: true,
-        context: SYSTEM_CTX,
-      } as any);
+      await deleteInParts(this.engine, 'sys_record_share', {
+        ...ruleGrantScope(rule),
+        recipient_id: { $in: stale.slice(i, i + CHUNK) },
+      });
     }
     return stale.length;
   }
@@ -2784,9 +2777,7 @@ export class SharingRuleService implements ISharingRuleService {
       reachAcross: (rule, users) => this.recipientReachAcross(rule, users),
       grantScope: ruleGrantScope,
       deploymentWide: isDeploymentWideSharingRule,
-      deleteGrants: async (where) => {
-        await this.engine.delete('sys_record_share', { where, multi: true, context: SYSTEM_CTX });
-      },
+      deleteGrants: (where) => deleteInParts(this.engine, 'sys_record_share', where),
       shouldStop: options.shouldStop,
     }, projections);
   }
