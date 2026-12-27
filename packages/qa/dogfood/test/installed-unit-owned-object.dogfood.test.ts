@@ -5,7 +5,8 @@
 // artifact, whose app holds two objects with the value:
 //
 //   - a private one, which the conversion leaves alone: it loads as stored, the
-//     server names it at start, and no door saves the value again;
+//     server names it at start, and no door saves the value again. One that
+//     states no sharing model is private too;
 //   - a public_read one, which is served as `'org'`.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,25 +14,60 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defineStack } from '@objectstack/spec';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
 const PRIVATE = 'iuo_ledger';
 const PUBLIC = 'iuo_stock';
-const OBJECTS = [PRIVATE, PUBLIC];
+/** States no `sharingModel`, which resolves to private. */
+const UNSTATED = 'iuo_budget';
+const OBJECTS = [PRIVATE, UNSTATED, PUBLIC];
 const SYS = { isSystem: true } as const;
 
-const object = (name: string, sharingModel: string, ownership: string) => ({
-  name, label: name, sharingModel, ownership, fields: { name: { type: 'text', label: 'Name' } },
+const object = (name: string, sharingModel: string | undefined, ownership: string) => ({
+  name, label: name, ...(sharingModel === undefined ? {} : { sharingModel }), ownership, fields: { name: { type: 'text', label: 'Name' } },
 });
 
 /** What the author has today: the value is gone from the source. */
 const source = defineStack({
   manifest: { id: 'com.dogfood.installed-unit-owned', namespace: 'iuo', version: '1.0.0', type: 'app', name: 'Installed unit-owned objects', engines: { protocol: '^19.0.0' } },
-  objects: [object(PRIVATE, 'public_read', 'org'), object(PUBLIC, 'public_read', 'org')],
+  objects: OBJECTS.map((name) => object(name, 'public_read', 'org')),
 } as never) as unknown as Record<string, unknown>;
 
 /** What 19.0.0 built and the environment has installed. */
-const installed = { ...source, objects: [object(PRIVATE, 'private', 'business_unit'), object(PUBLIC, 'public_read', 'business_unit')] };
+const installed = { ...source, objects: [
+  object(PRIVATE, 'private', 'business_unit'), object(UNSTATED, undefined, 'business_unit'), object(PUBLIC, 'public_read', 'business_unit'),
+] };
+
+const readSet = (objects: readonly string[]) => PermissionSetSchema.parse({
+  name: 'iuo_reader', label: 'Reader', objects: Object.fromEntries(objects.map((o) => [o, { allowRead: true }])),
+});
+const security = (objects: readonly string[]) =>
+  new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, readSet(objects)] });
+
+/** One record the system made in each object, and what an administrator and a member who holds read are answered. */
+async function readsOf(stack: VerifyStack, objects: readonly string[]) {
+  const ql: any = await stack.kernel.getServiceAsync('objectql');
+  const organization = String((await ql.find('sys_organization', { limit: 1, context: SYS }))[0].id);
+  for (const name of objects) await ql.insert(name, { name: 'by the system', organization_id: organization }, { context: SYS });
+  const email = 'iuo.member@verify.test';
+  const member = await stack.signUp(email, 'Member!Pass123', 'Member');
+  const [person] = await ql.find('sys_user', { where: { email }, limit: 1, context: SYS });
+  await ql.insert('sys_user_permission_set', { user_id: person.id, permission_set: 'iuo_reader', organization_id: organization }, { context: SYS });
+  const seen: Record<string, unknown> = {};
+  for (const [who, token] of [['administrator', await stack.signIn()], ['member', member]] as const) {
+    for (const name of objects) {
+      const res = await stack.apiAs(token, 'GET', `/data/${name}`);
+      const body: any = await res.json();
+      seen[`${name} · ${who}`] = [res.status, (body.records ?? body.data)?.map((row: any) => row.name)];
+    }
+  }
+  return seen;
+}
+/** The answer of the release before, which `external-unowned-rows.dogfood.test.ts` pins for every kind of object without an owner. */
+const asBefore = (objects: readonly string[]) =>
+  Object.fromEntries(['administrator', 'member'].flatMap((who) => objects.map((name) => [`${name} · ${who}`, [200, ['by the system']]])));
 
 /** Runs `boot` and collects the server's own log, as an operator reads it. */
 async function listening<T>(said: string[], boot: () => Promise<T>): Promise<T> {
@@ -61,11 +97,8 @@ describe("an installed app whose objects still say ownership 'business_unit'", (
     hostRoot = mkdtempSync(join(tmpdir(), 'installed-unit-owned-'));
     mkdirSync(join(hostRoot, 'dist'));
     writeFileSync(join(hostRoot, 'dist', 'objectstack.json'), JSON.stringify(installed));
-    stack = await listening(said, () => bootStack(source as never, { hostRoot, artifact: 'dist/objectstack.json' }));
+    stack = await listening(said, () => bootStack(source as never, { hostRoot, artifact: 'dist/objectstack.json', security: security(OBJECTS) }));
     ql = await stack.kernel.getServiceAsync('objectql');
-
-    const organization = String((await ql.find('sys_organization', { limit: 1, context: SYS }))[0].id);
-    for (const name of OBJECTS) await ql.insert(name, { name: 'by the system', organization_id: organization }, { context: SYS });
   }, 180_000);
 
   afterAll(async () => {
@@ -73,27 +106,22 @@ describe("an installed app whose objects still say ownership 'business_unit'", (
     if (hostRoot) rmSync(hostRoot, { recursive: true, force: true });
   });
 
-  it('loads the whole app: the private object as stored, the other one as org-owned, neither with an owner column', () => {
+  it('loads the whole app: the private objects as stored, the other one as org-owned, none with an owner column', () => {
     expect(ql.getSchema(PRIVATE)).toMatchObject({ sharingModel: 'private', ownership: 'business_unit' });
+    expect(ql.getSchema(UNSTATED)).toMatchObject({ ownership: 'business_unit' });
     expect(ql.getSchema(PUBLIC)).toMatchObject({ sharingModel: 'public_read', ownership: 'org' });
     for (const name of OBJECTS) expect(Object.keys(ql.getSchema(name).fields)).not.toContain('owner_id');
   });
 
-  it('names the private object at start, and only that one', () => {
+  it('names the private objects at start, and only those', () => {
     const lines = said.filter((line) => line.includes(RULE));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`'${PRIVATE}'`);
+    expect(lines[0]).toContain(`'${UNSTATED}', '${PRIVATE}'`);
     expect(lines[0]).not.toContain(PUBLIC);
   });
 
-  it('serves the records of both objects', async () => {
-    const admin = await stack.signIn();
-    for (const name of OBJECTS) {
-      const res = await stack.apiAs(admin, 'GET', `/data/${name}`);
-      expect(res.status).toBe(200);
-      const body: any = await res.json();
-      expect((body.records ?? body.data).map((row: any) => row.name), name).toEqual(['by the system']);
-    }
+  it('answers a read as before the upgrade, for an administrator and for a member who holds read', async () => {
+    expect(await readsOf(stack, OBJECTS)).toEqual(asBefore(OBJECTS));
   });
 
   it('is not saved again with the value, whichever door and sharing model', async () => {
@@ -133,7 +161,7 @@ describe("objects created in the environment and stored with ownership 'business
     }
     await before.stop();
 
-    stack = await listening(said, () => bootStack(source as never, { databaseFile }));
+    stack = await listening(said, () => bootStack(source as never, { databaseFile, security: security(STORED) }));
     ql = await stack.kernel.getServiceAsync('objectql');
   }, 240_000);
 
@@ -149,6 +177,10 @@ describe("objects created in the environment and stored with ownership 'business
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(`'${STORED[0]}'`);
     expect(lines[0]).not.toContain(STORED[1]);
+  });
+
+  it('answer a read as before the upgrade, for an administrator and for a member who holds read', async () => {
+    expect(await readsOf(stack, STORED)).toEqual(asBefore(STORED));
   });
 
   it('are not saved again until the ownership changes', async () => {
@@ -185,6 +217,7 @@ describe("objects created in the environment and stored with ownership 'business
     const dropped = await stack.apiAs(admin, 'DELETE', `/meta/object/env_draft_ledger?package=${PACKAGE}&state=draft`);
     expect(dropped.status, await dropped.text()).toBe(200);
     expect(await publish()).toMatchObject({ outcome: 'published', published: [{ name: 'env_draft_stock' }], failed: [] });
-    expect(ql.getSchema('env_draft_stock')).toMatchObject({ sharingModel: 'public_read', ownership: 'org' });
+    const served = await stack.apiAs(admin, 'GET', '/meta/object/env_draft_stock');
+    expect(await served.text()).toContain('"ownership":"org"');
   });
 });

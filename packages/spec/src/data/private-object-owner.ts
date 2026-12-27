@@ -58,15 +58,17 @@ export function isPrivateObjectWithoutReadableOwner(object: unknown): boolean {
   return !platform && !hasOwnerColumn(def);
 }
 
-const MODELS_WITHOUT_AN_OWNER = "'public_read', 'public_read_write' or 'controlled_by_parent' (master-detail children)";
+const MODELS_WITHOUT_AN_OWNER =
+  "'public_read' or 'public_read_write' (every member who holds read on the object reads all its records, the stored " +
+  "ones too), or 'controlled_by_parent' (master-detail children: whoever reads the master reads them)";
 
 /**
  * What an author writes instead, as one sentence: the fix line of the refusal
  * and the last sentence of the load finding.
  */
 export const PRIVATE_OBJECT_OWNER_WAY_OUT =
-  "Declare ownership: 'user' to keep the object private to each record's owner, or a sharingModel that does not " +
-  `read an owner: ${MODELS_WITHOUT_AN_OWNER}`;
+  "Declare ownership: 'user' to keep the object private to each record's owner (a record already stored has none " +
+  `until you assign one), or a sharingModel that does not read an owner: ${MODELS_WITHOUT_AN_OWNER}`;
 
 /**
  * {@link PRIVATE_OBJECT_OWNER_WAY_OUT} for `object`: one that takes no
@@ -78,6 +80,7 @@ export function privateObjectOwnerWayOut(object: unknown): string {
   if (resolveInjectedSystemColumns({ ...def, ownership: 'user' }).owner) return PRIVATE_OBJECT_OWNER_WAY_OUT;
   return (
     `Declare a sharingModel that does not read an owner: ${MODELS_WITHOUT_AN_OWNER}. To keep the object private to ` +
-    "each record's owner, give it an 'owner_id' field of its own (a lookup to sys_user)"
+    "each record's owner, give it an 'owner_id' field of its own (a lookup to sys_user); a record already stored has " +
+    'no owner until you assign one'
   );
 }
