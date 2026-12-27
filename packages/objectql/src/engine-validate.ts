@@ -53,7 +53,7 @@ import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFiel
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import {
-  applyStoredExpressionsToPatch, computeStoredExpressions, formulaValuesFor, hookMatchesObject,
+  applyStoredExpressionsToPatch, autonumberFieldNames, computeStoredExpressions, formulaValuesFor, hookMatchesObject,
   planStoredExpressions, replacedStoredExpressionFields, storedExpressionsReading,
 } from './engine-top-level.js';
 import type { FormulaPlanEntry, StoredExpressionServing } from './engine-top-level.js';
@@ -635,7 +635,9 @@ export async function validate(
   }, rows, storedRows, withheldColumns, rawRows, (i) => wallRefusalOf(i) !== undefined);
   // [#45535] A record number is issued after the write validates, so a required
   // field that waits for one is not refused here. The insert's own condition.
-  const numbering = storedExpressionPlan.length > 0 && mode === 'insert' ? this.getDriver(object) as any : undefined;
+  // The driver is asked only for an object where a computed field reads a number.
+  const readsNumber = mode === 'insert' && storedExpressionsReading(storedExpressionPlan, autonumberFieldNames(schemaForValidation)).length > 0;
+  const numbering = readsNumber ? this.getDriver(object) as any : undefined;
   const awaitedRequirements = numbering === undefined ? undefined : AwaitedRequirements.of(
     schemaForValidation, storedExpressionPlan, numbering.supports?.autonumber !== true || typeof numbering.issueAutonumbers === 'function', messages,
   );
