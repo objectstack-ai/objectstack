@@ -25,7 +25,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "작업",
-        help: "작업 유형(snake_case)",
+        help: "수행한 작업입니다. 예: ‘생성’, ‘수정’, ‘로그인’.",
         options: {
           create: "생성",
           read: "조회",
@@ -63,7 +63,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "개체",
-        help: "대상 개체(예: sys_user, project_task)"
+        help: "이벤트가 다룬 개체입니다."
       },
       record_id: {
         label: "레코드",
@@ -168,7 +168,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "개체",
-        help: "대상 개체의 짧은 이름(예: account, sys_user)"
+        help: "이 활동이 다루는 개체입니다."
       },
       record_id: {
         label: "레코드"
@@ -179,11 +179,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "원본 개체",
-        help: "이 활동이 파생된 원본 엔터티의 개체 이름(예: \"sys_email\")입니다. 활동이 대상 레코드 자체에 관한 것이면 null입니다."
+        help: "이 활동이 만들어진 원본 레코드의 개체입니다. 예: 이메일. 비어 있으면 활동이 대상 레코드 자체에 관한 것입니다."
       },
       source_id: {
         label: "원본 ID",
-        help: "원본 엔터티의 레코드 ID(source_object와 짝을 이룸)로, 타임라인에서 전체 이메일/통화/회의 레코드로 이동할 수 있게 합니다."
+        help: "이 활동이 만들어진 원본 레코드의 ID입니다. 레코드가 속한 개체는 ‘원본 개체’에 표시됩니다. 타임라인에서 전체 이메일, 통화, 회의를 여는 데 쓰입니다."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "출처 코드",
-        help: "활동 기록 입구를 통해 이 항목을 추가한 앱 코드로, \"<package>/<kind>:<name>\" 형식입니다(예: \"com.acme.crm/action:send_email\"). 이 입구로 기록하지 않은 항목은 비어 있습니다."
+        help: "이 항목을 추가한 앱 코드입니다. 패키지, 코드의 종류, 이름을 나타냅니다. 플랫폼이 추가한 항목과 앱 코드가 직접 기록한 항목은 비어 있습니다."
       },
       changed_fields: {
         label: "변경된 필드",
-        help: "기록된 변경의 키 집합입니다. 수정이면 기록된 이전/새 값이 가리키는 모든 필드이고, 그 밖의 행은 비어 있습니다. 쓰기 시점에 플랫폼이 기록하며, 읽는 사람에게 제공되는 필드로 좁혀서 제공됩니다. NULL은 아직 기록되지 않은 행입니다(`os migrate activity-changed-fields` 실행)."
+        help: "변경된 필드입니다. 업데이트에만 있고 그 밖에는 비어 있습니다. 플랫폼이 채우며, 볼 수 있는 권한이 있는 필드만 보입니다. 값이 전혀 없는 항목은 아직 채워지지 않은 것이므로 `os migrate activity-changed-fields`를 실행하세요."
       },
       milestone_key: {
         label: "마일스톤 키",
@@ -233,15 +233,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "스레드",
-        help: "스레드 식별자 — 관례상 `{object}:{record_id}` 형식(예: `account:9001`)"
+        help: "이 댓글이 속한 대화입니다. 보통 개체와 레코드 ID를 콜론으로 이은 값입니다. 예: `account:9001`."
       },
       object_name: {
         label: "상위 개체",
-        help: "`thread_id`가 가리키는 레코드의 개체 — 플랫폼이 기록하며 작성자가 쓰지 않습니다"
+        help: "‘스레드’가 가리키는 레코드의 개체입니다. 플랫폼이 채우며 작성자는 쓸 수 없습니다."
       },
       record_id: {
         label: "상위 레코드",
-        help: "`thread_id`가 가리키는 레코드의 ID — 플랫폼이 기록하며 작성자가 쓰지 않습니다"
+        help: "‘스레드’가 가리키는 레코드의 ID입니다. 플랫폼이 채우며 작성자는 쓸 수 없습니다."
       },
       parent_id: {
         label: "상위 댓글",
@@ -400,7 +400,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "시드 핸들",
-        help: "이 체크포인트의 값 열에 솔트를 더하는 봉인된 시드가 들어 있는 sys_secret 행"
+        help: "이 체크포인트의 값 열에 솔트를 적용할 때 쓰는 시드를 보관하는 비밀을 가리킵니다."
       },
       fencing_token: {
         label: "펜싱 토큰"
@@ -447,7 +447,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "개인 키 핸들",
-        help: "래핑된 개인 키 부분이 들어 있는 sys_secret 행"
+        help: "암호화된 개인 키를 보관하는 비밀을 가리킵니다."
       }
     }
   },

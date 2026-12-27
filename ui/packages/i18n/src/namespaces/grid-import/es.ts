@@ -272,7 +272,7 @@ const es = {
         switchedOff: "la unidad de negocio está desactivada",
         membershipEnded: "el usuario estuvo antes en ella y esa pertenencia ha terminado; cambie su «Vigente hasta» para volver a asignarlo",
         unitNotAssigned: "la unidad de negocio no se asignó",
-        heldElsewhere: "ya se ocupa en otra unidad de negocio",
+        heldElsewhere: "no se agregó: hasta que la base de datos se actualice con «os migrate apply», un usuario solo puede ocupar un puesto en una unidad de negocio; ya se ocupa en otra unidad de negocio",
         heldWithoutUnit: "ya se ocupa, sin unidad de negocio",
         unreadable: "no se pudo leer la celda",
       },

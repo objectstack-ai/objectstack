@@ -161,6 +161,18 @@ function relatedNodeId(node: any): RelatedCardId | null {
   return relatedCardId(p.objectName, p.relationshipField);
 }
 
+/** The related-list node of relationship `id` among `nodes`, a wrapped one (a `page:section`'s child) included. */
+function relatedNodeWithin(nodes: unknown, id: RelatedCardId, seen = new Set<unknown>()): any {
+  if (!nodes || typeof nodes !== 'object' || seen.has(nodes)) return undefined;
+  seen.add(nodes);
+  if (relatedNodeId(nodes) === id) return nodes;
+  for (const value of Object.values(nodes)) {
+    const found = relatedNodeWithin(value, id, seen);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Whether an `Esc` belongs to a layer over the open face: an open menu, alert
  * or floating content (a select, a tooltip), or a dialog the face is not
@@ -693,12 +705,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   });
   // A body table the details draw (a field group places it) opens as a tab of
   // its own while it is open: it has no tab of its own otherwise.
-  // objectstack#41075 — so does one a field tab draws.
+  // objectstack#41075 — so does one a field tab draws, and one an author
+  // wrapped in a `page:section` there: it offers ⤢ too (objectstack#46172).
   const bodyTableNode =
     enlargedRelated && !panelNodes.has(enlargedRelated)
-      ? [...columns.details, ...(columns.fieldTabs ?? []).flatMap((tab) => tab.children)].find(
-          (n) => relatedNodeId(n) === enlargedRelated,
-        )
+      ? relatedNodeWithin([...columns.details, ...(columns.fieldTabs ?? []).flatMap((tab) => tab.children)], enlargedRelated)
       : undefined;
   // objectstack#37802 — the object's field tabs, right after the overview, in
   // declared order, before every related and built-in tab. Fixed: the reader's

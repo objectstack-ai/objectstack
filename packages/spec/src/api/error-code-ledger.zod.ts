@@ -643,6 +643,7 @@ export const ERROR_CODE_LEDGER = {
     // declaration. Provenance, not identity (see above).
     'FILES_DISABLED',
     'FILE_DOWNLOAD_DENIED',
+    'FILE_DOWNLOAD_NOT_PERMITTED',   // 403: the caller may read the file and not take a copy: the organization restricts downloads and they only view the record that holds it (#46121)
     'FILE_FIELD_BULK_WRITE_REFUSED', // a multi/predicate update wrote a file id into a file-class field (#7102)
     'FILE_NOT_FOUND',
     'INTERNAL',

@@ -132,6 +132,17 @@ describe('what a change of the rights adds', () => {
     expect(added(rights(READ, CREATE), rights(CREATE, CREATE))).toEqual(['everyone']);
   });
 
+  it('is nothing for a permission set named `everyone`, when another set is new at its step', () => {
+    // No position gives either set, so each is named for whoever holds it.
+    const holding = (spare: AnyRec): AnyRec => rights(READ, READ, {
+      permissions: [set('member_set', READ), set('everyone', CREATE), set('spare_set', spare)],
+      positions: [position('everyone', ['member_set']), position('buyers', ['member_set'])],
+    });
+    const before = holding(READ);
+    expect(run(before).map((f) => [f.userTextParams.actor, f.userTextParams.person])).toEqual([['submitter-set', 'everyone']]);
+    expect(added(before, holding(CREATE))).toEqual(['spare_set']);
+  });
+
   it('is nothing at a step refused as before, when only a field was closed there', () => {
     const closed = rights(READ, { ...CREATE, allowEdit: true });
     (closed.permissions as AnyRec[])[1]!.fields = { 'purchase_request.status': { readable: true, editable: false } };

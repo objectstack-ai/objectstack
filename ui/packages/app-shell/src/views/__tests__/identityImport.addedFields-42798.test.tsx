@@ -114,7 +114,8 @@ describe('IdentityImportResultExtra: what the import did not save', () => {
     expect(text(2)).toContain('Business Unit: Nowhere (not found)');
     expect(text(3)).toContain('Business Unit: the cell could not be read');
     expect(text(4)).toContain('Business Unit: E (you may not change it)');
-    expect(text(5)).toContain('Positions: buyer (already held in another business unit: South), clerk (already held, with no business unit)');
+    // Refused by a database that still has the key of one per person (objectstack#45334): what to run, then where it is held.
+    expect(text(5)).toMatch(/Positions: buyer \(not added: [^()]*os migrate apply[^()]*: South\), clerk \(already held, with no business unit\)/);
     expect(text(5)).not.toContain('sales');
     expect(text(6)).toContain('Business Unit: OLD (the business unit is switched off)');
     expect(text(9)).toContain('Business Unit: E (the user was in it before and that membership has ended;');

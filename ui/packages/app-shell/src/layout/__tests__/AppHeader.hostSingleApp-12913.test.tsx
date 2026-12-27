@@ -32,6 +32,7 @@ vi.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: '/apps/cloud_control/project', search: '', hash: '', state: null, key: 't' }),
   useParams: () => ({ appName: 'cloud_control' }),
   useNavigate: () => vi.fn(),
+  useHref: (to: string) => to,
   useSearchParams: () => [new URLSearchParams(''), vi.fn()] as const,
   Link: ({ children, to, ...p }: Record<string, unknown> & { children?: React.ReactNode }) => (
     <a href={String(to)} {...p}>{children}</a>

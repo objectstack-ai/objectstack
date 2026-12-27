@@ -81,8 +81,8 @@ export const SysJob = ObjectSchema.create({
       // and here that materialization is CORRECT (see the index comment), so
       // the text is corrected to match the constraint rather than the reverse.
       description:
-        'Unique job identifier (snake_case), unique across the whole installation — ' +
-        'the job catalogue is a property of the deployment, not of an organization',
+        "The job's name, unique across the whole installation. Jobs belong to the deployment, not to an " +
+        'organization.',
       group: 'Identity',
       // Drawn as `sys_job_run.job_name` is (#45905).
       widget: 'job-ref',

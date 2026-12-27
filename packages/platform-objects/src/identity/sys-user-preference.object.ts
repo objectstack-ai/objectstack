@@ -114,7 +114,7 @@ export const SysUserPreference = ObjectSchema.create({
       label: 'Key',
       required: true,
       maxLength: 255,
-      description: 'Preference key (e.g., theme, locale, plugin.ai.auto_save)',
+      description: 'Which preference this is, for example the theme or the language.',
     }),
 
     value: Field.json({

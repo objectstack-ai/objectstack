@@ -25,7 +25,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "Action",
-        help: "Action type (snake_case)",
+        help: "What was done, for example “Create”, “Update” or “Login”.",
         options: {
           create: "Create",
           read: "Read",
@@ -63,7 +63,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Object",
-        help: "Target object (e.g. sys_user, project_task)"
+        help: "The object the event was about."
       },
       record_id: {
         label: "Record",
@@ -168,7 +168,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Object",
-        help: "Target object short name (e.g. account, sys_user)"
+        help: "The object this activity is about."
       },
       record_id: {
         label: "Record"
@@ -179,11 +179,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "Source Object",
-        help: "Object name of the rich source entity this activity was derived from (e.g. \"sys_email\"). Null when the activity is about the target record itself."
+        help: "The object of the record this activity was made from, for example an email. Empty when the activity is about the target record itself."
       },
       source_id: {
         label: "Source ID",
-        help: "Record id of the rich source entity (paired with source_object) — lets the timeline drill to the full email/call/meeting record."
+        help: "ID of the record this activity was made from. Its object is the one named in Source Object. The timeline uses it to open the full email, call or meeting."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        help: "The app code that added this entry: its package, what kind of code it is, and its name. Empty when the platform added the entry, or when app code wrote it directly."
       },
       changed_fields: {
         label: "Changed Fields",
-        help: "The key set of the recorded change: for an update, every field its recorded old/new values name; empty for every other row. Stamped by the platform at write time; served narrowed to the fields the reader is served. NULL means the row is not stamped yet (run `os migrate activity-changed-fields`)."
+        help: "The fields that changed. Only an update has them; it stays empty for everything else. The platform fills it in, and you see only the fields you are allowed to read. An entry with no value at all has not been filled in yet: run `os migrate activity-changed-fields`."
       },
       milestone_key: {
         label: "Milestone Key",
@@ -233,15 +233,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "Thread",
-        help: "Thread identifier — conventionally `{object}:{record_id}` (e.g. `account:9001`)"
+        help: "The conversation this comment belongs to, usually an object and a record ID joined by a colon, such as `account:9001`."
       },
       object_name: {
         label: "Parent Object",
-        help: "The object of the record `thread_id` names — stamped by the platform, never written by authors"
+        help: "The object of the record that “Thread” points to. The platform fills it in; authors cannot."
       },
       record_id: {
         label: "Parent Record",
-        help: "The id of the record `thread_id` names — stamped by the platform, never written by authors"
+        help: "ID of the record that “Thread” points to. The platform fills it in; authors cannot."
       },
       parent_id: {
         label: "Parent Comment",
@@ -400,7 +400,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        help: "Points to the secret that holds the seed used to salt this checkpoint's value columns."
       },
       fencing_token: {
         label: "Fencing Token"
@@ -447,7 +447,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        help: "Points to the secret that holds the encrypted private key."
       }
     }
   },

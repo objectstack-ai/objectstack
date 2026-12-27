@@ -132,7 +132,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Delegado por",
-        help: "O delegante cuja autoridade esta linha carrega (职务代理). Uma linha com delegated_from preenchido não é ela mesma delegável nem autorrenovável — as cadeias são cortadas nos dois sentidos."
+        help: "A pessoa cuja autoridade esta atribuição carrega enquanto alguém a substitui. O substituto não pode delegá-la de novo nem renová-la."
       },
       last_certified_at: {
         label: "Última certificação em",
@@ -195,7 +195,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Decisão para a implantação",
-        help: "True quando alguém com manage_metadata aceitou ou dispensou a sugestão para toda a implantação. Só uma linha aceita com esta marca amplia o cargo \"Todos\"; uma linha resolvida sem ela foi observada pelo sistema, ou decidida por um administrador do locatário antes de a aceitação valer para toda a implantação, e é reaberta a menos que a configuração de base já inclua o conjunto."
+        help: "True quando alguém autorizado a gerenciar metadados aceitou ou dispensou a sugestão para toda a implantação. Só uma linha aceita com esta marca amplia o cargo \"Todos\"; uma linha resolvida sem ela foi observada pelo sistema, ou decidida por um administrador do locatário antes de a aceitação valer para toda a implantação, e é reaberta a menos que a configuração de base já inclua o conjunto."
       },
       resolved_by: {
         label: "Resolvida por",

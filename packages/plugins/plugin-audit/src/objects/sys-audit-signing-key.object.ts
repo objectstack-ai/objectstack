@@ -72,7 +72,7 @@ export const SysAuditSigningKey = ObjectSchema.create({
       label: 'Private Key Handle',
       required: true,
       readonly: true,
-      description: 'The sys_secret row holding the wrapped private half',
+      description: 'Points to the secret that holds the encrypted private key.',
     }),
   },
 

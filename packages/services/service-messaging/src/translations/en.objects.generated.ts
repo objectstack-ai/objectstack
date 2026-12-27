@@ -351,7 +351,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "Provenance domain, e.g. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "What sent the request, for example a webhook or a flow."
       },
       ref_id: {
         label: "Ref ID",
@@ -359,7 +359,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Dedup Key",
-        help: "UNIQUE(source, dedup_key) for at-most-once enqueue"
+        help: "Makes sure that the same request is queued only once. Unique for each “Source”."
       },
       label: {
         label: "Label",
@@ -401,7 +401,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Partition",
-        help: "hash(ref_id) mod partitionCount — precomputed for cheap WHERE"
+        help: "The part of the queue this delivery belongs to. It is worked out in advance, so that each worker finds its deliveries quickly."
       },
       status: {
         label: "Status",

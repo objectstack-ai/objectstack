@@ -79,7 +79,9 @@ describe('record:related_list.variant inside a page:card (objectstack#41482)', (
     await screen.findByText('Alice');
     const list = parts(container);
     expectCard(list);
-    expect(list.content).toHaveClass('px-4');
+    // The table runs to the card's edges: one box, not two (objectstack#46172).
+    expect(list.content).toHaveClass('p-0');
+    expect(list.content!.querySelector('[data-table-scroll-box]')).not.toHaveClass('border');
   });
 
   it('bare: no card of its own, the same title, count and rows', async () => {
@@ -120,7 +122,8 @@ describe('record:related_list.variant inside a page:card (objectstack#41482)', (
     expect(refusal.parentElement).toHaveClass('p-0');
   });
 
-  it.each([['bare', 'p-0'], ['card', undefined]])('phone, %s: the card gallery keeps its own inset only in a card', async (variant, className) => {
+  // The rows are cards there, so neither draws a card round them (objectstack#46172).
+  it.each(['bare', 'card'])('phone, %s: no card round the row cards, which start at the title\'s edge', async (variant) => {
     const seen = vi.fn();
     const Gallery = ({ schema }: { schema: { className?: string } }) => {
       seen(schema.className);
@@ -129,9 +132,10 @@ describe('record:related_list.variant inside a page:card (objectstack#41482)', (
     ComponentRegistry.register('object-gallery', Gallery as never);
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
     try {
-      mount({ variant });
+      const { container } = mount({ variant });
       await screen.findByTestId('gallery');
-      expect(seen).toHaveBeenLastCalledWith(className);
+      expect(seen).toHaveBeenLastCalledWith('p-0');
+      expectBare(parts(container));
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
     }

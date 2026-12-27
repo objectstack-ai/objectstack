@@ -1958,7 +1958,7 @@ describe('attachment access — the file a row names must be one the caller may 
         field: 'file_id',
         code: 'invalid_value',
         label: 'File',
-        message: 'File cannot reference this file: it is not a file you can open. Choose a file you can open, or upload it again.',
+        message: 'File cannot reference this file: it is not a file you can open, or it is one you can only view. Choose another file, or upload it again.',
       },
     ],
   };

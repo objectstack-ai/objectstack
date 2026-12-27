@@ -366,8 +366,8 @@ describe('#25692 — a record write claims or copies only a file the download do
    * pinned whole.
    */
   const refusedBody = (field: string, label: string) => {
-    const message = `${label} cannot reference this file: it is not a file you can open. `
-      + 'Choose a file you can open, or upload it again.';
+    const message = `${label} cannot reference this file: it is not a file you can open, or it is one you can only view. `
+      + 'Choose another file, or upload it again.';
     return {
       status: 400,
       code: 'VALIDATION_FAILED',

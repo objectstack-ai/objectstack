@@ -100,7 +100,7 @@ export const SysPlatformSetting = ObjectSchema.create({
       label: 'Key',
       required: true,
       maxLength: 128,
-      description: 'Specifier key inside the namespace (snake_case).',
+      description: "The setting's name within its namespace.",
       // Drawn as the setting's label in the reader's language, not its key
       // (#41947): this field titles the row, so the audit log's Record column
       // reads "Fiscal year start" where the stored key is `fiscal_year_start`.
@@ -111,13 +111,15 @@ export const SysPlatformSetting = ObjectSchema.create({
 
     value: Field.json({
       label: 'Value',
-      description: 'JSON-encoded value. Null when encrypted=true (see value_enc).',
+      description:
+        "The setting's value, as JSON. Empty when “Encrypted” is on; the value is then in “Encrypted " +
+        'Value”.',
     }),
 
     encrypted: Field.boolean({
       label: 'Encrypted',
       defaultValue: false,
-      description: 'When true, the value is stored encrypted-at-rest in value_enc; value column is null.',
+      description: 'When on, the value is stored encrypted in “Encrypted Value” and “Value” stays empty.',
     }),
 
     locked: Field.boolean({
@@ -135,7 +137,7 @@ export const SysPlatformSetting = ObjectSchema.create({
     value_enc: Field.text({
       label: 'Encrypted Value',
       readonly: true,
-      description: 'Handle of the sys_secret row holding the ciphertext. Set only when encrypted=true.',
+      description: 'Points to the secret that holds the encrypted value. Set only when “Encrypted” is on.',
     }),
 
     updated_by: Field.lookup('sys_user', {
