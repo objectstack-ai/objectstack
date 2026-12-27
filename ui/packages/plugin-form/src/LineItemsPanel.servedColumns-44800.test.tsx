@@ -221,6 +221,13 @@ describe('record:line_items: saving as a reader who is not served the summed col
     expect(parent.order_value).toBe(10);
   });
 
+  it('leaves it as it was too for a column a permission set closes (objectstack#45942)', async () => {
+    const closed = { [`${CHILD}.amount`]: { readable: false, editable: false } };
+    const { parent, line } = await saveOneLine(WHOLE, principal(['app.view_prices'], closed));
+    expect(line.qty).toBe(7);
+    expect(parent.order_value).toBe(10);
+  });
+
   it('CONTROL: a reader served the column still writes the sum', async () => {
     const { parent } = await saveOneLine(WHOLE, principal(['app.view_prices']));
     expect(parent.order_value).toBe(60);

@@ -40,7 +40,7 @@ export const FORM_TOTAL_VISIBILITY_USER_TEXT: UserTextCatalog = Object.freeze({
     ar: (p) =>
       `تجمع الصفحة "${p.page}" قيم "${p.amount}" من "${p.child}" وتحفظها في "${p.total}" ضمن "${p.object}"، لكن بعض ` +
       `الأشخاص الذين يمكنهم تغيير هذه البنود لا يمكنهم رؤية هذا المبلغ. عندما يحفظون، يحتفظ "${p.total}" بقيمته ` +
-      `القديمة. اجعل "${p.total}" حقل تجميع، فهو صحيح أيًا كان من يحفظ، وأفرغ حقل الإجمالي في هذه الصفحة.`,
+      `القديمة. اجعل "${p.total}" حقل ملخص (تجميع)، فهو صحيح أيًا كان من يحفظ، وأفرغ حقل الإجمالي في هذه الصفحة.`,
     fr: (p) =>
       `La page « ${p.page} » additionne « ${p.amount} » de « ${p.child} » et l'enregistre dans « ${p.total} » de ` +
       `« ${p.object} », mais certaines personnes qui peuvent modifier ces lignes ne peuvent pas voir ce montant. ` +

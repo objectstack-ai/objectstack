@@ -1,0 +1,22 @@
+---
+'@objectstack/lint': patch
+---
+
+feat(lint): a line table that saves its own total over an amount some people cannot read is reported, and the author is told to use a roll-up summary
+
+Clause-②: no
+Metadata-protocol: none
+
+A line table with `totalField` and `amountField` saves the parent total in the browser. A person who may not read the amount is not sent it, so the form leaves the total out and the parent keeps the old one after that person changes a line. Everyone who reads the parent later reads that old total.
+
+`os build`, `os validate`, `os lint` and the publish check of a `page` now give the warning `form-total-amount-unreadable` where a permission set may change the lines but may not read the amount, or a field the amount is computed from. It covers `record:line_items`, the `details` of an `object-master-detail-form`, and `<ObjectForm subforms>` in a page source.
+
+To clear it, make the parent field a roll-up `summary` over the child amount and remove `totalField` from the page:
+
+```ts
+total: { type: 'summary', label: 'Total', summaryOperations: { object: 'quote_line', function: 'sum', field: 'amount' } },
+```
+
+The server then computes the total over every line, whoever saves. An amount that is itself a `formula` field must first be a stored number with the same `expression`.
+
+It is a warning, so nothing is refused that was accepted before. `os validate --strict` and `os lint --strict` exit 1 on it, as on any other warning. The form behaves as it did.

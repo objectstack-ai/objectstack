@@ -121,6 +121,60 @@ describe('MasterDetailForm (objectstack#44800)', () => {
   );
 });
 
+/**
+ * The form writes no total it cannot work out, so for this reader the parent's
+ * stored total stays as it was: a correct one for every reader is a roll-up
+ * summary field, which the server computes (the build says so,
+ * `form-total-amount-unreadable`).
+ */
+describe('MasterDetailForm: no total is sent for a reader who may not read the amount (objectstack#45942)', () => {
+  const CLOSED = { 'po_line.amount': { readable: false, editable: false } };
+
+  async function save(mode: 'create' | 'edit', served: typeof TRIMMED, fields: Record<string, unknown>) {
+    const { dataSource, permissions } = setUp(served);
+    render(
+      <MePermissionsProvider initialPermissions={{ ...permissions, fields }}>
+        <MasterDetailForm
+          dataSource={dataSource}
+          schema={{
+            objectName: 'po', mode, ...(mode === 'edit' ? { recordId: 'po1' } : {}), fields: ['ref'],
+            details: [{
+              childObject: 'po_line', relationshipField: 'po',
+              columns: [{ name: 'qty' }, { name: 'amount' }], amountField: 'amount', totalField: 'worth',
+            }],
+          } as any}
+        />
+      </MePermissionsProvider>,
+    );
+    if (mode === 'create') await act(async () => { fireEvent.click(await screen.findByTestId('line-items-add')); });
+    const quantity = await screen.findByLabelText('Quantity');
+    await waitFor(() => expect((screen.getByTestId('md-form-submit') as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => { fireEvent.change(quantity, { target: { value: '4' } }); });
+    const amount = screen.queryByLabelText('Amount');
+    if (amount) await act(async () => { fireEvent.change(amount, { target: { value: '80' } }); });
+    await act(async () => { fireEvent.click(screen.getByTestId('md-form-submit')); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    const ops: any[] = dataSource.batchTransaction.mock.calls[0][0];
+    expect(ops.find((op) => op.object === 'po_line')?.data.qty).toBe(4);
+    return { dataSource, parentWrites: ops.filter((op) => op.object === 'po').map((op) => op.data ?? {}) };
+  }
+
+  it.each([
+    ['create', 'a field the server does not serve', TRIMMED, {}],
+    ['create', 'a field a permission set closes', WHOLE, CLOSED],
+    ['edit', 'a field a permission set closes', WHOLE, CLOSED],
+  ] as const)('%s, %s', async (mode, _case, served, fields) => {
+    const { dataSource, parentWrites } = await save(mode, served as typeof TRIMMED, fields);
+    for (const data of parentWrites) expect(data).not.toHaveProperty('worth');
+    expect(dataSource.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['create', 'edit'] as const)('CONTROL: %s by a reader of the amount sends the sum', async (mode) => {
+    const { parentWrites } = await save(mode, WHOLE, {});
+    expect(parentWrites).toContainEqual(expect.objectContaining({ worth: 80 }));
+  });
+});
+
 describe('RecordBodyTableEditor (objectstack#44800)', () => {
   it.each([[TRIMMED, null], [WHOLE, '60']] as const)(
     'draws the total of the placing group only over a field the reader is served (%#)',
