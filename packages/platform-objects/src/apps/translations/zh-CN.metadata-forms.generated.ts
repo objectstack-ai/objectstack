@@ -3269,6 +3269,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "引用对象",
         helpText: "查找类参数从哪个对象中选取记录。"
       },
+      "params.checkAsCaller": {
+        label: "执行人须能看到所选记录",
+        helpText: "开：执行人看不到此处所选的记录时，拒绝运行动作。关：接受任何记录，由动作自己的代码负责检查。"
+      },
       "params.defaultFromRow": {
         label: "默认取自当前行",
         helpText: "用动作所作用记录上的同名字段预填此输入。"

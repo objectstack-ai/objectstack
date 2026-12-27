@@ -3269,6 +3269,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Objeto de referência",
         helpText: "O objeto do qual um parâmetro de pesquisa escolhe o registro."
       },
+      "params.checkAsCaller": {
+        label: "A pessoa precisa poder ver o registro",
+        helpText: "Ligado: a ação é recusada quando a pessoa que a executa não pode ver o registro escolhido aqui. Desligado: qualquer registro é aceito, e o próprio código da ação precisa verificá-lo."
+      },
       "params.defaultFromRow": {
         label: "Padrão a partir da linha",
         helpText: "Preenche esta entrada com o mesmo campo do registro em que a ação é executada."

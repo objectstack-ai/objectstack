@@ -131,7 +131,7 @@ import type { IPubSub, IScopedContext, IScopedObjectRepository, IntrospectedSche
 // [#20157] The judge-only filter-admission member's verdict and options.
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, EngineFixedReadLeafClass, IObjectQLEngine, InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
 import {
-  type AppAutomationOwner, IDataDriver,
+  type AppAutomationOwner, type TriggeringRecord, IDataDriver,
   IDataEngine,
   type EngineTransactionInfo,
   type EngineTransactionOptions,
@@ -5020,7 +5020,8 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#30237, ADR-0148 D2] Restore one recycle-bin entry: write its rows back
    * under their original ids, the master first, with `created_by` /
-   * `created_at` as they were and no insert hook run; re-link the references
+   * `created_at` as they were and no insert hook run (`beforeRestore` / `afterRestore`
+   * run instead, `recycle-bin/restore-hooks.ts`); re-link the references
    * the delete cleared that nothing has changed since; recompute roll-ups; and
    * publish `data.record.restored` for every row. The entry is removed. Answers
    * what came back, or `null` when no entry with that id is visible to the
@@ -5030,11 +5031,8 @@ export class ObjectQL implements IObjectQLEngine {
    * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
    * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
    *
-   * Authorized as the `restore` operation on the object of the entry's master
-   * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
-   * a caller then restores only an entry it deleted unless it holds
-   * `manageRecycleBin` on the object, asked of the registered
-   * effective-permission resolver and refused when none answers. Body: `recycle-bin/restore.ts`.
+   * Authorized as the `restore` operation on the object of the entry's master row.
+   * Who may restore which entry is told in `recycle-bin/restore.ts`, with the body.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
     const readRegistry = () => this._registry;
@@ -5056,6 +5054,8 @@ export class ObjectQL implements IObjectQLEngine {
       recomputeSummaries: (...a) => this.recomputeSummaries(...a),
       publishDataEvent: (...a) => this.publishDataEvent(...a),
       validationMessageContext: (...a) => this.validationMessageContext(...a),
+      hookHost: insertHost.of(this),
+      hasHooksFor: (...a) => this.hasHooksFor(...a),
     };
     return restoreRecycleBinEntry.call(host, entryId, options);
   }
@@ -6527,9 +6527,9 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * app-authored and platform hooks is drawn. Derived by `wrapDeclarativeHook`
    * for a hook the binder bound, before its `runAs` is applied.
    */
-  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner): ScopedContext {
+  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner, firedBy?: TriggeringRecord): ScopedContext {
     // [#30975] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).
-    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner);
+    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner, firedBy);
   }
 
   /** The api of an action body of `owner`; its contract is `body-owner-api.ts`. */

@@ -3269,6 +3269,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Reference Object",
         helpText: "The object a lookup param picks its record from."
       },
+      "params.checkAsCaller": {
+        label: "The person must be able to see the record",
+        helpText: "On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action's own code must check it."
+      },
       "params.defaultFromRow": {
         label: "Default From Row",
         helpText: "Prefill this input from the same field of the record the action runs on."

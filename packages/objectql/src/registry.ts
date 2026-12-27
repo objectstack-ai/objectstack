@@ -3700,17 +3700,25 @@ export class SchemaRegistry {
   }
 
   /**
-   * [#28574] Withdraw ONE package's `'extend'` contribution to an object — the
-   * delete of that package's `object_extension` item. The owner, the overlay
-   * layer and every other package's extension stay exactly where they are; a
-   * package's whole set leaves with {@link unregisterObjectsByPackage}.
-   *
-   * @returns whether a contribution was removed (idempotent: `false` when the
-   *   package contributes no extension to the object).
+   * [#28574] Withdraw ONE package's `'extend'` contribution (the delete of its
+   * `object_extension` item). Owner, overlay and every other package's extension
+   * stay put; a package's whole set leaves with {@link unregisterObjectsByPackage}.
+   * @returns whether a contribution was removed (`false` if none; idempotent).
    */
   withdrawObjectExtension(name: string, packageId: string): boolean {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts` (see `PlatformGlobalHost`).
     return PlatformGlobalFacet.withdrawObjectExtension.call(platformGlobalHost.of(this), name, packageId);
+  }
+
+  /**
+   * [ADR-0168 D4.7] Mark the package's `'extend'` layer of `name` not read
+   * (`_unreadableBody`) in place — priority and fold position unchanged, found
+   * under the key it is filed under ({@link registerObjectExtension}); off at its
+   * next registration or withdrawal, and a refused run puts the unmarked layer back.
+   * @returns `true` if a standing layer was marked (idempotent), else `false` — the
+   *   package contributes no `'extend'` layer and the caller marks it itself.
+   */
+  markObjectExtensionUnread(name: string, packageId: string): boolean {
+    return PlatformGlobalFacet.markObjectExtensionUnread.call(platformGlobalHost.of(this), name, packageId);
   }
 
   /**

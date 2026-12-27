@@ -370,16 +370,39 @@ indexes: [
 
 An organization can hold several companies: business units of kind **Company** in
 one tree. On an object whose records have a user owner, the platform writes the
-company a new record belongs to into `owning_company_id` when a person, an API
-caller or an action creates it. The first of these that gives an answer wins:
+company a new record belongs to into `owning_company_id`, whoever creates it: a
+person, an API caller, an import, a flow, a hook or a seed. The first of these that
+gives an answer wins:
 
 1. the company the create itself names in `owning_company_id`;
 2. the object's source documents, where it declares `owningCompany`: the first
    listed lookup that is filled and whose record has a company;
 3. for a `master_detail` detail that declares no list, the company of its master;
-4. the nearest company at or above the primary business unit of the record's owner,
+4. for a record that a flow or a hook creates as the system (`runAs: 'system'`), the
+   company of the record that set it off;
+5. the nearest company at or above the primary business unit of the record's owner,
    or of the person who creates it where the record has no owner;
-5. nothing: the field stays empty.
+6. nothing: the field stays empty.
+
+A flow that runs as the person who started it creates records as that person does,
+so line 4 is not asked, nor is it for an action's own code. A flow that a schedule
+starts once per record it finds (`timeRelative`) was set off by that record. Any other
+scheduled flow, a job, a webhook and a flow started by its name have no record that set
+them off, nor has a flow that runs before its record is created. In a flow with a `map`
+step it is the record that set the flow off, never an item of the step.
+
+A hook was set off by the record it runs for. One that runs before its record is
+created, or a [hook with `batch: true`](/docs/automation/hooks#all-records-of-one-insert-in-one-run--batch-true)
+that runs for several records, has none of its own. If a flow with `runAs: 'system'`
+or another hook made the write it runs for, the record that set that one off answers
+in its place; otherwise line 5 does. To choose for each record of a batch, set
+`owning_company_id` from the record you create for.
+
+A write that no record set off takes the company of the owner it gives the record; to
+choose another, name it.
+
+In an import, map a column to `owning_company_id` to name the company of each row by
+the name of its business unit. An empty cell leaves it to the list above.
 
 A top unit that has companies below it stands for the whole group and is never
 the answer. A create that names it, or a unit that is not a company, is refused,
@@ -415,7 +438,9 @@ object extension adds lookups of its own, at a place in the list:
 owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
 ```
 
-The company is read once, at create. Changing the owner, the master or a source
+The company is read once, at create. A record created while the organization had no
+company, sample data loaded before the business units among them, stays empty until
+a system write names one. Changing the owner, the master or a source
 document later leaves it, and an ordinary edit cannot set it. No permission reads
 it: it opens and closes nothing. On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an

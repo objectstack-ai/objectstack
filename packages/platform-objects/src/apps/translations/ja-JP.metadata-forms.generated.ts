@@ -3269,6 +3269,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "参照オブジェクト",
         helpText: "参照のパラメーターがレコードを選ぶオブジェクト。"
       },
+      "params.checkAsCaller": {
+        label: "実行者がレコードを閲覧できること",
+        helpText: "オン：実行者がここで選んだレコードを閲覧できない場合、アクションは拒否されます。オフ：どのレコードも受け付け、アクション自身のコードが確認する必要があります。"
+      },
       "params.defaultFromRow": {
         label: "行から既定値を取得",
         helpText: "アクションの対象レコードの同じ項目からこの入力を事前に埋めます。"

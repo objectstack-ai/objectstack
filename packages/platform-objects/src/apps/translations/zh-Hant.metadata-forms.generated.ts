@@ -3269,6 +3269,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "參照物件",
         helpText: "查找類參數從哪個物件中選取記錄。"
       },
+      "params.checkAsCaller": {
+        label: "執行人須能看到所選記錄",
+        helpText: "開：執行人看不到此處所選的記錄時，拒絕執行動作。關：接受任何記錄，由動作自己的程式碼負責檢查。"
+      },
       "params.defaultFromRow": {
         label: "預設取自目前列",
         helpText: "用動作所作用記錄上的同名欄位預填此輸入。"

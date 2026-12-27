@@ -87,6 +87,7 @@ import { ConditionBuilder, CLIENT_CONDITION_ROOTS } from './ConditionBuilder.js'
 import { expressionSource, writeExpressionSource } from './expression-envelope.js';
 import { IconPickerWidget } from '../widgets.js';
 import { ScriptCapabilitiesField } from './ScriptCapabilitiesField.js';
+import { ParamCallerCheckField } from './ParamCallerCheckField.js';
 
 /* ─────────────── constants ─────────────── */
 
@@ -1212,6 +1213,7 @@ export function ActionDefaultInspector({
                   locale={locale}
                 />
               )}
+              <ParamCallerCheckField param={p} objectName={objectName} onChange={(next) => onPatch({ params: params.map((it, j) => (j === i ? next : it)) })} disabled={readOnly} locale={locale} />
               <InspectorTextField label={tr('engine.inspector.action.paramPlaceholder')} value={p.placeholder ?? ''} onCommit={(v) => patchParam(i, { placeholder: v })} disabled={readOnly} />
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 <InspectorCheckboxField label={tr('engine.inspector.action.paramRequired')} value={!!p.required} onCommit={(v) => patchParam(i, { required: v })} disabled={readOnly} />
