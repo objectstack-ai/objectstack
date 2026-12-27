@@ -59,6 +59,7 @@ import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { LineDialog, type LineStep } from './LineDialog';
+import { useRepeatedPressGuard } from './repeatedPress';
 import { OpenLineNotice, lineAsOpened, markOpenLine, nextPlace, openLineAt, useOpenLineHold, withOwnMarks } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
@@ -2149,6 +2150,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const [expanded, setExpanded] = useState<{ entryId: string; rowIdx: number; opening: number; place: unknown; isNew?: boolean } | null>(null);
   // Names each opening, so the form drawn for one goes with its line when the line moves.
   const openingsRef = useRef(0);
+  // The opening whose form has been applied: a second submit of it does nothing.
+  const appliedRef = useRef(0);
+  // A double click on what opens or closes the line is one press.
+  useRepeatedPressGuard(expanded !== null);
   // `added` is the line Add is putting there, not in the lines yet.
   const openRow = useCallback((entryId: string, rowIdx: number, added?: Record<string, any>) => {
     openingsRef.current += 1;
@@ -2502,7 +2507,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
    * the form does not draw or this person may not write included, and untouched
    * until the form is applied, so no save writes it and no total counts it.
    */
-  const addOpenLine = useCallback((entryId: string) => {
+  const addOpenLine = useCallback((entryId: string, after?: Array<Record<string, any>>) => {
     nextEntryStarted(true);
     const entry = entries.find((e) => e.id === entryId);
     const childObject = entry?.config.childObject;
@@ -2511,7 +2516,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       ...(childObject ? newRowValuesByChild[childObject] : undefined),
       // After the last one, as the grid numbers a line it adds: lines of one
       // number come back from the server in no order.
-      ...(entry?.sortField ? { [entry.sortField]: nextPlace(rows, entry.sortField) } : {}),
+      ...(entry?.sortField ? { [entry.sortField]: nextPlace(after ?? rows, entry.sortField) } : {}),
       [UNTOUCHED_NEW_ROW]: true,
     };
     openRow(entryId, rows.length, line);
@@ -2524,10 +2529,16 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     if (!openLineRefuses()) addOpenLine(entryId);
   }, [addOpenLine, openLineRefuses]);
 
-  /** Where the line's dialog goes from the open line: it closes, or stays on another one. */
-  const stepFromLine = useCallback((step: LineStep) => {
+  /**
+   * Where the line's dialog goes from the open line: it closes, or stays on
+   * another one. `applied` is what was just put on the line, not in the lines yet.
+   */
+  const stepFromLine = useCallback((step: LineStep, applied?: Record<string, any>) => {
     if (!expanded) return;
-    if (step === 'add') addOpenLine(expanded.entryId);
+    if (step === 'add') {
+      const rows = rowStateRef.current[expanded.entryId]?.rows ?? [];
+      addOpenLine(expanded.entryId, rows.map((r, j) => (j === expanded.rowIdx ? { ...r, ...applied } : r)));
+    }
     else if (step === 'close') setExpanded(null);
     else openRow(expanded.entryId, expanded.rowIdx + (step === 'next' ? 1 : -1));
   }, [expanded, addOpenLine, openRow]);
@@ -3181,8 +3192,11 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   onSuccess: (values: any) => {
                     const sortField = expandedEntry?.sortField;
                     const { [sortField ?? '']: place, ...typed } = values;
-                    applyRowEdit(expanded.entryId, expanded.rowIdx, Object.is(place, expanded.place) ? typed : values);
-                    stepFromLine(takeStep());
+                    if (appliedRef.current === expanded.opening) return;
+                    appliedRef.current = expanded.opening;
+                    const applied = Object.is(place, expanded.place) ? typed : values;
+                    applyRowEdit(expanded.entryId, expanded.rowIdx, applied);
+                    stepFromLine(takeStep(), applied);
                   },
                 }}
                 dataSource={dataSource}

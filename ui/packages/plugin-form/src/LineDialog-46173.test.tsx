@@ -14,7 +14,9 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, waitFor, fireEvent, cleanup, screen, within } from '@testing-library/react';
 import React from 'react';
-import { registerAllFields } from '@object-ui/fields';
+import { registerAllFields, useUploadingSignal } from '@object-ui/fields';
+import { ComponentRegistry } from '@object-ui/core';
+import { MePermissionsProvider } from '@object-ui/permissions';
 import { MasterDetailForm } from './MasterDetailForm';
 import { ModalForm } from './ModalForm';
 
@@ -40,12 +42,12 @@ const DETAIL = { childObject: 'quote_line', relationshipField: 'quote', columns:
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-interface Mounted { host?: 'page' | 'dialog'; stored?: object[]; detail?: object }
-const mount = ({ host = 'page', stored, detail }: Mounted = {}) => {
+interface Mounted { host?: 'page' | 'dialog'; stored?: object[]; detail?: object; child?: object; perms?: object }
+const mount = ({ host = 'page', stored, detail, child = LINE, perms }: Mounted = {}) => {
   const batchTransaction = vi.fn(async (ops: any[]) => ({ results: ops.map((_, i) => ({ id: `r${i}` })) }));
   const onOpenChange = vi.fn();
   const ds: any = {
-    getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? LINE : QUOTE)),
+    getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? child : QUOTE)),
     find: vi.fn(async () => ({ data: (stored ?? []).map((row) => ({ ...row })) })),
     findOne: vi.fn(async () => (stored ? { id: 'q1', title: 'First' } : null)),
     create: vi.fn(), update: vi.fn(), batchTransaction, onMutation: () => () => {},
@@ -55,9 +57,10 @@ const mount = ({ host = 'page', stored, detail }: Mounted = {}) => {
     ...(stored ? { mode: 'edit', recordId: 'q1' } : { mode: 'create' }),
   };
   const details = [{ ...DETAIL, ...detail }];
-  render(host === 'page'
+  const form = host === 'page'
     ? <MasterDetailForm schema={{ ...schema, details } as any} dataSource={ds} />
-    : <ModalForm schema={{ ...schema, title: 'New quote', open: true, onOpenChange, subforms: details } as any} dataSource={ds} />);
+    : <ModalForm schema={{ ...schema, title: 'New quote', open: true, onOpenChange, subforms: details } as any} dataSource={ds} />;
+  render(perms ? <MePermissionsProvider initialPermissions={perms as any}>{form}</MePermissionsProvider> : form);
   const save = async () => {
     fireEvent.click(screen.getByTestId('md-form-submit'));
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
@@ -145,12 +148,10 @@ describe('the way on from an open line (objectstack#46173)', () => {
     mount();
     await addFirst();
     await onRow(1, '');
-    press('add-another');
-    // Not new from the dialog and not changed: nothing to apply, so it goes on.
-    await onRow(2, '');
+    type('days', '3');
     press('add-another');
     await waitFor(() => expect(field('name')!.getAttribute('aria-invalid')).toBe('true'));
-    expect(title()).toMatch(/row 2$/);
+    expect(title()).toMatch(/row 1$/);
     type('name', 'Nuts');
     fireEvent.submit(line()!.querySelector('form')!);
     await waitFor(() => expect(line()).toBeNull());
@@ -193,5 +194,100 @@ describe('the way on from an open line (objectstack#46173)', () => {
     press('apply');
     await waitFor(() => expect(line()).toBeNull());
     await waitFor(() => expect(document.activeElement?.getAttribute('data-testid')).toBe('line-items-expand-1'));
+  });
+
+  it('stays on a new line nobody touched when another is asked for, also where nothing is required', async () => {
+    const child = { ...LINE, fields: { ...LINE.fields, name: { type: 'text', label: 'Name' } } };
+    const { save } = mount({ child });
+    await addFirst();
+    await onRow(1, '');
+    type('name', 'Bolts');
+    press('add-another');
+    await onRow(2, '');
+    screen.getByTestId('md-row-cancel').focus();
+    press('add-another');
+    expect(title()).toMatch(/row 2$/);
+    await waitFor(() => expect(document.activeElement).toBe(field('name')));
+    type('name', 'Nuts');
+    press('apply');
+    await waitFor(() => expect(line()).toBeNull());
+    expect((await save()).map((op) => op.data.name)).toEqual(['Bolts', 'Nuts']);
+  });
+
+  it('a line is applied once, however often its button is pressed while it is checked', async () => {
+    const { save } = mount();
+    await addFirst();
+    await onRow(1, '');
+    type('name', 'Bolts');
+    press('add-another');
+    press('add-another');
+    await onRow(2, '');
+    type('name', 'Nuts');
+    press('apply');
+    press('apply');
+    await waitFor(() => expect(line()).toBeNull());
+    expect(screen.queryByTestId('line-items-expand-2')).toBeNull();
+    expect((await save()).map((op) => op.data.name)).toEqual(['Bolts', 'Nuts']);
+  });
+
+  it('counts the place of the next line from the one just applied', async () => {
+    const { save } = mount({ detail: { formFields: ['name', 'position'] } });
+    await addFirst();
+    await onRow(1, '');
+    type('name', 'Bolts');
+    type('position', '50');
+    press('add-another');
+    await onRow(2, '');
+    expect(field('position')!.value).toBe('51');
+    type('name', 'Nuts');
+    press('apply');
+    await waitFor(() => expect(line()).toBeNull());
+    expect((await save()).map((op) => op.data.position)).toEqual([50, 51]);
+  });
+
+  it('Ctrl+Enter applies the line and does not save the document', async () => {
+    const { save } = mount({ stored: STORED });
+    await open(0);
+    await onRow(1, 'One');
+    type('days', '9');
+    fireEvent.keyDown(field('days')!, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(line()).toBeNull());
+    expect(await save()).toEqual([expect.objectContaining({ id: 'l1', data: { days: 9 } })]);
+  });
+
+  it('offers no other line to a person who may not create one', async () => {
+    const rights = { allowRead: true, allowEdit: true, allowDelete: true };
+    mount({ stored: STORED, perms: { authenticated: true, userId: 'u1', positions: [], fields: {}, objects: { quote: { ...rights, allowCreate: true }, quote_line: { ...rights, allowCreate: false } } } });
+    await open(0);
+    await onRow(1, 'One');
+    expect(screen.queryByTestId('md-row-add-another')).toBeNull();
+    expect((screen.getByTestId('md-row-next') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('while a file goes up nothing applies or moves on, and leaving asks first', async () => {
+    const Uploading = () => {
+      const [up, setUp] = React.useState(false);
+      useUploadingSignal(up);
+      return <button type="button" onClick={() => setUp(!up)}>file</button>;
+    };
+    ComponentRegistry.register('file', Uploading as any, { namespace: 'field' });
+    try {
+      const child = { ...LINE, fields: { ...LINE.fields, sheet: { type: 'file', label: 'Sheet' } } };
+      mount({ stored: STORED, child, detail: { formFields: ['name', 'sheet'] } });
+      await open(0);
+      await onRow(1, 'One');
+      const file = await screen.findByRole('button', { name: 'file' });
+      fireEvent.click(file);
+      const held = () => ['next', 'add-another', 'apply'].map((step) => (screen.getByTestId(`md-row-${step}`) as HTMLButtonElement).disabled);
+      await waitFor(() => expect(held()).toEqual([true, true, true]));
+      escape();
+      fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+      fireEvent.click(file);
+      await waitFor(() => expect(held()).toEqual([false, false, false]));
+      escape();
+      await waitFor(() => expect(line()).toBeNull());
+    } finally {
+      registerAllFields();
+    }
   });
 });
