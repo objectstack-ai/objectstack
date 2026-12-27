@@ -4,7 +4,7 @@
 
 fix(metadata-protocol)!: while an enabled package holds a name, a request that names no package answers as if a disabled package's rows and drafts were not stored
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes and no stored row is rewritten; what changes is which stored row or draft six kinds of request naming no package mean beside a disabled package's, and they have no rewritten form -->
