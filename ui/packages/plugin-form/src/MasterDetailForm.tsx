@@ -1286,10 +1286,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // made it, and in the same commit; a settled line settles to itself. Held
   // while a save is in flight, which knows each row by identity.
   const defaultsFacts = useCreateDefaultsFacts();
+  // The collections drawn with their child's fixed defaults: Add starts a line on them from then on.
+  const drawnWithDefaultsRef = useRef(new Set<string>());
   useLayoutEffect(() => {
     if (saving) return;
     for (const entry of entries) {
       const rows = rowState[entry.id]?.rows;
+      const startsOn = newRowValuesByChild[entry.config.childObject] ?? null;
+      const addedBefore = !drawnWithDefaultsRef.current.has(entry.id);
+      if (startsOn) drawnWithDefaultsRef.current.add(entry.id);
       if (!rows?.length || !entry.config.columns?.length) continue;
       const columns = workedOutColumnsOf(entry);
       const settled = settleRows(rows, {
@@ -1299,7 +1304,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         columns,
         canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
         // The grid is drawn, and Add with it, before the child schema answers.
-        startsOn: newRowValuesByChild[entry.config.childObject] ?? null,
+        startsOn,
+        addedBefore,
         recompute: (row) =>
           computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess),
       });
