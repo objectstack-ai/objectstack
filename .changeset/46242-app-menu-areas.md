@@ -1,11 +1,11 @@
 ---
-'@object-ui/app-shell': minor
+'@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 ---
 
 feat(app-shell): the app menu shows an app's areas under its name
 
-Clause-②: yes (widening) — widened face: one new key, `layout.appSwitcher.areasOf`, in `@object-ui/i18n` (its TranslationKeys and all eleven locale packs)
+Clause-②: yes (widening) — widened faces: one new key, `layout.appSwitcher.areasOf`, in `@object-ui/i18n` (its TranslationKeys and all eleven locale packs), and an optional second argument, `href`, of `confirmUnsavedLeave` in `@object-ui/app-shell`
 Metadata-protocol: none
 
 **An app that declares `areas` loses the list of areas above its menu in the Console's sidebar.** They stand in the app menu instead, as a grid under the app's name, and the first row reads *App / Area*. It applies to an app of which the person sees two or more areas; another app's sidebar is as before. Where the menu offers an app with areas, every app gets two things from it: a line above Setup, and the menu opening under a resting mouse.
