@@ -75,7 +75,8 @@ export const SysSecret = ObjectSchema.create({
       label: 'ID',
       readonly: true,
       description:
-        'Opaque handle. The reference lives in the writing producer\'s own holder column — `sys_setting.value_enc`, a `secret:` ref on a business row, or a datasource `credentialsRef` — so a row unreferenced by `sys_setting` is not thereby unreferenced.',
+        'Identifier of the secret. Whatever uses the secret keeps this identifier: a setting, a business ' +
+        'record or a data source. A secret that no setting points to may therefore still be in use.',
     }),
 
     created_at: Field.datetime({

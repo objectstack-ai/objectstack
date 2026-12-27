@@ -128,30 +128,27 @@ export const SysMigration = ObjectSchema.create({
       label: 'Deviation Observed At',
       readonly: true,
       description:
-        'When this deployment last ADMITTED a value its own verified contract rejects, through an ' +
-        'OS_ALLOW_LAX_* escape hatch. Deliberately does NOT clear verified_at: it withdraws only the ' +
-        'irreversible half of what the certificate authorises — byte deletion stops, validation and ' +
-        'tombstoning continue. Cleared by the next apply-mode run.',
+        'When this deployment last let in a value that its own verified rules reject, because an override ' +
+        '(`OS_ALLOW_LAX_*`) was on. From then on, file contents are no longer deleted for good; checks and ' +
+        'deletion marks continue, and “Verified At” is kept. Cleared by the next run that writes changes.',
     }),
 
     deviation_detail: Field.text({
       label: 'Deviation Detail (JSON)',
       readonly: true,
       description:
-        'JSON-encoded first counterexample behind deviation_observed_at (object, field, type, parse ' +
-        'issue), so an operator can find the value that closed the irreversible gate.',
+        'The first value behind “Deviation Observed At”, as JSON: its object, field and type, and what was ' +
+        'wrong with it. Use it to find the value that stopped the final deletion.',
     }),
 
     columns_moved_at: Field.datetime({
       label: 'Columns Moved At',
       readonly: true,
       description:
-        'When this deployment last completed the COLUMN MOVE for this migration — the step that ' +
-        'retypes the migrated columns and rewrites the values they hold into the new encoding. ' +
-        'Separate evidence from applied_at and verified_at, which attest the backfill and its ' +
-        'self-check only: a deployment can carry both and still store the legacy encoding. Null ' +
-        'says exactly that, and is an expected steady state rather than an error — it is what a ' +
-        'consumer that cannot read this field must assume.',
+        'When this deployment last finished moving the columns of this migration: giving them their new ' +
+        'type and rewriting their values in the new format. “Applied At” and “Verified At” do not cover ' +
+        'this step; both can be set while the values are still in the old format. Empty means exactly that. ' +
+        'It is a normal state, not an error.',
     }),
 
     created_at: Field.datetime({

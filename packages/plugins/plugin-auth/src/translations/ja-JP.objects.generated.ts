@@ -19,7 +19,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "OIDC クライアントシークレット",
-        help: "IdP が発行した OAuth クライアントシークレット。エンジンの暗号化された資格情報チャネルに保存されます。保存時は暗号化されて sys_secret に格納され、読み取りではマスクだけが返り、シークレット自体は決して返されません。書き込みと読み戻しを行うのは better-auth アダプター層（登録 / プロバイダー更新 / コールバック）だけです。"
+        help: "ID プロバイダーが発行した OAuth クライアントシークレット。暗号化して保存し、読み取ってもマスクだけが返り、シークレットそのものは返りません。プロバイダーの登録と更新、サインインのときだけ使います。"
       }
     }
   }

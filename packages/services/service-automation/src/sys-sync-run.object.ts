@@ -311,7 +311,9 @@ export const SysSyncRun = ObjectSchema.create({
       scale: 0,
       defaultValue: 0,
       group: 'Outcome',
-      description: 'Rows this pull marked deleted at the source (`_sync_deleted_at`): gone from a complete full read, or carrying the source\'s `deletedField` value.',
+      description:
+        'Rows this pull marked deleted at the source: gone from a complete full read, or carrying the ' +
+        "source's `deletedField` value.",
     }),
 
     cleared_deleted_count: Field.number({
@@ -321,7 +323,9 @@ export const SysSyncRun = ObjectSchema.create({
       scale: 0,
       defaultValue: 0,
       group: 'Outcome',
-      description: 'Rows whose deleted mark (`_sync_deleted_at`) this pull cleared, because it read them again and the source did not say they are deleted.',
+      description:
+        'Rows whose deleted mark this pull cleared, because it read them again and the source did not say ' +
+        'they are deleted.',
     }),
 
     deletes: Field.text({
@@ -380,7 +384,13 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails with the reason source_column_missing.",
+      description:
+        "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they " +
+        "are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read " +
+        "only what changed, from a source that declares no response shape), 'no rows read', or 'columns not " +
+        "readable' (neither a read nor the driver's introspection could say). A pull that can judge the " +
+        "source's columns judges the deletedField one with them. Empty when the pull failed; one that found " +
+        'a field gone fails, and “Failure Reason” says so.',
     }),
 
     watermark_field: Field.text({
@@ -435,7 +445,9 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "Why a failed run ended: the pull's refusal reason (e.g. 'sync_bounds_not_pushed'), 'interrupted' for a run a stopped server left running, or 'failed'.",
+      description:
+        'Why a failed run ended: the code of the refusal if the sync was refused, `interrupted` if the ' +
+        'server stopped while it was running, otherwise `failed`.',
     }),
 
     failure: Field.textarea({

@@ -66,7 +66,7 @@ export const SysMetadataObject = ObjectSchema.create({
       label: 'Package ID',
       required: false,
       maxLength: 255,
-      description: 'Legacy package manifest ID string. Use package_version_id for new records.',
+      description: 'ID of the package, as older records store it. New records use “Package Version”.',
     }),
 
     /**

@@ -89,7 +89,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "ベース行の作成日時",
-        help: "コピー完了時点の、パッケージストアにあるベースの行の created_at。後から同じ ID で作られたベースでは値が異なります。"
+        help: "ベースのパッケージが作成された日時。コピーした時点でパッケージストアから読み取ったものです。後から同じ ID で作られたベースでは日時が異なります。"
       }
     }
   }

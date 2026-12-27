@@ -118,7 +118,8 @@ export const SysTrustedKey = ObjectSchema.create({
         readonly: true,
         defaultValue: 'local',
         description:
-          'Where the key came from. `local`: added on this host by `os plugin trust add`. `platform` and `cloud` are reserved for keys cached from the marketplace signing chain; nothing writes them yet.',
+          'Where the key came from. “Local”: added on this host with `os plugin trust add`. “Platform” and ' +
+          "“Cloud” are reserved for keys that come with the marketplace's signatures; no key has them yet.",
       },
     ),
 
@@ -139,7 +140,9 @@ export const SysTrustedKey = ObjectSchema.create({
       label: 'Added By',
       readonly: true,
       maxLength: 255,
-      description: 'Who added the key: for a `local` key, the operating-system account that ran `os plugin trust add`.',
+      description:
+        'Who added the key. For a key whose source is “Local”, it is the operating system account that ran ' +
+        '`os plugin trust add`.',
     }),
 
     added_at: Field.datetime({

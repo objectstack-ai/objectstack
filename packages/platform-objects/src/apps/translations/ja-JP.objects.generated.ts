@@ -35,7 +35,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "プラットフォームロール",
-        help: "レガシーな better-auth ロールスカラー値（admin、user など）。ObjectStack はもはやこの値を書き込みません。プラットフォーム管理者権限を付与するには、そのユーザーの確認済みメールアドレスを `OS_PLATFORM_OWNER_EMAIL` に列挙してください。`single` テナンシー態勢では、`sys_user_permission_set` 内のスコープ指定なしの `admin_full_access` 割り当てでも同様にこの権限が付与されます。"
+        help: "以前のバージョンのロールの文字列。ObjectStack はもう書き込みません。ユーザーをプラットフォーム管理者にするには、確認済みのメールアドレスを `OS_PLATFORM_OWNER_EMAIL` に追加してください。シングルテナントモードでは、権限セット「管理者 — フルアクセス」をスコープなしで割り当てても同じ効果があります。"
       },
       banned: {
         label: "利用停止",
@@ -69,7 +69,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "パスワード変更日時",
-        help: "最後にパスワードを変更した日時。password_expiry_days の基準になります。システム管理。"
+        help: "最後にパスワードを変更した日時。設定「パスワード有効期限(日)」はこの日時から数えます。システムが管理します。"
       },
       phone_number: {
         label: "電話番号",
@@ -89,7 +89,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA 強制適用日時",
-        help: "強制 MFA がこのユーザーに最初に適用された日時（猶予期間の起点）。mfa_required の基準になります。システム管理。"
+        help: "設定「多要素認証を必須にする」がこのユーザーに最初に適用された日時。猶予期間はこの日時から数えます。システムが管理します。"
       },
       last_login_at: {
         label: "最終ログイン日時",
@@ -101,7 +101,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "AI アクセス",
-        help: "このユーザーが AI シートを保有しているかどうか。シートは `ai_seat` ケイパビリティを付与し、アプリ内の AI アシスタント（build と ask）を利用できるようにします。保有できるユーザー数は、ライセンスに含まれるシート数までです。"
+        help: "このユーザーが AI シートを保有しているかどうか。シートは、アプリ内の構築用と質問用の AI アシスタントを利用できるケイパビリティを付与します。保有できるユーザー数は、ライセンスに含まれるシート数までです。"
       },
       principal_kind: {
         label: "プリンシパルの種類",
@@ -128,7 +128,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "主所属ビジネスユニット",
-        help: "ユーザーの主所属ビジネスユニット — sys_business_unit_member.is_primary を非正規化した投影で、plugin-sharing が管理します。ユーザー参照の候補を、メンバーシップの中間テーブルをたどらずにビジネスユニットで絞り込めるようにします。直接編集せず、ビジネスユニットのメンバーシップで設定してください。"
+        help: "ユーザーの主所属ビジネスユニット。「主要割り当て」になっているメンバーシップから写したもので、人をビジネスユニットで絞り込むために使います。ここでは編集せず、メンバーシップで設定してください。"
       },
       source: {
         label: "ID ソース",
@@ -573,7 +573,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset など）。"
+        help: "セッションが途中で終了した理由。長時間操作がなかった（`idle_timeout`）、最長時間に達した（`absolute_max`）、セッションが多すぎた（`concurrent_cap`）、許可されていないアドレスだった（`ip_not_allowed`）、ユーザーが終了した（`user_revoked`）、管理者が終了した（`admin`）、組織のメンバーシップが終わった（`organization_membership_ended`）、ユーザーがパスワードを再設定した（`password_reset`）、管理者がパスワードを再設定した（`admin_password_reset`）、開発用の初期パスワードが廃止された（`dev_seed_retired`）、シングルサインオンのプロバイダーが削除された（`sso_provider_deleted`）、シングルサインオンを使うため再度のサインインが必要になった（`sso_sign_in_renewal`）のいずれかです。"
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -698,7 +698,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "過去のパスワードハッシュ",
-        help: "過去のパスワードハッシュの JSON 配列（password_history_count が上限）。再利用防止専用。システム管理。"
+        help: "過去のパスワードのハッシュ（JSON）。同じパスワードの再利用を防ぐためだけに使います。残す数は設定「パスワード履歴(再利用禁止)」で決まります。システムが管理します。"
       }
     },
     _views: {
@@ -1739,7 +1739,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "キー",
-        help: "設定キー（例: theme、locale、plugin.ai.auto_save）"
+        help: "どの設定かを示します。例: テーマ、言語。"
       },
       value: {
         label: "値",
@@ -1913,7 +1913,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "クライアントディスカバリ ID",
-        help: "プロバイダーがディスカバリパスでこのクライアントを検索するために使う不透明な識別子。公開の `client_id` とは区別されます"
+        help: "プロバイダーがディスカバリーでこのクライアントを見つけるための識別子。公開の「クライアント ID」とは別のものです。"
       },
       client_secret: {
         label: "クライアントシークレット",
@@ -1943,7 +1943,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "トークンエンドポイント認証方式",
-        help: "例: client_secret_basic、client_secret_post、none"
+        help: "クライアントがトークンを要求するときに自分を証明する方法。例: シークレットをリクエストヘッダーで送る（`client_secret_basic`）、リクエスト本文で送る（`client_secret_post`）、証明しない（`none`）。"
       },
       grant_types: {
         label: "グラントタイプ",
@@ -1959,7 +1959,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "クライアントクレデンシャルスコープ",
-        help: "同意するユーザーが存在しない client_credentials グラントでクライアントがリクエストできるスコープの JSON シリアライズリスト — ユーザー委任グラントを管理する `scopes` とは区別されます"
+        help: "同意するユーザーがいない、クライアント自身としてのサインインで要求できるスコープの JSON リスト。ユーザーの代理で要求できるスコープは「許可スコープ」にあります。"
       },
       subject_type: {
         label: "サブジェクトタイプ",
@@ -1967,11 +1967,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "クライアントの JSON Web Key Set（private_key_jwt／署名付きリクエストの検証用）"
+        help: "クライアントの公開鍵（JWKS）。クライアントが署名したリクエストと身元の証明を検証するために使います。"
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "クライアントの JSON Web Key Set の URL"
+        help: "クライアントが公開鍵（JWKS）を公開している URL。"
       },
       dpop_bound_access_tokens: {
         label: "DPoP バインドアクセストークン",
@@ -2471,7 +2471,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "ID トークンのみからクレームを読み取る",
-        help: "OIDC のみ。ID プロバイダーの検証済み ID トークンからメールアドレス、名前、グループを読み取り、userinfo エンドポイントは呼び出しません。Microsoft Entra ID ではオンにしてください。その userinfo 応答にはグループも preferred_username も含まれません。既定はオフで、userinfo エンドポイントを持つプロバイダーはその応答からクレームを読み取ります。「サインインオプションを編集」で変更します。"
+        help: "OIDC のみ。ID プロバイダーの検証済み ID トークンからメールアドレス、名前、グループを読み取り、userinfo エンドポイントは呼び出しません。Microsoft Entra ID ではオンにしてください。その userinfo 応答にはグループもユーザー名も含まれません。既定はオフで、userinfo エンドポイントを持つプロバイダーはその応答からクレームを読み取ります。「サインインオプションを編集」で変更します。"
       },
       sign_out_of_idp: {
         label: "会社のサインインからもサインアウト",
@@ -3190,7 +3190,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "プロファイルソース",
-        help: "このユーザーのプロファイルの現在のソースである sys_scim_user 投影"
+        help: "このユーザーのプロフィールの現在の取得元である SCIM ユーザー。"
       },
       revision: {
         label: "リビジョン",
@@ -3450,7 +3450,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "抑止されたチャネル",
-        help: "このテナントで利用できないためにファンアウトでスキップされたチャネル（[{channel, reason}] 形式）。reason は閉じた集合: transport_not_configured"
+        help: "この通知を送らなかったチャネルとその理由（JSON）。現在の理由は、そのチャネルの送信手段が設定されていないことだけです。"
       },
       dedup_key: {
         label: "重複排除キー",
@@ -3462,7 +3462,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "ソースレコード",
-        help: "source_object 内のレコード ID"
+        help: "関連レコードの ID。所属するオブジェクトは「ソースオブジェクト」に示されます。"
       },
       actor_id: {
         label: "操作者",
@@ -3531,11 +3531,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "ファイル",
-        help: "添付する sys_file ストレージエントリ"
+        help: "この添付ファイルが指す、保存済みのファイル。"
       },
       file_name: {
         label: "ファイル名",
-        help: "リスト表示の高速化のための sys_file.name の非正規化コピー"
+        help: "保存済みのファイルの名前。一覧をすばやく表示するためにここに写しています。"
       },
       mime_type: {
         label: "MIME タイプ"
@@ -3604,7 +3604,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "添付ファイル（JSON）",
-        help: "添付ファイルの JSON 配列で、要素は { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? } の形をとります。plugin-email の予算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES、合計生サイズ 256 KiB —— 最悪でも base64 で約 350 KB）以内の内容は base64 で `inline` に格納され、それを超える内容は file-storage ケイパビリティに置かれて要素は代わりに `storageKey` を持つため、いずれの場合も行のサイズは有界に保たれます。filename/contentType/size/hash は**恒久的な**監査証跡です。行外の内容は配信用の成果物であり、行が終端状態に達してから猶予期間を過ぎると削除され、その時点で `storageKey` は `contentReclaimedAt` に置き換わります。"
+        help: "添付ファイルの一覧（JSON）。それぞれの名前、種類、サイズ、ハッシュと、内容またはその保存場所です。合計 256 KB までの内容はここに保存します。それより大きい内容はファイルストレージのケイパビリティに保存し、送信が終わってしばらくすると削除します。名前、種類、サイズ、ハッシュは監査の証拠として残します。"
       },
       status: {
         label: "ステータス",
@@ -3634,7 +3634,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "関連レコード",
-        help: "related_object 内のレコード ID"
+        help: "関連レコードの ID。所属するオブジェクトは「関連オブジェクト」に示されます。"
       },
       sent_by: {
         label: "送信者"
@@ -3690,7 +3690,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "添付ファイル（JSON）",
-        help: "添付ファイルの JSON 配列で、要素は { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? } の形をとります。plugin-email の予算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES、合計生サイズ 256 KiB —— 最悪でも base64 で約 350 KB）以内の内容は base64 で `inline` に格納され、それを超える内容は file-storage ケイパビリティに置かれて要素は代わりに `storageKey` を持つため、いずれの場合も行のサイズは有界に保たれます。filename/contentType/size/hash は**恒久的な**監査証跡です。行外の内容は配信用の成果物であり、行が終端状態に達してから猶予期間を過ぎると削除され、その時点で `storageKey` は `contentReclaimedAt` に置き換わります。"
+        help: "添付ファイルの一覧（JSON）。それぞれの名前、種類、サイズ、ハッシュと、内容またはその保存場所です。合計 256 KB までの内容はここに保存します。それより大きい内容はファイルストレージのケイパビリティに保存し、送信が終わってしばらくすると削除します。名前、種類、サイズ、ハッシュは監査の証拠として残します。"
       },
       status: {
         label: "ステータス",
@@ -3720,7 +3720,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "関連レコード",
-        help: "related_object 内のレコード ID"
+        help: "関連レコードの ID。所属するオブジェクトは「関連オブジェクト」に示されます。"
       },
       sent_by: {
         label: "送信者"
@@ -3743,7 +3743,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名前",
-        help: "ドット区切り snake_case 識別子（例: auth.password_reset）"
+        help: "送信時にこのテンプレートを指定する名前。小文字の英単語をドットとアンダースコアでつなぎます。例: `auth.password_reset`。"
       },
       package_id: {
         label: "パッケージ",
@@ -3800,11 +3800,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "変数（JSON）",
-        help: "{name,type,required,description} の JSON 配列"
+        help: "テンプレートで使う変数の JSON リスト。それぞれの名前、型、説明、必須かどうかを示します。"
       },
       managed_by: {
         label: "管理者",
-        help: "レコードの出所: platform = フレームワーク組み込み / package = アプリ／パッケージで宣言（宣言された email_template メタデータから起動時にシード）/ admin = App Studio で作成。",
+        help: "テンプレートの出所。「プラットフォーム」は組み込み、「パッケージ」はアプリまたはパッケージが宣言してサーバー起動時に追加されたもの、「管理者」は App Studio で作成されたものです。",
         options: {
           platform: "プラットフォーム",
           package: "パッケージ",
@@ -3833,7 +3833,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "ジョブ名",
-        help: "一意のジョブ識別子（snake_case）。インストール全体で一意です — ジョブカタログは組織ではなくデプロイメントに属する情報です"
+        help: "ジョブの名前。インストール全体で一意です。ジョブは組織ではなくデプロイメントに属します。"
       },
       schedule_type: {
         label: "スケジュールタイプ",
@@ -3979,7 +3979,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "キュー",
-        help: "論理キュー名（snake_case）"
+        help: "このメッセージが入っているキュー。"
       },
       idempotency_key: {
         label: "冪等キー",
@@ -3991,7 +3991,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "メタデータ（JSON）",
-        help: "シリアライズされたメタデータバッグ（tenant_id、source_record など）"
+        help: "メッセージの付加情報（JSON）。例: 組織、元になったレコード。"
       },
       status: {
         label: "ステータス",
@@ -4166,7 +4166,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "パッケージ ID",
-        help: "レガシーパッケージマニフェスト ID 文字列。新規レコードには package_version_id を使用してください。"
+        help: "パッケージの ID。古いレコードでの保存方法です。新しいレコードでは「パッケージバージョン」を使います。"
       },
       package_version_id: {
         label: "パッケージバージョン",
@@ -4428,7 +4428,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "項目",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — ロールバック計画。"
+        help: "このコミットで変更した内容（JSON）。各項目の種類、名前、以前から存在したか、以前のバージョンを示し、コミットを元に戻すときに使います。"
       },
       item_count: {
         label: "項目数"
@@ -4458,7 +4458,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "キー",
-        help: "名前空間内の識別キー（snake_case）。"
+        help: "名前空間の中での設定の名前。"
       },
       scope: {
         label: "スコープ",
@@ -4474,11 +4474,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "値",
-        help: "JSON エンコードされた値。encrypted=true の場合は null（value_enc 参照）。"
+        help: "設定の値（JSON）。「暗号化」がオンの場合は空で、値は「暗号化済み値」にあります。"
       },
       encrypted: {
         label: "暗号化",
-        help: "true の場合、値は value_enc に保存時暗号化されており、value カラムは null。"
+        help: "オンにすると、値は暗号化されて「暗号化済み値」に保存され、「値」は空のままです。"
       },
       locked: {
         label: "ロック済み",
@@ -4532,15 +4532,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "キー",
-        help: "名前空間内の識別キー（snake_case）。"
+        help: "名前空間の中での設定の名前。"
       },
       value: {
         label: "値",
-        help: "JSON エンコードされた値。encrypted=true の場合は null（value_enc 参照）。"
+        help: "設定の値（JSON）。「暗号化」がオンの場合は空で、値は「暗号化済み値」にあります。"
       },
       encrypted: {
         label: "暗号化",
-        help: "true の場合、値は value_enc に保存時暗号化されており、value カラムは null。"
+        help: "オンにすると、値は暗号化されて「暗号化済み値」に保存され、「値」は空のままです。"
       },
       locked: {
         label: "ロック済み",
@@ -4552,7 +4552,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "暗号化済み値",
-        help: "暗号文を保持する sys_secret 行のハンドル。encrypted=true の場合のみ設定。"
+        help: "暗号化した値を保管しているシークレットへの参照。「暗号化」がオンの場合のみ設定されます。"
       },
       updated_by: {
         label: "更新者",
@@ -4567,7 +4567,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "不透明なハンドル。参照は書き込んだ経路それぞれの保持列にあります — `sys_setting.value_enc`、業務レコード上の `secret:` 参照、またはデータソースの `credentialsRef`。したがって `sys_setting` から参照されていない行が、参照されていない行であるとは限りません。"
+        help: "シークレットの識別子。シークレットを使う側（設定、業務レコード、データソース）がこの識別子を保持します。そのため、どの設定からも参照されていないシークレットでも、使用中の場合があります。"
       },
       created_at: {
         label: "作成日時",
@@ -4678,7 +4678,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "リクエスト ID",
-        help: "sys_audit_log / トレーシングとの相関用。"
+        help: "変更を行ったリクエストの ID。「監査ログ」やトレースで同じリクエストを探すときに使います。"
       }
     },
     _views: {
@@ -4800,15 +4800,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "逸脱検出日時",
-        help: "このデプロイメントが、自身の検証済みコントラクトが拒否する値を OS_ALLOW_LAX_* エスケープハッチ経由で最後に受け入れた日時。意図的に verified_at はクリアしません。証明書が認める内容のうち不可逆な半分だけを取り下げます — バイトの削除は停止し、検証とトゥームストーン化は継続します。次の適用モードの実行でクリアされます。"
+        help: "緩和スイッチ（`OS_ALLOW_LAX_*`）がオンだったために、このデプロイメントが検証済みのルールに合わない値を最後に受け入れた日時。以後、ファイルの内容の完全な削除は止まります。検証と削除の印付けは続き、「検証日時」も残ります。次に書き込みを行う実行でクリアされます。"
       },
       deviation_detail: {
         label: "逸脱の詳細（JSON）",
-        help: "deviation_observed_at の原因となった最初の反例を JSON エンコードしたもの（オブジェクト、フィールド、型、パースの問題）。運用者が不可逆ゲートを閉じた値を見つけられるようにします。"
+        help: "「逸脱検出日時」のもとになった最初の値（JSON）。オブジェクト、項目、型と、問題の内容です。完全な削除を止めた値を探すときに使います。"
       },
       columns_moved_at: {
         label: "カラム移行日時",
-        help: "このデプロイメントが、このマイグレーションのカラム移行（移行対象カラムの型を変更し、保持する値を新しいエンコーディングに書き換える手順）を最後に完了した日時。バックフィルとそのセルフチェックだけを証明する applied_at および verified_at とは別の証拠です。デプロイメントは両方を持ちながら、なおレガシーエンコーディングを保存していることがあります。null はまさにその状態を示し、エラーではなく想定された定常状態です — このフィールドを読めない利用側はそう想定しなければなりません。"
+        help: "このマイグレーションの列の移行を、このデプロイメントが最後に完了した日時。列を新しい型に変え、値を新しい形式に書き直す手順です。「適用日時」と「検証日時」はこの手順を含みません。両方に値があっても、データが古い形式のままのことがあります。空はその状態を表し、正常でありエラーではありません。"
       },
       created_at: {
         label: "作成日時"
@@ -4828,11 +4828,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "実行 ID",
-        help: "1 つの計画の 1 回の実行を識別します。各行は (run_id, seq) で一意です。"
+        help: "1 つの計画の 1 回の実行を表します。「連番」は、その実行の中での記録の番号です。"
       },
       seq: {
         label: "連番",
-        help: "実行ごとに 0 から増える連番。順序はこの値で決まります。created_at は時計の精度が粗いと同じ値になることがあり、ずれることもあるため、復旧時の並べ替えには使いません。"
+        help: "実行の中での記録の番号。0 から順に増えます。順序はこの番号で決まり、「作成日時」では決まりません。2 つの記録の日時が同じことも、時計がずれていることもあるためです。"
       },
       kind: {
         label: "種類",
@@ -4848,7 +4848,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "マイグレーション ID",
-        help: "この実行が属する名前付きマイグレーション（ある場合）。sys_migration.id に対応します。"
+        help: "この実行が属する、名前のあるマイグレーション（ある場合）。"
       },
       plan_hash: {
         label: "計画ハッシュ",
@@ -4887,7 +4887,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "メタデータタイプ",
-        help: "項目の登録タイプ（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+        help: "この行がオン・オフを切り替えるものの種類。例: フロー、アクション、権限セット、Webhook。"
       },
       name: {
         label: "名前",
@@ -4925,7 +4925,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "キーの取得元。`local` はこのホストで `os plugin trust add` により追加したキーです。`platform` と `cloud` はマーケットプレイスの署名チェーンからキャッシュするキー用の予約値で、まだどこからも書き込まれません。",
+        help: "キーの入手元。「ローカル」はこのホストで `os plugin trust add` を使って追加したものです。「プラットフォーム」と「クラウド」は、マーケットプレイスの署名に付くキー用の予約で、まだ使われていません。",
         options: {
           local: "ローカル",
           platform: "プラットフォーム",
@@ -4942,7 +4942,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "追加者",
-        help: "キーを追加した人。`local` キーの場合は、`os plugin trust add` を実行した OS アカウントです。"
+        help: "キーを追加した人。入手元が「ローカル」のキーでは、`os plugin trust add` を実行した OS のアカウントです。"
       },
       added_at: {
         label: "追加日時",
@@ -4968,11 +4968,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "時計 ID",
-        help: "決められた時計 ID。`lifecycle` は ObjectQL のライフサイクル清掃、`sharing_passed_dates` はビジネスユニットのメンバーシップと職位の割り当ての日付が過ぎたときにそれを適用する処理です。時計ごとに 1 行です。"
+        help: "この行がどの時計を記録しているか。古いデータのクリーンアップか、ビジネスユニットのメンバーシップとポジションの割り当ての日付が過ぎたときにそれを反映する処理のどちらかです。時計ごとに 1 行です。"
       },
       last_swept_at: {
         label: "最終清掃日時",
-        help: "`lifecycle`：このデータストアで清掃がポリシーエラーなしに最後に完了した日時。このプロセスが空の状態から作成したデータストアでは、空であることを確認した日時です。それより古い行は存在しないためです。`sharing_passed_dates`：この日時までに過ぎた日付はすべて適用済みです。"
+        help: "古いデータのクリーンアップでは、このデータストアでポリシーのエラーなしに最後に完了した日時。サーバーが空の状態から作ったデータストアでは、空であることを確認した日時です。メンバーシップと割り当ての日付では、この日時までに過ぎた日付がすべて反映済みであることを示します。"
       },
       created_at: {
         label: "作成日時"
@@ -5005,7 +5005,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "スナップショット",
-        help: "削除時点のカスケード対象。最初に主レコード、続いてカスケード順の明細、さらに削除によって空になった set_null 参照が入ります。シークレットチャネルの参照は含みません。"
+        help: "削除した時点のレコードの内容。最初に主レコード、次にその明細レコード、最後に削除によって空になったそれらへのリンクです。シークレットは含みません。"
       },
       deleted_by: {
         label: "削除者",
@@ -5021,7 +5021,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "消去期限",
-        help: "消去の期限。削除時に deleted_at に retention_days を加えて記録します。期限より前にエントリが消去されることはありません。"
+        help: "記録を完全に消去できるようになる日時。「削除日時」に「保持期間（日）」を足したもので、削除時に決まります。それより前に消去されることはありません。"
       },
       organization_id: {
         label: "組織",

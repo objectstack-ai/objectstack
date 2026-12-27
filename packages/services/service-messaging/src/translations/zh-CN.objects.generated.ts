@@ -351,7 +351,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "来源",
-        help: "来源域,如 'webhook' | 'flow'。UNIQUE(source, dedup_key)。"
+        help: "发出此请求的来源，例如 Webhook 或流程。"
       },
       ref_id: {
         label: "引用 ID",
@@ -359,7 +359,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "去重键",
-        help: "UNIQUE(source, dedup_key) 保证至多入队一次"
+        help: "用于保证同一请求只入队一次。在同一「来源」内唯一。"
       },
       label: {
         label: "标签",
@@ -401,7 +401,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "分区",
-        help: "hash(ref_id) mod partitionCount——预计算以便低成本过滤"
+        help: "此次投递属于队列的哪个分区。提前算好，便于每个处理进程快速找到自己的投递。"
       },
       status: {
         label: "状态",
@@ -501,7 +501,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       app_id: {
         label: "应用 ID",
-        help: "令牌签发给的 iOS Bundle ID 或 Android 应用 ID。"
+        help: "令牌所属应用的标识：iOS 的套装 ID 或 Android 的应用 ID。"
       },
       locale: {
         label: "语言区域",

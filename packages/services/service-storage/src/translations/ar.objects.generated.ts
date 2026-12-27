@@ -25,7 +25,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "المرفق",
-        help: "صف sys_attachment الذي ينتمي إليه هذا الإصدار"
+        help: "المرفق الذي تنتمي إليه هذه النسخة."
       },
       version_number: {
         label: "الإصدار",
@@ -33,7 +33,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "الملف",
-        help: "صف sys_file الذي يحفظ محتوى هذا الإصدار"
+        help: "الملف المخزَّن الذي يحوي محتوى هذه النسخة."
       },
       file_name: {
         label: "اسم الملف"
@@ -146,7 +146,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "تاريخ الحذف",
-        help: "طابع زمني للشاهد — يُضبط عند إزالة آخر مرجع sys_attachment لملف في نطاق المرفقات؛ وبعد انقضاء فترة السماح يستردّ TTL دورة الحياة الصف (وبايتات تخزينه، عبر حارس الاسترداد في sys_file). قيمته NULL للصفوف الحيّة."
+        help: "وقت وضع علامة الحذف على الملف: عند إزالة آخر مرفق له، أو عند رفعه عبر رابط من دون إضافته إلى سجل. بعد فترة سماح يُحذف الملف ومحتواه. يُمسح عندما يبدأ سجل باستخدام الملف؛ ويكون فارغًا في كل الملفات الأخرى."
       }
     }
   },

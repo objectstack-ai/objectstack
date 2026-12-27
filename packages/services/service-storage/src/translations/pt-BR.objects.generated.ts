@@ -25,7 +25,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "Anexo",
-        help: "A linha de sys_attachment a que esta versão pertence"
+        help: "O anexo do qual esta é uma versão."
       },
       version_number: {
         label: "Versão",
@@ -33,7 +33,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Arquivo",
-        help: "A linha de sys_file com o conteúdo desta versão"
+        help: "O arquivo armazenado com o conteúdo desta versão."
       },
       file_name: {
         label: "Nome do arquivo"
@@ -146,7 +146,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Excluído em",
-        help: "Carimbo de tombstone — definido quando a última referência sys_attachment a um arquivo do escopo attachments é removida; o TTL do ciclo de vida recolhe a linha (e seus bytes armazenados, pela proteção de recolhimento do sys_file) após o período de carência. NULL para linhas ativas."
+        help: "Quando o arquivo foi marcado para exclusão: ao remover o último anexo dele ou ao ser enviado por um link sem ser adicionado a um registro. Após um período de carência, o arquivo e seu conteúdo são excluídos. É limpo quando um registro passa a usar o arquivo; vazio nos demais arquivos."
       }
     }
   },

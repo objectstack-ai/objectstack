@@ -190,7 +190,8 @@ export const RECYCLE_BIN_ENTRY_FIELDS = Object.freeze({
     required: true,
     readonly: true,
     description:
-      'The cascade set as it stood at delete time, the master first, then its details in cascade order, plus the set_null references the delete cleared. Secret-channel refs are left out.',
+      'The deleted records as they were when they were deleted: the main record first, then its detail ' +
+      'records, then the links to them that the deletion cleared. Secrets are left out.',
   }),
   deleted_by: Field.lookup('sys_user', {
     label: 'Deleted By',
@@ -213,7 +214,9 @@ export const RECYCLE_BIN_ENTRY_FIELDS = Object.freeze({
     label: 'Purge After',
     required: true,
     readonly: true,
-    description: 'The purge deadline, stamped at delete time as deleted_at plus retention_days. No entry is purged before it.',
+    description:
+      'When the entry may be removed for good: “Deleted At” plus “Retention (days)”, fixed when the record ' +
+      'is deleted. No entry is removed before then.',
   }),
 });
 

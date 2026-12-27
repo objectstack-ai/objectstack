@@ -35,7 +35,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "平台角色",
-        help: "遗留的 better-auth 角色标量（admin、user 等）。ObjectStack 不再写入该字段。要授予平台管理员身份，请将该用户已验证的邮箱加入 `OS_PLATFORM_OWNER_EMAIL`；在 `single` 租户态势下，`sys_user_permission_set` 中一条未限定范围的 `admin_full_access` 授权同样可以赋予该身份。"
+        help: "旧版本留下的角色文字，ObjectStack 不再写入。要让用户成为平台管理员，请将其已验证的邮箱加入 `OS_PLATFORM_OWNER_EMAIL`。在单租户模式下，给该用户分配权限集「管理员 — 完全访问」且不限定范围，也有同样的效果。"
       },
       banned: {
         label: "已封禁",
@@ -69,7 +69,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "密码修改时间",
-        help: "最近一次修改密码的时间。支撑 password_expiry_days（密码有效期）；系统维护。"
+        help: "最近一次修改密码的时间。设置「密码有效期（天）」从此时开始计算。由系统维护。"
       },
       phone_number: {
         label: "手机号码",
@@ -89,7 +89,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA 强制生效时间",
-        help: "强制 MFA 首次对该用户生效的时间（宽限期计时起点）。支撑 mfa_required；系统维护。"
+        help: "设置「要求多因素认证」首次对该用户生效的时间，宽限期从此时开始计算。由系统维护。"
       },
       last_login_at: {
         label: "最近登录时间",
@@ -101,7 +101,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "AI 访问权限",
-        help: "该用户是否占用一个 AI 席位。席位授予 `ai_seat` 能力，可使用应用内的 AI 助手（build 和 ask）。可占用席位的用户数受许可证所含席位数限制。"
+        help: "该用户是否占用一个 AI 席位。席位授予使用应用内 AI 助手的能力，可以用来搭建和提问。可占用席位的用户数受许可证所含席位数限制。"
       },
       principal_kind: {
         label: "主体类型",
@@ -128,7 +128,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "主属业务单元",
-        help: "该用户的主属业务单元——sys_business_unit_member.is_primary 的去规范化投影，由 plugin-sharing 维护。使用户查找字段无需遍历成员关系关联表即可按业务单元筛选候选人。请勿直接编辑；请通过业务单元成员关系设置。"
+        help: "该用户的主属业务单元，取自标为「主任职」的业务单元成员关系，便于按业务单元筛选人员。请勿在此编辑，请在成员关系中设置。"
       },
       source: {
         label: "身份来源",
@@ -573,7 +573,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤销原因",
-        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
+        help: "会话被提前结束的原因：空闲太久（`idle_timeout`）、达到最长时长（`absolute_max`）、会话数过多（`concurrent_cap`）、地址不被允许（`ip_not_allowed`）、由用户结束（`user_revoked`）、由管理员结束（`admin`）、组织成员身份已终止（`organization_membership_ended`）、用户重置了密码（`password_reset`）、管理员重置了密码（`admin_password_reset`）、开发用初始密码已停用（`dev_seed_retired`）、单点登录提供方已删除（`sso_provider_deleted`），或因使用单点登录而需要重新登录（`sso_sign_in_renewal`）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -698,7 +698,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "历史密码哈希",
-        help: "以往密码哈希的 JSON 数组（数量上限为 password_history_count）；仅用于防止重复使用。由系统维护。"
+        help: "以往密码的哈希值，JSON 格式，只用于防止重复使用旧密码。保留的数量由设置「密码历史（禁止重用）」决定。由系统维护。"
       }
     },
     _views: {
@@ -1739,7 +1739,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "键",
-        help: "偏好设置键（例如 theme、locale、plugin.ai.auto_save）"
+        help: "这是哪一项偏好设置，例如主题或语言。"
       },
       value: {
         label: "值",
@@ -1913,7 +1913,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "客户端发现 ID",
-        help: "提供方在发现路径上查找该客户端所用的不透明标识符，与公开的 `client_id` 相互独立"
+        help: "提供方在发现流程中查找该客户端所用的标识，与公开的「客户端 ID」不同。"
       },
       client_secret: {
         label: "客户端密钥",
@@ -1943,7 +1943,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "令牌端点认证方式",
-        help: "例如 client_secret_basic、client_secret_post、none"
+        help: "客户端申请令牌时怎样证明身份，例如在请求头中带上密钥（`client_secret_basic`）、在请求正文中带上密钥（`client_secret_post`），或者不需要证明（`none`）。"
       },
       grant_types: {
         label: "授权类型",
@@ -1959,7 +1959,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "客户端凭据范围",
-        help: "客户端在 client_credentials 授权中可申请的 scopes 的 JSON 序列化列表（该授权下没有进行同意的用户）——与管理用户委托授权的 `scopes` 相互独立"
+        help: "客户端以自己的身份（没有用户参与同意）登录时可以申请的范围，JSON 列表。代表用户时可以申请的范围见「允许的范围」。"
       },
       subject_type: {
         label: "主体类型",
@@ -1967,11 +1967,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "客户端的 JSON Web Key Set（用于 private_key_jwt / 签名请求验证）"
+        help: "客户端的公钥集（JWKS），用于验证客户端签名的内容：它的请求和身份证明。"
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "客户端 JSON Web Key Set 的 URL"
+        help: "客户端发布其公钥集（JWKS）的网址。"
       },
       dpop_bound_access_tokens: {
         label: "DPoP 绑定访问令牌",
@@ -2471,7 +2471,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "仅从 ID 令牌读取声明",
-        help: "仅适用于 OIDC。从身份提供方已验证的 ID 令牌读取邮箱、姓名和组，不调用其 userinfo 端点。Microsoft Entra ID 需开启此项：它的 userinfo 响应不含组，也不含 preferred_username。默认关闭：配置了 userinfo 端点的提供方从该响应读取声明。请通过“编辑登录选项”修改。"
+        help: "仅适用于 OIDC。从身份提供方已验证的 ID 令牌读取邮箱、姓名和组，不调用其 userinfo 端点。Microsoft Entra ID 需开启此项：它的 userinfo 响应不含组，也不含用户名。默认关闭：配置了 userinfo 端点的提供方从该响应读取声明。请通过“编辑登录选项”修改。"
       },
       sign_out_of_idp: {
         label: "同时退出公司登录",
@@ -3190,7 +3190,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "资料来源",
-        help: "当前为该用户提供资料的 sys_scim_user 投影"
+        help: "当前为该用户提供资料的 SCIM 用户。"
       },
       revision: {
         label: "修订版本",
@@ -3450,7 +3450,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "已抑制的通道",
-        help: "因对该租户不可用而在扇出时被跳过的通道，格式为 [{channel, reason}]；reason 为封闭集合：transport_not_configured"
+        help: "此通知没有发送的通道及各自的原因，JSON 格式。目前只有一种原因：该通道尚未配置发送方式。"
       },
       dedup_key: {
         label: "去重键",
@@ -3462,7 +3462,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "来源记录",
-        help: "source_object 中的记录 ID"
+        help: "关联记录的 ID，所属对象见「来源对象」。"
       },
       actor_id: {
         label: "执行人",
@@ -3531,11 +3531,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "文件",
-        help: "被附加的 sys_file 存储条目"
+        help: "此附件指向的已存储文件。"
       },
       file_name: {
         label: "文件名",
-        help: "sys_file.name 的去规范化副本，用于快速列表渲染"
+        help: "已存储文件的名称，在此保存一份副本，使列表加载更快。"
       },
       mime_type: {
         label: "MIME 类型"
@@ -3604,7 +3604,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "附件（JSON）",
-        help: "附件的 JSON 数组，元素形状为 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 预算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合计原始大小 256 KiB —— 最坏约 350 KB 的 base64）以内的内容以 base64 存放在 `inline`；超出的内容存入 file-storage 能力，元素改为携带 `storageKey`，因此两种情况下行体积都有界。filename/contentType/size/hash 是**永久**审计证据；行外内容属于投递工件，在行到达终态并经过宽限窗后被删除，届时 `storageKey` 由 `contentReclaimedAt` 取代。"
+        help: "附件列表，JSON 格式：每个附件的文件名、类型、大小、哈希值，以及内容或内容的存放位置。总共不超过 256 KB 的内容保存在此处；更大的内容交由文件存储能力保存，在发送结束一段时间后删除。文件名、类型、大小和哈希值作为审计证据长期保留。"
       },
       status: {
         label: "状态",
@@ -3634,7 +3634,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "关联记录",
-        help: "related_object 中的记录 ID"
+        help: "关联记录的 ID，所属对象见「关联对象」。"
       },
       sent_by: {
         label: "发送人"
@@ -3690,7 +3690,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "附件（JSON）",
-        help: "附件的 JSON 数组，元素形状为 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 预算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合计原始大小 256 KiB —— 最坏约 350 KB 的 base64）以内的内容以 base64 存放在 `inline`；超出的内容存入 file-storage 能力，元素改为携带 `storageKey`，因此两种情况下行体积都有界。filename/contentType/size/hash 是**永久**审计证据；行外内容属于投递工件，在行到达终态并经过宽限窗后被删除，届时 `storageKey` 由 `contentReclaimedAt` 取代。"
+        help: "附件列表，JSON 格式：每个附件的文件名、类型、大小、哈希值，以及内容或内容的存放位置。总共不超过 256 KB 的内容保存在此处；更大的内容交由文件存储能力保存，在发送结束一段时间后删除。文件名、类型、大小和哈希值作为审计证据长期保留。"
       },
       status: {
         label: "状态",
@@ -3720,7 +3720,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "关联记录",
-        help: "related_object 中的记录 ID"
+        help: "关联记录的 ID，所属对象见「关联对象」。"
       },
       sent_by: {
         label: "发送人"
@@ -3743,7 +3743,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名称",
-        help: "点分隔的 snake_case 标识（例如 auth.password_reset）"
+        help: "发送时用来指定此模板的名称：小写英文单词，用点和下划线连接，例如 `auth.password_reset`。"
       },
       package_id: {
         label: "软件包",
@@ -3800,11 +3800,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "变量（JSON）",
-        help: "形如 {name,type,required,description} 的 JSON 数组"
+        help: "模板使用的变量，JSON 列表：每个变量的名称、类型、说明，以及是否必填。"
       },
       managed_by: {
         label: "管理方",
-        help: "记录来源：platform = 框架内置 / package = 应用或包声明（启动时根据声明的 email_template 元数据写入）/ admin = 在应用搭建中创建。",
+        help: "模板的来源：「平台」是系统内置的，「包」由应用或包声明、在服务器启动时写入，「管理员」是在应用搭建中创建的。",
         options: {
           platform: "平台",
           package: "包",
@@ -3833,7 +3833,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "任务名称",
-        help: "唯一任务标识（snake_case），在整个安装范围内唯一——后台任务目录属于该部署本身，而非某个组织"
+        help: "任务的名称，在整个安装范围内唯一。后台任务属于部署本身，而不属于某个组织。"
       },
       schedule_type: {
         label: "调度类型",
@@ -3979,7 +3979,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "队列",
-        help: "逻辑队列名称（snake_case）"
+        help: "此消息所在的队列。"
       },
       idempotency_key: {
         label: "幂等键",
@@ -3991,7 +3991,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "元数据（JSON）",
-        help: "序列化的元数据包（tenant_id、source_record 等）"
+        help: "此消息的附加信息，JSON 格式，例如所属组织和来源记录。"
       },
       status: {
         label: "状态",
@@ -4166,7 +4166,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "包 ID",
-        help: "遗留包清单 ID 字符串。新记录请使用 package_version_id。"
+        help: "包的 ID，仅旧记录使用。新记录使用「包版本」。"
       },
       package_version_id: {
         label: "包版本",
@@ -4428,7 +4428,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "条目",
-        help: "JSON：[{ type, name, existedBefore, prevVersion }]——回滚计划。"
+        help: "此次提交改动的内容，JSON 格式：每一项的类型、名称、之前是否存在，以及之前的版本。用于撤销这次提交。"
       },
       item_count: {
         label: "条目数"
@@ -4458,7 +4458,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "键",
-        help: "命名空间内的标识键（snake_case）。"
+        help: "设置在其命名空间内的名称。"
       },
       scope: {
         label: "范围",
@@ -4474,11 +4474,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "值",
-        help: "JSON 编码的值。encrypted=true 时为 Null（见 value_enc）。"
+        help: "设置的值，JSON 格式。「已加密」开启时为空，值存放在「加密值」中。"
       },
       encrypted: {
         label: "已加密",
-        help: "为 true 时，值会以静态加密方式存储在 value_enc 中；value 列为 null。"
+        help: "开启后，值会加密存放在「加密值」中，「值」保持为空。"
       },
       locked: {
         label: "已锁定",
@@ -4532,15 +4532,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "键",
-        help: "命名空间内的标识键（snake_case）。"
+        help: "设置在其命名空间内的名称。"
       },
       value: {
         label: "值",
-        help: "JSON 编码的值。加密存储时为空（见「加密值」）。"
+        help: "设置的值，JSON 格式。「已加密」开启时为空，值存放在「加密值」中。"
       },
       encrypted: {
         label: "已加密",
-        help: "开启后，值加密存放在「加密值」中，「值」一列为空。"
+        help: "开启后，值会加密存放在「加密值」中，「值」保持为空。"
       },
       locked: {
         label: "已锁定",
@@ -4552,7 +4552,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "加密值",
-        help: "保存密文的 sys_secret 记录的句柄。仅在加密存储时有值。"
+        help: "指向保存加密后内容的密钥记录。仅在「已加密」开启时有值。"
       },
       updated_by: {
         label: "更新人",
@@ -4567,7 +4567,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "不透明句柄。引用保存在写入方各自的持有列中 —— `sys_setting.value_enc`、业务记录上的 `secret:` 引用，或数据源的 `credentialsRef`；因此某行未被 `sys_setting` 引用，并不等于它未被引用。"
+        help: "密钥的标识。使用密钥的一方会保存这个标识，可能是设置、业务记录或数据源。因此，没有任何设置指向的密钥仍可能在使用中。"
       },
       created_at: {
         label: "创建时间",
@@ -4587,7 +4587,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       kms_key_id: {
         label: "KMS 密钥 ID",
-        help: "外部 KMS 句柄（ARN、GCP resource id 或 `local`）。"
+        help: "外部 KMS 句柄（ARN、GCP 资源 ID 或 `local`）。"
       },
       alg: {
         label: "算法",
@@ -4678,7 +4678,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "请求 ID",
-        help: "与 sys_audit_log / tracing 关联。"
+        help: "作出此次更改的请求的 ID。可用它在「审计日志」和链路追踪中找到同一请求。"
       }
     },
     _views: {
@@ -4800,15 +4800,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "偏差发现时间",
-        help: "本部署最近一次经由 OS_ALLOW_LAX_* 逃生开关「放行」一个其自身已验证契约会拒绝的值的时间。刻意「不」清空 verified_at:它只撤回该证书所授权内容中不可逆的那一半——字节删除停止,校验与墓碑化照常进行。下一次 apply 模式运行时清空。"
+        help: "本部署最近一次放行不符合自身已验证规则的值的时间，原因是开启了放行开关（`OS_ALLOW_LAX_*`）。此后不再彻底删除文件内容；校验和删除标记照常进行，「通过自检时间」也保留。下一次实际写入的执行会清空此时间。"
       },
       deviation_detail: {
         label: "偏差详情(JSON)",
-        help: "deviation_observed_at 背后的第一个反例,JSON 编码(object、field、type、parse issue),便于运维人员找到关闭了不可逆门禁的那个值。"
+        help: "引起「偏差发现时间」的第一个值，JSON 格式：所在的对象、字段、类型，以及问题所在。可用它找到使彻底删除停止的那个值。"
       },
       columns_moved_at: {
         label: "列迁移时间",
-        help: "本部署最近一次完成该迁移「列迁移」的时间——即把已迁移的列改为新类型、并将其中的值重写为新编码的那一步。它是独立于 applied_at 和 verified_at 的证据,后两者只证明回填及其自检:一个部署可以两者都有,却仍以旧编码存储。为空恰恰表示这一点,是预期的稳态而非错误——这也是无法读取本字段的消费方必须作出的假设。"
+        help: "本部署最近一次完成该迁移的列迁移的时间，即把相关的列改为新类型，并把其中的值改写为新格式。「写入执行时间」和「通过自检时间」不包含这一步：两者都有值时，数据仍可能是旧格式。为空就表示这种情况，属于正常状态，不是错误。"
       },
       created_at: {
         label: "创建时间"
@@ -4828,11 +4828,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "执行 ID",
-        help: "标识某个计划的一次执行。每行由（run_id, seq）唯一确定。"
+        help: "标识某个计划的一次执行。「序号」是条目在本次执行内的编号。"
       },
       seq: {
         label: "序号",
-        help: "单次执行内从 0 开始递增的序号。先后顺序以它为准：created_at 在时钟精度较低时可能相同，也可能有偏差，因此恢复时从不按它排序。"
+        help: "条目在本次执行内的编号，从 0 开始递增。先后顺序以此编号为准，而不是「创建时间」：两个条目的时间可能相同，时钟也可能有偏差。"
       },
       kind: {
         label: "类型",
@@ -4848,7 +4848,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "迁移 ID",
-        help: "本次执行所属的具名迁移（如有），对应 sys_migration.id。"
+        help: "本次执行所属的具名迁移（如有）。"
       },
       plan_hash: {
         label: "计划哈希",
@@ -4887,7 +4887,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "元数据类型",
-        help: "工件的注册类型（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+        help: "此行启用或停用的是哪一类内容，例如流程、操作、权限集或 Webhook。"
       },
       name: {
         label: "名称",
@@ -4925,7 +4925,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "来源",
-        help: "密钥的来源。`local`：在本主机上通过 `os plugin trust add` 添加。`platform` 和 `cloud` 预留给从市场签名链缓存的密钥，目前没有任何功能写入。",
+        help: "密钥的来源。「本地」：在本主机上用 `os plugin trust add` 添加。「平台」和「云端」预留给来自应用市场签名的密钥，目前还没有密钥使用。",
         options: {
           local: "本地",
           platform: "平台",
@@ -4942,7 +4942,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "添加者",
-        help: "谁添加了该密钥：对于 `local` 密钥，是执行 `os plugin trust add` 的操作系统账号。"
+        help: "谁添加了该密钥。来源为「本地」的密钥，是执行 `os plugin trust add` 的操作系统账号。"
       },
       added_at: {
         label: "添加时间",
@@ -4968,11 +4968,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "时钟 ID",
-        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理，`sharing_passed_dates` 是在业务单元成员关系和岗位分配的日期到点时使其生效的任务。每个时钟一行。"
+        help: "此行记录的是哪个时钟：清理旧数据的任务，或者在业务单元成员关系和岗位分配的日期到点时使其生效的任务。每个时钟一行。"
       },
       last_swept_at: {
         label: "上次清理时间",
-        help: "`lifecycle`：上一次清理在此数据存储上无策略错误完成的时间；如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。`sharing_passed_dates`：在此时间之前到点的日期均已处理。"
+        help: "对于清理旧数据的任务：上一次在此数据存储上无策略错误完成的时间；如果数据存储是由服务器从空库创建的，则为发现库为空的时间。对于成员关系和分配的日期：在此时间之前到点的日期均已处理。"
       },
       created_at: {
         label: "创建时间"
@@ -5005,7 +5005,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "快照",
-        help: "删除时的级联集合：先是主记录，然后按级联顺序是其明细，再加上删除时被置空的 set_null 引用。不包含密钥通道的引用。"
+        help: "删除时的记录内容：先是主记录，然后是其明细记录，再加上因删除而被清空的指向它们的关联。不包含密钥。"
       },
       deleted_by: {
         label: "删除者",
@@ -5021,7 +5021,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "清除期限",
-        help: "清除期限，删除时按 deleted_at 加 retention_days 写入。在此之前不会清除任何条目。"
+        help: "条目可以被彻底清除的时间：「删除时间」加上「保留期（天）」，在删除时确定。在此之前不会清除任何条目。"
       },
       organization_id: {
         label: "组织",

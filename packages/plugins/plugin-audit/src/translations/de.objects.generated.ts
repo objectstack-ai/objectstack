@@ -25,7 +25,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "Aktion",
-        help: "Aktionstyp (snake_case)",
+        help: "Was getan wurde, zum Beispiel „Erstellen“, „Aktualisieren“ oder „Anmeldung“.",
         options: {
           create: "Erstellen",
           read: "Lesen",
@@ -63,7 +63,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Zielobjekt (z. B. sys_user, project_task)"
+        help: "Das Objekt, um das es bei dem Ereignis ging."
       },
       record_id: {
         label: "Datensatz",
@@ -168,7 +168,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Kurzname des Zielobjekts (z. B. account, sys_user)"
+        help: "Das Objekt, um das es bei dieser Aktivität geht."
       },
       record_id: {
         label: "Datensatz"
@@ -179,11 +179,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "Quellobjekt",
-        help: "Objektname der umfangreichen Quellentität, aus der diese Aktivität abgeleitet wurde (z. B. \"sys_email\"). Null, wenn die Aktivität den Zieldatensatz selbst betrifft."
+        help: "Das Objekt des Datensatzes, aus dem diese Aktivität entstanden ist, zum Beispiel eine E-Mail. Leer, wenn es um den Zieldatensatz selbst geht."
       },
       source_id: {
         label: "Quell-ID",
-        help: "Datensatz-ID der umfangreichen Quellentität (zusammen mit source_object) — ermöglicht der Zeitleiste den Sprung zum vollständigen E-Mail-, Anruf- oder Besprechungsdatensatz."
+        help: "ID des Datensatzes, aus dem diese Aktivität entstanden ist. Sein Objekt steht unter „Quellobjekt“. Die Zeitleiste öffnet damit die vollständige E-Mail, den Anruf oder das Meeting."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Herkunftscode",
-        help: "Der App-Code, der diesen Eintrag über den Schreibzugang für Aktivitäten hinzugefügt hat, als „<package>/<kind>:<name>“ (zum Beispiel „com.acme.crm/action:send_email“). Leer bei einem Eintrag, der nicht über diesen Zugang geschrieben wurde."
+        help: "Der App-Code, der diesen Eintrag hinzugefügt hat: sein Paket, die Art des Codes und sein Name. Leer, wenn kein App-Code den Eintrag hinzugefügt hat."
       },
       changed_fields: {
         label: "Geänderte Felder",
-        help: "Die Schlüsselmenge der erfassten Änderung: bei einer Aktualisierung jedes Feld, das die erfassten alten/neuen Werte nennen; bei jeder anderen Zeile leer. Von der Plattform beim Schreiben gesetzt; ausgeliefert nur mit den Feldern, die der Leser sehen darf. NULL bedeutet, dass die Zeile noch nicht gekennzeichnet ist (führen Sie `os migrate activity-changed-fields` aus)."
+        help: "Die geänderten Felder. Nur eine Aktualisierung hat welche, sonst bleibt es leer. Die Plattform trägt sie ein, und Sie sehen nur Felder, die Sie lesen dürfen. Ein Eintrag ganz ohne Wert ist noch nicht ausgefüllt: Führen Sie `os migrate activity-changed-fields` aus."
       },
       milestone_key: {
         label: "Meilensteinschlüssel",
@@ -233,15 +233,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "Thread",
-        help: "Thread-Kennung — üblicherweise `{object}:{record_id}` (z. B. `account:9001`)"
+        help: "Die Unterhaltung, zu der dieser Kommentar gehört, meist ein Objekt und eine Datensatz-ID, durch Doppelpunkt verbunden, etwa `account:9001`."
       },
       object_name: {
         label: "Übergeordnetes Objekt",
-        help: "Das Objekt des Datensatzes, den `thread_id` nennt — von der Plattform gesetzt, nie von Autoren geschrieben"
+        help: "Das Objekt des Datensatzes, auf den „Thread“ verweist. Die Plattform trägt es ein, Autoren können das nicht."
       },
       record_id: {
         label: "Übergeordneter Datensatz",
-        help: "Die ID des Datensatzes, den `thread_id` nennt — von der Plattform gesetzt, nie von Autoren geschrieben"
+        help: "ID des Datensatzes, auf den „Thread“ verweist. Die Plattform trägt sie ein, Autoren können das nicht."
       },
       parent_id: {
         label: "Übergeordneter Kommentar",
@@ -400,7 +400,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "Seed-Handle",
-        help: "Die sys_secret-Zeile mit dem versiegelten Seed, aus dem das Salt für die Wertspalten dieses Prüfpunkts stammt"
+        help: "Verweist auf das Geheimnis mit dem Startwert, mit dem die Wertespalten dieses Prüfpunkts gesalzen werden."
       },
       fencing_token: {
         label: "Fencing-Token"
@@ -447,7 +447,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "Handle des privaten Schlüssels",
-        help: "Die sys_secret-Zeile mit dem umhüllten privaten Teil"
+        help: "Verweist auf das Geheimnis mit dem verschlüsselten privaten Schlüssel."
       }
     }
   },
