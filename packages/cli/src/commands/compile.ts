@@ -1774,8 +1774,15 @@ export default class Compile extends Command {
       // 5. Summary
       console.log('');
       printSuccess(`Build complete ${chalk.dim(`(${timer.display()})`)}`);
-      if (ruleAdvisories.length > 0) {
-        printWarning(`${ruleAdvisories.length} author-time warning(s) — see above`);
+      // The two counts add up to the list above, and an `info` finding is not
+      // counted as a warning: it was printed under `ℹ` and asks for nothing.
+      const infoFindings = ruleAdvisories.filter((f) => f.severity === 'info').length;
+      const warningFindings = ruleAdvisories.length - infoFindings;
+      if (warningFindings > 0) {
+        printWarning(`${warningFindings} author-time warning(s) — see above`);
+      }
+      if (infoFindings > 0) {
+        printInfo(`${infoFindings} author-time note(s) — see above`);
       }
       if (refusedCallables.length > 0) {
         // [#10678] Repeat the tally in the summary: the detail printed before the
