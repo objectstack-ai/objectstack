@@ -118,6 +118,7 @@ import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objec
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 import { historyRowAttribution } from '@objectstack/metadata';
+import { isMoveInCommit, isMoveInRevertCommit, ProtocolPackageMoveInFacet } from './protocol-package-move-in.js';
 import {
     commitRevertConfirmationRequired,
     compareCommitWithLive,
@@ -1534,7 +1535,7 @@ export class ProtocolPackageCommitsFacet {
      *   can lift is not asked about: `'keep'` keeps it (`kept[]`), otherwise its
      *   refusal is in `failed[]`. The items of one revert are still not one transaction.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -1562,6 +1563,9 @@ export class ProtocolPackageCommitsFacet {
         // item's rows are read, removed and restored under it below.
         const commitPackageId: string = row.package_id;
         const items = host.parseCommitItems(row.items);
+        // [#44491] A commit of the move door: each item it records as created
+        // stood before it, loose, and is moved back out rather than removed.
+        const movedIn = isMoveInCommit(row);
         // [ADR-0067 D3] Every item is compared with what stands now BEFORE
         // the first write (`protocol-commit-changed-since.ts`). One changed
         // since, or one the commit cannot be compared for, refuses the whole
@@ -1799,6 +1803,19 @@ export class ProtocolPackageCommitsFacet {
             // with nothing written.
             if (it.existedBefore && restoreToVersion === null) {
                 const singular = PLURAL_TO_SINGULAR[it.type] ?? it.type;
+                // [#44491] The revert of a move commit moved this item back out
+                // of the package and records no version for it: moving it in
+                // again is the move door's, which judges it as a move.
+                if (isMoveInRevertCommit(row)) {
+                    failed.push({
+                        type: it.type,
+                        name: it.name,
+                        error: `Commit item '${it.type}/${it.name}' was moved back out of package '${commitPackageId}' by this `
+                            + 'revert, so reverting it would move the item into the package again. A revert does not move '
+                            + `items; nothing was written for it. Move it with the move door instead: POST /api/v1/packages/${commitPackageId}/move-in.`,
+                    });
+                    continue;
+                }
                 failed.push({
                     type: it.type,
                     name: it.name,
@@ -1882,6 +1899,51 @@ export class ProtocolPackageCommitsFacet {
                 // …and a row that stands where the comparison read none was
                 // created in between: refused, nothing written for it.
                 refuseRowCreatedSinceComparison(ref, pinned, current);
+                if (!it.existedBefore && movedIn && current) {
+                    // [#44491] An item the move door moved in from the
+                    // environment goes back where it stood: loose, with the
+                    // body the package holds, its draft with it and an
+                    // object's records untouched. Refused, nothing written,
+                    // where it cannot; never removed instead.
+                    const back = await ProtocolPackageMoveInFacet.moveBackOut(host, {
+                        type: it.type, name: it.name, ...memberOption(member), target: commitPackageId,
+                        commitId: request.commitId, ...(request.actor ? { actor: request.actor } : {}),
+                        activeVersion: pinned ?? current.hash,
+                    });
+                    if (back.outcome === 'refused') {
+                        failed.push({ type: it.type, name: it.name, error: back.error });
+                        continue;
+                    }
+                    const activeBack = back.states.includes('active');
+                    if (activeBack) {
+                        // The package's row is gone and no version of it is restored by a
+                        // revert of this revert: moving it in again is the move door's.
+                        revertPlan.push({
+                            type: it.type, name: it.name, existedBefore: true, prevVersion: null,
+                            ...(member !== undefined ? { member } : {}),
+                            writtenVersion: null,
+                        });
+                        if (changedSince !== undefined) replaced.push(changedItem());
+                    }
+                    if (back.outcome === 'failed') {
+                        const failureCode = clientFacingFailureCode(back.error);
+                        failed.push({
+                            type: it.type,
+                            name: it.name,
+                            error: `Commit item '${it.type}/${it.name}': moving it back out of package '${commitPackageId}' failed `
+                                + `(${clientFacingFailureText(back.error, 'no detail can be quoted')}). `
+                                + (activeBack
+                                    ? 'Its published row is loose again; its draft stays in the package.'
+                                    : 'It may still be stored in the package, or, where the failure came after its removal, in '
+                                        + 'neither place: read it, and re-save it from its history '
+                                        + `(GET /api/v1/meta/${singularPlanType(it)}/${it.name}/history) where it is missing.`),
+                            ...(failureCode ? { code: failureCode } : {}),
+                        });
+                        continue;
+                    }
+                    reverted.push({ type: it.type, name: it.name, action: 'restored' });
+                    continue;
+                }
                 if (!it.existedBefore) {
                     // [ADR-0168 D3.1] Removing an object extension's row takes its
                     // default visibility with it, and only the Setup door moves
