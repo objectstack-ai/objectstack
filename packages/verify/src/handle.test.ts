@@ -30,6 +30,8 @@ import {
   today,
 } from './handle.fixture.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
+// The boot's dynamic load, paid at collection rather than inside a clocked case.
+import '@objectstack/service-automation';
 
 // Booting the full in-process stack runs well past vitest's 5s default.
 const BOOT_TIMEOUT = 120_000;
