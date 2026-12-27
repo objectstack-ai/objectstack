@@ -148,4 +148,29 @@ describe('the sealer on a live engine (ADR-0154)', () => {
       expect(canonicalValue(row.day, { type: 'date' })).toBe('2026-11-10');
     }
   });
+
+  it('reads no row of a sealed window in a pass with nothing to seal, and seals a new chain there though a deleted row hides it by count (#46043)', async () => {
+    const sealer = (plugin as unknown as { sealer: AuditSealer }).sealer;
+    const live = driver() as ReturnType<typeof driver> & { delete(o: string, id: string): Promise<unknown> };
+    const find = live.find;
+    let read = 0;
+    let lists = 0;
+    live.find = async (object, query) => {
+      const rows = await find.call(live, object, query);
+      if (object === PROBE && query.limit !== 1) read += rows.length;
+      if (object === 'sys_audit_checkpoint') lists += rows.filter((r) => r.row_ids !== undefined).length;
+      return rows;
+    };
+    try {
+      expect(await sealer.runPass()).toBe(0);
+      expect([read, lists]).toEqual([0, 0]); // no row, and no checkpoint's list of its rows
+      await live.delete(PROBE, 'p2');
+      await live.create(PROBE, { id: 'p4', created_at: iso(past + 240_000), action: 'update', tenant_id: 'org_b' });
+      expect(await sealer.runPass()).toBe(1);
+      const stored = await engine.find('sys_audit_checkpoint', { where: { tenant_id: 'org_b' }, context: SYS });
+      expect(stored.map((r: Record<string, unknown>) => checkpointBodyFromRow(r)).map((b) => [b.kind, b.window_start, b.row_ids])).toEqual([['window', iso(past), ['p4']]]);
+    } finally {
+      live.find = find;
+    }
+  });
 });

@@ -371,6 +371,7 @@ import {
 // [#30205] A user's assigned work: the per-object counts and the bounded hand-over.
 import { registerUserWorkEndpoints, type UserWorkRouteHost } from './user-work-routes.js';
 import { registerChangeOwnerEndpoints, type ChangeOwnerRouteHost } from './change-owner-routes.js';
+import { registerMoveCompanyEndpoints, type MoveCompanyRouteHost } from './move-company-routes.js';
 // [#30237] The recycle bin's doors under `{data}/:object/recycle-bin`.
 import { registerRecycleBinEndpoints, type RecycleBinRouteHost } from './recycle-bin-routes.js';
 // [#23050 slice 7] The discovery and OpenAPI routes' bodies moved to one module — see its header.
@@ -5476,6 +5477,9 @@ export class RestServer {
             // before them, as the data actions do; `:id/change-owner` is a deeper
             // literal under `:id`, like `:id/clone`.
             this.registerChangeOwnerEndpoints(bp);
+            // [#44086] The company doors: literals under `{data}/:object/move-company`,
+            // registered here for the same reason.
+            this.registerMoveCompanyEndpoints(bp);
             // [#27627] `POST /data/:object/:id/page` — a deeper literal under
             // `:id`, like `:id/clone`, so it shadows no CRUD route either way.
             this.registerRecordPageEndpoints(bp);
@@ -7035,6 +7039,37 @@ export class RestServer {
             },
         };
         registerChangeOwnerEndpoints.call(host, basePath);
+    }
+
+    /**
+     * [#44086, ADR-0117] Register the doors for the company of a record:
+     *
+     *   POST {basePath}/data/:object/move-company           body: { ids, companyId, details?, from? }
+     *   POST {basePath}/data/:object/move-company/preview   body: { ids }
+     *   POST {basePath}/data/:object/move-company/default   body: { record }
+     *
+     * The first moves up to 500 records to another company of the organization,
+     * as the caller, each by its own update that the transfer grant admits; the
+     * second says what that would change; the third says which company a new
+     * record would be given and which ones there are to choose from.
+     */
+    private registerMoveCompanyEndpoints(basePath: string): void {
+        // [#44086] The body lives in `move-company-routes.ts`. This literal hands it
+        // every member it reads (see `MoveCompanyRouteHost`); the engine provider
+        // FIELD goes as a getter, read when a handler reads it.
+        const readObjectQLProvider = () => this.objectQLProvider;
+        const host: MoveCompanyRouteHost = {
+            config: this.config,
+            routeManager: this.routeManager,
+            get objectQLProvider() { return readObjectQLProvider(); },
+            resolveProtocol: (...a) => this.resolveProtocol(...a),
+            resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
+            resolveExecCtx: (...a) => this.resolveExecCtx(...a),
+            enforceAuth: (...a) => this.enforceAuth(...a),
+            enforceApiAccess: (...a) => this.enforceApiAccess(...a),
+            resolveSecurityService: (...a) => this.resolveSecurityService(...a),
+        };
+        registerMoveCompanyEndpoints.call(host, basePath);
     }
 
     /**

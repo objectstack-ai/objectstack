@@ -215,6 +215,7 @@
     "isAggregateCompatibleWithFieldType (function)",
     "isAggregatedViewContainer (function)",
     "isBodyTableRelationship (function)",
+    "isBrowserTimeZoneName (function)",
     "isColumnSummaryCompatibleWithFieldType (function)",
     "isContextToken (function)",
     "isCurrentUserDefaultToken (function)",
