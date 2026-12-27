@@ -712,3 +712,52 @@ describe('relatedListGroupNotBodyStableMessage', () => {
     expect(relatedListGroupNotBodyStableMessage(other)).toBe(other);
   });
 });
+
+describe('[#46178] an entry\'s recordLink names a reference of the child that holds one record', () => {
+  const line = {
+    name: 'rlo_line',
+    label: 'Line',
+    fields: {
+      lead_id: { type: 'lookup', label: 'Lead', reference: 'rlo_lead' },
+      bill: { type: 'lookup', label: 'Bill', reference: 'rlo_note' },
+      bills: { type: 'lookup', label: 'Bills', reference: 'rlo_note', multiple: true },
+      clerk: { type: 'user', label: 'Clerk' },
+      memo: { type: 'text', label: 'Memo' },
+      about_id: { type: 'text', label: 'About', referenceVia: 'about_object' },
+      about_object: { type: 'text', label: 'About object' },
+    },
+  };
+  const judge = (stack: Record<string, unknown>) =>
+    validateRelatedListRefs(stack).map((f) => [f.severity, f.rule, f.path, f.message]);
+  const onObject = (recordId: string, list = 'rlo_line') => ({
+    objects: [lead({ relatedLists: [{ list, recordLink: { recordId } }] }), line, note],
+  });
+  const refused = (path: string, part: string) => [['error', RELATED_LIST_COLUMN_UNKNOWN, path, expect.stringContaining(part)]];
+  const AT = 'objects[0].relatedLists[0].recordLink.recordId';
+
+  it.each(['bill', 'clerk', 'created_by'])('accepts %s (control)', (recordId) => {
+    expect(judge(onObject(recordId))).toEqual([]);
+  });
+
+  it.each([
+    ['nope', 'is not a field of \'rlo_line\''],
+    ['memo', 'not a reference to a record'],
+    ['about_id', 'not a reference to a record'],
+    ['bills', 'holds several records'],
+    ['lead_id', 'the relationship this list hangs on'],
+  ])('refuses %s and says how to write it', (recordId, part) => {
+    expect(judge(onObject(recordId, 'rlo_line.lead_id'))).toEqual(refused(AT, part));
+    expect(validateRelatedListRefs(onObject(recordId, 'rlo_line.lead_id'))[0].hint).toContain("recordLink: { recordId: '<lookup field>' }");
+  });
+
+  it('judges an extension\'s placement and a paired package\'s entry the same way', () => {
+    const entry = { list: 'rlo_line', recordLink: { recordId: 'memo' } };
+    const extended = (ext: Record<string, unknown>) => ({ objects: [lead(), line, note], objectExtensions: [{ extend: 'rlo_lead', ...ext }] });
+    expect(judge(extended({ place: [entry] }))).toEqual(refused('objectExtensions[0].place[0].recordLink.recordId', 'not a reference to a record'));
+    expect(judge(extended({ relatedLists: [entry] }))).toEqual(refused('objectExtensions[0].relatedLists[0].recordLink.recordId', 'not a reference to a record'));
+  });
+
+  it('leaves a child outside the stack unjudged', () => {
+    expect(judge(onObject('nope', 'rlo_elsewhere'))).toEqual([]);
+  });
+});

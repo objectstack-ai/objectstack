@@ -74,7 +74,7 @@ export const objectForm = defineMetadataForm({
         // #27069 / #35897 / #35899 — the record page's tab list: inbound
         // relationship names (child object, or `object.field`), the three
         // built-in tabs by object name, or an entry's object form
-        // `{ list, label?, columns? }`. Its own widget, not `string-tags`: that
+        // `{ list, label?, columns?, recordLink? }`. Its own widget, not `string-tags`: that
         // chip input casts the value to `string[]`, and an object entry (which
         // Studio's Record page tabs editor writes once a title or columns are
         // set) cannot render as a chip there (#35923 review M1). A dangling name

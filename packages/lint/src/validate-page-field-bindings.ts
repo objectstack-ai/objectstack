@@ -143,6 +143,8 @@ export interface PageFieldBindingsOptions {
 
 import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
+import { injectedSystemColumnDefs } from '@objectstack/spec/data';
+import { recordLinkFieldOf, recordLinkHint, recordLinkRefusal } from './related-list-record-link.js';
 import { FILTER_FIELD_COMPARISON_REFUSED, fieldComparisonRefusal } from './filter-field-comparison.js';
 import { filterGroupRules, ruleComparedWith, walkFilterFieldKeys } from './filter-walk.js';
 // Real pages DO reference registry-injected columns — e.g. `sys_user.page.ts`
@@ -980,6 +982,21 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       }
     };
 
+    // [#46178] `recordLink.recordId`: a reference of the child that holds one
+    // record. Refused, never graded: a row that leads nowhere it says is a wrong
+    // record, not an empty slot.
+    const checkRecordLink = (props: AnyRec, objectName: string | undefined, where: string, base: string) => {
+      const field = recordLinkFieldOf(props);
+      const child = field === undefined ? undefined : recordsOf(served.objects).find((o) => o.name === objectName);
+      if (field === undefined || !child || !objectName || !objectFields.get(objectName)?.size) return;
+      const def = recordsOf(child.fields).find((f) => f.name === field) ?? injectedSystemColumnDefs(child)[field];
+      const message = recordLinkRefusal('`recordLink.recordId`:', objectName, field, def, strName(props.relationshipField));
+      if (message === undefined) return;
+      findings.push({
+        severity: 'error', rule: PAGE_FIELD_UNKNOWN, where, path: `${base}.recordLink.recordId`, message, hint: recordLinkHint(objectName),
+      });
+    };
+
     for (const { component, path, objectName, inheritedObject } of walkPageComponents(page, `pages[${pi}]`)) {
       const type = strName(component.type);
       if (!type) continue;
@@ -1008,6 +1025,7 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
         if (type === RELATED_LIST_TYPE) {
           const parent = isRec(bag.parentDataSource) ? strName(bag.parentDataSource.object) : undefined;
           checkSlots({ relationshipValueField: 'unused' }, bag, base, parent ?? inheritedObject, where, type);
+          checkRecordLink(bag, own, where, base);
         } else if (type === 'record:line_items') {
           checkSlots({ totalField: 'unsaved' }, bag, base, strName(bag.parentObject) ?? inheritedObject, where, type);
         }

@@ -154,7 +154,10 @@
  *     a delta to this number; count the registry. Nothing asserts it against a written
  *     one, so this line is prose and can rot; the pin that cannot is the one
  *     comparing the two halves to each other.
- *   - **51 entries** in `KnownDrift`, **94 keys** across them — 51 / 93 until
+ *   - **51 entries** in `KnownDrift`, **95 keys** across them — 51 / 94 until
+ *     objectstack#46178 declared `DataTableSchema.onRowOpen`, the row's own
+ *     record where its click opens another, a runtime slot beside `onRowClick`
+ *     in the same entry; 51 / 93 until
  *     objectstack#40588 declared `DataTableSchema.isRowDeletable`, the host's
  *     per-row Delete verdict, as a runtime slot refused by name on the mirror,
  *     so it JOINED the same `data-display.zod.ts#DataTableSchema` entry beside
@@ -2570,6 +2573,9 @@ interface KnownDrift {
     // `data-table` calls it per row; `RelatedList` supplies it for a caller who
     // may delete only the rows they own.
     | 'isRowDeletable'
+    // objectstack#46178 — `onRowOpen` is a RUNTIME SLOT of the same shape: the
+    // "⋮" menu's Open; `RelatedList` and `ObjectGrid` supply it.
+    | 'onRowOpen'
     // objectstack#28434 — `renderRowContextMenu` is a RUNTIME SLOT of the same
     // shape: `data-table` calls it with the row when its context menu opens;
     // `ObjectGrid` supplies the items.

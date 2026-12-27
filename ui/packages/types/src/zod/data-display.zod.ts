@@ -507,6 +507,8 @@ export const DataTableSchema = BaseSchema.extend({
   reorderableColumns: z.boolean().optional().describe('Allow column reordering'),
   onRowEdit: handlerKeyRefusal('onRowEdit', 'runtime-slot', 'Row edit handler'),
   onRowDelete: handlerKeyRefusal('onRowDelete', 'runtime-slot', 'Row delete handler'),
+  // RUNTIME SLOT (objectstack#46178): opens the row's own record where its click opens another.
+  onRowOpen: handlerKeyRefusal('onRowOpen', 'runtime-slot', 'Opens the row itself where a click on it opens another record'),
   rowEditPredicates: z.looseObject({
     visibleWhen: z.unknown().optional(),
     disabledWhen: z.unknown().optional(),
@@ -633,7 +635,7 @@ export const DataTableSchema = BaseSchema.extend({
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
     + 'What it renders instead: `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
     + '`onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`, `onRowDelete`, '
-    + '`onRowEdit`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
+    + '`onRowEdit`, `onRowOpen`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
     + '`rowDeletePredicates`, `rowEditPredicates`.',
   ),
   children: retirementTombstone(
@@ -643,7 +645,7 @@ export const DataTableSchema = BaseSchema.extend({
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
     + 'What it renders instead: `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
     + '`onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`, `onRowDelete`, '
-    + '`onRowEdit`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
+    + '`onRowEdit`, `onRowOpen`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
     + '`rowDeletePredicates`, `rowEditPredicates`.',
   ),
 });

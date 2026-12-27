@@ -424,6 +424,18 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect((unrelated.document as any).relatedLists).toEqual(expected);
         });
 
+        it('[#46178] drops a recordLink whose child field the caller cannot read, keeping the entry', () => {
+            const linked = [{ list: 'task', label: 'All tasks', recordLink: { recordId: 'project' } }];
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: linked };
+            const withheld = maskWithChild(document, ['subject']);
+            expect((withheld.document as any).relatedLists).toEqual([{ list: 'task', label: 'All tasks' }]);
+            expect(withheld.fingerprint).not.toBe('');
+            expect((maskWithChild(document, undefined).document as any).relatedLists).toEqual([{ list: 'task', label: 'All tasks' }]);
+            const read = maskWithChild(document, ['project']);
+            expect((read.document as any).relatedLists).toBe(linked);
+            expect(read.fingerprint).toBe('');
+        });
+
         it('leaves entries without columns untouched', () => {
             const bare = ['task', { list: 'task.thing_id', label: 'Open tasks' }, 'sys_activity'];
             const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: bare }, undefined);

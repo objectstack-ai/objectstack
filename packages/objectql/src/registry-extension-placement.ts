@@ -177,21 +177,28 @@ function tabsArrange(names: readonly string[], list: string): boolean {
 
 /**
  * [#41412] A `relatedLists` entry the object writes, with a placement's
- * `label` / `columns` for the keys it leaves out: the entry's own win. The
- * entry by reference when it takes nothing (it writes both, or the placement
- * carries neither); a bare name becomes `{ list, … }`.
+ * `label` / `columns` / `recordLink` for the keys it leaves out: the entry's
+ * own win. The entry by reference when it takes nothing (it writes them all,
+ * or the placement carries none); a bare name becomes `{ list, … }`.
  */
-function withPlacedDisplay(entry: unknown, label: string | undefined, columns: readonly unknown[] | undefined): unknown {
-  if (label === undefined && columns === undefined) return entry;
+function withPlacedDisplay(
+  entry: unknown,
+  label: string | undefined,
+  columns: readonly unknown[] | undefined,
+  recordLink: AnyRecord | undefined,
+): unknown {
+  if (label === undefined && columns === undefined && recordLink === undefined) return entry;
   const own: AnyRecord = typeof entry === 'string' ? { list: entry } : isRecord(entry) ? entry : {};
   if (typeof own.list !== 'string') return entry;
   const takeLabel = label !== undefined && own.label === undefined;
   const takeColumns = columns !== undefined && own.columns === undefined;
-  if (!takeLabel && !takeColumns) return entry;
+  const takeLink = recordLink !== undefined && own.recordLink === undefined;
+  if (!takeLabel && !takeColumns && !takeLink) return entry;
   return {
     ...own,
     ...(takeLabel ? { label } : {}),
     ...(takeColumns ? { columns: [...columns!] } : {}),
+    ...(takeLink ? { recordLink: { ...recordLink } } : {}),
   };
 }
 
@@ -494,6 +501,9 @@ export function applyExtensionPlacements(
       const { after, before } = placementAnchorOf(entry);
       const label = stringOrUndefined(entry.label);
       const columns = Array.isArray(entry.columns) && entry.columns.length > 0 ? entry.columns : undefined;
+      const recordLink = isRecord(entry.recordLink) ? entry.recordLink : undefined;
+      const hasDisplay = label !== undefined || columns !== undefined || recordLink !== undefined;
+      const displayKeys = recordLink === undefined ? '`label` / `columns`' : '`label` / `columns` / `recordLink`';
       const owner = context.childPackageOf(childOf(list));
       if (owner !== undefined && (owner ?? undefined) !== extension.packageId && !addsLookup(extension, list)) {
         note(extension, index, `list:${list}`,
@@ -507,8 +517,8 @@ export function applyExtensionPlacements(
         note(extension, index, `list:${list}`,
           `places list '${list}' (place[${index}]), which is not applied: "${objectName}" declares no ` +
           '`relatedLists`, so its tabs keep the automatic order and the list shows there' +
-          (label !== undefined || columns !== undefined ? ', and this entry\'s `label` / `columns` are not applied either' : '') +
-          `. It applies${label !== undefined || columns !== undefined ? ', with them,' : ''} once "${objectName}" declares ` +
+          (hasDisplay ? `, and this entry's ${displayKeys} are not applied either` : '') +
+          `. It applies${hasDisplay ? ', with them,' : ''} once "${objectName}" declares ` +
           '`relatedLists`: `[\'*\']` keeps every other list in the automatic order and places this one first among them.');
         return;
       }
@@ -517,7 +527,7 @@ export function applyExtensionPlacements(
       // placement's for a key it leaves out.
       const named = tabSlots.findIndex((slot) => slot.name === list);
       if (named !== -1) {
-        const filled = withPlacedDisplay(tabSlots[named].value, label, columns);
+        const filled = withPlacedDisplay(tabSlots[named].value, label, columns, recordLink);
         if (filled !== tabSlots[named].value) {
           tabSlots[named] = { ...tabSlots[named], value: filled };
           tabsChanged = true;
@@ -530,16 +540,14 @@ export function applyExtensionPlacements(
       // would draw other lists too or only part of this one, are not applied.
       const covering = tabSlots.filter((slot) => tabsArrange([slot.name], list)).map((slot) => `'${slot.name}'`);
       if (covering.length > 0) {
-        if (label !== undefined || columns !== undefined) {
+        if (hasDisplay) {
           note(extension, index, `list:${list}`,
             `places list '${list}' (place[${index}]), which keeps the position "${objectName}" gives it: its ` +
-            `\`relatedLists\` names it as ${covering.join(', ')}, so this entry's \`label\` / \`columns\` are not applied.`);
+            `\`relatedLists\` names it as ${covering.join(', ')}, so this entry's ${displayKeys} are not applied.`);
         }
         return;
       }
-      const value = label !== undefined || columns !== undefined
-        ? { list, ...(label !== undefined ? { label } : {}), ...(columns !== undefined ? { columns: [...columns] } : {}) }
-        : list;
+      const value = withPlacedDisplay(list, label, columns, recordLink);
       listJobs.push({
         slots: tabSlots, name: list, value, after, before, endIndex: tabsEnd,
         placed: (anchored) => {

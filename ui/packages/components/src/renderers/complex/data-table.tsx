@@ -645,6 +645,8 @@ export function isCustomRowActionVisible(
 
 /** What the row overflow menu will actually render for ONE row. */
 export interface DataTableRowMenuPlan {
+  /** The Open item renders: the host handed `onRowOpen` (objectstack#46178). */
+  open: boolean;
   /** The built-in Edit item renders for this row. */
   edit: boolean;
   /** The built-in Delete item renders for this row. */
@@ -678,6 +680,7 @@ export interface DataTableRowMenuPlan {
  * hand-copy that still type-checks against nothing.
  */
 export function planDataTableRowMenu(input: {
+  onRowOpen?: unknown;
   onRowEdit?: unknown;
   onRowDelete?: unknown;
   editPredicates?: Pick<NonNullable<DataTableSchema['rowEditPredicates']>, 'visibleWhen'>;
@@ -687,14 +690,16 @@ export function planDataTableRowMenu(input: {
   scope: Record<string, unknown>;
 }): DataTableRowMenuPlan {
   const { row, scope } = input;
+  const open = !!input.onRowOpen;
   const edit = !!input.onRowEdit && isBuiltinRowActionVisible(input.editPredicates, 'edit', row, scope);
   const remove = !!input.onRowDelete && isBuiltinRowActionVisible(input.deletePredicates, 'delete', row, scope);
   const custom = input.customActions.filter((action) => isCustomRowActionVisible(action, row, scope));
   return {
+    open,
     edit,
     remove,
     custom,
-    count: (edit ? 1 : 0) + (remove ? 1 : 0) + custom.length,
+    count: (open ? 1 : 0) + (edit ? 1 : 0) + (remove ? 1 : 0) + custom.length,
   };
 }
 
@@ -898,6 +903,7 @@ function useDataTableRowMenuPlan(schema: DataTableSchema, row: any): DataTableRo
   return useMemo(
     () =>
       planDataTableRowMenu({
+        onRowOpen: schema.onRowOpen,
         onRowEdit: schema.onRowEdit,
         onRowDelete: rowDeleteHandlerOf(schema, row),
         editPredicates: schema.rowEditPredicates,
@@ -907,6 +913,7 @@ function useDataTableRowMenuPlan(schema: DataTableSchema, row: any): DataTableRo
         scope,
       }),
     [
+      schema.onRowOpen,
       schema.onRowEdit,
       schema.onRowDelete,
       schema.isRowDeletable,
@@ -988,6 +995,12 @@ const DataTableRowMenuItems: React.FC<{
   plan: DataTableRowMenuPlan;
 }> = ({ schema, row, t, plan }) => (
   <>
+    {plan.open && (
+      <DropdownMenuItem onClick={() => schema.onRowOpen?.(row)} data-testid="data-table-row-open">
+        <ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />
+        {t('table.open')}
+      </DropdownMenuItem>
+    )}
     {plan.edit && (
       <DataTableBuiltinRowActionItem
         name="edit"
@@ -1002,7 +1015,7 @@ const DataTableRowMenuItems: React.FC<{
         child's `record_row` actions). Dispatched with the clicked row.
         Separators are placed off the SURVIVING groups, so a suppressed
         group can no longer leave a stray rule behind. */}
-    {plan.custom.length > 0 && plan.edit && <DropdownMenuSeparator />}
+    {plan.custom.length > 0 && (plan.open || plan.edit) && <DropdownMenuSeparator />}
     {plan.custom.map((action) => (
       <DataTableRowActionItem
         key={action.name}
@@ -1011,7 +1024,7 @@ const DataTableRowMenuItems: React.FC<{
         onActionDef={schema.onRowActionDef}
       />
     ))}
-    {plan.remove && (plan.edit || plan.custom.length > 0) && <DropdownMenuSeparator />}
+    {plan.remove && (plan.open || plan.edit || plan.custom.length > 0) && <DropdownMenuSeparator />}
     {plan.remove && (
       <DataTableBuiltinRowActionItem
         name="delete"
@@ -1030,7 +1043,9 @@ const DataTableRowMenuItems: React.FC<{
  * The row context menu this table draws for ITSELF, when no host draws one
  * through `renderRowContextMenu` (objectstack#28434) — the related-list
  * tables, whose rows have this table's own "⋮" menu: Open (what a click on the
- * row does), then exactly that row's "⋮" items, from the same resolver.
+ * row does), then exactly that row's "⋮" items, from the same resolver. A list
+ * whose rows lead to another record (`onRowOpen`, objectstack#46178) has Open,
+ * the row's own record, among those items already.
  */
 const DataTableRowContextMenuItems: React.FC<{
   schema: DataTableSchema;
@@ -1040,13 +1055,13 @@ const DataTableRowContextMenuItems: React.FC<{
   const plan = useDataTableRowMenuPlan(schema, row);
   return (
     <>
-      {schema.onRowClick && (
+      {!plan.open && schema.onRowClick && (
         <DropdownMenuItem onClick={() => schema.onRowClick?.(row)} data-testid="row-context-open">
           <ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />
           {t('table.open')}
         </DropdownMenuItem>
       )}
-      {schema.onRowClick && plan.count > 0 && <DropdownMenuSeparator />}
+      {!plan.open && schema.onRowClick && plan.count > 0 && <DropdownMenuSeparator />}
       <DataTableRowMenuItems schema={schema} row={row} t={t} plan={plan} />
     </>
   );
@@ -4887,6 +4902,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (!rowActions || rowActionsColumnIsEditOnly) return null;
     if (selected && selectedRowIds.size >= 2) return null;
     const plan = planDataTableRowMenu({
+      onRowOpen: schema.onRowOpen,
       onRowEdit: schema.onRowEdit,
       onRowDelete: rowDeleteHandlerOf(schema, row),
       editPredicates: schema.rowEditPredicates,
@@ -5938,7 +5954,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                     title={t('table.saveFailed')}
                                     notExecuted={refusal?.notExecuted}
                                     openRecordLabel={t('table.openRecordToFinish')}
-                                    onOpenRecord={refusal?.needsRecord && schema.onRowClick ? (e) => schema.onRowClick?.(row, e) : undefined}
+                                    // The row's own record, whatever a press on the row opens (`onRowOpen`).
+                                    onOpenRecord={refusal?.needsRecord && (schema.onRowOpen ?? schema.onRowClick) ? (e) => (schema.onRowOpen ?? schema.onRowClick)?.(row, e) : undefined}
                                     onDismiss={() => setFailureNotice(null)}
                                   />
                                 );
