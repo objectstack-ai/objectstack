@@ -219,7 +219,7 @@ import {
     collectBundleHooks,
     collectBundleJobs,
 } from './app-plugin.js';
-import { resolveArtifactCollections } from './artifact-collections.js';
+import { resolveArtifactCollections, resolveNamedArtifactCollections } from './artifact-collections.js';
 import { namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import { namespaceNameConflicts, type NamespacePackage } from '@objectstack/objectql';
 import { toBoundaryJobSchedule } from './job-schedule.js';
@@ -1195,7 +1195,7 @@ export type JobPullJudgement =
  * collection in the record form (`{ <name>: mapping }`) is read by its keys.
  */
 function collectBundleMappings(bundle: unknown): Array<Record<string, unknown>> {
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['mappings']) as any;
     const raw = stack?.mappings !== undefined ? stack.mappings : (bundle as any)?.manifest?.mappings;
     if (Array.isArray(raw)) return raw.filter((m): m is Record<string, unknown> => !!m && typeof m === 'object');
     if (raw && typeof raw === 'object') {

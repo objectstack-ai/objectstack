@@ -1,0 +1,175 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#46124] A boot of installed apps with no project beside them: what its
+ * database holds that nothing declares, and the words of the refusals. The
+ * commands' own runs over a real install ledger are
+ * `commands/migrate/installs-only.integration.test.ts` and the last cases of
+ * `commands/migrate/value-shapes.installed-apps.integration.test.ts`; pinned
+ * here is what those cannot stage: a database that cannot be asked, and each
+ * way a run can load no app object.
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  engineWithinReach,
+  measureInstalledAppsAlone,
+  refuseWithoutAppObjects,
+  verifiedRunIncomplete,
+  verifiedRunRecordedOver,
+  verifiedRunRefusal,
+  type ObjectOutOfReach,
+} from './installed-packages-reading.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// source under test reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-core';
+import '@objectstack/metadata-protocol';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/system';
+
+const APP = { id: 'com.example.crm', version: '1.0.0' };
+const UNREAD = { file: 'com.example.old.json', id: 'com.example.old', version: '2.0.0', reason: 'incompatible_protocol', message: 'built for another protocol major' };
+const reading = (read: unknown[], notRead: unknown[] = []) => ({ installedPackages: { reading: { ledger: '/ledger', read, notRead } } });
+const NO_PROJECT = { servedBoot: { mirrored: false, reason: 'nothing-to-compose' } };
+/** No file of the ledger is broken; what each case sets is the rest. */
+const ALONE = { undeclared: [] as string[], unread: null, studioObjects: false, brokenRecords: [] as string[], outOfReach: [] as ObjectOutOfReach[] };
+const kernel = { getService: () => ({ registry: { getAllObjects: () => [], getObjectContributors: () => [] } }) };
+
+const messageOf = (composition: unknown, loaded: string[] = ['sys_user']): string | null => {
+  try { refuseWithoutAppObjects(composition as never, loaded, 'walk'); return null; } catch (error) { return (error as Error).message; }
+};
+
+describe('measureInstalledAppsAlone', () => {
+  it('asks nothing where a project was composed, or no app is installed', async () => {
+    const driver = { execute: () => { throw new Error('asked'); } };
+    expect(await measureInstalledAppsAlone({ composition: reading([APP]) as never, driver, kernel })).toBeNull();
+    expect(await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([]) } as never, driver, kernel })).toBeNull();
+  });
+
+  it.each([
+    ['a package of the install record under an id of its own', 'crm_lead', { packageId: 'com.example.crm.module', ownership: 'own', definition: { _provenance: 'package' } }, false],
+    ['an object row bound to no package', 'crm_lead', { packageId: 'sys_metadata', ownership: 'own', definition: { _provenance: 'org' } }, true],
+    ['an object row bound to the installed app', 'crm_lead', { packageId: APP.id, ownership: 'overlay', definition: { _provenance: 'org' } }, true],
+    ['a stored extension of the app\'s object', 'crm_lead', { packageId: `${APP.id}.custom`, ownership: 'extend', definition: { _provenance: 'org' } }, false],
+    ['an object row of the platform\'s', 'sys_user', { packageId: 'sys_metadata', ownership: 'overlay', definition: { _provenance: 'org' } }, false],
+  ])('tells an object made in Studio by its stored row: %s', async (_label, name, layer, studioObjects) => {
+    const registry = { getAllObjects: () => [{ name }], getObjectContributors: () => [layer] };
+    const alone = await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([APP]) } as never, driver: {}, kernel: { getService: () => ({ registry }) } });
+    expect(alone?.studioObjects).toBe(studioObjects);
+  });
+
+  it('a database that cannot be asked is unread, and a full --apply is refused over it', async () => {
+    const composition = { ...NO_PROJECT, ...reading([APP]) };
+    const alone = await measureInstalledAppsAlone({ composition: composition as never, driver: {}, kernel });
+    expect(alone).toMatchObject({ undeclared: [], unread: expect.any(String) });
+    const measured = { ...composition, installedAppsAlone: alone } as never;
+    expect(verifiedRunRefusal(measured, 'x', null, 'Nothing was written.')).toMatchObject({
+      error: 'tables_not_declared',
+      message: expect.stringContaining('Refused: the tables of this database could not be listed ('),
+    });
+    // Nothing is known of any table, so the one way out is the one that does not speak of them.
+    const message = verifiedRunRefusal(measured, 'x', null, 'Nothing was written.')?.message ?? '';
+    expect(message).toContain('project\'s root');
+    expect(message).not.toMatch(/install it again|back the tables up/);
+    expect(verifiedRunIncomplete(measured, 'No violation found', null)).toMatchObject({
+      error: 'tables_not_declared', refused: '--apply is refused while the tables of this database cannot be listed.',
+    });
+  });
+});
+
+describe('the answers over tables that nothing declares', () => {
+  const over = (studioObjects: boolean) => ({
+    ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { ...ALONE, undeclared: ['gone_a', 'gone_b'], studioObjects },
+  }) as never;
+
+  it('refuse a full --apply, the safest way out first', () => {
+    const message = verifiedRunRefusal(over(false), 'x', null, 'Nothing was written.')?.message ?? '';
+    expect(message).toContain('2 table(s) of this database hold rows and are declared by nothing here (gone_a, gone_b)');
+    const order = ['project\'s root', 'install it again', 'back the tables up and remove them'].map((words) => message.indexOf(words));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(message).not.toMatch(/DROP|DELETE/);
+  });
+
+  it('do not refuse it where an object made in Studio is loaded, and never read as a clean pass', () => {
+    expect(verifiedRunRefusal(over(true), 'x', null, 'Nothing was written.')).toBeNull();
+    const incomplete = verifiedRunIncomplete(over(true), 'No violation found', null);
+    expect(incomplete).toMatchObject({ error: 'tables_not_declared', refused: expect.stringContaining('--apply is not refused') });
+    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.')).toMatch(/^The flag was recorded\. But 2 table\(s\) .*\(gone_a, gone_b\)\. They were NOT examined/);
+  });
+
+  it('are absent when every table is declared', () => {
+    const all = { ...NO_PROJECT, ...reading([APP]), installedAppsAlone: ALONE } as never;
+    expect(verifiedRunRefusal(all, 'x', null, 'Nothing was written.')).toBeNull();
+    expect(verifiedRunIncomplete(all, 'No violation found', null)).toBeNull();
+    expect(verifiedRunRecordedOver(all, 'The flag was recorded.')).toBeNull();
+  });
+});
+
+describe('the answers over an installed app that could not be read, with no project', () => {
+  const over = (studioObjects: boolean, brokenRecords: string[] = []) => ({
+    ...NO_PROJECT, ...reading([], [UNREAD]), installedAppsAlone: { ...ALONE, studioObjects, brokenRecords },
+  }) as never;
+  const refusal = (composition: never) => verifiedRunRefusal(composition, 'x', null, 'Nothing was written.');
+
+  it('refuse a full --apply where no object made in Studio is loaded', () => {
+    expect(refusal(over(false))?.error).toBe('installed_packages_not_read');
+  });
+
+  it('do not refuse it where one is, and never read as a clean pass', () => {
+    expect(refusal(over(true))).toBeNull();
+    expect(verifiedRunIncomplete(over(true), 'No violation found', null)).toMatchObject({
+      error: 'installed_packages_not_read', refused: expect.stringContaining('--apply is not refused'),
+    });
+    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.'))
+      .toMatch(/^The flag was recorded\. But 1 installed package\(s\) could not be read \(com\.example\.old@2\.0\.0\)\. They were NOT examined/);
+  });
+
+  it('refuse it there too over a record that cannot be read at all', () => {
+    expect(refusal(over(true, [UNREAD.file]))?.error).toBe('installed_packages_not_read');
+    expect(verifiedRunIncomplete(over(true, [UNREAD.file]), 'No violation found', null)?.refused).toContain('--apply is refused until');
+  });
+});
+
+describe('engineWithinReach', () => {
+  class Engine {
+    #rows = [{ id: '1' }];
+    getConfigs() { return { crm_lead: {}, crm_far: {} }; }
+    async find(_object: string) { return this.#rows; }
+    count() { return this.#rows.length; }
+  }
+  const alone = (outOfReach: ObjectOutOfReach[]) => ({ ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { ...ALONE, outOfReach } }) as never;
+
+  it('leaves out the objects that could not be reached, and nothing else', async () => {
+    const view = engineWithinReach(new Engine(), alone([{ object: 'crm_far', package: APP.id, datasource: 'far' }]));
+    expect(Object.keys(view.getConfigs())).toEqual(['crm_lead']);
+    expect(await view.find('crm_far')).toEqual([]);
+    expect(await view.find('crm_lead')).toHaveLength(1);
+    expect(view.count()).toBe(1);
+  });
+
+  it('is the engine itself where every object is within reach', () => {
+    const engine = new Engine();
+    expect(engineWithinReach(engine, alone([]))).toBe(engine);
+    expect(engineWithinReach(engine, reading([APP]) as never)).toBe(engine);
+  });
+});
+
+describe('refuseWithoutAppObjects', () => {
+  it('passes a run that loaded an app object', () => {
+    expect(messageOf({ ...NO_PROJECT, ...reading([APP]) }, ['sys_user', 'crm_lead'])).toBeNull();
+  });
+
+  it.each([
+    ['a config that does not load', { hostConfigPath: '/p/objectstack.config.ts', hostConfigLoaded: false }, 'The host config /p/objectstack.config.ts could not be loaded'],
+    ['no project and no installed app', { ...NO_PROJECT, ...reading([]) }, 'and no app is installed in /ledger'],
+    ['no project and an app that cannot be read', { ...NO_PROJECT, ...reading([], [UNREAD]) }, '1 installed package(s) could not be read (com.example.old@2.0.0)'],
+    ['a project with no object', { servedBoot: { mirrored: true }, ...reading([]) }, 'If the compiled artifact is missing or out of date, run "os build"'],
+  ])('says what is missing: %s', (_name, composition, words) => {
+    const message = messageOf(composition);
+    expect(message).toMatch(/^No app objects are loaded, so the walk would examine nothing\. /);
+    expect(message).toContain(words);
+  });
+});

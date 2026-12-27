@@ -1934,7 +1934,7 @@ export default defineConfig({
             },
             {
               name: 'plugin-detail-core',
-              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|connectedAppActor|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|comments[\\/]recordCounts|renderers[\\/](recordActivityFeed|connectedAppActor|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

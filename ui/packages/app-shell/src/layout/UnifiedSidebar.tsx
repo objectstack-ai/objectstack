@@ -60,7 +60,7 @@ import { appSegmentOf } from '../console/home/appLastOpened.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { appAddressSegment, appIdentityKey } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, navigationOnAppAddress } from '../utils/appRoute.js';
 import { withoutUnreadableObjectEntries } from '../utils/navObjectReadGate.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 // Aliased for symmetry with objectui's own `resolveKeyedI18nLabel` above (the
@@ -444,7 +444,26 @@ export function UnifiedSidebar({
   // VISIBLE areas only, so the user is never landed in — or stranded on —
   // an area that renders nothing. Same derivation as `AppSchemaRenderer`
   // (@object-ui/layout); the predicate is shared, not re-implemented.
-  const areas: NavigationArea[] = activeApp?.areas || [];
+  //
+  // Both trees are read on the app's own address (objectstack#46233), before
+  // anything below asks which entry the route addresses. Memoised for cost
+  // only: the rows are memoised on their entries (objectstack#37575).
+  const areas: NavigationArea[] = React.useMemo(
+    () =>
+      ((activeApp?.areas || []) as NavigationArea[]).map((area) => {
+        if (!area.navigation) return area;
+        const navigation = navigationOnAppAddress(apps, activeApp, area.navigation);
+        return navigation === area.navigation ? area : { ...area, navigation };
+      }),
+    [apps, activeApp],
+  );
+  const appNavigationTree: NavigationItem[] | undefined = React.useMemo(
+    () =>
+      activeApp?.navigation
+        ? navigationOnAppAddress(apps, activeApp, activeApp.navigation as NavigationItem[])
+        : activeApp?.navigation,
+    [apps, activeApp],
+  );
   // An entry bound to an object the caller may not read is not drawn
   // (objectui#12109): the tree is pruned HERE, before it reaches the layout,
   // because no callback the layout asks answers "may this member read this
@@ -461,9 +480,9 @@ export function UnifiedSidebar({
   });
   // The Account app's `grp_account_menu` is the account menu's rows, never
   // this sidebar's (objectstack#39901).
-  const readableAppNavigation: NavigationItem[] | undefined = activeApp?.navigation
-    ? withoutUnreadableObjectEntries(withoutAccountMenuGroup(activeApp.navigation as NavigationItem[]), can)
-    : activeApp?.navigation;
+  const readableAppNavigation: NavigationItem[] | undefined = appNavigationTree
+    ? withoutUnreadableObjectEntries(withoutAccountMenuGroup(appNavigationTree), can)
+    : appNavigationTree;
   // A `doc` entry the member may not read is not drawn (objectui#10188) —
   // defence in depth behind the server's app read, which already drops it
   // (objectstack#19790). Asked only in an app: on Home `activeApp` is merely

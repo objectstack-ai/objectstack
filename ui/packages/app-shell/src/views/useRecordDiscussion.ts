@@ -654,6 +654,13 @@ export interface RecordDiscussionInput {
    * `undefined` until the definition has loaded, and nothing is asked.
    */
   verdictObjectName: string | undefined;
+  /**
+   * The record whose editors moderate these comments, when it is not the
+   * record discussed: an attachment's comments are moderated by whoever may
+   * edit the record the file is on (objectstack#46129). `verdictObjectName`
+   * then names that record's object. Absent: `recordId`.
+   */
+  verdictRecordId?: string;
   /** The signed-in user, as the page resolves it (`resolveActionUser`). */
   currentUser: { id: string; name: string; avatar?: string };
   /** The object's `enable.feeds`: off, no comment is posted, replied to or resolved. */
@@ -676,6 +683,7 @@ export function useRecordDiscussion({
   objectName,
   recordId: pureRecordId,
   verdictObjectName,
+  verdictRecordId = pureRecordId,
   currentUser,
   feedsEnabled,
   objects,
@@ -1416,7 +1424,7 @@ export function useRecordDiscussion({
   // own question answers this one from the same cache.
   const moderatesComments = useRecordVerdict(
     verdictObjectName,
-    pureRecordId,
+    verdictRecordId,
     'update',
     verdictsWanted,
   ) === true;

@@ -110,6 +110,11 @@ export interface ShortTransaction {
    * code made of the refused statement, this is the answer to the save.
    */
   readonly endedEarly?: Error;
+  /**
+   * [#46215] Can a write that was sent in the whole, by whatever path, have
+   * reached `table`? True as well where that cannot be told.
+   */
+  mayHaveWritten(table: string): boolean;
 }
 
 /**
@@ -288,6 +293,7 @@ export class RemoteUnit {
   private async request(handle: object, statements: InStatement[]): Promise<ResultSet[]> {
     const part = this.parts.get(handle)!;
     const inside = part.inside();
+    this.reads.writing(statements);
     for (;;) {
       const answer = await this.inTurn(false, async (waiting) => {
         if (!part.open) throw new RemoteUnitError('ended', `This part of the short transaction is over, so the statement was not sent.`);
@@ -307,6 +313,14 @@ export class RemoteUnit {
     try {
       const known = this.reads.recall(statements);
       if (known) return known;
+      const wide = this.reads.wider(statements);
+      if (wide) {
+        const [answer] = await this.send(waiting, this.head(), [wide]);
+        this.reads.took([wide], [answer!]);
+        const own = this.reads.narrowed(statements[0]!, wide, answer!);
+        if (own) return [own];
+        // Not what its ids promised, so it is asked as it is.
+      }
       const behind = this.reads.behind(statements);
       const results = await this.sendWithReads(waiting, statements, behind);
       this.reads.took(statements, results, behind.slice(0, results.length - statements.length));
@@ -441,7 +455,7 @@ export class RemoteUnit {
 
   private handleOf(part: UnitPart): ShortTransaction {
     const early = (): Error | undefined => this.early;
-    const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body), get endedEarly() { return early(); } };
+    const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body), get endedEarly() { return early(); }, mayHaveWritten: (table) => this.reads.mayHaveWritten(table) };
     this.parts.set(handle, part);
     this.host.onHandle(handle, this);
     return handle;
