@@ -475,9 +475,9 @@ describe('operation message catalog — an out-of-office delegation that belongs
  * `packages/plugins/plugin-sharing/src/company-limit-guard.test.ts`.
  */
 describe('operation message catalog — one company too many', () => {
-  const KEYS = ['company_limit_one', 'company_limit_number', 'company_limit_unconfirmed'] as const;
+  const KEYS = ['company_limit_one', 'company_limit_number', 'company_limit_ended', 'company_limit_unconfirmed'] as const;
 
-  it('every locale words all three, each its own, with no API name, and only one says a number', () => {
+  it('every locale words all four, each its own, with no API name, and only one says a number', () => {
     const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
     expect(catalogs.length).toBeGreaterThanOrEqual(4);
     for (const [locale, catalog] of catalogs) {

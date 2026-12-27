@@ -117,11 +117,11 @@ export interface CompanyLimitGuardOptions {
 }
 
 /** How many companies are allowed, or that nobody could say. */
-type Allowed = number | 'unconfirmed';
+type Allowed = { readonly most: number; readonly ended?: boolean } | 'unconfirmed';
 
 /** What a refusal says beside its sentence. */
 export type CompanyLimitRefusal =
-  | { readonly reason: 'company_limit'; readonly allowed: number; readonly current: number }
+  | { readonly reason: 'company_limit' | 'license_ended'; readonly allowed: number; readonly current: number }
   | { readonly reason: 'license_unconfirmed'; readonly current: number };
 
 function isRecord(value: unknown): value is Row {
@@ -200,10 +200,13 @@ async function countCompanies(tree: OwningCompanyReader): Promise<number> {
 async function askGate(options: CompanyLimitGuardOptions, organizationId: string | null): Promise<Allowed> {
   try {
     const gate = await options.gate();
-    if (gate === undefined) return 1;
-    const allowed: unknown = (await gate.companiesAllowed({ organizationId }))?.allowed;
-    if (allowed === 'unlimited') return Number.POSITIVE_INFINITY;
-    if (typeof allowed === 'number' && Number.isSafeInteger(allowed)) return Math.max(1, allowed);
+    if (gate === undefined) return { most: 1 };
+    const answer = await gate.companiesAllowed({ organizationId });
+    const allowed: unknown = answer?.allowed;
+    if (allowed === 'unlimited') return { most: Number.POSITIVE_INFINITY };
+    if (typeof allowed === 'number' && Number.isSafeInteger(allowed)) {
+      return { most: Math.max(1, allowed), ended: answer.licenseEnded === true };
+    }
     return unconfirmed(options, allowed === 'unconfirmed' ? undefined : new Error('the answer names no whole number'));
   } catch (error) {
     return unconfirmed(options, error);
@@ -227,20 +230,21 @@ function limitRefusal(options: CompanyLimitGuardOptions, ctx: any, allowed: Allo
   }
   const message = renderOperationMessage(
     allowed === 'unconfirmed' ? { messageKey: 'company_limit_unconfirmed' }
-      : allowed === 1 ? { messageKey: 'company_limit_one' }
-        : { messageKey: 'company_limit_number', params: { allowed } },
+      : allowed.ended ? { messageKey: 'company_limit_ended' }
+        : allowed.most === 1 ? { messageKey: 'company_limit_one' }
+          : { messageKey: 'company_limit_number', params: { allowed: allowed.most } },
     { locale, translate },
   );
   const refusal: CompanyLimitRefusal = allowed === 'unconfirmed'
     ? { reason: 'license_unconfirmed', current }
-    : { reason: 'company_limit', allowed, current };
+    : { reason: allowed.ended ? 'license_ended' : 'company_limit', allowed: allowed.most, current };
   return Object.assign(new Error(message), {
     code: COMPANY_LIMIT_REACHED,
     status: 403,
     userMessage: message,
     developerMessage:
       `The write would add a company to an organization that has ${current}; `
-      + (allowed === 'unconfirmed' ? 'how many it may have could not be confirmed.' : `it may have ${allowed}.`),
+      + (allowed === 'unconfirmed' ? 'how many it may have could not be confirmed.' : `it may have ${allowed.most}${allowed.ended ? ', since its licence ended' : ''}.`),
     refusal,
   });
 }
@@ -348,7 +352,7 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
       const current = count > 1 ? await countCompanies(treeOf(stored, organizationId, state.written)) : count;
       if (count > current) {
         const allowed = await askGate(options, organizationId);
-        if (allowed === 'unconfirmed' || count > allowed) throw limitRefusal(options, ctx, allowed, current);
+        if (allowed === 'unconfirmed' || count > allowed.most) throw limitRefusal(options, ctx, allowed, current);
       }
     }
     state.written.set(id, unit);

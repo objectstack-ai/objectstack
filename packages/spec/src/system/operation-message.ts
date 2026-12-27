@@ -38,6 +38,7 @@
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
  * | `company_limit_one` / `company_limit_number` | they tried to add a company to an organization that has as many as it may have | get a licence for more |
+ * | `company_limit_ended` | the same, after their licence ended | renew it |
  * | `company_limit_unconfirmed` | the same, where the licence could not be read | try again later |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
  * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
@@ -581,6 +582,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This edition allows one company in an organization. Adding a company needs an Enterprise licence. The companies you have are not affected.',
     company_limit_number:
       'Your licence allows {{allowed}} companies in an organization. Adding another one needs a licence for more. The companies you have are not affected.',
+    company_limit_ended:
+      'Your Enterprise licence has ended, so no company can be added. The companies you have are not affected.',
     company_limit_unconfirmed:
       'The licence could not be confirmed, so no company can be added now. The companies you have are not affected.',
     record_write_denied:
@@ -812,6 +815,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     company_limit_one: '这个版本一个组织只能有一家公司。要增加公司，需要企业版许可。已有的公司不受影响。',
     company_limit_number: '您的许可允许一个组织有 {{allowed}} 家公司。要再增加公司，需要允许更多公司的许可。已有的公司不受影响。',
+    company_limit_ended: '您的企业版许可已经到期，不能再增加公司。已有的公司不受影响。',
     company_limit_unconfirmed: '现在确认不了许可，暂时不能增加公司。已有的公司不受影响。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
     approval_recall_not_submitter: '只有提交人可以撤回这条审批请求，如需撤回请联系提交人或管理员。',
@@ -996,6 +1000,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このエディションでは、1 つの組織に登録できる会社は 1 社です。会社を追加するには Enterprise ライセンスが必要です。既存の会社には影響しません。',
     company_limit_number:
       'お使いのライセンスで 1 つの組織に登録できる会社は {{allowed}} 社です。会社をさらに追加するには、より多くの会社を登録できるライセンスが必要です。既存の会社には影響しません。',
+    company_limit_ended:
+      'Enterprise ライセンスの有効期限が切れているため、会社を追加できません。既存の会社には影響しません。',
     company_limit_unconfirmed:
       'ライセンスを確認できないため、現在は会社を追加できません。既存の会社には影響しません。',
     record_write_denied:
@@ -1223,6 +1229,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Esta edición permite una empresa en cada organización. Para añadir otra se necesita una licencia Enterprise. Las empresas existentes no se ven afectadas.',
     company_limit_number:
       'Su licencia permite {{allowed}} empresas en cada organización. Para añadir otra se necesita una licencia que permita más. Las empresas existentes no se ven afectadas.',
+    company_limit_ended:
+      'Su licencia Enterprise ha caducado, por lo que no se pueden añadir empresas. Las empresas existentes no se ven afectadas.',
     company_limit_unconfirmed:
       'No se ha podido confirmar la licencia, por lo que ahora no se pueden añadir empresas. Las empresas existentes no se ven afectadas.',
     record_write_denied:

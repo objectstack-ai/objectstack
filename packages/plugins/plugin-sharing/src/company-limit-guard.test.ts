@@ -283,6 +283,12 @@ describe('the gate', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('an ended licence is named as the reason', async () => {
+    const { engine } = await groupOfThree({ gate: () => ({ allowed: 1, licenseEnded: true }) });
+    const error = await refused(add(engine, 'four', 'company', 'group'), { reason: 'license_ended', allowed: 1, current: 3 });
+    expect(error.message).toBe('Your Enterprise licence has ended, so no company can be added. The companies you have are not affected.');
+  });
+
   it('a number below one is one', async () => {
     const { engine } = await boot({ gate: () => ({ allowed: 0 }) });
     await add(engine, 'a', 'company');

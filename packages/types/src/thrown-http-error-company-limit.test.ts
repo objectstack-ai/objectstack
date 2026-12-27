@@ -15,11 +15,13 @@ const thrown = (refusal?: unknown, code = 'COMPANY_LIMIT_REACHED') =>
 const detailsOf = (error: unknown) => [mapDataError(error, 'sys_business_unit').body.details, resolveThrownHttpError(error).details];
 
 const LIMIT = { reason: 'company_limit', allowed: 1, current: 3 };
+const ENDED = { reason: 'license_ended', allowed: 1, current: 3 };
 const UNCONFIRMED = { reason: 'license_unconfirmed', current: 1 };
 
 describe('a company that was not added', () => {
   it('carries how many are allowed and how many there are, or that nobody could say', () => {
     expect(detailsOf(thrown(LIMIT))).toEqual([LIMIT, LIMIT]);
+    expect(detailsOf(thrown(ENDED))).toEqual([ENDED, ENDED]);
     expect(detailsOf(thrown(UNCONFIRMED))).toEqual([UNCONFIRMED, UNCONFIRMED]);
     expect(mapDataError(thrown(LIMIT), 'sys_business_unit')).toMatchObject({ status: 403, body: { code: 'COMPANY_LIMIT_REACHED', error: 'one company' } });
   });

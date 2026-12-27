@@ -373,7 +373,8 @@ export function relationFilterRefusal(error: unknown): RelationFilterRefusal | u
 /** What is stated about a company that was not added, beside the sentence. */
 export type CompanyLimitDetails =
   | {
-      readonly reason: 'company_limit';
+      /** `license_ended`: `allowed` is what an ended licence left. */
+      readonly reason: 'company_limit' | 'license_ended';
       /** How many companies the organization may have. */
       readonly allowed: number;
       /** How many it has. */
@@ -395,7 +396,7 @@ export function companyLimitDetails(error: unknown): CompanyLimitDetails | undef
   const { reason, allowed, current } = e.refusal;
   if (typeof current !== 'number') return undefined;
   if (reason === 'license_unconfirmed') return { reason, current };
-  return reason === 'company_limit' && typeof allowed === 'number' ? { reason, allowed, current } : undefined;
+  return (reason === 'company_limit' || reason === 'license_ended') && typeof allowed === 'number' ? { reason, allowed, current } : undefined;
 }
 
 /** [#36877] One sentence of a declared refusal thrown as a list: the reason and its rendered sentence. */

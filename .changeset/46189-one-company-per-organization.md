@@ -24,7 +24,8 @@ A distribution says how many companies are allowed by registering a kernel
 service under `multi-company-gate` (`IMultiCompanyGate`,
 `MULTI_COMPANY_GATE_SERVICE`, `@objectstack/spec/contracts`). With none
 registered the number is one. Where the answer cannot be had, no company is
-added and the reason reads `license_unconfirmed`.
+added and the reason reads `license_unconfirmed`; where it says that a licence
+has ended, the reason reads `license_ended`.
 
 A test whose organization has several companies boots with
 `bootStack(app, { companies: 'any-number' })` (`@objectstack/verify`).
