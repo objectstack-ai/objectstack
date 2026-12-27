@@ -22,8 +22,12 @@
  * door every move takes. Nothing here writes, and nothing here allows anything.
  *
  * Every read is the CALLER's: the units, the people and each count are what they
- * can read. An organization with fewer than two companies, before the change and
- * after it, gets no groups: nothing about companies is shown there.
+ * can read, and the database counts: people and their records are asked for by
+ * department, so no person's id is read or answered.
+ *
+ * An organization that has fewer than two companies gets no groups, also where
+ * this change gives it the second: nothing about companies was shown there, and
+ * what its records become is a script's work, not a dialog's.
  */
 
 import { canServeApiOperation, resolveInjectedSystemColumns, type EnableLike } from '@objectstack/spec/data';
@@ -72,8 +76,8 @@ export interface UnitCompanyGroup {
   to: OwningCompanyTarget | null;
   /** How many people go from the one to the other. */
   people: number;
-  /** Those people, for `people` alone: whose records are meant. */
-  userIds?: string[];
+  /** The departments those people are in, for `people` alone: whose records are meant. */
+  unitIds?: string[];
   /** Per object with at least one such record. Empty for `people` without a company after, and where a `unit` group has the records. */
   objects: UnitCompanyRecords[];
 }
@@ -192,11 +196,11 @@ class RecordCount {
     return this.count(this.objects, [{ [COMPANY_FIELD]: company }], () => []);
   }
 
-  /** What `owners` own in `company` (`null`: in none), with what is under it. */
-  ofOwners(company: string | null, owners: readonly string[]): Promise<UnitCompanyRecords[]> {
+  /** What the people of `unitIds` own in `company` (`null`: in none), with what is under it. */
+  ofPeople(company: string | null, unitIds: readonly string[]): Promise<UnitCompanyRecords[]> {
     return this.count(
       this.objects.filter((def) => !this.details.has(def.name) && resolveInjectedSystemColumns(def).owner),
-      [...chunks(owners)].map((ids) => ({ [OWNER_FIELD]: { $in: ids }, [COMPANY_FIELD]: company })),
+      [...chunks(unitIds)].map((ids) => ({ [OWNER_FIELD]: { [PRIMARY_UNIT_FIELD]: { $in: ids } }, [COMPANY_FIELD]: company })),
       (object) => companyDetailsOf(this.engine, object).map((detail) => ({ object: detail.object, label: detail.label })),
     );
   }
@@ -232,8 +236,7 @@ export async function previewUnitCompanyChange(
   }
   const units = await readUnits(engine, changes, context);
   const changed = changedTree(units, changes);
-  const several = [units, changed].some((tree) => [...tree.values()].filter((unit) => unit.kind === COMPANY).length > 1);
-  if (!several) return { companies: [], groups: [] };
+  if ([...units.values()].filter((unit) => unit.kind === COMPANY).length < 2) return { companies: [], groups: [] };
   const [before, after] = await Promise.all([companiesOf(units), companiesOf(changed)]);
 
   const targetOf = (id: string | null): OwningCompanyTarget | null => (id === null ? null : { id, name: units.get(id)!.name });
@@ -258,30 +261,28 @@ export async function previewUnitCompanyChange(
   }
   if (lost.size === 0 && moved.size === 0) return { companies, groups: [] };
 
-  const peopleOf = async (unitIds: readonly string[]): Promise<string[]> => {
-    const out: string[] = [];
-    for (const ids of chunks(unitIds)) {
-      out.push(...(await readAll(engine, USER_OBJECT, { [PRIMARY_UNIT_FIELD]: { $in: ids } }, ['id'], context)).map((row) => String(row.id)));
-    }
-    return out;
+  const peopleIn = async (unitIds: readonly string[]): Promise<number> => {
+    let count = 0;
+    for (const ids of chunks(unitIds)) count += await engine.count(USER_OBJECT, { where: { [PRIMARY_UNIT_FIELD]: { $in: ids } }, context });
+    return count;
   };
   const records = new RecordCount(engine, context);
   const groups: UnitCompanyGroup[] = [];
   for (const [from, unitIds] of lost) {
-    const [people, objects] = [await peopleOf(unitIds), await records.ofCompany(from)];
-    if (people.length === 0 && objects.length === 0) continue;
-    groups.push({ reason: 'unit', from: targetOf(from), to: targetOf(after.get(from) ?? null), people: people.length, objects });
+    const [people, objects] = [await peopleIn(unitIds), await records.ofCompany(from)];
+    if (people === 0 && objects.length === 0) continue;
+    groups.push({ reason: 'unit', from: targetOf(from), to: targetOf(after.get(from) ?? null), people, objects });
   }
   for (const { from, to, unitIds } of moved.values()) {
-    const userIds = await peopleOf(unitIds);
-    if (userIds.length === 0) continue;
+    const people = await peopleIn(unitIds);
+    if (people === 0) continue;
     groups.push({
       reason: 'people',
       from: targetOf(from),
       to: targetOf(to),
-      people: userIds.length,
-      userIds,
-      objects: to === null || (from !== null && lost.has(from)) ? [] : await records.ofOwners(from, userIds),
+      people,
+      unitIds,
+      objects: to === null || (from !== null && lost.has(from)) ? [] : await records.ofPeople(from, unitIds),
     });
   }
   return { companies, groups };

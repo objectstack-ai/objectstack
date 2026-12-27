@@ -5857,6 +5857,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   async bulk(resource: string, operation: 'create' | 'update' | 'delete', data: Partial<T>[]): Promise<T[]> {
+    const rows = operation === 'update' ? ((data ?? []) as Array<Record<string, unknown>>).filter((row) => row.id) : [];
+    return this.writeGuards.around(
+      [{ resource, records: rows.map((row) => ({ id: String(row.id), data: row })) }],
+      () => this.sendBulk(resource, operation, data),
+      () => [rows.map(() => true)],
+    );
+  }
+
+  private async sendBulk(resource: string, operation: 'create' | 'update' | 'delete', data: Partial<T>[]): Promise<T[]> {
     await this.connect();
 
     if (!data || data.length === 0) {

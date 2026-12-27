@@ -104,7 +104,7 @@ describe('[#44086] a business unit gets another kind or another parent', () => {
     }, SYS);
     await unit('ucc_group', 'Group', 'company');
     await unit('ucc_east', 'East', 'department', 'ucc_group');
-    beforeUnits = await preview([{ unitId: 'ucc_east', kind: 'office' }]);
+    beforeUnits = await Promise.all(['office', 'company'].map((kind) => preview([{ unitId: 'ucc_east', kind }])));
     await ql.update(UNIT, { id: 'ucc_east', kind: 'company' }, SYS);
     await unit('ucc_east_sales', 'East sales', 'department', 'ucc_east');
     await unit('ucc_south', 'South', 'company', 'ucc_group');
@@ -116,8 +116,8 @@ describe('[#44086] a business unit gets another kind or another parent', () => {
 
   afterAll(async () => { await stack?.stop?.(); });
 
-  it('says nothing in an organization with one company', () => {
-    expect(beforeUnits).toEqual({ companies: [], groups: [] });
+  it('says nothing in an organization with one company, also when it gets its second', () => {
+    expect(beforeUnits).toEqual([{ companies: [], groups: [] }, { companies: [], groups: [] }]);
   });
 
   it('a department under another company: its people change, their records only by a move', async () => {
@@ -128,11 +128,16 @@ describe('[#44086] a business unit gets another kind or another parent', () => {
       from: { id: 'ucc_east', name: 'East' },
       to: { id: 'ucc_south', name: 'South' },
       people: 1,
-      userIds: [zhangId],
+      unitIds: ['ucc_east_sales'],
       objects: [{ object: ACCOUNT, label: 'Account', count: 1, along: [{ object: CONTACT, label: 'Contact' }] }],
     }]);
 
     await call(admin, 'PATCH', `${UNIT}/ucc_east_sales`, { parent_business_unit_id: 'ucc_south' });
+    // How the Console reads the records the group counted, after the save.
+    const { records } = await call(admin, 'POST', `${ACCOUNT}/query`, {
+      where: { owner_id: { primary_business_unit_id: { $in: groups[0].unitIds } }, [COLUMN]: groups[0].from.id }, fields: ['id'], limit: 500,
+    });
+    expect(records.map((record: { id: string }) => record.id)).toEqual([account]);
     // The save moved nothing; what the person creates from then on is of the company it said.
     expect(await companyOf(ACCOUNT, account)).toBe('ucc_east');
     expect(await companyOf(ACCOUNT, await create(ACCOUNT, {}))).toBe('ucc_south');

@@ -22,6 +22,7 @@ import { COMPANY_FIELD, failureText, moveInFull, type MoveCompanyReport } from '
 
 const PARENT_FIELD = 'parent_business_unit_id';
 const OWNER_FIELD = 'owner_id';
+const PRIMARY_UNIT_FIELD = 'primary_business_unit_id';
 
 type ClientData = ReturnType<ObjectStackAdapter['getClient']>['data'];
 export type UnitCompanyChange = Parameters<ClientData['previewUnitCompanyChange']>[0][number];
@@ -30,8 +31,8 @@ export type UnitCompanyGroup = UnitCompanyPreview['groups'][number];
 
 /** How many records one page of a move holds: what one call of the move takes. */
 const PAGE = 500;
-/** How many owners one filter names. */
-const OWNERS = 200;
+/** How many departments one filter names. */
+const UNITS = 200;
 /** How many records that did not move are shown by name. */
 export const NAMED_FAILURES = 50;
 
@@ -111,11 +112,11 @@ export async function moveGroup(
 ): Promise<UnitMoveOutcome[]> {
   const { data } = adapter.getClient();
   const from = group.from?.id ?? null;
-  const owners = group.reason === 'people' ? group.userIds ?? [] : [];
+  const units = group.reason === 'people' ? group.unitIds ?? [] : [];
   const filters: Array<Record<string, unknown>> = [];
   if (group.reason === 'unit') filters.push({ [COMPANY_FIELD]: from });
-  for (let at = 0; at < owners.length; at += OWNERS) {
-    filters.push({ [OWNER_FIELD]: { $in: owners.slice(at, at + OWNERS) }, [COMPANY_FIELD]: from });
+  for (let at = 0; at < units.length; at += UNITS) {
+    filters.push({ [OWNER_FIELD]: { [PRIMARY_UNIT_FIELD]: { $in: units.slice(at, at + UNITS) } }, [COMPANY_FIELD]: from });
   }
   const out: UnitMoveOutcome[] = [];
   for (const { object, label, along } of group.objects) {

@@ -21,9 +21,11 @@ const SCHEMAS: Record<string, any> = Object.fromEntries([
 const CALLER = { userId: 'u_admin', tenantId: 'org_1' };
 
 function fakeEngine(tables: Record<string, Row[]>, refuseRead: string[] = []) {
-  const matches = (r: Row, where: Row | undefined) => Object.entries(where ?? {}).every(([k, v]) => {
+  const matches = (r: Row, where: Row | undefined): boolean => Object.entries(where ?? {}).every(([k, v]) => {
     if (v !== null && typeof v === 'object') {
       const [[op, operand], ...more] = Object.entries(v as Row);
+      // A condition on the related record, as the engine serves it.
+      if (k === 'owner_id' && !op.startsWith('$')) return (tables.sys_user ?? []).some((user) => user.id === r[k] && matches(user, v));
       if (more.length > 0 || (op !== '$in' && op !== '$gt')) throw new Error('mock find: only $in and $gt are implemented');
       return op === '$gt' ? String(r[k]) > operand : operand.includes(r[k]);
     }
@@ -75,7 +77,7 @@ describe('[#44086] previewUnitCompanyChange', () => {
       from: { id: 'east', name: 'EAST' },
       to: { id: 'suzhou', name: 'SUZHOU' },
       people: 2,
-      userIds: ['u_sz', 'u_sz_a'],
+      unitIds: ['suzhou', 'suzhou_a'],
       // The line goes along with its quote and is not counted on its own.
       objects: [
         { object: 'account', label: 'Account', count: 1, along: [] },
@@ -103,10 +105,10 @@ describe('[#44086] previewUnitCompanyChange', () => {
     expect(answer.groups[0]!.objects.map((entry) => [entry.object, entry.count])).toEqual([['account', 2], ['quote', 2], ['quote_line', 1]]);
   });
 
-  it('the first company below a top unit typed company: the top unit stands for the group, and its people have none', async () => {
+  it('a first company below one of two top units: that one stands for its group, and its people have none', async () => {
     const tables = {
       ...scene(),
-      sys_business_unit: [unit('group', 'company'), unit('office', 'department', 'group')],
+      sys_business_unit: [unit('group', 'company'), unit('office', 'department', 'group'), unit('other', 'company')],
       sys_user: [person('u_top', 'group'), person('u_office', 'office')],
       account: [row('a1', 'group', 'u_office'), row('a2', 'group', 'u_none')],
       quote: [], quote_line: [],
@@ -117,9 +119,9 @@ describe('[#44086] previewUnitCompanyChange', () => {
     expect(answer.groups).toEqual([
       { reason: 'unit', from: group, to: null, people: 1, objects: [{ object: 'account', label: 'Account', count: 2, along: [] }] },
       // Their records are among the ones above, so none is counted twice.
-      { reason: 'people', from: group, to: office, people: 1, userIds: ['u_office'], objects: [] },
+      { reason: 'people', from: group, to: office, people: 1, unitIds: ['office'], objects: [] },
     ]);
-    expect(answer.companies).toEqual([office]);
+    expect(answer.companies).toEqual([office, { id: 'other', name: 'OTHER' }]);
   });
 
   it('another parent changes the company of the people below, also from none and to none', async () => {
@@ -144,6 +146,11 @@ describe('[#44086] previewUnitCompanyChange', () => {
 
   it('answers nothing where nobody and no record changes company', async () => {
     expect((await preview([{ unitId: 'suzhou', kind: 'division' }])).groups).toEqual([]);
+  });
+
+  it('answers nothing while the organization goes from one company to several', async () => {
+    const tables = { ...scene(), sys_business_unit: [unit('group', 'company'), unit('office', 'department', 'group'), unit('elsewhere', 'company', null, 'org_2')] };
+    expect(await preview([{ unitId: 'office', kind: 'company' }], tables)).toEqual({ companies: [], groups: [] });
   });
 
   it('answers nothing in an organization that has fewer than two companies before and after', async () => {

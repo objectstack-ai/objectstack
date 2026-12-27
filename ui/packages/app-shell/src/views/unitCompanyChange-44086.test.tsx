@@ -45,7 +45,7 @@ const LOST: UnitCompanyPreview = {
 const PEOPLE: UnitCompanyPreview = {
   companies: [EAST, { id: 'c_south', name: 'South' }],
   groups: [{
-    reason: 'people', from: EAST, to: { id: 'c_south', name: 'South' }, people: 2, userIds: ['u1', 'u2'],
+    reason: 'people', from: EAST, to: { id: 'c_south', name: 'South' }, people: 2, unitIds: ['team'],
     objects: [{ object: 'project', label: 'Project', count: 2, along: [{ object: 'task', label: 'Task' }] }],
   }],
 };
@@ -179,6 +179,7 @@ describe('a unit that stops being a company', () => {
     void save([kind('department'), kind('department', 'c_south')], [true, false]);
     fireEvent.click(await asked());
     expect(await screen.findByText('console.unitCompany.partly')).toBeTruthy();
+    expect(screen.queryByText('console.unitCompany.saved')).toBeNull();
     expect(client.moveToCompany).not.toHaveBeenCalled();
   });
 
@@ -195,26 +196,31 @@ describe('a unit that stops being a company', () => {
 });
 
 describe('the first company under a group', () => {
-  it('is the one to take the records of the group, ticked, and the group is not said to be no company', async () => {
+  it('takes no record of the group until it is chosen, and the group is not said to be no company', async () => {
     const north = { id: 'c_north', name: 'North' };
     const { client, save } = rig({
       previewUnitCompanyChange: vi.fn(async () => ({
         companies: [north],
         groups: [
           { ...LOST.groups[0], from: GROUP, to: null },
-          { reason: 'people' as const, from: GROUP, to: north, people: 2, userIds: ['u1', 'u2'], objects: [] },
+          { reason: 'people' as const, from: GROUP, to: north, people: 2, unitIds: ['c_north'], objects: [] },
         ],
       })),
     });
     const { outcome } = save([kind('company', 'c_north')]);
     const button = await asked();
-    expect(screen.getByTestId('unit-company-target').textContent).toContain('North');
+    // Nobody told whose records these are: the one company there is would be a guess.
+    expect(button.textContent).toBe('console.unitCompany.save');
+    expect(screen.getByTestId('unit-company-target').textContent).not.toContain('North');
     expect(screen.getByText('console.unitCompany.group {"unit":"Group"}')).toBeTruthy();
     expect(screen.getByText('console.unitCompany.elseGroup {"unit":"Group"}')).toBeTruthy();
     expect(screen.getByText('console.unitCompany.lostPeople {"count":3}')).toBeTruthy();
     expect(screen.getByText('console.unitCompany.change {"count":2,"from":"Group","to":"North"}')).toBeTruthy();
     expect(screen.getAllByTestId('unit-company-tick')).toHaveLength(1);
-    fireEvent.click(button);
+    fireEvent.click(screen.getByTestId('unit-company-tick'));
+    fireEvent.click(screen.getByTestId('unit-company-target'));
+    fireEvent.click(await screen.findByRole('option', { name: 'North' }));
+    fireEvent.click(await asked());
     await outcome;
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     expect(client.moveToCompany.mock.calls[0][2 as never]).toMatchObject({ companyId: 'c_north' });
@@ -231,7 +237,7 @@ describe('people whose company changes', () => {
     fireEvent.click(await asked());
     await outcome;
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-    expect(client.query.mock.calls[0][1]).toMatchObject({ where: { owner_id: { $in: ['u1', 'u2'] }, owning_company_id: 'c_east' } });
+    expect(client.query.mock.calls[0][1]).toMatchObject({ where: { owner_id: { primary_business_unit_id: { $in: ['team'] } }, owning_company_id: 'c_east' } });
     expect(client.moveToCompany.mock.calls[0][2 as never]).toMatchObject({ companyId: 'c_south', details: ['task'] });
   });
 });

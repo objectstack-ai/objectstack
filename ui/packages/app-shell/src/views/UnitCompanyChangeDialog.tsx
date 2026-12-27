@@ -188,7 +188,11 @@ function UnitCompanyDialog({ phase, onClose }: { phase: Phase; onClose: () => vo
         else if (phase.is === 'done') onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" data-testid="unit-company-dialog">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        data-testid="unit-company-dialog"
+        {...(phase.is === 'done' && phase.failure !== null ? { 'aria-describedby': undefined } : {})}
+      >
         {phase.is === 'asking' || phase.is === 'saving'
           ? <UnitCompanyQuestion key={phase.question.id} question={phase.question} saving={phase.is === 'saving'} />
           : <UnitCompanyMove phase={phase} onClose={onClose} />}
@@ -202,16 +206,14 @@ const standsForGroup = (group: UnitCompanyGroup, { otherKind }: Question): boole
   group.reason === 'unit' && !!group.from && !otherKind.has(group.from.id);
 
 /**
- * The records of a unit that stops being a company are ticked: their company is
- * none any more. They go to the company above it, or, where it now stands for a
- * group, to the one company below it.
+ * The records of a unit that stops being a company are ticked where a company
+ * above it takes them. Where there is none, nobody said whose they are, so the
+ * person ticks them and picks one.
  */
-function firstChoices(question: Question): Array<{ ticked: boolean; key: string }> {
-  const { groups = [], companies = [] } = question.preview ?? {};
-  return groups.map((group) => {
-    const key = group.to?.id ?? (standsForGroup(group, question) && companies.length === 1 ? companies[0].id : '');
-    return { ticked: group.reason === 'unit' && key !== '' && recordCount(group) > 0, key };
-  });
+function firstChoices({ preview }: Question): Array<{ ticked: boolean; key: string }> {
+  return (preview?.groups ?? []).map((group) => (
+    { ticked: group.reason === 'unit' && group.to !== null && recordCount(group) > 0, key: group.to?.id ?? '' }
+  ));
 }
 
 function UnitCompanyQuestion({ question, saving }: { question: Question; saving: boolean }) {
@@ -370,11 +372,13 @@ function UnitCompanyGroupView({ group, companies, top, choice, disabled, onChoic
 function UnitCompanyMove({ phase, onClose }: { phase: Extract<Phase, { is: 'moving' | 'done' }>; onClose: () => void }) {
   const { t } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
+  // Not every unit was saved then, and nothing moved: that sentence is all there is to say.
+  const failure = phase.is === 'done' ? phase.failure : null;
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t('console.unitCompany.moveTitle')}</DialogTitle>
-        <DialogDescription>{t('console.unitCompany.saved')}</DialogDescription>
+        <DialogTitle>{failure ?? t('console.unitCompany.moveTitle')}</DialogTitle>
+        {failure === null && <DialogDescription>{t('console.unitCompany.saved')}</DialogDescription>}
       </DialogHeader>
       {phase.is === 'moving' ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status" data-testid="unit-company-progress">
@@ -384,9 +388,6 @@ function UnitCompanyMove({ phase, onClose }: { phase: Extract<Phase, { is: 'movi
       ) : (
         <>
           <div className="grid gap-4">
-            {phase.failure !== null && (
-              <p role="alert" className="text-sm text-destructive">{phase.failure}</p>
-            )}
             {phase.outcomes.map((outcome) => (
               <section key={`${outcome.object}:${outcome.company}`} className="grid gap-1">
                 <h3 className="text-sm font-medium">{objectLabel({ name: outcome.object, label: outcome.label })}</h3>

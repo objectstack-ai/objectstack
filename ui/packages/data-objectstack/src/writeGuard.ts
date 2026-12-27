@@ -9,7 +9,9 @@
 /**
  * Guards of a write: asked before the data source sends an update of records
  * (objectstack#44086), so that a host can put a question to the person wherever
- * the write comes from — a form, an inline edit, a list cell, a bulk edit.
+ * the write comes from — a form, an inline edit, a list cell, a bulk edit. An
+ * import is no such write: the server reads its file and decides row by row what
+ * is an update.
  *
  * A guard decides nothing about permission. The server judges the write as it
  * always does.

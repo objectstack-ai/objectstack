@@ -57,6 +57,7 @@ describe('a guard asked before a write is sent (objectstack#44086)', () => {
     await expect(ds.bulkUpdate('unit', ['a'], {})).rejects.toBeInstanceOf(WriteCancelledError);
     await expect(ds.updateRecords('unit', [{ id: 'a', data: {} }])).rejects.toBeInstanceOf(WriteCancelledError);
     await expect(ds.batchTransaction([{ object: 'unit', action: 'update', id: 'a', data: {} }])).rejects.toBeInstanceOf(WriteCancelledError);
+    await expect(ds.bulk('unit', 'update', [{ id: 'a' }])).rejects.toBeInstanceOf(WriteCancelledError);
     for (const call of Object.values(data)) expect(call).not.toHaveBeenCalled();
   });
 

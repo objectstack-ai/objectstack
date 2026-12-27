@@ -162,7 +162,7 @@ function classifiedAnswer(err: unknown, object: string): { status: number; body:
     return { status: sink.httpStatus, body: sink.body ?? {} };
 }
 
-/** A record that did not move, worded the way the `/data` write door answers the same throw. */
+/** A record that did not move: the code the `/data` write door answers for the same throw, and its sentence for the person where it has one. */
 function rowFailureAnswer(err: unknown, object: string): { code: string; message: string } {
     const { code, message, extra } = nestedRefusalEnvelope(classifiedAnswer(err, object));
     return { code, message: extra?.userMessage ?? message };

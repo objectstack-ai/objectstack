@@ -478,8 +478,8 @@ export interface UnitCompanyGroup {
   /** The company after, `null` for none. */
   to: CompanyOption | null;
   people: number;
-  /** For `people` alone. */
-  userIds?: string[];
+  /** The departments those people are in, for `people` alone. */
+  unitIds?: string[];
   /** The records that are meant, by object; `along` names what goes with them and is not counted. */
   objects: Array<{ object: string; label: string; count: number; along: Array<{ object: string; label: string }> }>;
 }
