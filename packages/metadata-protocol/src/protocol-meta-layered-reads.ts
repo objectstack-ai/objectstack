@@ -60,7 +60,7 @@ import {
 } from './protocol-bundle-members.js';
 import { withoutHiddenRows } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
+import { packagelessReadAddress, packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import {
     admitExactQualifier,
     declinedCopyReplaced,
@@ -592,6 +592,14 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         host.throwMetadataServiceUnavailable(codeDegraded.errors);
     }
 
+    // [ADR-0150 D3] The stored rows every layer below is picked from, where the
+    // read names no package: less the ones hidden with a disabled package, as
+    // the door's refusal counts them ({@link packagelessLayeredReadRefusal}) and
+    // the by-name read picks. The door counting them so while this read picked
+    // from every row answered the disabled package's row, the first one stored,
+    // where two enabled packages ship the name. ⛔ Not the lock's rows.
+    const counted = request.packageId || environmentRow ? host : await withoutHiddenRows(host, request.type, request.name, member);
+
     // ── [#36601] The published layer's version, only when the caller asked ──
     //
     // The keyed token of the stored ACTIVE row at this read's address
@@ -621,7 +629,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 ? undefined
                 // [#43523] …at the row a save naming no package writes, as the
                 // plain read's ({@link packagelessSaveBinding}).
-                : packagelessSaveBinding(host, request.type, request.name, member, await host.packagelessAddress(pluralToSingular(request.type), request.name, member)));
+                : packagelessSaveBinding(host, request.type, request.name, member, await counted.packagelessAddress(pluralToSingular(request.type), request.name, member)));
         } catch (error) {
             // [#5707] The overlay read's rule: an unprovisioned store holds
             // no active row (`null` is then the truth); any other failure is
@@ -657,8 +665,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // lock stays at the request's address, as the `_lock` gate judges it.
     // Asked outside the `try` below: its own failed read already answers
     // the #5532 envelope, with the driver's error as `cause`.
-    const contentPackageId = request.packageId || (environmentRow ? null : await host.packagelessReadAddress(request.type, request.name, member));
+    const contentPackageId = request.packageId || (environmentRow ? null : counted === host
+        ? await host.packagelessReadAddress(request.type, request.name, member)
+        : await packagelessReadAddress.call(counted, request.type, request.name, member));
     try {
+        // Read here, after the version above and never before it, for its reason.
+        const countedRows = counted === host ? undefined : await counted.readItemActiveRows(request.type, request.name);
         // ADR-0048 prefer-local. [#21716] The ONE served-row resolution
         // {@link getMetaItem} calls too — see {@link findServedOverlayRow}.
         // [#26699] At the addressed member, as that read asks it.
@@ -674,12 +686,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             ...(contentPackageId !== undefined ? { packageId: contentPackageId } : {}),
             ...memberOption(member),
             servedOverride: true,
-        });
+        }, countedRows);
         // [#28830, #28390 ruling A] The pair's own added member is the
         // overlay on the base's address, as the by-name read serves it
         // ({@link findPairAddedMemberRow}); another package's never is.
         if (!served && wantedMember !== undefined && typeof contentPackageId === 'string') {
-            const row = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember);
+            const row = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, countedRows);
             if (row) served = { row };
         }
         overlayLockLayer = await host.overlayLockLayerAt({

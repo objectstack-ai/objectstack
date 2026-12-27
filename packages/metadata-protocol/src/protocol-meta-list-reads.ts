@@ -351,6 +351,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         options?: ServedListOptions,) {
     const { packageId } = request;
     const readRows = rows ?? ((r: { type: string; packageId?: string }) => host.readActiveOverlayRows(r));
+    // The type's rows of every package, read once for the steps below that take them.
+    let typeRows: Promise<any[]> | undefined;
+    const readTypeRows = (): Promise<any[]> => (typeRows ??= readRows({ type: request.type }));
     const servedOverride = layer === 'effective';
     // The registry's installed manifests: a package's declared override is
     // its App's pair's (`pairOf`, `isServedOverrideRowOf`).
@@ -418,7 +421,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // stored row of a disabled package in the bare slot is not listed: the list
     // answers as without it. ⛔ Not the per-package layer, which keeps the
     // items of a disabled package.
-    if (!keepDisabledPackages) items = await withoutDisabledRowsInSlots(host, request.type, items, packageId);
+    // The rows it judges are the ones the merge below lays over the items, read
+    // once for both ({@link readTypeRows}).
+    if (!keepDisabledPackages) items = await withoutDisabledRowsInSlots(host, request, items, readTypeRows);
 
     // [#20913] A shipped flow name serves the loader's entries only — see
     // {@link isShippedFlowName}. This is the registry half: a stored row
@@ -495,7 +500,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // the view containers it expands through the same two calls, so
         // the two doors cannot disagree about which containers are in
         // scope for one caller.
-        const read = await readRows(request);
+        const read = await (packageId ? readRows(request) : readTypeRows());
         // [#46003] A list of named objects or actions parses and merges the
         // rows of those names alone ({@link rowsNaming}) where the rows go no
         // further. On a kernel with no `environmentId` every row read here is
@@ -506,7 +511,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             && NARROWED_AT_THE_ROWS.has(request.type)
             ? rowsNaming(read, new Set(request.names))
             : read;
-        lockRows = packageId ? await readRows({ type: request.type }) : records;
+        lockRows = packageId ? await readTypeRows() : records;
         const standInRows = packageId ? lockRows.filter((row) => (row?.package_id ?? null) === null) : [];
         // [#28409, ADR-0146 D8 item 2] …and a list scoped to a package
         // serves, in each slot the package seats, the package's declared

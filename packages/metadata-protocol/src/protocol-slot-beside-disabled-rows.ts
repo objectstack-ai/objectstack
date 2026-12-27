@@ -27,13 +27,14 @@
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
+import type { StoredOverlayRow } from './item-lock.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { anyPackageDisabled, enabledShippersOf, hiddenRowsOf, isPairOfDisabledPackage } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { rowMatchesOverlayWhere } from './protocol-overlay-merge.js';
 import { bundleMemberOf } from './protocol-package-bindings.js';
 
-type SlotHost = Pick<ProtocolHost, 'engine' | 'lookupArtifactItem' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
+type SlotHost = Pick<ProtocolHost, 'engine' | 'lookupArtifactItem' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
 
 /** The stored rows registered under one bare key, by the package each is bound to (`null`: none), the one registered last at the end. */
 type SlotRows = Map<string | null, unknown>;
@@ -67,6 +68,39 @@ export function recordBareSlotRow(registry: any, type: string, name: string, mem
     slots.set(key, rows);
 }
 
+/** One entry of the bare slot that is the stored row of a package other than the one the request names. */
+interface RecordedSlot {
+    readonly name: string;
+    readonly member: string | undefined;
+    /** The package the row is bound to. */
+    readonly binding: string;
+    /** Every row recorded under the key, the one registered last at the end. */
+    readonly recorded: ReadonlyArray<readonly [string | null, unknown]>;
+}
+
+/**
+ * `entry` as a recorded row, where the request could be answered without it:
+ * it is of a type that keeps one slot, bound to a package that is disabled or
+ * is the customization pair of one, and the request names neither that package
+ * nor a disabled one.
+ *
+ * Asked of the registry alone, so a caller finds it before its first `await`:
+ * a control-plane list registers the rows again, and an entry looked up after
+ * that is no longer the one recorded.
+ */
+function recordedSlotOf(host: SlotHost, type: string, entry: unknown, packageId: string | undefined): RecordedSlot | undefined {
+    const registry: any = host.engine?.registry;
+    const name = (entry as { name?: unknown } | null | undefined)?.name;
+    if (typeof name !== 'string') return undefined;
+    const member = bundleMemberOf(type, entry);
+    const recorded = [...(SLOT_ROWS.get(registry)?.get(slotKey(type, name, member)) ?? [])];
+    const binding = recorded.find(([, row]) => row === entry)?.[0];
+    if (typeof binding !== 'string' || binding === packageId) return undefined;
+    if (packageId !== undefined && registry.isPackageDisabled(packageId) === true) return undefined;
+    if (registry.isPackageDisabled(binding) !== true && !isPairOfDisabledPackage(host.engine, binding)) return undefined;
+    return { name, member, binding, recorded };
+}
+
 /** What stands in for a disabled package's row in the slot; `undefined` where the entry is served as it is. */
 interface InPlaceOf {
     /** The row that counts and was registered last, still stored; `undefined` for none. */
@@ -76,40 +110,24 @@ interface InPlaceOf {
 }
 
 /**
- * The one judgment. `entry` is answered as if it were not registered where all
- * of these hold:
+ * The one judgment. The entry of `slot` is answered as if it were not
+ * registered where, over `rows` (stored active rows, those of the name among
+ * them):
  *
- *  - it is a recorded stored row, of a type that keeps one slot;
- *  - the package it is bound to is disabled, or is the customization pair of a
- *    disabled package that holds the name (`hiddenRowsOf`, the judgment of
- *    every door that names no package);
- *  - the request names neither that package nor a disabled one;
+ *  - its package is disabled, or is the customization pair of a disabled
+ *    package that holds the name (`hiddenRowsOf`, the judgment of every door
+ *    that names no package);
  *  - an enabled package ships the name. Where none does, the stored rows are
  *    judged by `rowReadBesideDisabled` and the withholding of a disabled
  *    package's item, as before.
  */
-async function inPlaceOf(host: SlotHost, type: string, entry: unknown, packageId: string | undefined): Promise<InPlaceOf | undefined> {
+function inPlaceOf(host: SlotHost, type: string, { name, member, binding, recorded }: RecordedSlot, rows: readonly StoredOverlayRow[]): InPlaceOf | undefined {
     const registry: any = host.engine?.registry;
-    const name = (entry as { name?: unknown } | null | undefined)?.name;
-    if (typeof name !== 'string') return undefined;
-    const member = bundleMemberOf(type, entry);
-    const recorded = SLOT_ROWS.get(registry)?.get(slotKey(type, name, member));
-    const binding = [...(recorded ?? [])].find(([, row]) => row === entry)?.[0];
-    if (recorded === undefined || typeof binding !== 'string' || binding === packageId) return undefined;
-    if (packageId !== undefined && registry.isPackageDisabled(packageId) === true) return undefined;
-    const disabled = registry.isPackageDisabled(binding) === true;
-    if (!disabled && !isPairOfDisabledPackage(host.engine, binding)) return undefined;
     const shippers = enabledShippersOf(host.engine, type, name);
     if (shippers.length === 0) return undefined;
-
     const singular = pluralToSingular(type);
     const where = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
-    let stored: Awaited<ReturnType<SlotHost['readItemActiveRows']>> = [];
-    try {
-        stored = (await host.readItemActiveRows(type, name)).filter((row) => rowMatchesOverlayWhere(row, where));
-    } catch (error) {
-        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
-    }
+    const stored = rows.filter((row) => rowMatchesOverlayWhere(row, where));
     const hidden = hiddenRowsOf(host.engine, { type, name, published: stored, draftPackages: [] });
     const hides = (id: string): boolean => registry.isPackageDisabled(id) === true || hidden?.hidesPackage(id) === true;
     if (!hides(binding)) return undefined;
@@ -122,13 +140,15 @@ async function inPlaceOf(host: SlotHost, type: string, entry: unknown, packageId
 /**
  * `item`, the registry's answer for a by-name read, or what the read answers
  * without the disabled package's row where `item` is one ({@link inPlaceOf}).
+ * `rows`: the item's active rows, every one, as the read has read them.
  */
-export async function servedInPlaceOfDisabledRow(
-    host: SlotHost, request: { readonly type: string; readonly name: string; readonly packageId?: string }, item: unknown,
-): Promise<unknown> {
+export function servedInPlaceOfDisabledRow(
+    host: SlotHost, request: { readonly type: string; readonly name: string; readonly packageId?: string }, item: unknown, rows: readonly StoredOverlayRow[],
+): unknown {
     const registry: any = host.engine?.registry;
     if (item === undefined || !keepsOneSlot(registry, request.type) || !anyPackageDisabled(registry)) return item;
-    const instead = await inPlaceOf(host, request.type, item, request.packageId);
+    const slot = recordedSlotOf(host, request.type, item, request.packageId);
+    const instead = slot === undefined ? undefined : inPlaceOf(host, request.type, slot, rows);
     if (instead === undefined) return item;
     if (instead.row !== undefined) return instead.row;
     const stamp = (item as { _packageId?: unknown })._packageId;
@@ -137,19 +157,50 @@ export async function servedInPlaceOfDisabledRow(
     return host.lookupArtifactItem(request.type, request.name, shipper, bundleMemberOf(request.type, item));
 }
 
+/** What a list asks of {@link withoutDisabledRowsInSlots}. */
+interface SlotList {
+    readonly type: string;
+    /** The package the list is scoped to. */
+    readonly packageId?: string;
+    /** The only names the list serves; omitted, every one. An item of another name is left for the list to drop. */
+    readonly names?: readonly string[];
+}
+
 /**
  * The registry's `items` of a list, less each stored row of a disabled package
  * {@link inPlaceOf} judges so: the row that counts takes its place, and where
  * none does the shipped item, which the registry lists beside the slot, is the
- * one listed. `packageId`: the package the list is scoped to.
+ * one listed.
+ *
+ * `readTypeRows` answers the type's stored active rows, which the list reads
+ * anyway: one read for all the names together, and none where no item is such
+ * a row. ⛔ Every entry is found before it is awaited ({@link recordedSlotOf}).
  */
-export async function withoutDisabledRowsInSlots(host: SlotHost, type: string, items: unknown[], packageId: string | undefined): Promise<unknown[]> {
+export async function withoutDisabledRowsInSlots(
+    host: SlotHost, { type, packageId, names }: SlotList, items: unknown[], readTypeRows: () => Promise<readonly StoredOverlayRow[]>,
+): Promise<unknown[]> {
     const registry: any = host.engine?.registry;
     if (!keepsOneSlot(registry, type) || !anyPackageDisabled(registry)) return items;
+    const wanted = names === undefined ? undefined : new Set<unknown>(names);
+    const slots = new Map<unknown, RecordedSlot>();
+    for (const item of items) {
+        if (wanted !== undefined && !wanted.has((item as { name?: unknown } | null | undefined)?.name)) continue;
+        const slot = recordedSlotOf(host, type, item, packageId);
+        if (slot !== undefined) slots.set(item, slot);
+    }
+    if (slots.size === 0) return items;
+    let rows: readonly StoredOverlayRow[] = [];
+    try {
+        rows = await readTypeRows();
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+    }
     const kept: unknown[] = [];
     for (const item of items) {
-        const instead = await inPlaceOf(host, type, item, packageId);
+        const slot = slots.get(item);
+        const instead = slot === undefined ? undefined : inPlaceOf(host, type, slot, rows);
         if (instead === undefined) kept.push(item);
+        // Listed under the package it is served as: a list scoped to a package never takes another package's row.
         else if (instead.row !== undefined && (packageId === undefined || (instead.row as { _packageId?: unknown })._packageId === packageId)) kept.push(instead.row);
     }
     return kept;

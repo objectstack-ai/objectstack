@@ -30,7 +30,7 @@ import { pluralToSingular } from '@objectstack/spec/shared';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
-import { anyPackageDisabled, bodyOf, draftBesideHidden, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
+import { anyPackageDisabled, bodyOf, draftBesideHidden, hiddenRowsOf, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { actionKeyHoldersOf } from './protocol-withheld-row-holder.js';
 import { rowMatchesOverlayWhere } from './protocol.js';
@@ -54,6 +54,31 @@ async function activeRowsAt(
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
         return [];
     }
+}
+
+/**
+ * `rows`, the item's active rows, less the ones hidden with a disabled package
+ * while an enabled package holds the name ({@link hiddenRowsOf}, the judgment
+ * the doors naming no package take their address from): the rows a read naming
+ * no package picks its content and its `version` from. `rows` itself when every
+ * row counts.
+ *
+ * FROM (`main` c1ee52aa): with two enabled packages that ship the name, the
+ * read picked from every stored row, the first one in store order, so the
+ * disabled package's was served where it was stored first.
+ *
+ * ⛔ Not the rows the item's lock is judged over: the write gate counts every
+ * stored row, and the read reports that gate. Nor for a read that names a
+ * package, which picks at that package's address.
+ */
+export function countedRowsOf<R extends { readonly package_id?: unknown; readonly metadata?: unknown }>(
+    engine: unknown, type: string, name: string, member: string | undefined, rows: readonly R[],
+): readonly R[] {
+    const singular = pluralToSingular(type);
+    const where = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
+    const published = rows.filter((row) => rowMatchesOverlayWhere(row as Record<string, unknown>, where));
+    const hidden = published.length === 0 ? undefined : hiddenRowsOf(engine, { type, name, published, draftPackages: [] });
+    return hidden === undefined ? rows : rows.filter((row) => !hidden.hidesRow(row));
 }
 
 /** The packages `rows` make a holder of the name, less a row the reads decline. */
