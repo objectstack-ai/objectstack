@@ -327,7 +327,7 @@
  *     answer, still unpublished, stores the severity sent
  *     (`advisorySeverityReadBack`). Its row (`advisorySeverityLandedText`)
  *     names the id and the state and says the answer stores the one sent —
- *     ⛔ never the severity word, which `advisory_list` seals.
+ *     ⛔ never the severity word, which `advisory_list` and `advisory_read` seal.
  *
  * ⛔ The payload reaches this file through the event file (`readEventPayload`,
  * `validate.mjs`), never through `env:`, and the text this path prints — row,

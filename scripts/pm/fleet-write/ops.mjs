@@ -1255,9 +1255,10 @@
  * the note's and the rewrite's three; `published` and `withdrawn` refused, because a published severity is public —
  * then the `cvss` fence (below). A fence that fails sends nothing. The action LANDS only when the PATCH answer names the
  * advisory, still in one of those states, and stores the severity sent (`advisorySeverityReadBack`); the seat confirms
- * it afterwards through `advisory_list`'s sealed `severity` field. ⛔ The public run carries the id, the state and the
- * sentence that the answer stores the one sent (`advisorySeverityLandedText`), never the severity word: `advisory_list`
- * seals every unpublished advisory's severity, so no row prints one.
+ * it afterwards in a sealed `severity` field: `advisory_list`'s for a `triage` or `draft` advisory, `advisory_read`'s for
+ * a `closed` one, which the listing leaves out. ⛔ The public run carries the id, the state and the sentence that the
+ * answer stores the one sent (`advisorySeverityLandedText`), never the severity word: both of those rows seal it, so no
+ * row prints one.
  *
  * THE CVSS VECTOR — measured against the REST description, not a live advisory. GitHub's description
  * (`github/rest-api-description`, `descriptions/api.github.com/api.github.com.json` at c9c95fe3, read 2026-11-24,
