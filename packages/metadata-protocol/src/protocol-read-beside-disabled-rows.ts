@@ -94,8 +94,9 @@ export interface RowReadBesideDisabled {
  *    and so does every read of an `action`.
  *
  * `undefined` leaves the read as it was: no disabled package's row is stored,
- * no enabled package holds the name, or a package ships the name in code (the
- * code layers are judged by the reads themselves), an `action` that package
+ * no enabled package holds the name, or a package ships the name in code (a
+ * disabled package's row in the registry's slot is then judged where the read
+ * asks the registry: `servedInPlaceOfDisabledRow`), an `action` that package
  * ships beside its own pair's row included.
  *
  * An `action` is judged at its key, `(object, name)` (ADR-0150 D4). The

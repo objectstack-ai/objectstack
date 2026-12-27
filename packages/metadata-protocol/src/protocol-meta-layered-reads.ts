@@ -58,6 +58,7 @@ import {
     memberOption,
     resolveBundleMemberSelector,
 } from './protocol-bundle-members.js';
+import { withoutHiddenRows } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import {
@@ -120,7 +121,11 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     const judged = await servedAddressJudgment(host, pluralToSingular(type), name, member);
     if (judged?.kind === 'refused') return judged.error;
     if (judged !== undefined) return undefined;
-    const address = await host.packagelessAddress(pluralToSingular(type), name, member);
+    // [ADR-0150 D3] Beside an enabled package that ships the name, a disabled
+    // package's stored row is no address either, nor its pair's: the door
+    // answers as without them, and never names them ({@link withoutHiddenRows}).
+    const counted = await withoutHiddenRows(host, pluralToSingular(type), name, member);
+    const address = await counted.packagelessAddress(pluralToSingular(type), name, member);
     // [#34441 cell 2] …and a base whose dependents' rows at the member are
     // bundle additions to it is the one holder, read at its address by
     // {@link getMetaItemLayered} ({@link rowHeldBaseAddressOf}), as the plain

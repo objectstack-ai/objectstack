@@ -62,6 +62,7 @@ import {
     servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
+import { withoutDisabledRowsInSlots } from './protocol-slot-beside-disabled-rows.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
 import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion-names.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
@@ -373,6 +374,11 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             if (alt) items = [...listRegistry(alt)];
         }
     }
+    // [ADR-0150 D3] …and beside an enabled package that ships the name, the
+    // stored row of a disabled package in the bare slot is not listed: the list
+    // answers as without it. ⛔ Not the per-package layer, which keeps the
+    // items of a disabled package.
+    if (!keepDisabledPackages) items = await withoutDisabledRowsInSlots(host, request.type, items, packageId);
 
     // [#20913] A shipped flow name serves the loader's entries only — see
     // {@link isShippedFlowName}. This is the registry half: a stored row

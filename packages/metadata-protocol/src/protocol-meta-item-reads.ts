@@ -82,6 +82,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
+import { servedInPlaceOfDisabledRow } from './protocol-slot-beside-disabled-rows.js';
 import { type ServedStoredRow, withServedStoredRow } from './served-stored-row.js';
 import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
@@ -1648,6 +1649,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 const alt = otherCollectionSpelling(request.type);
                 if (alt) item = host.engine.registry.getItem(alt, request.name, request.packageId, member);
             }
+            // [ADR-0150 D3] …and beside an enabled package that ships the name,
+            // a disabled package's stored row in the bare slot answers nothing:
+            // the read answers what it answers without that row.
+            item = await servedInPlaceOfDisabledRow(host, request, item);
         }
         // [#22877] A registry that does not narrow by member (a host
         // double, an older registry) can answer another member of the
