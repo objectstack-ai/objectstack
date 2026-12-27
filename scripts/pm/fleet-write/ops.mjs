@@ -3983,11 +3983,15 @@ export const answerPlaceholder = (field) => `{${field}}`;
  * workflow token holding only `contents` and `pull-requests`. `mergeMethod`
  * is never judged: GitHub ignores it on a merge-queue branch (the input's
  * documentation) and the answer there names `MERGE` for a `SQUASH` request.
+ *
+ * `automerge_enable`'s `$head` is optional and sent only for a pull its fence
+ * cleared by reading files at one head (`automerge-approval.mjs`, the
+ * published copies): a push after that reading is then GitHub's refusal.
  */
 const PR_MUTATIONS = Object.freeze({
   pr_ready: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { number isDraft } } }',
   pr_draft: 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { number isDraft } } }',
-  automerge_enable: `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: ${MERGE_METHOD} }) { pullRequest { number autoMergeRequest { enabledAt mergeMethod } isInMergeQueue isMergeQueueEnabled } } }`,
+  automerge_enable: `mutation($id: ID!, $head: GitObjectID) { enablePullRequestAutoMerge(input: { pullRequestId: $id, expectedHeadOid: $head, mergeMethod: ${MERGE_METHOD} }) { pullRequest { number autoMergeRequest { enabledAt mergeMethod } isInMergeQueue isMergeQueueEnabled } } }`,
   automerge_disable: 'mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { number autoMergeRequest { enabledAt } isInMergeQueue isMergeQueueEnabled } } }',
 });
 
@@ -4272,6 +4276,7 @@ export const OPS = Object.freeze({
   // `approvalFence` (`automerge-approval.mjs`, judged by the executor): the Version Packages pull is never armed. A pull
   // that is Tier H on what the relay itself reads is armed only on an authorized approval, or an authorized enqueue that
   // still stands. A tier that rests on a fact the relay does not read is let through, and the queue guard judges it.
+  // A pull lifted by the published-copy exception is armed at the head that was read (`expectedHeadOid`).
   automerge_enable: Object.freeze({
     permission: 'contents',
     alsoSpends: Object.freeze(['workflows']),

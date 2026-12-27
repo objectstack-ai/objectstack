@@ -24,6 +24,11 @@
  * spends the maintainer's word once per pull, later pushes included. ⛔ Not `pr_enqueue_front`'s SIZE lift, which asks
  * for the current head because the jump goes past every other entry.
  *
+ *   copies    in an application repository, whether the pull's skill files are the published ones: `readPublishedCopies`
+ *             (`check-governed-merges.mjs`), the reading `--pr` prints. Asked only when the pull is Tier H without it. A
+ *             file it shows to be a copy is off the slice; a reading that fails leaves the file on it. A pull cleared
+ *             this way answers `expectedHeadSha`, the head the files were read at, and the mutation carries it.
+ *
  * FAIL CLOSED: a pull, a file list, a review list or a timeline that does not read is a refusal, and so is a pull that
  * names no head ref or no base repository, and a file list whose length is not the pull's own `changed_files`. Nothing
  * is sent.
@@ -53,6 +58,10 @@ import {
   pullLowRiskReading,
   pullPathsFrom,
   pullTruncationReason,
+  PUBLISHED_COPY_CASES,
+  PUBLISHED_COPY_COMPANIONS,
+  publishedCopyFixture,
+  readPublishedCopies,
   repoIdForSlug,
   RULE_CHANGE_RECORD_LEG_DEFERRED,
   testVerdict,
@@ -73,8 +82,9 @@ const MOVED = Object.freeze(['added', 'copied', 'removed', 'renamed']);
  * Is this pull Tier H whatever the unread facts say (header)? Pure. `files` is the pull's whole file list, `pull` its
  * own GET, `repoId` the register's id. Answers the Tier H slice of the register, or `[]`: not governed, Tier S, or a
  * tier that rests on a fact not read here. ⛔ The tier is the register's own `testVerdict`; only its inputs are chosen.
+ * `copies` is the published-copy reading, when it was taken.
  */
-export function certainlyTierH({ files, pull, repoId }) {
+export function certainlyTierH({ files, pull, repoId, copies = new Map() }) {
   const { paths } = pullPathsFrom(files);
   const statuses = pullCatalogStatuses(files);
   const regenerated = (path) => {
@@ -82,7 +92,7 @@ export function certainlyTierH({ files, pull, repoId }) {
     return entry !== null && generatorCoEditProvenance(paths, entry) === null;
   };
   const workflows = statuses.filter((f) => f.path.startsWith(WORKFLOWS_PREFIX));
-  const { matched } = testVerdict(paths.filter((path) => !regenerated(path)), {
+  const { matched } = testVerdict(paths.filter((path) => !regenerated(path) && copies.get(path)?.pureRegeneration !== true), {
     repo: repoId,
     workflowDiff: { measured: true, reason: null, files: workflows.map(({ path, status }) => classifyWorkflowChange({ path, base: MOVED.includes(status) ? null : '', head: '' })) },
     lowRisk: {
@@ -116,7 +126,19 @@ export async function automergeApprovalPreflight({ repo, pull: number, api, toke
   if (read.fail) return unjudged(read.fail.why);
   const short = pullTruncationReason({ collected: read.files.length, changedFiles: p.json.changed_files, pages: read.pages });
   if (short) return unjudged(`pull #${number}'s file list is not proven whole: ${short}`);
-  const matched = certainlyTierH({ files: read.files, pull: p.json, repoId });
+  let matched = certainlyTierH({ files: read.files, pull: p.json, repoId });
+  let kept = '';
+  if (matched.length > 0) {
+    const readJson = async (path) => {
+      const r = await get(path);
+      return r.status === 200 ? { ok: true, body: r.json } : { ok: false, reason: `HTTP ${r.status}` };
+    };
+    const copies = await readPublishedCopies({ repo: repoId, slug: baseRepo, pull: p.json, paths: matched.flatMap((s) => s.files), readJson, fetchImpl });
+    matched = certainlyTierH({ files: read.files, pull: p.json, repoId, copies });
+    if (matched.length === 0) return { expectedHeadSha: p.json.head.sha, note: `approval fence: the ${copies.size} skill file(s) of #${number} are the published ones, byte for byte, at ${p.json.head.sha.slice(0, 10)} — no approval is owed` };
+    const [path, first] = [...copies].find(([, c]) => !c.pureRegeneration) ?? [];
+    if (first) kept = `; \`${path}\` is not a published copy: ${first.reason}`;
+  }
   if (matched.length === 0) return { note: `approval fence: #${number} is not Tier H on what the relay reads — the queue guard judges the rest` };
   const reader = { apiUrl: api, slug: repo, token, fetchImpl };
   const rowsOf = async (readRows) => {
@@ -137,7 +159,7 @@ export async function automergeApprovalPreflight({ repo, pull: number, api, toke
     standingVerdict: standingEnqueueFromTimeline,
   });
   if (gate.unread) return unjudged(`pull #${number} is ${gate.tier}, and ${gate.why}`);
-  if (!gate.ok) return refused('approval', `${gate.tier}: ${gate.why}`, `a Tier H pull only on an authorized approval, or on an authorized enqueue that still stands. To clear: ${gate.clear}`);
+  if (!gate.ok) return refused('approval', `${gate.tier}: ${gate.why}${kept}`, `a Tier H pull only on an authorized approval, or on an authorized enqueue that still stands. To clear: ${gate.clear}`);
   return { note: `approval fence: ${gate.tier}, ${gate.basis === 'approval' ? 'an authorized approval is on record' : 'an authorized enqueue stands'} (${gate.by.join(', ')})` };
 }
 
@@ -146,8 +168,8 @@ export async function automergeApprovalPreflight({ repo, pull: number, api, toke
 // ---------------------------------------------------------------------------
 
 export const AUTOMERGE_APPROVAL_BATTERY = Object.freeze({
-  name: "automerge_enable's release and approval fences: the Version Packages pull never armed, approved or not; the pull and its whole file list read before the ONE mutation; a Tier H pull with no authorized approval and no standing authorized enqueue refused with the mutation not sent, one with either record armed, an approval on an older head included; an ungoverned pull armed with no review read; a tier that rests on a fact the relay does not read let through with a note; an unread pull, file list, review list or timeline refused; a repository outside the register armed with a note",
-  cases: 20,
+  name: "automerge_enable's release and approval fences: the Version Packages pull never armed, approved or not; the pull and its whole file list read before the ONE mutation; a Tier H pull with no authorized approval and no standing authorized enqueue refused with the mutation not sent, one with either record armed, an approval on an older head included; an ungoverned pull armed with no review read; a tier that rests on a fact the relay does not read let through with a note; an unread pull, file list, review list or timeline refused; a repository outside the register armed with a note; an application repository's sync of the published skills armed at the head that was read, and every planted case that is no copy refused by name",
+  cases: 24,
 });
 
 /**
@@ -244,4 +266,32 @@ export async function automergeApprovalBattery({ t, battery, run, writes, base, 
     tierOf([{ filename: 'docs/AGENTS.md', previous_filename: 'AGENTS.md', status: 'renamed' }]),
     tierOf(modified('.claude/agents/x.md'), 'Rule-change: none\n', 'hotcrm'),
   ], [['.claude/**'], ['.claude/**'], ['.claude/**'], ['.github/workflows/**'], ['.github/workflows/**'], ['.github/workflows/**'], ['docs/adr/**'], ['docs/adr/**'], ['AGENTS.md'], ['.claude/**']]);
+
+  // The published copy (#46086): the table `check-governed-merges.mjs --self-test` holds `--pr` to, at this door.
+  const copyArm = async (plant) => {
+    const f = publishedCopyFixture(plant);
+    const at = (call) => call.replace(`/repos/${repo}/`, `/repos/${f.slug}/`);
+    const answers = Object.fromEntries(Object.entries({ ...tierH, ...f.answers, [`GET /repos/${f.slug}/pulls/${f.number}/reviews`]: ok([]), [`GET /repos/${f.slug}/issues/${f.number}/timeline`]: ok([]) }).map(([call, answer]) => [at(call), answer]));
+    return { f, r: await run({ ...base([{ op: 'automerge_enable', pull: f.number }]), repo: f.slug }, answers) };
+  };
+  const sent = (r) => r.seen.find((s) => s.call === 'POST /graphql')?.body?.variables;
+  const wrong = [];
+  for (const [what, plant, reason] of PUBLISHED_COPY_CASES) {
+    const { f, r } = await copyArm(plant);
+    const said = r.rows[0]?.result ?? '';
+    const held = reason === null
+      ? JSON.stringify([read(r), sent(r)?.head]) === JSON.stringify([ARMED, f.headSha])
+      : JSON.stringify(read(r)) === JSON.stringify(REFUSED) && said.includes('nothing sent — fence `approval`') && said.includes(JSON.stringify(reason).slice(1, -1)); // the fence quotes what it read
+    if (!held) wrong.push([what, read(r), said]);
+  }
+  t("⭐ every planted case has the answer `--pr` gives it: a published copy is armed at the head that was read, anything else is refused with the file's own reason", wrong, []);
+  const beside = [];
+  for (const [what, file] of PUBLISHED_COPY_COMPANIONS) {
+    const { r } = await copyArm((s) => s.files.push(file));
+    if (JSON.stringify(read(r)) !== JSON.stringify(REFUSED)) beside.push([what, read(r)]);
+  }
+  t('⛔ another governed path beside an exact sync keeps the pull', beside, []);
+  const synced = await copyArm(() => {});
+  t('…a cleared pull is armed with no review read, and the registry is never shown the token', [synced.r.seen.some((s) => /\/(?:reviews|timeline)$/.test(s.call)), synced.r.seen.filter((s) => s.call.startsWith('GET /@objectstack')).map((s) => s.auth)], [false, ['', '']]);
+  t('…and a pull cleared on no file reading names no head, as before', [Object.keys(sent(plain)), Object.keys(sent(approved))], [['id'], ['id']]);
 }

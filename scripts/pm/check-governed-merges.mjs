@@ -1247,17 +1247,19 @@
  */
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { historyHorizon } from './git-history.mjs';
 import { gitFreeEnv, withoutGitEnv } from '../git-env.mjs';
 import { quoteLine, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { EXIT_PREREQUISITE_NOT_MET, INSTALL_FIX, reportPrerequisiteNotMet } from '../import-prerequisite.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
-import { entryUnderBothRegisters, makeParentRegisterReader, parentRegisterCell, plainGitReader } from './governed-instruments.mjs';
+import { entryUnderBothRegisters, gitBlobId, makeParentRegisterReader, parentRegisterCell, plainGitReader, publishedSkillCopies, PUBLISHED_SKILLS, skillCopyOf, tarballFiles } from './governed-instruments.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -1342,6 +1344,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⚖️ the sweep judges each merge with the register its parent carried': 14,
   // The queue guard's narrowed leg, asked by `--pr` before the enqueue: fourteen rows end to end, six on the pure pieces.
   '⭐ the NARROWED leg: `--pr` gives the queue guard\'s own answer before the enqueue': 20,
+  // The published-copy exception (#46086): the planted table (27), what sits beside a sync (4), and the pieces.
+  '⭐ the published copy: a skill file that IS the published one is lifted, and nothing else is': 42,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -1351,8 +1355,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // 38 → 39 with the weekly audit card's battery (#33814), 39 → 40 with the arm's ADR leg (#33539),
 // 40 → 41 with the guard-instrument rows and the `.claude/**` declaration split (#35321), 41 → 42 with the
 // stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612), 43 → 44 with the parent
-// register battery (maintainer ruling 2026-11-21), 44 → 45 with the narrowed leg asked by `--pr`: one battery, one row.
-const SELF_TEST_BATTERY_FLOOR = 45;
+// register battery (maintainer ruling 2026-11-21), 44 → 45 with the narrowed leg asked by `--pr`,
+// 45 → 46 with the published copy (#46086): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 46;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1697,6 +1702,61 @@ export function generatorCoEditProvenance(paths, entry) {
 }
 
 /**
+ * The published-copy exception (objectstack#46086): an application repository's copy of the platform's skills. The
+ * maintainer, told that the skill files of hoterp#504 were byte for byte the published package, verbatim:
+ *
+ *   「那这些以后应该不需要我审核。」 (2026-12-27T00:31:02Z)
+ *
+ * The same shape as the rows above, and a register of its own because it answers for OTHER repositories: a path under a
+ * skill folder there is a candidate, and only `publishedSkillCopies` (`governed-instruments.mjs`) lifts it, by showing
+ * that the file at the pull request's head IS the published one. `--pr` and the write relay's `automerge_enable` ask
+ * through the one `readPublishedCopies` below. `--branch` and `--test` read no pull request head, so they never lift.
+ * ⚠️ The pull request names the version, so a move to an OLDER published version is lifted too: that text was approved
+ * here as well. ⛔ `objectstack` is never on this list: its `.claude/**` is the source, not a copy.
+ */
+export const PUBLISHED_COPY_EXCEPTIONS = Object.freeze([
+  Object.freeze({
+    id: 'platform-skills-copy',
+    ruling: '#46086',
+    repos: Object.freeze(['hotcrm', 'hoterp']),
+    surfaceId: 'claude-tree',
+    pkg: PUBLISHED_SKILLS.pkg,
+    what: "an application repository's copy of the platform's published skills",
+  }),
+]);
+
+/** The published-copy row a path of `repo` belongs to, or null. A row earns the question, never the answer. Pure. */
+export function publishedCopyFor(path, repo) {
+  if (skillCopyOf(path) === null) return null;
+  return PUBLISHED_COPY_EXCEPTIONS.find((e) => e.repos.includes(repo)) ?? null;
+}
+
+/**
+ * THE published-copy reading of one open pull request: `Map(path → { pureRegeneration, reason })` over the candidates in
+ * `paths`, empty when there is none (nothing is read then). `pull` is the pull request's own GET: its head sha is the
+ * one commit read. A fork head and a diff over the human-merge line land by the approver whatever the files are, so
+ * neither is asked, and both callers give one answer on them. `readJson(path)` is the caller's GitHub GET.
+ */
+export async function readPublishedCopies({ repo, slug, pull, paths, readJson, fetchImpl = globalThis.fetch }) {
+  const candidates = (Array.isArray(paths) ? paths : []).filter((path) => publishedCopyFor(path, repo) !== null);
+  if (candidates.length === 0) return new Map();
+  const governed = (reason) => new Map(candidates.map((path) => [path, { pureRegeneration: false, reason }]));
+  const fork = forkVerdict(pull);
+  if (!fork.measured || fork.isFork) return governed('the pull request comes from a fork, or its head repository could not be read');
+  const size = sizeVerdict(pullSizeFrom(pull));
+  if (!size.measured || size.exceeds) return governed(size.measured ? `the pull request changes ${size.changedLines} lines, over ${size.threshold}: it needs the approval whatever its files are` : 'the size of the pull request could not be read');
+  return publishedSkillCopies({ slug, headSha: pull?.head?.sha, paths: candidates, readJson, fetchImpl });
+}
+
+/** Apply a published-copy reading to a verdict: `applyGeneratedExceptions`' own rule, over the other register. Pure. */
+export function applyPublishedCopies(verdict, readings = new Map()) {
+  return applyGeneratedExceptions(verdict, readings, {
+    rowFor: (path) => publishedCopyFor(path, verdict.repo),
+    unread: 'only `--pr` reads the pull request head that shows it — the path stays governed',
+  });
+}
+
+/**
  * Apply the exception register to a `--test` verdict. Pure: provenance
  * arrives as a Map of path → `{ pureRegeneration, reason }` result. A
  * registered path with verified pure-regeneration provenance is LIFTED from
@@ -1706,20 +1766,21 @@ export function generatorCoEditProvenance(paths, entry) {
  * paths never consult provenance at all, and a hit on any other governed
  * path keeps the whole PR governed — the mixed-diff rule is untouched.
  */
-export function applyGeneratedExceptions(verdict, provenanceByPath = new Map()) {
-  const exceptions = verdict.hitPaths
-    .map((path) => ({ path, entry: generatedExceptionFor(path) }))
+export function applyGeneratedExceptions(verdict, provenanceByPath = new Map(), { rowFor = generatedExceptionFor, unread = 'provenance was not recomputed — fail closed: the path stays governed' } = {}) {
+  const judged = verdict.hitPaths
+    .map((path) => ({ path, entry: rowFor(path) }))
     .filter(({ entry }) => entry !== null)
     .map(({ path, entry }) => {
       const provenance = provenanceByPath.get(path) ?? null;
       return {
         path,
-        generator: entry.generator,
+        ...(entry.pkg ? { pkg: entry.pkg } : { generator: entry.generator }),
         ruling: entry.ruling,
         pureRegeneration: provenance?.pureRegeneration === true,
-        reason: provenance?.reason ?? 'provenance was not recomputed — fail closed: the path stays governed',
+        reason: provenance?.reason ?? unread,
       };
     });
+  const exceptions = [...(verdict.exceptions ?? []), ...judged];
   const lifted = new Set(exceptions.filter((e) => e.pureRegeneration).map((e) => e.path));
   if (lifted.size === 0) return { ...verdict, exceptions };
   const matched = verdict.matched
@@ -3818,9 +3879,11 @@ export function landsByHumanMerge(verdict) {
  * pre-exception form (constraint 3: every other judgment unchanged).
  */
 export function renderExceptionLines(verdict) {
-  const exceptions = verdict.exceptions ?? [];
-  if (exceptions.length === 0) return '';
+  const exceptions = (verdict.exceptions ?? []).filter((e) => !e.pkg);
+  const copies = renderPublishedCopyLines((verdict.exceptions ?? []).filter((e) => e.pkg));
+  if (exceptions.length === 0) return copies;
   return (
+    copies +
     '\n' +
     exceptions
       .map((e) =>
@@ -3836,6 +3899,21 @@ export function renderExceptionLines(verdict) {
   );
 }
 
+/** The published-copy lines: one per reason, since every file of a sync usually shares one. Pure; '' with no candidate. */
+export function renderPublishedCopyLines(copies) {
+  const groups = new Map();
+  for (const e of copies) {
+    const key = JSON.stringify([e.pureRegeneration, e.reason]);
+    groups.set(key, { ...e, paths: [...(groups.get(key)?.paths ?? []), e.path] });
+  }
+  return [...groups.values()]
+    .map(({ pureRegeneration, reason, ruling, pkg, paths }) => {
+      const listed = pureRegeneration ? '' : `\n${paths.slice(0, 8).map((p) => `        - ${p}`).join('\n')}${paths.length > 8 ? `\n        … and ${paths.length - 8} more` : ''}`;
+      return `\n  ${pureRegeneration ? 'ℹ️' : '⛔'}  published-copy exception (${ruling}, ${pkg}): ${paths.length} file(s) ${pureRegeneration ? 'lifted' : 'NOT lifted'} — ${reason}.${listed}`;
+    })
+    .join('');
+}
+
 /** The words a seat reads before flipping ready. Pure, so --self-test pins them. */
 export function renderTestVerdict(verdict) {
   // `hitPaths` is the POST-lift set, so on a diff whose only register hit was a
@@ -3845,10 +3923,12 @@ export function renderTestVerdict(verdict) {
   // meaning — what is STILL governed — and now says when the register lifted the
   // difference. ⛔ Byte-identical when nothing was lifted: the clause appears only
   // when there is a lift to name.
-  const liftedCount = (verdict.exceptions ?? []).filter((e) => e.pureRegeneration).length;
+  const liftedCount = (verdict.exceptions ?? []).filter((e) => e.pureRegeneration && !e.pkg).length;
+  const copiedCount = (verdict.exceptions ?? []).filter((e) => e.pureRegeneration && e.pkg).length;
   const head =
     `governed-surface predicate: ${verdict.hitPaths.length} of ${verdict.checked} path(s) hit the register` +
     (liftedCount > 0 ? ` after ${liftedCount} generated-artifact lift(s)` : '') +
+    (copiedCount > 0 ? ` after ${copiedCount} published-copy lift(s)` : '') +
     ` (${verdict.surfacesChecked} surfaces govern ${verdict.repo}).`;
   const size = verdict.size ?? sizeVerdict(null);
   const intake = renderForkLines(verdict.fork, verdict.checks);
@@ -6472,6 +6552,14 @@ export function attributionCell(entry) {
  */
 export function registerCell(entry) {
   const governed = (entry?.surfaces ?? []).flatMap((s) => s.files);
+  const copies = governed.filter((path) => publishedCopyFor(path, entry?.repoId) !== null);
+  if (copies.length > 0) {
+    return (
+      `\n      ℹ️  REGISTER: ${copies.length} of ${governed.length} governed path(s) may be copies of the published ${PUBLISHED_SKILLS.pkg} (${PUBLISHED_COPY_EXCEPTIONS[0].ruling}).` +
+      '\n          This sweep does not compare them. ' +
+      (entry.pr == null ? 'No pull request is named, so nothing can be read again.' : `Read them at the pull request's final head: node scripts/pm/check-governed-merges.mjs --pr ${entry.repoSlug}#${entry.pr}`)
+    );
+  }
   const rows = governed.map((path) => ({ path, row: generatedExceptionFor(path) })).filter((x) => x.row !== null);
   if (rows.length === 0) return '';
   const named = rows.slice(0, 4).map((x) => `${x.path} → ${x.row.id} (${x.row.ruling})`);
@@ -7140,7 +7228,7 @@ function rootFromArgs(args) {
  * leave two readings of the same register in circulation, which is the shape
  * the card is about. `--self-test` pins the identity end to end.
  */
-async function emitVerdict(paths, args, derivation = null, size = null, intake = null, repo = undefined, workflowDiff = null, lowRisk = null, readNarrowed = null) {
+async function emitVerdict(paths, args, derivation = null, size = null, intake = null, repo = undefined, workflowDiff = null, lowRisk = null, readNarrowed = null, readCopies = null) {
   let verdict = testVerdict(paths, { repo, size, ...(intake ?? {}), workflowDiff, lowRisk });
   // The provenance-aware exceptions (#9866 + #11705): recompute only when a
   // registered path is actually among the hits, so every other run stays the
@@ -7153,6 +7241,10 @@ async function emitVerdict(paths, args, derivation = null, size = null, intake =
       verdict,
       await recomputeProvenanceFor(rootFromArgs(args), hitsByEntry, { allPaths: paths }),
     );
+  }
+  // The published copies: `--pr` alone hands a reader, and with none every candidate stays governed.
+  if (verdict.hitPaths.some((path) => publishedCopyFor(path, repo) !== null)) {
+    verdict = applyPublishedCopies(verdict, readCopies === null ? new Map() : await readCopies(verdict.hitPaths));
   }
   // The narrowed leg: `--pr` alone hands a reader.
   if (readNarrowed !== null) verdict = { ...verdict, narrowed: await readNarrowed(pathsAfterLift(paths, verdict)) };
@@ -7425,7 +7517,13 @@ async function runPullMode(args) {
     fetchers: (guard) => ({ fetchComments: guard.makeCommentReader(api), fetchLabels: guard.makeLabelReader(api), fetchTimeline: guard.makeTimelineReader(api) }),
     runGit: sameCheckout ? checkoutGitReader(root) : null,
   });
-  return await emitVerdict(derived.paths, args, derived.derivation, derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged, (landed) => readPullNarrowed(derived, landed, { repo, root, sameCheckout, api }));
+  return await emitVerdict(derived.paths, args, derived.derivation, derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged, (landed) => readPullNarrowed(derived, landed, { repo, root, sameCheckout, api }), (paths) => readPullCopies(derived, paths, { repo, api }));
+}
+
+/** `--pr`'s wiring of the published-copy reading: the pull object already read, over the channel that read it. */
+async function readPullCopies(derived, paths, { repo, api }) {
+  const channel = attributionChannels(process.env).find((c) => c.id === derived.derivation.channel);
+  return readPublishedCopies({ repo, slug: api.slug, pull: derived.pullObject, paths, readJson: (path) => fetchJsonOver(fetch, `${api.apiUrl}${path}`, channel) });
 }
 
 /** `--pr`'s wiring of the narrowed leg: the guard, the changeset texts at the head, and the readers of the channel that read the PR. */
@@ -13012,6 +13110,73 @@ async function selfTest() {
     assert('⛔ the-git-reader-tells-a-deleted-changeset-from-an-unread-one-and-throws-on-anything-it-has-no-checkout-for',
       [...texts.keys()].join() === [CS, GONE].join() && /carries no text/.test(throws(['show', `${HEAD}:${CS}`])) && reader(['ls-tree', HEAD, '--', CS]) !== '' && throws(['show', `${HEAD}:${GONE}`]) !== null && reader(['ls-tree', HEAD, '--', GONE]) === '' && /not in this checkout/.test(throws(['merge-base', 'a', 'b'])), JSON.stringify([...texts]));
   }
+  // The published copy (#46086): the planted table both doors run, judged here through `--pr`'s own reading.
+  battery('⭐ the published copy: a skill file that IS the published one is lifted, and nothing else is');
+  {
+    const judge = async (plant) => {
+      const f = publishedCopyFixture(plant);
+      const asked = [];
+      const fetchImpl = async (url) => {
+        const { origin, pathname } = new URL(url);
+        asked.push(`${origin}${pathname}`);
+        const a = f.answers[`GET ${pathname}`] ?? { status: 404, json: {} };
+        if (a.throws) throw new Error(a.throws);
+        return { status: a.status, json: async () => a.json, arrayBuffer: async () => a.bytes };
+      };
+      const readJson = async (path) => {
+        const res = await fetchImpl(`https://api.github.test${path}`);
+        return res.status === 200 ? { ok: true, body: await res.json() } : { ok: false, reason: `HTTP ${res.status}` };
+      };
+      const { paths } = pullPathsFrom(f.files);
+      const verdict = testVerdict(paths, { repo: 'hotcrm', size: pullSizeFrom(f.pull), fork: forkVerdict(f.pull) });
+      const readings = await readPublishedCopies({ repo: 'hotcrm', slug: f.slug, pull: f.pull, paths: verdict.hitPaths, readJson, fetchImpl });
+      return { f, asked, before: verdict, verdict: applyPublishedCopies(verdict, readings) };
+    };
+    for (const [what, plant, reason] of PUBLISHED_COPY_CASES) {
+      const { before, verdict } = await judge(plant);
+      const said = renderTestVerdict(verdict);
+      if (reason === null) {
+        assert(`published-copy-lifted: ${what}`, before.governed && !verdict.governed && !landsByHumanMerge(verdict) && verdict.hitPaths.length === 0 && verdict.exceptions.every((e) => e.pureRegeneration), said);
+      } else {
+        const kept = verdict.exceptions.filter((e) => !e.pureRegeneration);
+        assert(`published-copy-kept: ${what}`, verdict.governed && landsByHumanMerge(verdict) && kept.length > 0 && kept[0].reason === reason && kept.every((e) => verdict.hitPaths.includes(e.path)) && said.includes(reason) && said.includes(kept[0].path), JSON.stringify(kept));
+      }
+    }
+    for (const [what, file, path] of PUBLISHED_COPY_COMPANIONS) {
+      const { verdict } = await judge((s) => s.files.push(file));
+      assert(`published-copy-beside: ${what} keeps the pull request, for that path alone`, verdict.governed && verdict.hitPaths.join() === path && verdict.exceptions.every((e) => e.pureRegeneration), JSON.stringify(verdict.hitPaths));
+    }
+    const one = await judge((s) => s.head.set(`${s.DATA}/SKILL.md`, '# Data 18\n'));
+    assert('published-copy-one-byte-keeps-that-file-alone', one.verdict.hitPaths.join() === '.claude/skills/objectstack-data/SKILL.md', one.verdict.hitPaths.join());
+    const synced = await judge(() => {});
+    assert('published-copy-reads-one-head-and-one-registry', synced.asked.every((u) => u.startsWith(`${PUBLISHED_SKILLS.registry}/@objectstack`) || u.startsWith(`https://api.github.test/repos/${synced.f.slug}/git/`)) && synced.asked.filter((u) => u.includes('/git/trees/')).join().endsWith(synced.f.headSha), JSON.stringify(synced.asked));
+    assert('published-copy-the-head-line-names-the-lift', renderTestVerdict(synced.verdict).startsWith('governed-surface predicate: 0 of 7 path(s) hit the register after 4 published-copy lift(s) ('), renderTestVerdict(synced.verdict).split('\n')[0]);
+    const plain = await judge((s) => { s.files = [{ filename: 'src/a.ts', status: 'modified' }]; });
+    assert('published-copy-nothing-is-read-with-no-candidate', plain.asked.length === 0 && plain.verdict.exceptions.length === 0, JSON.stringify(plain.asked));
+    assert('published-copy-no-head-is-kept', [...(await readPublishedCopies({ repo: 'hotcrm', slug: 'o/r', pull: { ...synced.f.pull, head: { ...synced.f.pull.head, sha: undefined } }, paths: ['.claude/skills/x/SKILL.md'], readJson: async () => assert('published-copy-no-read-without-a-head', false) })).values()][0].reason === 'the pull request names no head commit');
+    // The other doors read no head: with no reading the path stays, and says why.
+    const unread = applyPublishedCopies(synced.before);
+    assert('published-copy-with-no-reading-stays-governed', unread.governed && unread.hitPaths.length === 4 && unread.exceptions.every((e) => !e.pureRegeneration && e.reason.includes('only `--pr` reads')), JSON.stringify(unread.exceptions[0]));
+    const SKILL = '.claude/skills/objectstack-data/SKILL.md';
+    assert('published-copy-is-an-application-repository-exception', publishedCopyFor(SKILL, 'hotcrm') !== null && publishedCopyFor(SKILL, 'hoterp') !== null && publishedCopyFor(SKILL, 'objectstack') === null && publishedCopyFor(SKILL, 'cloud') === null && publishedCopyFor(SKILL, undefined) === null);
+    assert('published-copy-row-is-governed-by-the-surface-it-names', PUBLISHED_COPY_EXCEPTIONS.every((e) => e.repos.every((r) => governedPathsIn([SKILL], r).some((g) => g.id === e.surfaceId))));
+    // The tarball reader refuses what npm never publishes, rather than guess at it.
+    const refusal = (extra) => {
+      try {
+        tarballFiles(publishedTarballFixture(new Map([['x/SKILL.md', 'x']]), extra));
+        return 'read';
+      } catch (error) {
+        return error.message;
+      }
+    };
+    assert('published-copy-tarball-refuses-a-link-and-a-repeated-path', refusal(null) === 'read' && refusal({ path: 'package/dist/skills/x/L.md', kind: '2' }).includes('an entry of kind "2"') && refusal({ path: 'package/dist/skills/x/SKILL.md', kind: '0', body: 'y' }).includes('twice'), refusal({ path: 'package/dist/skills/x/L.md', kind: '2' }));
+    const long = `package/dist/skills/x/${'n'.repeat(120)}.md`;
+    const pax = `${long.length + 10} path=${long}\n`;
+    assert('published-copy-tarball-takes-a-long-path-from-its-pax-header', [...tarballFiles(gzipSync(Buffer.concat([gunzipSync(publishedTarballFixture(new Map(), { path: 'PaxHeader', kind: 'x', body: pax })).subarray(0, -1024), gunzipSync(publishedTarballFixture(new Map(), { path: 'short', kind: '0', body: 'z' })).subarray(1024)]))).keys()].join() === `package/package.json,${long}`);
+    // The weekly sweep says that it did not compare, and names the command that does.
+    const cell = registerCell({ repoId: 'hotcrm', repoSlug: 'objectstack-ai/hotcrm', pr: 504, surfaces: [{ files: [SKILL, 'AGENTS.md'] }] });
+    assert('published-copy-the-sweep-names-the-re-read', cell.includes('1 of 2 governed path(s) may be copies') && cell.includes('--pr objectstack-ai/hotcrm#504'), cell);
+  }
 
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ────
   //
@@ -13070,6 +13235,135 @@ function buildParentRegisterFixture() {
   const blob = (rev) => g('rev-parse', `${rev}:${REGISTER_PATH_FX}`).trim();
   return { root, base, merge, baseBlob: blob(base), headBlob: blob(merge), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+/**
+ * One planted application-repository pull request for the published-copy cases, as the answers a platform keyed by
+ * `METHOD pathname` gives (the write relay's own harness shape), the registry's included. Built after hotcrm's files:
+ * exact pin, its lock entry, `skills-lock.json`, and a sync that edits two skills and drops a file the package dropped.
+ * `plant(s)` moves one thing of the state before it is served. The write relay's battery takes the same cases, so one
+ * table holds both doors.
+ */
+export function publishedCopyFixture(plant = () => {}) {
+  const slug = 'objectstack-ai/hotcrm';
+  const number = 504;
+  const headSha = 'b'.repeat(40);
+  const DATA = '.claude/skills/objectstack-data';
+  const s = {
+    slug,
+    DATA,
+    shipped: new Map([['README.md', 'the catalog\n'], ['objectstack-data/SKILL.md', '# Data 19\n'], ['objectstack-data/references/fields.md', 'fields: 19\n'], ['objectui/SKILL.md', '# UI 19 — ⭐\n']]),
+    // What the head holds beyond the exact copies of `shipped`: `path → text`, `path → { text, mode }`, or `path → null` for a deleted one.
+    head: new Map(),
+    files: [
+      { filename: `${DATA}/SKILL.md`, status: 'modified' },
+      { filename: `${DATA}/references/fields.md`, status: 'added' },
+      { filename: `${DATA}/references/dropped.md`, status: 'removed' },
+      { filename: '.claude/skills/objectui/SKILL.md', status: 'modified' },
+      ...['package.json', 'pnpm-lock.yaml', 'skills-lock.json'].map((filename) => ({ filename, status: 'modified' })),
+    ],
+    held: '19.0.0', // the one version the registry holds
+    pinned: '19.0.0',
+    locked: '19.0.0',
+    listed: { source: PUBLISHED_SKILLS.pkg, version: '19.0.0' },
+    integrity: null,
+    truncated: false,
+    pull: {},
+    answers: {},
+  };
+  plant(s);
+  const tarball = publishedTarballFixture(s.shipped);
+  const sha512 = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+  const integrity = s.integrity ?? sha512;
+  const names = [...new Set([...s.shipped.keys()].filter((f) => f.includes('/')).map((f) => f.split('/')[0]))];
+  const manifest = typeof s.pinned === 'string' ? { devDependencies: { [PUBLISHED_SKILLS.pkg]: s.pinned } } : s.pinned;
+  const head = new Map([
+    ['package.json', JSON.stringify(manifest)],
+    ['pnpm-lock.yaml', `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    devDependencies:\n      '${PUBLISHED_SKILLS.pkg}':\n        specifier: ${s.locked}\n        version: ${s.locked}\n\npackages:\n\n  '${PUBLISHED_SKILLS.pkg}@${s.locked}':\n    resolution: {integrity: ${integrity}}\n\nsnapshots:\n\n  '${PUBLISHED_SKILLS.pkg}@${s.locked}': {}\n`],
+    ['skills-lock.json', JSON.stringify({ version: 1, skills: s.listed === null ? {} : Object.fromEntries(names.map((name) => [name, s.listed])) })],
+    ...[...s.shipped].filter(([f]) => f.includes('/')).map(([f, text]) => [`.claude/skills/${f}`, text]),
+    ...s.head,
+  ].filter(([path]) => s.head.get(path) !== null));
+  const answers = {};
+  const tree = [...head].map(([path, held]) => {
+    const bytes = Buffer.from(typeof held === 'string' ? held : held.text);
+    const sha = gitBlobId(bytes);
+    if (!path.startsWith('.claude/')) answers[`GET /repos/${slug}/git/blobs/${sha}`] = { status: 200, json: { encoding: 'base64', content: bytes.toString('base64') } };
+    return { path, type: 'blob', mode: held.mode ?? '100644', sha, size: bytes.length };
+  });
+  const pull = {
+    number, node_id: 'PR_copy', title: 'chore: sync the platform skills', body: '', labels: [], changed_files: s.files.length, additions: 40, deletions: 12,
+    head: { sha: headSha, ref: 'claude/sync-skills', repo: { full_name: slug } }, base: { repo: { full_name: slug } }, ...s.pull,
+  };
+  const { pathname } = new URL(PUBLISHED_SKILLS.registry);
+  Object.assign(answers, {
+    [`GET /repos/${slug}/pulls/${number}`]: { status: 200, json: pull },
+    [`GET /repos/${slug}/pulls/${number}/files`]: { status: 200, json: s.files },
+    [`GET /repos/${slug}/git/trees/${headSha}`]: { status: 200, json: { truncated: s.truncated, tree } },
+    [`GET ${pathname}@objectstack%2fskills/${s.held}`]: { status: 200, json: { name: PUBLISHED_SKILLS.pkg, version: s.held, dist: { integrity: sha512 } } },
+    [`GET ${pathname}@objectstack/skills/-/skills-${s.held}.tgz`]: { status: 200, bytes: tarball },
+    ...s.answers,
+  });
+  return { slug, number, headSha, pull, files: s.files, answers };
+}
+
+/** A small npm tarball of `dist/skills`: ustar headers, `package/` first, gzip. `extra` is one raw entry `{ path, kind, body }`. */
+function publishedTarballFixture(shipped, extra = null) {
+  const entry = (path, body, kind = '0') => {
+    const header = Buffer.alloc(512);
+    header.write(path, 0, 100, 'utf8');
+    header.write('0000644\0', 100);
+    header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
+    header.write(kind, 156);
+    header.write('ustar\0' + '00', 257);
+    return Buffer.concat([header, body, Buffer.alloc((512 - (body.length % 512)) % 512)]);
+  };
+  const entries = [entry('package/package.json', Buffer.from('{}')), ...[...shipped].map(([f, text]) => entry(`${PUBLISHED_SKILLS.tarballRoot}${f}`, Buffer.from(text)))];
+  if (extra) entries.push(entry(extra.path, Buffer.from(extra.body ?? ''), extra.kind));
+  return gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]));
+}
+
+/**
+ * The planted cases of the published-copy exception, one row each: `[what, plant, the reason a kept path carries]`, a
+ * null reason for a pull that is lifted whole. ⭐ Both doors run this one table, `--pr`'s reading here and the arming in
+ * `fleet-write/automerge-approval.mjs`, so neither can hold a case the other does not.
+ */
+export const PUBLISHED_COPY_CASES = Object.freeze([
+  ['a sync whose files are the published ones, one dropped upstream included', () => {}, null],
+  ['a rename inside a skill folder, the old name gone from the package too', (s) => s.files.push({ filename: `${s.DATA}/references/fields.md`, previous_filename: `${s.DATA}/references/columns.md`, status: 'renamed' }), null],
+  ['an older published version, named by every file that names one', (s) => Object.assign(s, { pinned: '18.2.0', locked: '18.2.0', listed: { ...s.listed, version: '18.2.0' }, held: '18.2.0' }), null],
+  ['one byte changed', (s) => s.head.set(`${s.DATA}/SKILL.md`, '# Data 18\n'), 'it differs from the file @objectstack/skills@19.0.0 ships'],
+  ['a file added to a published folder', (s) => { s.head.set(`${s.DATA}/references/mine.md`, 'mine\n'); s.files.push({ filename: `${s.DATA}/references/mine.md`, status: 'added' }); }, '@objectstack/skills@19.0.0 has no such file'],
+  ['a folder the package does not have', (s) => { s.head.set('.claude/skills/mine/SKILL.md', 'mine\n'); s.files.push({ filename: '.claude/skills/mine/SKILL.md', status: 'added' }); }, '@objectstack/skills@19.0.0 has no skill folder `mine`'],
+  ['a deleted file whose folder the package no longer has', (s) => s.files.push({ filename: '.claude/skills/retired/SKILL.md', status: 'removed' }), '@objectstack/skills@19.0.0 has no skill folder `retired`'],
+  ['a deleted file the package still ships', (s) => { s.head.set(`${s.DATA}/SKILL.md`, null); s.files[0].status = 'removed'; }, 'it is deleted, and @objectstack/skills@19.0.0 ships it'],
+  ['the published bytes as an executable file', (s) => s.head.set(`${s.DATA}/SKILL.md`, { text: '# Data 19\n', mode: '100755' }), 'it is not a regular file at the head (mode 100755)'],
+  ['a symbolic link', (s) => s.head.set(`${s.DATA}/SKILL.md`, { text: '# Data 19\n', mode: '120000' }), 'it is not a regular file at the head (mode 120000)'],
+  ['a version the registry does not hold', (s) => Object.assign(s, { pinned: '19.9.9', locked: '19.9.9', listed: { ...s.listed, version: '19.9.9' } }), 'https://registry.npmjs.org holds no @objectstack/skills@19.9.9'],
+  ['a registry that does not answer', (s) => { s.answers['GET /@objectstack%2fskills/19.0.0'] = { throws: 'ECONNREFUSED' }; }, 'https://registry.npmjs.org did not answer for @objectstack/skills@19.0.0 (ECONNREFUSED)'],
+  ['a registry that answers an error', (s) => { s.answers['GET /@objectstack/skills/-/skills-19.0.0.tgz'] = { status: 503, json: {} }; }, 'https://registry.npmjs.org answered HTTP 503 for the tarball of @objectstack/skills@19.0.0'],
+  ['a lock file that names another integrity', (s) => { s.integrity = `sha512-${'A'.repeat(86)}==`; }, "the integrity pnpm-lock.yaml names for @objectstack/skills@19.0.0 is not the registry's"],
+  ['a tarball that is not the one its integrity names', (s) => { s.answers['GET /@objectstack/skills/-/skills-19.0.0.tgz'] = { status: 200, bytes: publishedTarballFixture(new Map([['objectui/SKILL.md', 'other\n']])) }; }, 'the tarball of @objectstack/skills@19.0.0 does not match its integrity'],
+  ['a range in package.json', (s) => { s.pinned = '^19.0.0'; }, 'package.json names @objectstack/skills as "^19.0.0", which is not one exact version'],
+  ['an alias in package.json', (s) => { s.pinned = 'npm:@mine/skills@19.0.0'; }, 'package.json names @objectstack/skills as "npm:@mine/skills@19.0.0", which is not one exact version'],
+  ['two versions in package.json', (s) => { s.pinned = { dependencies: { '@objectstack/skills': '19.0.0' }, devDependencies: { '@objectstack/skills': '18.2.0' } }; }, 'package.json names two versions of @objectstack/skills'],
+  ['a package.json and a lock file that disagree', (s) => { s.pinned = '18.2.0'; }, 'package.json names @objectstack/skills@18.2.0 and pnpm-lock.yaml names 19.0.0'],
+  ['no pnpm-lock.yaml', (s) => s.head.set('pnpm-lock.yaml', null), 'the head has no pnpm-lock.yaml'],
+  ['a skills-lock.json that lists the skill from elsewhere', (s) => { s.listed.source = 'mine/skills'; }, 'skills-lock.json does not list `objectstack-data` from @objectstack/skills@19.0.0'],
+  ['a skills-lock.json that lists no skill', (s) => { s.listed = null; }, 'skills-lock.json does not list `objectstack-data` from @objectstack/skills@19.0.0'],
+  ['a tree GitHub cut short', (s) => { s.truncated = true; }, 'the tree of bbbbbbbbbb did not read whole'],
+  ['a tree that does not read', (s) => { s.answers[`GET /repos/${s.slug}/git/trees/${'b'.repeat(40)}`] = { status: 502, json: {} }; }, 'the tree of bbbbbbbbbb could not be read (HTTP 502)'],
+  ['a pull request from a fork', (s) => { s.pull = { head: { sha: 'b'.repeat(40), ref: 'x', repo: { full_name: 'someone/hotcrm' } } }; }, 'the pull request comes from a fork, or its head repository could not be read'],
+  ['a pull request over the size line', (s) => { s.pull = { additions: 3000, deletions: 1 }; }, 'the pull request changes 3001 lines, over 3000: it needs the approval whatever its files are'],
+  ['a pull request whose size did not read', (s) => { s.pull = { additions: null }; }, 'the size of the pull request could not be read'],
+]);
+
+/** Governed paths that are no copy, planted beside a sync that is: each one keeps the pull request, and the copies are still lifted. */
+export const PUBLISHED_COPY_COMPANIONS = Object.freeze([
+  ['a second governed path', { filename: 'AGENTS.md', status: 'modified' }, 'AGENTS.md'],
+  ['another file of the `.claude` tree', { filename: '.claude/settings.json', status: 'modified' }, '.claude/settings.json'],
+  ['a file beside the skill folders', { filename: '.claude/skills/README.md', status: 'added' }, '.claude/skills/README.md'],
+  ['a governed file renamed onto a published path', { filename: '.claude/skills/objectui/SKILL.md', previous_filename: '.claude/hooks/guard.sh', status: 'renamed' }, '.claude/hooks/guard.sh'],
+]);
 
 // The two paths the stdin battery's fixture moves: one hand-written, one routed `merge=os-regen`.
 const STDIN_FX_HAND = 'scripts/pm/x.mjs';

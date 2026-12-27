@@ -200,7 +200,8 @@
  * by the check `pr_enqueue_front` makes. A Tier H pull is armed only on an
  * authorized approval, or on an authorized enqueue that still stands: the gate `label-write.mjs --land` asks. Neither
  * record, or a read that fails, stops the action with the mutation NOT SENT, zero writes, exit 5. What the fence
- * judges and what it leaves to the queue guard: `automerge-approval.mjs`.
+ * judges and what it leaves to the queue guard: `automerge-approval.mjs`. A pull it clears on files read at one head
+ * is armed with that head as `expectedHeadOid`.
  *
  * ## The dequeue — `pr_dequeue`, fenced on the PULL, its QUEUE and its CAUSE, audited, and read back
  *
@@ -2067,7 +2068,7 @@ async function rest(api, path, { method = 'GET', body = null, read = false } = {
  * The node ids a GraphQL request needs, read before the mutation. Returns
  * `{ variables }`, or `{ fail: { call, status, result, why } }`; never throws.
  */
-async function graphqlVariables(req, payload, api, t) {
+async function graphqlVariables(req, payload, api, t, pre = null) {
   const g = req.graphql;
   const unread = (r, what) => ({ fail: { call: r.call, status: r.status, result: 'no node id', why: `${r.call} -> HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}: ${what} could not be read` } });
   if (g.pull !== undefined) {
@@ -2075,7 +2076,8 @@ async function graphqlVariables(req, payload, api, t) {
     if (pr.status !== 200 || typeof pr.json?.node_id !== 'string') return unread(pr, "the pull's node id");
     // The front-of-queue enqueue (header) sends the head its fences judged, so a push after them is the platform's refusal.
     if (req.enqueueFront) return { variables: { id: pr.json.node_id, head: req.enqueueFront.expectedHeadSha } };
-    return { variables: { id: pr.json.node_id } };
+    // The arming's fence names the head it read files at, when it cleared the pull on them: the same refusal.
+    return { variables: { id: pr.json.node_id, ...(pre?.expectedHeadSha ? { head: pre.expectedHeadSha } : {}) } };
   }
   // transferIssue: the card on THIS repository — never a pull request, never one already moved — then the target.
   const issue = await rest(api, `/repos/${payload.repo}/issues/${g.issue}`, {}, t);
@@ -2373,7 +2375,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
       // the op table spells none of the three — or, for the versions and the severity, the table's own body, sent after the fences.
       let body = sub ? { sub_issue_id: sub.childId } : adv?.plan ? { collaborating_users: adv.plan.merged } : adv && req.advisoryState ? { state: req.advisoryState.to } : (req.body ?? null);
       if (req.graphql) {
-        const resolved = await graphqlVariables(req, payload, api, t);
+        const resolved = await graphqlVariables(req, payload, api, t, pre);
         if (resolved.fail) {
           const why = scrub(resolved.fail.why, [token]);
           rows.push({ action: i + 1, op: action.op, call: resolved.fail.call, status: resolved.fail.status, result: resolved.fail.result });
@@ -2549,7 +2551,7 @@ export async function selfTest() {
         const a = (Array.isArray(declared) ? declared[Math.min(nth, declared.length - 1)] : declared) ?? { status: 404, json: { message: 'Not Found' } };
         if (a.throws) throw new Error(a.throws);
         // `ok` as a real Response carries it; `rest` reads the status.
-        return { ok: a.status >= 200 && a.status < 300, status: a.status, headers: new Headers({ 'x-ratelimit-remaining': '4999', ...(a.headers ?? {}) }), json: async () => a.json };
+        return { ok: a.status >= 200 && a.status < 300, status: a.status, headers: new Headers({ 'x-ratelimit-remaining': '4999', ...(a.headers ?? {}) }), json: async () => a.json, arrayBuffer: async () => a.bytes };
       };
     };
     const paceFile = join(dir, 'pace-shared.jsonl');

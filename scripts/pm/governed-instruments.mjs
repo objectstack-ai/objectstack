@@ -22,10 +22,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { gitFreeEnv } from '../git-env.mjs';
 
 /** The guard's argument naming the queued checkout it judges; absent, the guard judges the checkout it runs from. */
@@ -400,4 +402,186 @@ export async function decideDeferredCandidates({ deferredArg, rows, mergeBase, r
   return uncertified.length === 0
     ? { code: 0, lines: [...lines, `SECOND PASS: all ${paths.length} deferred candidate(s) certified — the first pass's verdict stands as clear.`] }
     : { code: handed.code, lines: [...lines, `SECOND PASS: ${uncertified.length} of ${paths.length} deferred candidate(s) not certified — refused on the first pass's exit ${handed.code}.`] };
+}
+
+// ── the published copy: is a changed skill file, byte for byte, the one npm holds? (objectstack#46086) ──────────────
+
+/**
+ * An application repository keeps the platform's skills as a copy: `.claude/skills/NAME/**`, taken from
+ * `dist/skills/NAME/**` of the published `@objectstack/skills`. The text was approved in this repository before it was
+ * published, so an exact copy of it needs no second approval. The reader below decides "exact copy".
+ *
+ * ⭐ The package and the registry are constants HERE. The pull request names a VERSION and nothing else: an `.npmrc`, a
+ * registry override, an `npm:` alias, a lock entry with another tarball or an environment variable is never read, and
+ * every other input it controls (`package.json`, `pnpm-lock.yaml`, `skills-lock.json`) can only turn a yes into a no.
+ */
+export const PUBLISHED_SKILLS = Object.freeze({
+  pkg: '@objectstack/skills',
+  registry: 'https://registry.npmjs.org',
+  tarballRoot: 'package/dist/skills/',
+  timeoutMs: 30_000,
+  maxTarballBytes: 32 * 1024 * 1024,
+  maxUnpackedBytes: 256 * 1024 * 1024,
+});
+
+/** One exact version, as npm spells it: no range, tag, alias or URL, and nothing that could leave its place in a URL. */
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+/** `{ name, file }` of a path inside a skill folder of an application repository (`file` is `NAME/…`), else null. */
+export function skillCopyOf(path) {
+  const m = /^\.claude\/skills\/(([^/]+)\/.+)$/.exec(typeof path === 'string' ? path : '');
+  return m ? { name: m[2], file: m[1] } : null;
+}
+
+/** The one version `package.json` pins the package at. THROWS on none, two different ones, or anything but an exact version. */
+export function pinnedSkillsVersion(text) {
+  const manifest = JSON.parse(text);
+  const named = ['dependencies', 'devDependencies', 'optionalDependencies'].map((k) => manifest?.[k]?.[PUBLISHED_SKILLS.pkg]).filter((v) => v !== undefined);
+  if (new Set(named).size !== 1) throw new Error(`package.json names ${named.length === 0 ? 'no version' : 'two versions'} of ${PUBLISHED_SKILLS.pkg}`);
+  if (typeof named[0] !== 'string' || !EXACT_VERSION.test(named[0])) throw new Error(`package.json names ${PUBLISHED_SKILLS.pkg} as ${JSON.stringify(named[0])}, which is not one exact version`);
+  return named[0];
+}
+
+/**
+ * `{ version, integrity }` the root importer of a `pnpm-lock.yaml` resolves the package to. A line reader, since the
+ * write relay runs with nothing installed: it takes the two entries in the shape pnpm writes them and THROWS on any
+ * other. A lock written to be read differently by pnpm gains nothing: both values must equal the registry's own.
+ */
+export function lockedSkillsVersion(text) {
+  const lines = String(text).split(/\r?\n/);
+  const section = (from, isEnd) => {
+    const start = lines.findIndex((l, i) => i >= from.at && l === from.line);
+    if (start < 0) throw new Error(`pnpm-lock.yaml has no \`${from.line.trim()}\` section`);
+    const end = lines.findIndex((l, i) => i > start && isEnd.test(l));
+    return { at: start + 1, end: end < 0 ? lines.length : end };
+  };
+  const keyed = ({ at, end }, line) => {
+    const found = [];
+    for (let i = at; i < end; i += 1) if (lines[i] === line) found.push(i);
+    if (found.length !== 1) throw new Error(`pnpm-lock.yaml has ${found.length} entries \`${line.trim()}\`, not one`);
+    return found[0];
+  };
+  const importers = section({ at: 0, line: 'importers:' }, /^\S/);
+  const root = section({ at: importers.at, line: '  .:' }, /^ {0,2}\S/);
+  if (root.at > importers.end) throw new Error('pnpm-lock.yaml has no root importer');
+  const dep = keyed(root, `      '${PUBLISHED_SKILLS.pkg}':`);
+  const specifier = /^ {8}specifier: (\S+)$/.exec(lines[dep + 1] ?? '')?.[1];
+  const version = /^ {8}version: (\S+)$/.exec(lines[dep + 2] ?? '')?.[1];
+  if (!version || !EXACT_VERSION.test(version) || specifier !== version) throw new Error(`pnpm-lock.yaml resolves ${PUBLISHED_SKILLS.pkg} from ${JSON.stringify(specifier ?? null)} to ${JSON.stringify(version ?? null)}, not to one exact version`);
+  const entry = keyed(section({ at: 0, line: 'packages:' }, /^\S/), `  '${PUBLISHED_SKILLS.pkg}@${version}':`);
+  const integrity = /^ {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/]{86}==)\}$/.exec(lines[entry + 1] ?? '')?.[1];
+  if (!integrity) throw new Error(`pnpm-lock.yaml names no plain sha512 integrity for ${PUBLISHED_SKILLS.pkg}@${version}`);
+  return { version, integrity };
+}
+
+/** The regular files of an npm tarball, `Map(path → bytes)`. THROWS on any other entry kind, a repeated path or a cut archive. */
+export function tarballFiles(bytes) {
+  const tar = gunzipSync(bytes, { maxOutputLength: PUBLISHED_SKILLS.maxUnpackedBytes });
+  const files = new Map();
+  const field = (at, length) => tar.toString('utf8', at, at + length).split('\0')[0];
+  let longPath = null;
+  for (let at = 0; ; ) {
+    if (at + 512 > tar.length) throw new Error('the tarball ends inside an entry');
+    if (tar[at] === 0) return files;
+    const octal = field(at + 124, 12).trim();
+    const size = /^[0-7]+$/.test(octal) ? Number.parseInt(octal, 8) : Number.NaN;
+    const kind = field(at + 156, 1);
+    const body = tar.subarray(at + 512, at + 512 + size);
+    if (!Number.isInteger(size) || body.length !== size) throw new Error('the tarball has an entry of no readable size');
+    if (kind === 'x') longPath = /(?:^|\n)\d+ path=([^\n]+)\n/.exec(body.toString('utf8'))?.[1] ?? null;
+    else if (kind === '0' || kind === '') {
+      const prefix = field(at + 345, 155);
+      const path = longPath ?? (prefix ? `${prefix}/${field(at, 100)}` : field(at, 100));
+      if (files.has(path)) throw new Error(`the tarball holds ${path} twice`);
+      files.set(path, body);
+      longPath = null;
+    } else if (kind !== '5' && kind !== 'g') throw new Error(`the tarball holds an entry of kind ${JSON.stringify(kind)}`);
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+}
+
+/** The id git gives these bytes as a blob: equal ids and equal sizes are equal bytes. */
+export function gitBlobId(bytes) {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+
+/** The published skill files at one version, `Map('NAME/…' → bytes)`, the tarball's sha512 checked against the registry AND the lock. THROWS on every other outcome. */
+export async function fetchPublishedSkills({ version, integrity, fetchImpl = globalThis.fetch }) {
+  const { pkg, registry, tarballRoot, timeoutMs, maxTarballBytes } = PUBLISHED_SKILLS;
+  const get = async (url, what) => {
+    let res;
+    try {
+      res = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    } catch (error) {
+      throw new Error(`${registry} did not answer for ${what} (${firstLine(error)})`);
+    }
+    if (res.status === 404) throw new Error(`${registry} holds no ${what}`);
+    if (res.status !== 200) throw new Error(`${registry} answered HTTP ${res.status} for ${what}`);
+    return res;
+  };
+  const held = await (await get(`${registry}/${pkg.replace('/', '%2f')}/${version}`, `${pkg}@${version}`)).json();
+  if (held?.name !== pkg || held?.version !== version) throw new Error(`${registry} answered another package for ${pkg}@${version}`);
+  if (held.dist?.integrity !== integrity) throw new Error(`the integrity pnpm-lock.yaml names for ${pkg}@${version} is not the registry's`);
+  const tarball = Buffer.from(await (await get(`${registry}/${pkg}/-/${pkg.split('/')[1]}-${version}.tgz`, `the tarball of ${pkg}@${version}`)).arrayBuffer());
+  if (tarball.length > maxTarballBytes) throw new Error(`the tarball of ${pkg}@${version} is ${tarball.length} bytes, over the ${maxTarballBytes} this reader takes`);
+  if (`sha512-${createHash('sha512').update(tarball).digest('base64')}` !== integrity) throw new Error(`the tarball of ${pkg}@${version} does not match its integrity`);
+  const skills = new Map();
+  for (const [path, bytes] of tarballFiles(tarball)) if (path.startsWith(tarballRoot)) skills.set(path.slice(tarballRoot.length), bytes);
+  if (![...skills.keys()].some((f) => f.includes('/'))) throw new Error(`the tarball of ${pkg}@${version} holds no skill folder`);
+  return skills;
+}
+
+/**
+ * Which of `paths` are exact copies at `headSha`: `Map(path → { pureRegeneration, reason })`, the register's provenance
+ * shape. `readJson(path)` is the caller's GitHub GET, `{ ok, body, reason }`. Everything is read off ONE commit: its
+ * tree gives each file's mode and blob id, and the three naming files are read as blobs of that tree.
+ *
+ * FAIL CLOSED, never throws: a read that fails leaves EVERY path governed with that reason; a path fails alone when its
+ * folder is not the package's or not listed in `skills-lock.json`, its bytes or its mode differ, or it was deleted
+ * while the package still ships it.
+ */
+export async function publishedSkillCopies({ slug, headSha, paths, readJson, fetchImpl = globalThis.fetch }) {
+  const governed = (reason) => ({ pureRegeneration: false, reason });
+  try {
+    if (!/^[0-9a-f]{40}$/.test(headSha ?? '')) throw new Error('the pull request names no head commit');
+    const ask = async (path, what) => {
+      const read = await readJson(path);
+      if (read?.ok !== true) throw new Error(`${what} could not be read (${read?.reason ?? 'no answer'})`);
+      return read.body;
+    };
+    const tree = await ask(`/repos/${slug}/git/trees/${headSha}?recursive=1`, `the tree of ${headSha.slice(0, 10)}`);
+    if (tree?.truncated !== false || !Array.isArray(tree.tree)) throw new Error(`the tree of ${headSha.slice(0, 10)} did not read whole`);
+    const atHead = new Map(tree.tree.map((e) => [e?.path, e]));
+    const textOf = async (path) => {
+      const entry = atHead.get(path);
+      if (entry?.type !== 'blob') throw new Error(`the head has no ${path}`);
+      const blob = await ask(`/repos/${slug}/git/blobs/${entry.sha}`, path);
+      if (blob?.encoding !== 'base64' || typeof blob.content !== 'string') throw new Error(`${path} could not be read (the answer carries no content)`);
+      return Buffer.from(blob.content, 'base64').toString('utf8');
+    };
+    const pinned = pinnedSkillsVersion(await textOf('package.json'));
+    const { version, integrity } = lockedSkillsVersion(await textOf('pnpm-lock.yaml'));
+    if (pinned !== version) throw new Error(`package.json names ${PUBLISHED_SKILLS.pkg}@${pinned} and pnpm-lock.yaml names ${version}`);
+    const listed = JSON.parse(await textOf('skills-lock.json'))?.skills;
+    const published = await fetchPublishedSkills({ version, integrity, fetchImpl });
+    const folders = new Set([...published.keys()].filter((f) => f.includes('/')).map((f) => f.split('/')[0]));
+    const from = `${PUBLISHED_SKILLS.pkg}@${version}`;
+    const judge = (path) => {
+      const copy = skillCopyOf(path);
+      if (copy === null) return governed('it is not a file of a skill folder');
+      if (!folders.has(copy.name)) return governed(`${from} has no skill folder \`${copy.name}\``);
+      const row = listed && Object.hasOwn(listed, copy.name) ? listed[copy.name] : null;
+      if (row?.source !== PUBLISHED_SKILLS.pkg || row.version !== version) return governed(`skills-lock.json does not list \`${copy.name}\` from ${from}`);
+      const bytes = published.get(copy.file);
+      const entry = atHead.get(path);
+      if (!entry) return bytes ? governed(`it is deleted, and ${from} ships it`) : { pureRegeneration: true, reason: `deleted, as in ${from}` };
+      if (!bytes) return governed(`${from} has no such file`);
+      if (entry.type !== 'blob' || entry.mode !== '100644') return governed(`it is not a regular file at the head (mode ${entry.mode})`);
+      if (entry.sha !== gitBlobId(bytes) || entry.size !== bytes.length) return governed(`it differs from the file ${from} ships`);
+      return { pureRegeneration: true, reason: `byte for byte the file ${from} ships` };
+    };
+    return new Map(paths.map((path) => [path, judge(path)]));
+  } catch (error) {
+    return new Map((paths ?? []).map((path) => [path, governed(firstLine(error))]));
+  }
 }
