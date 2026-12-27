@@ -236,7 +236,7 @@ for (const cell of CELLS) {
           await seed('a', 'b', 'c');
           const engine = await boot(open ? 'savepoint' : false);
           let caught = 0;
-          engine.registerMiddleware((async (op: any, next: () => Promise<void>) => {
+          engine.registerMiddleware((async (_op: unknown, next: () => Promise<void>) => {
             await next().catch((error: Error) => { if (error.message !== REFUSED) throw error; caught += 1; });
           }) as never, { object: ITEM });
           const entries: Array<[string, string]> = several ? [['a', 'good'], ['b', 'bad'], ['c', 'later']] : [['b', 'bad']];
