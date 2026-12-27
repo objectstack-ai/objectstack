@@ -21,6 +21,7 @@ import {
   flushBeforeWriting,
   installedPackagesOf,
   printInstalledPackages,
+  refuseWithoutAppObjects,
   rewritingBoot,
   verifiedRunIncomplete,
   withoutCleanAnswer,
@@ -187,8 +188,8 @@ export default class MigrateStoredExpressions extends Command {
       // its DDL back and runs it before it writes, because the tables and
       // columns must exist then (`rewritingBoot`). The deployment's composition
       // with the apps installed on it, whose datasources are connected as `os
-      // serve` connects them; without a config or a compiled artifact it
-      // composes nothing (`plan`'s rule).
+      // serve` connects them; without a config or a compiled artifact
+      // the installed apps are composed alone.
       stack = await flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -213,12 +214,7 @@ export default class MigrateStoredExpressions extends Command {
       // An empty walk is indistinguishable from a clean one: refuse when no app metadata is loaded.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
       refuseUndeclaredObjects(flags.object, loadedObjects);
 
       const { backfillStoredExpressions, formatStoredExpressionBackfillReport } = await import('@objectstack/objectql');
