@@ -325,7 +325,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * On a design or preview surface (the Studio page editor) the record is a
    * sample, and real. An upload, the caller's own delete and every rename go
    * through the storage routes, past the data source that surface hands down,
-   * so the panel offers none of its writes there: it lists the files.
+   * so the panel offers none of its writes there, nor a file's comments (a
+   * place to write one): it lists the files.
    */
   const previewing = usePreviewMode();
   const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
@@ -789,7 +790,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     (o) => (o as { name?: unknown } | null)?.name === objectName,
   ) as { enable?: { feeds?: boolean } } | undefined;
   const feedsOn = parentObject?.enable?.feeds !== false;
-  const commentsOffered = feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
+  const commentsOffered = !previewing && feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
   const { comments: openThreads } = useRecordCounts({
     dataSource,
     objectName: 'sys_attachment',
