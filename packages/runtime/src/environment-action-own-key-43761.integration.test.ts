@@ -68,6 +68,8 @@ const SAME: Pairing[] = [
 const ALL = [...APART, ...SAME];
 /** The package ships it inside its own object's `actions`, and the row is on that object. */
 const INSIDE: Pairing = { name: 'both_inside_own', env: INVOICE, pkg: INVOICE };
+/** 88 characters, shipped inside the object too: the longest name the REST door's sibling rows deliver whole. */
+const LONG_INSIDE = `inside_${'x'.repeat(81)}`;
 
 /** One thing an action may declare that a door judges, and what the two doors answer to a caller who does not meet it. */
 interface Clause { key: string; declares: object; http: string | number; tool: string | number }
@@ -98,7 +100,7 @@ const customization = { ...script(CUSTOMIZED, INVOICE, 'customization'), require
 const HOST_MANIFEST = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
 const BETA_MANIFEST = {
     id: BETA, name: 'Beta', namespace: 'beta', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' },
-    objects: [{ ...objectOf(INVOICE), actions: [script(CUSTOMIZED, INVOICE, 'package'), script(INSIDE.name, INSIDE.pkg, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
+    objects: [{ ...objectOf(INVOICE), actions: [script(CUSTOMIZED, INVOICE, 'package'), script(INSIDE.name, INSIDE.pkg, 'package'), script(LONG_INSIDE, INVOICE, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
     actions: [script(CUSTOMIZED, INVOICE, 'package'), ...ALL.map(({ name, pkg }) => script(name, pkg, 'package')), ...JUDGED.filter(({ inside }) => !inside).map((p) => judgedOf('package', p))],
 };
 
@@ -489,6 +491,11 @@ describe('a save and a read by name of an action the package ships only inside i
     const [INSIDE_ELSEWHERE] = JUDGED.filter(({ inside }) => inside);
     const save = (rig: Rig, name: string, object: string) => http(rig, 'PUT', `/meta/action/${name}`, script(name, object, 'environment'));
     const opener = (message: unknown) => String(message).split('. ')[0];
+    /** The whole refusal, as the REST door delivers it (it cuts a message of 500 characters or more). */
+    const sealedInside = (name: string, where: string) => `Metadata item 'action/${name}' is provided by a managed package and is sealed against in-place edits. `
+        + `It ships inside ${where}: save your own under a new name in a writable package, or switch it off `
+        + '(POST /api/v1/actions/_activation/:object_or_global/:action, body {enabled: false}; operator-only where one install serves several organizations). '
+        + 'See docs/adr/0126-packaged-metadata-customization-model.md.';
 
     it.each(KERNELS)('on $title', async ({ environmentId }) => {
         const root = mkdtempSync(join(tmpdir(), 'os-embedded-action-case-'));
@@ -508,14 +515,33 @@ describe('a save and a read by name of an action the package ships only inside i
 
             const control = await save(rig, STANDALONE, INVOICE);
             expect({ status: control.status, code: control.code }, `control: ${control.message}`).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
-            const refused = await save(rig, INSIDE.name, INVOICE);
+            // Two shipped artifacts of the object's name, the first of another package and carrying no such
+            // action: the refusal names the package whose object carries it.
+            const shipped = rig.protocol.shippedArtifactsOf;
+            rig.protocol.shippedArtifactsOf = (type: string, name: string, ...rest: unknown[]) => {
+                const found = shipped.call(rig.protocol, type, name, ...rest);
+                return type === 'object' && name === INVOICE ? [{ ...objectOf(INVOICE), actions: [], _packageId: HOST }, ...found] : found;
+            };
+            let refused: Awaited<ReturnType<typeof save>>;
+            let long: Awaited<ReturnType<typeof save>>;
+            try {
+                refused = await save(rig, INSIDE.name, INVOICE);
+                long = await save(rig, LONG_INSIDE, INVOICE);
+            } finally {
+                rig.protocol.shippedArtifactsOf = shipped;
+            }
             expect({ status: refused.status, code: refused.code }, String(refused.message)).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
             expect(opener(refused.message)).toBe(opener(control.message).replace(STANDALONE, INSIDE.name));
+            expect(refused.message).toBe(sealedInside(INSIDE.name, `object '${INVOICE}' of '${BETA}'`));
+            // An 88-character name arrives whole: the sentence drops the object and the package to stay under the bound.
+            expect(LONG_INSIDE).toHaveLength(88);
+            expect({ status: long.status, code: long.code }).toEqual({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(long.message).toBe(sealedInside(LONG_INSIDE, 'its object'));
+            // This dispatcher relays the message uncut; the REST door cuts one of 500 characters or more.
+            expect(long.message!.length).toBeLessThan(500);
             expect(await run(rig, INVOICE, INSIDE.name), 'what runs after the refusal').toBe('package');
 
             // What the refusal names works: an action of one's own under a new name, and the switch.
-            expect(refused.message).toMatch(/under a new name in a writable package/);
-            expect(refused.message).toContain('/api/v1/actions/_activation/');
             const { packageId: writable } = (await http(rig, 'POST', `/packages/${BETA}/ensure-customization`, {})).data;
             const mine = await http(rig, 'PUT', `/meta/action/${INSIDE.name}_mine`, script(`${INSIDE.name}_mine`, INVOICE, 'environment'), { package: writable });
             expect(mine.status, `${mine.code}: ${mine.message}`).toBe(200);

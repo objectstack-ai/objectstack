@@ -16,8 +16,9 @@
  * Here the save is refused with the code, the status and the opening sentence
  * the item case reads, judged by the same predicate the reads judge the stored
  * row by, so a save is refused exactly when the row it would write is not
- * served. The rest of the sentence says what works for such an action: an
- * action of one's own under a new name in a writable package, or the switch. A declared override is
+ * served. The rest of the sentence says where the package ships it, and what
+ * works for such an action: an action of one's own under a new name in a
+ * writable package, or the switch. A declared override is
  * not offered: it replaces a package's action item, and this package ships
  * none of the name.
  */
@@ -26,6 +27,15 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { managedItemSealedSentence, regimeCDeclaredSaveSentence } from './packaged-base-regime.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import type { ProtocolHost } from './protocol-host.js';
+
+/**
+ * The REST door cuts a 4xx message of this many characters or more
+ * (`CLIENT_MESSAGE_MAX`, `@objectstack/types` `data-error-classification.ts`).
+ * The sentence names the object and its package only where it stays under it;
+ * without them it does for an action name of up to 99 characters (an
+ * 88-character name is pinned whole at the door).
+ */
+const REST_MESSAGE_BOUND = 500;
 
 /** The save this refusal judges: its type, its name, the package it names and the body it sends. */
 export interface EmbeddedActionSaveRequest {
@@ -53,12 +63,19 @@ export function embeddedActionSaveRefusal(
     if (object === undefined || host.isArtifactBacked('action', request.name)) return undefined;
     // The row this save writes, as the reads judge it.
     if (!host.declinesStoredRow('action', request.name, { type: 'action', package_id: null, metadata: body })) return undefined;
-    const shipper = host.shippedArtifactsOf('object', object)
-        .map((artifact) => (artifact as { _packageId?: unknown })._packageId)
-        .find((id): id is string => typeof id === 'string' && id !== '');
-    const where = shipper === undefined ? `inside object '${object}'` : `inside object '${object}' of '${shipper}'`;
-    const sentence = regimeCDeclaredSaveSentence('action', request.name,
-        `It ships ${where}, which no override replaces: save your own under a new name in a writable package to customize it`)
+    // The package whose object carries the action: the artifact the predicate matched, not the first of the name.
+    const holder = host.shippedArtifactsOf('object', object).find((artifact) => {
+        const actions = (artifact as { actions?: unknown }).actions;
+        return Array.isArray(actions) && actions.some((action) => (action as { name?: unknown } | null)?.name === request.name);
+    });
+    const shipper = (holder as { _packageId?: unknown } | undefined)?._packageId;
+    const named = typeof shipper === 'string' && shipper !== '' ? `object '${object}' of '${shipper}'` : `object '${object}'`;
+    // Whole at the REST door: the names where they fit, else the sentence without them.
+    const sentences = [named, 'its object']
+        .map((where) => regimeCDeclaredSaveSentence('action', request.name,
+            `It ships inside ${where}: save your own under a new name in a writable package`))
+        .filter((text): text is string => text !== undefined);
+    const sentence = sentences.find((text) => text.length < REST_MESSAGE_BOUND) ?? sentences[sentences.length - 1]
         ?? managedItemSealedSentence('action', request.name, 'save');
     const err = new Error(sentence) as Error & { code: 'NOT_OVERRIDABLE'; status: 403 };
     err.code = 'NOT_OVERRIDABLE';
