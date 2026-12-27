@@ -9,6 +9,8 @@
 /**
  * The refusals on screen that wait for the person to close them
  * (objectstack#46050), each by the run it answered: one action on one record.
+ * What runs outside the action runner (a delete, a restore, a step of a screen
+ * flow) raises its refusals through {@link refusalToast} (objectstack#46108).
  *
  * A refused action's toast stays until it is closed, so it needs a second end:
  * the next run of the same action on the same record. Without one, each press
@@ -59,4 +61,46 @@ export function closeStandingRefusals(): void {
 /** Holds what the toast handler returned for a refusal; a handler that returns no function has nothing to close. */
 export function keepStandingRefusal(key: string | undefined, close: unknown): void {
   if (typeof close === 'function') standing.set(key ?? Symbol('unidentified run'), close as () => void);
+}
+
+/** The toast functions a standing refusal needs; sonner's `toast` satisfies it. */
+export interface RefusalToastSink {
+  error(message: string, data?: { description?: string; duration?: number }): unknown;
+  /** Takes a toast off the screen, by the id `error` answered. */
+  dismiss?(id?: string | number): unknown;
+}
+
+/** The refusal of one run that is not the action runner's. */
+export interface RefusalToast {
+  /** The run starts again: its earlier refusal leaves. */
+  close(): void;
+  /** The run was refused: says so until the person closes it, or the run starts again. */
+  raise(message: string, data?: { description?: string }): void;
+}
+
+/**
+ * The refusal of `run`, for a surface that raises its own toasts
+ * (objectstack#46108): call `close` when the run starts and `raise` when it is
+ * refused. A sink with no `dismiss` keeps its own duration, because nothing
+ * could take a standing toast off its screen when the run succeeds or the
+ * person signs out.
+ */
+export function refusalToast(
+  sink: RefusalToastSink,
+  run: { name: string; objectName?: unknown; recordId?: unknown },
+): RefusalToast {
+  const key = refusalKeyOf({ name: run.name }, run.objectName, run.recordId);
+  return {
+    close: () => closeStandingRefusal(key),
+    raise: (message, data) => {
+      closeStandingRefusal(key);
+      if (typeof sink.dismiss !== 'function') {
+        if (data) sink.error(message, data);
+        else sink.error(message);
+        return;
+      }
+      const id = sink.error(message, { ...data, duration: Infinity });
+      if (typeof id === 'string' || typeof id === 'number') keepStandingRefusal(key, () => { sink.dismiss?.(id); });
+    },
+  };
 }

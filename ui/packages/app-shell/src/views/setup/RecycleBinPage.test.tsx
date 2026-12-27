@@ -329,6 +329,33 @@ describe.each(['en', 'zh'] as const)('Setup → Recycle bin: restore and empty i
     expect(await screen.findByTestId('recycle-bin-empty')).toBeInTheDocument();
   });
 
+  it('a refused Empty stays on screen until the bin is emptied again (objectstack#46108)', async () => {
+    const toasts = Object.assign(toast, { dismiss: vi.fn() });
+    vi.mocked(toasts.error).mockReturnValueOnce('refusal-1');
+    doors.empty.mockRejectedValueOnce(new Error('The bin is busy.'));
+    renderPage(language, MANAGER, '?object=crm_lead');
+    await screen.findAllByTestId('recycle-bin-entry');
+    const empty = async () => {
+      fireEvent.click(screen.getByTestId('recycle-bin-empty-action'));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: pack.recycleBin.page.emptyAction }));
+    };
+    try {
+      await empty();
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(
+        fill(pack.recycleBin.page.emptyFailed, { object: 'Lead' }),
+        expect.objectContaining({ duration: Infinity }),
+      ));
+      expect(toasts.dismiss).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByTestId('recycle-bin-empty-action')).toBeEnabled());
+      await empty();
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledTimes(1));
+      expect(toasts.dismiss).toHaveBeenCalledWith('refusal-1');
+    } finally {
+      Reflect.deleteProperty(toasts, 'dismiss');
+    }
+  });
+
   it('control: Cancel empties nothing', async () => {
     renderPage(language, MANAGER, '?object=crm_lead');
     await screen.findAllByTestId('recycle-bin-entry');
