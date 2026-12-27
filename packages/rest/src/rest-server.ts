@@ -748,6 +748,10 @@ export const DATA_RECORD_READ_PARAMS: readonly string[] = ['select', 'expand'];
  * switches the door's gates: a template request is judged by the IMPORT door's
  * (the object's import exposure and the caller's create permission), not by
  * the export's — a template carries no records to egress ([#20896] ruling A).
+ *
+ * [#46199] …and `fileNamePrefix`, the first part of the file's name in the
+ * label's place: the word a list view's and a report's `exportOptions` use for
+ * the same thing. It names the import template's file as well.
  */
 export const DATA_EXPORT_PARAMS: readonly string[] = [
     'format', 'header',
@@ -757,6 +761,7 @@ export const DATA_EXPORT_PARAMS: readonly string[] = [
     'locale',
     'template',
     'mappingName',
+    'fileNamePrefix',
 ];
 
 /**
@@ -6435,6 +6440,7 @@ export class RestServer {
         res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.header('Content-Disposition', exportContentDisposition(
             `${objectName}-template`, `${label}-${templateText(locale).filenameSuffix}`, 'xlsx', timezone,
+            undefined, q.fileNamePrefix,
         ));
         res.header('X-Export-Format', 'xlsx');
         res.header('X-Export-Template', 'true');
