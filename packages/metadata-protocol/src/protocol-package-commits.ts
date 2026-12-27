@@ -2531,13 +2531,13 @@ export class ProtocolPackageCommitsFacet {
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
         return withRefusalAudit((entry) => host.recordMetadataAudit(entry), {
-            operation: 'rollback', type: request.type, name: request.name, actor: request.actor,
+            operation: 'rollback', type: request.type, name: request.name, packageId: request.packageId, actor: request.actor,
             source: 'protocol.rollbackMetaItem',
         }, () => host.rollbackMetaItemUnaudited(request));
     }
 
     /** [#28355] The body of {@link rollbackMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'registryAllowsOverlay' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
+    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'optimisticConflictAuditEntry' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'registryAllowsOverlay' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
             success: boolean;
             version: string;
             seq: number;
@@ -2976,6 +2976,8 @@ export class ProtocolPackageCommitsFacet {
                 type: request.type,
                 name: request.name,
                 organizationId: null,
+                // [#44363] The package of the row the restore wrote.
+                packageId: rollbackPackageId,
                 operation: 'rollback',
                 outcome: 'allowed',
                 code: 'ok',
@@ -3047,14 +3049,18 @@ export class ProtocolPackageCommitsFacet {
                     `${request.type}/${request.name}`,
                     `${request.type}/${request.name} advanced during rollback.`,
                 );
-                await host.recordOptimisticConflictAudit({
-                    type: request.type,
-                    name: request.name,
-                    operation: 'rollback',
-                    ...(request.actor ? { actor: request.actor } : {}),
-                    source: 'protocol.rollbackMetaItem',
-                    expectedParent: err.expectedParent,
-                    actualHead: err.actualHead,
+                // [#44363] The entry with the package of the row the restore addressed.
+                await host.recordMetadataAudit({
+                    ...host.optimisticConflictAuditEntry({
+                        type: request.type,
+                        name: request.name,
+                        operation: 'rollback',
+                        ...(request.actor ? { actor: request.actor } : {}),
+                        source: 'protocol.rollbackMetaItem',
+                        expectedParent: err.expectedParent,
+                        actualHead: err.actualHead,
+                    }),
+                    packageId: rollbackPackageId,
                 });
                 throw conflict;
             }

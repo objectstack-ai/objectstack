@@ -493,6 +493,8 @@ describe('[#8400] publishPackageDrafts audits the batch it publishes', () => {
                 code: 'ok',
                 actor: 'admin',
                 source: 'protocol.publishPackageDrafts',
+                // [#44363] The row names the package the batch publishes.
+                package_id: PKG,
             });
             expect(String(row.note)).toContain(PKG);
         }
@@ -597,6 +599,8 @@ describe('[#8400] publishPackageDrafts audits the batch it publishes', () => {
             // `item_locked` — NOT a wire `error.code`.
             // adr0112-ok: D6b — persisted audit column, its own vocabulary
             code: 'batch_aborted',
+            // [#44363] The row names the package the batch publishes.
+            package_id: PKG,
             actor: 'admin',
             source: 'protocol.publishPackageDrafts',
         });
@@ -815,6 +819,8 @@ describe('[#8594] a refused publish leaves the INNER verdict, in its own vocabul
             outcome: 'denied',
             // adr0112-ok: D6b — persisted audit column, its own vocabulary
             code: 'item_locked',
+            // [#44363] The row names the package the batch publishes.
+            package_id: PKG,
             lock_state: 'no-overlay',
             actor: 'admin',
             // Re-stamped by the route that wrote it: the shared Phase-1 helper
@@ -920,6 +926,8 @@ describe('[#8594] a refused publish leaves the INNER verdict, in its own vocabul
                 outcome: 'denied',
                 // adr0112-ok: D6b — persisted audit column, its own vocabulary
                 code: 'metadata_conflict',
+                // [#44363] The row names the package the batch publishes.
+                package_id: PKG,
                 actor: 'admin',
                 source: 'protocol.publishPackageDrafts',
             });
@@ -1104,6 +1112,8 @@ describe('[#8595] a PRE-FLIGHT refused publish leaves a row per violation', () =
                 // closed set minted by this path, so the rule can be carried.
                 // adr0112-ok: D6b — persisted audit column, its own vocabulary
                 code: 'namespace_prefix',
+                // [#44363] The row names the package the batch publishes.
+                package_id: PKG,
                 actor: 'admin',
                 source: 'protocol.publishPackageDrafts',
             });
