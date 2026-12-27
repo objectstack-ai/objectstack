@@ -798,6 +798,19 @@ describe('two approvals on one record', () => {
     expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 900 });
   });
 
+  it('what a revise window changed goes back to what an approval that keeps its changes left, not to before it', async () => {
+    const id = await record();
+    const first = await submit('crm_memo', id, { note: 'new' }, 'two_wait');
+    await act(first, 'approve');
+    await act(await submit('crm_memo', id, { amount: 900 }, 'one_step_keep'), 'recall');
+    await automation.resume((await requestsOn(id))[0].flow_run_id, {} as any);
+    const second = (await requestsOn(id)).find((r) => r.status === 'pending');
+    await act(second.id, 'sendBack');
+    await ql.update('crm_memo', { id, amount: 1000 }, { context: SYS });
+    await act(second.id, 'recall');
+    expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 900, note: 'old' });
+  });
+
   it('a change submitted again after the other one was approved goes back to the approved value', async () => {
     const { id, first, second } = await two();
     await act(second, 'approve');
