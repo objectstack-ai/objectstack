@@ -868,6 +868,12 @@ export class SummariesAndExpansionFacet {
    * who only inserted an invoice came to read as the contract's last editor.
    * Insert, update, delete and a re-parent of a child all reach the master
    * through this one write, so they all stamp the same way.
+   *
+   * # Two saves that overlap (#46117)
+   *
+   * The total is read, and then written. Another save of a line can land
+   * between the two, so each total is read once more after the write, and
+   * written again if it moved (`summary-recompute-settle.ts`).
    */
   static async recomputeSummaries(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, childObject: string, records: any, previous: any, execCtx?: ExecutionContext): Promise<SummaryRecomputeFailure[]> {
     const descriptors = this.getSummaryDescriptors(childObject);
@@ -926,7 +932,8 @@ export class SummariesAndExpansionFacet {
 
     // [#33795] Each parent the write touched is written ONCE, carrying all of
     // its summary fields — not once per field. And a batch costs one
-    // aggregate per descriptor — not one per parent: every descriptor's value
+    // aggregate per descriptor, and one more to check it after the writes
+    // (#46117) — not one per parent: every descriptor's value
     // for every touched parent is computed first (one grouped aggregate per
     // descriptor), then the parents are written. The values are the ones the
     // per-parent loop computed: the same aggregate function over the same
@@ -1110,8 +1117,9 @@ export class SummariesAndExpansionFacet {
    * ONE batch for roll-up summaries. Every `summary` recompute a write inside
    * it would run is recorded instead, and runs once when the callback
    * settles: per child object and caller, one grouped aggregate per summary
-   * field per id chunk and one write per parent (a roll-up cycle keeps its
-   * per-parent order), instead of one recompute per row. Optional on
+   * field per id chunk, one write per parent and the aggregate once more to
+   * check it (a roll-up cycle keeps its per-parent order), instead of one
+   * recompute per row. Optional on
    * `IObjectQLEngine` by ruling 6922040858;
    * the bulk update doors probe for it.
    *

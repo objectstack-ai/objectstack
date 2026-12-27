@@ -227,19 +227,31 @@ describe('[#46117] a roll-up after two saves that overlap', () => {
     });
   });
 
-  it('a sum of doubles whose last digits differ from read to read is settled', async () => {
+  describe('two totals that differ in the last digits of a double', () => {
     const desc = { parentObject: 'shelf', summaryField: 'total', childObject: 'line', fkField: 'shelf', fn: 'sum' } as SummaryDescriptor;
-    const parent: WrittenTotals = { parentObject: 'shelf', parentId: 's1', totals: new Map([[desc, 0.3]]), answered: { total: 0.3 } };
-    let stored = 0.3;
-    let reads = 0;
-    const failed: unknown[] = [];
-    await settleTotals([parent], {
-      read: async () => new Map([['s1', ++reads % 2 ? 0.30000000000000004 : 0.3]]),
-      stored: async () => ({ total: stored }),
-      write: async (_object, _id, fields) => { stored = fields.total as number; return { ...fields }; },
-      failed: (_parent, _desc, error) => failed.push(error),
+    /** Settle a total written as `first`, with `answers` read after each write, the last one from then on. */
+    const settled = async (first: number, answers: number[]) => {
+      let stored = first;
+      let reads = 0;
+      const failed: unknown[] = [];
+      const parent: WrittenTotals = { parentObject: 'shelf', parentId: 's1', totals: new Map([[desc, first]]), answered: { total: first } };
+      await settleTotals([parent], {
+        read: async () => new Map([['s1', answers[Math.min(reads++, answers.length - 1)]]]),
+        stored: async () => ({ total: stored }),
+        write: async (_object, _id, fields) => { stored = fields.total as number; return { ...fields }; },
+        failed: (_parent, _desc, error) => failed.push(error),
+      });
+      expect(failed).toEqual([]);
+      return { stored, reads };
+    };
+
+    it('a cent of a very large total is written', async () => {
+      expect(await settled(1_000_000_000_000, [1_000_000_000_000.01])).toEqual({ stored: 1_000_000_000_000.01, reads: 2 });
     });
-    expect(failed).toEqual([]);
-    expect(reads).toBeLessThan(6);
+
+    it('a sum that comes back another way at every read is settled', async () => {
+      const { reads } = await settled(0.3, Array.from({ length: 50 }, (_, i) => (i % 2 ? 0.3 : 0.30000000000000004)));
+      expect(reads).toBe(4);
+    });
   });
 });
