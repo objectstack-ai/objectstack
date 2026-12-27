@@ -23,7 +23,7 @@
 
 ## Context
 
-Code was read at `fbe3d1029` (2026-12-27), the head of `main` merged into this branch. The first revision read `2cb6b271a`; no file it cites differs between the two (diff of the cited paths).
+Code was read at `fbe3d1029` (2026-12-27). The first revision read `2cb6b271a`, and the branch has since merged `main` at `d1957d097`; no code file this record cites differs between the three (diff of the cited paths).
 
 What M3 stands on:
 
@@ -283,7 +283,7 @@ Load: 60,667 units in six levels (1, 6, 60, 600, 6,000, 54,000), 500,000 records
 - **The own share list's probe**: that no declared index serves it was read from `packages/plugins/plugin-sharing/src/objects/sys-record-share.object.ts`; the read was not timed.
 - **The PostgreSQL bind limit** is the first revision's hand reading; it was not taken again.
 - **The descent against `descendants`**: the hand descent had no inactive unit and one organization.
-- **Open pull requests**: #45753 (dated notes on ADR-0117) and #45639 (a record proposed under the number 0171) were open on 2026-12-27. This record takes the number after that one and depends on neither. The first 100 files of each of the 62 open pull requests were searched for another new record; none was found.
+- **Open pull requests**: #45639 (a record proposed under the number 0171) was open on 2026-12-27. This record takes the number after that one and does not depend on it. #45753 (dated notes on ADR-0117) merged that day, at `d1957d097`. Its notes say what [D4](#d4--the-field-a-rule-may-name) relies on: an application that records a unit on a record declares the field itself, and the platform writes nothing into it. For the first revision, the first 100 files of each of the 62 pull requests then open were searched for another new record; none was found.
 
 ## References
 
