@@ -1507,6 +1507,11 @@ function itemMatchScore(
  * (sidebar highlight, breadcrumbs, recents, designer deep-links) MUST use
  * this instead of comparing URL strings ad-hoc; the two functions are
  * round-trip tested together.
+ *
+ * A menu passes the `guards` it draws its rows with, so the entry is elected
+ * among the ones this person sees (objectstack#46258): of two entries of one
+ * page, a hidden one listed first would win the tie and mark nothing. Without
+ * `guards` every entry counts.
  */
 export function resolveActiveNavItem(
   items: NavigationItem[],
@@ -1514,6 +1519,7 @@ export function resolveActiveNavItem(
   search: string,
   basePath: string,
   templateContext?: NavTemplateContext,
+  guards?: NavigationVisibilityOptions,
 ): NavigationItem | null {
   const searchParams = new URLSearchParams(search);
   const filterParams = parseFilterParams(search);
@@ -1522,6 +1528,7 @@ export function resolveActiveNavItem(
   const visit = (nodes: NavigationItem[] | undefined) => {
     if (!nodes) return;
     for (const node of nodes) {
+      if (guards && !passesNavItemGuards(node, guards)) continue;
       if (node.type === 'group') {
         visit(node.children);
         continue;
@@ -2509,14 +2516,19 @@ export function NavigationRenderer({
   templateContext,
 }: NavigationRendererProps) {
   // --- Active item election (#2272) — computed ONCE for the whole tree
-  // against the full (unfiltered) item list, so search filtering never
-  // changes what counts as active. Per-item state is an id comparison.
+  // against every entry this person sees, whatever the search shows, so search
+  // filtering never changes what counts as active. Per-item state is an id
+  // comparison.
   const location = useLocation();
   const activeNavId = useMemo(
     () =>
-      resolveActiveNavItem(items, location.pathname, location.search, basePath, templateContext)
-        ?.id ?? null,
-    [items, location.pathname, location.search, basePath, templateContext],
+      resolveActiveNavItem(items, location.pathname, location.search, basePath, templateContext, {
+        evaluateVisibility: evalVis,
+        checkPermission: checkPerm,
+        checkCapability: checkCap,
+        checkDocTarget,
+      })?.id ?? null,
+    [items, location.pathname, location.search, basePath, templateContext, evalVis, checkPerm, checkCap, checkDocTarget],
   );
 
   // --- Search filtering --- against the label each row SHOWS, so an

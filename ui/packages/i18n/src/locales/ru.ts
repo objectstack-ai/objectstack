@@ -4698,6 +4698,7 @@ const ru = {
       settings: "Настройки",
       productHome: "Главная {{product}}",
       addApp: 'Добавить приложение',
+      areasOf: 'Области: {{app}}',
     },
     activityFeed: {
       title: "Последние действия",

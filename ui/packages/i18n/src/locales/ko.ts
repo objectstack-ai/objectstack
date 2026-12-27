@@ -4479,6 +4479,7 @@ const ko = {
       settings: "시스템 설정",
       productHome: "{{product}} 홈",
       addApp: '앱 추가',
+      areasOf: '{{app}}의 영역',
     },
     activityFeed: {
       title: "최근 활동",

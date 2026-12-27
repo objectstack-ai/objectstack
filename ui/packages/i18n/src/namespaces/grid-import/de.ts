@@ -262,7 +262,7 @@ const de = {
         switchedOff: "die Geschäftseinheit ist deaktiviert",
         membershipEnded: "der Benutzer war früher darin und diese Zugehörigkeit ist beendet; ändern Sie dort „Gültig bis“, um ihn wieder zuzuordnen",
         unitNotAssigned: "die Geschäftseinheit wurde nicht zugewiesen",
-        heldElsewhere: "bereits in einer anderen Geschäftseinheit gehalten",
+        heldElsewhere: "nicht hinzugefügt: Bis die Datenbank mit „os migrate apply“ aktualisiert ist, kann ein Benutzer eine Position nur in einer Geschäftseinheit innehaben; bereits in einer anderen Geschäftseinheit gehalten",
         heldWithoutUnit: "bereits gehalten, ohne Geschäftseinheit",
         unreadable: "die Zelle konnte nicht gelesen werden",
       },

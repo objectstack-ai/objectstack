@@ -88,7 +88,7 @@ export function extensionFieldsOf(body: ObjectExtensionBody): Record<string, unk
  *
  * objectui#11780 — this list is no longer the only test. The columns the
  * platform injects AND hides (`system: true` + `hidden: true` on the served
- * definition: `__search`, `owning_business_unit_id`, `organization_id`) are
+ * definition: `__search`, `owning_company_id`, `organization_id`) are
  * dropped by `isStudioHiddenSystemField`, read off each field's definition
  * beside this list. The list keeps its own job: the audit columns are
  * `system` but NOT `hidden` in the platform's own definitions

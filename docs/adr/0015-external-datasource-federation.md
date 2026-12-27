@@ -4,7 +4,7 @@
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0005](./0005-metadata-customization-overlay.md) (one Zod source of truth per metadata type)
 **Consumers**: `@objectstack/spec`, `@objectstack/runtime`, `@objectstack/objectql`, `@objectstack/plugins/driver-sql`, `@objectstack/services/service-ai`, `@objectstack/cli`, `../objectui`
-**Amended by**: [ADR-0143](./0143-outbound-connector-auth-is-open-tier.md) (2026-10-27), attribution only — see the note below. D7 (2026-10-29, ruling 6486136301 on #27298) — an API-backed datasource may borrow a declared connector instance's credential through `external.connector`; see the D7 note below. #27688 (2026-10-30), example only — §8's `credentialsRef` is a `sys_secret:` handle, the only form the shipped secret binder resolves; see the note under §8. #27917 (2026-10-30), dialect list only — §4.6 names the `odata` vocabulary the matrix gained with #27745. #28208 (2026-10-31, ruling 6525963988 on #27687) — a datasource defined in code reads its credential at connect from `OS_DATASOURCE_<NAME>_PASSWORD`, behind the host switch `OS_DATASOURCE_ENV_CREDENTIALS`; see the note under §10 and the correction in the D7 note. 2026-11-03 (maintainer ruling in the security channel, D1 = B, D2 = (c2)+(a)) — under a walled tenancy posture every external object states its organization scope, or the boot is refused by name; see the note under §10 and the sentence added to the D7 note. #31328 (2026-11-08) — §4.6 names the `oracle` vocabulary, with how `NUMBER(p,s)` and `RAW(16)` are read, and its federation-only scope; §5.1 gains the federation-only arm of the DDL gate. #31327 (2026-11-08) — a second federation-only driver, SQL Server (`mssql`): §4.6 names the `mssql` vocabulary and its one dialect-only lossy rule, and the two dialects' lossy moves share one table; §5.1's federation-only arm names both drivers. #31592 (2026-11-09) — §4.6: with the `HEXTORAW` bind of #31390 on `main`, an Oracle `RAW(16)` column backs a `lookup`, `master_detail` or `user` field exactly again; only its `text` pairing stays `'lossy'`. 2026-11-10 ([ADR-0153](./0153-one-way-sync-in-beside-federation.md), Proposed; #31780), pointer only — §2.2's two `DataSync` non-goals point mirrors at one-way sync-in; see the amendment note under §2.2. #41907 (2026-12-22, PR #42854; ruling 7934197174 on #41907) — a `default` the host resolved from a datasource the project declares in code reads that datasource's `OS_DATASOURCE_<NAME>_PASSWORD`, and every other `default` still reads none; see the 2026-12-22 note under §10.
+**Amended by**: [ADR-0143](./0143-outbound-connector-auth-is-open-tier.md) (2026-10-27), attribution only — see the note below. D7 (2026-10-29, ruling 6486136301 on #27298) — an API-backed datasource may borrow a declared connector instance's credential through `external.connector`; see the D7 note below. #27688 (2026-10-30), example only — §8's `credentialsRef` is a `sys_secret:` handle, the only form the shipped secret binder resolves; see the note under §8. #27917 (2026-10-30), dialect list only — §4.6 names the `odata` vocabulary the matrix gained with #27745. #28208 (2026-10-31, ruling 6525963988 on #27687) — a datasource defined in code reads its credential at connect from `OS_DATASOURCE_<NAME>_PASSWORD`, behind the host switch `OS_DATASOURCE_ENV_CREDENTIALS`; see the note under §10 and the correction in the D7 note. 2026-11-03 (maintainer ruling in the security channel, D1 = B, D2 = (c2)+(a)) — under a walled tenancy posture every external object states its organization scope, or the boot is refused by name; see the note under §10 and the sentence added to the D7 note. #31328 (2026-11-08) — §4.6 names the `oracle` vocabulary, with how `NUMBER(p,s)` and `RAW(16)` are read, and its federation-only scope; §5.1 gains the federation-only arm of the DDL gate. #31327 (2026-11-08) — a second federation-only driver, SQL Server (`mssql`): §4.6 names the `mssql` vocabulary and its one dialect-only lossy rule, and the two dialects' lossy moves share one table; §5.1's federation-only arm names both drivers. #31592 (2026-11-09) — §4.6: with the `HEXTORAW` bind of #31390 on `main`, an Oracle `RAW(16)` column backs a `lookup`, `master_detail` or `user` field exactly again; only its `text` pairing stays `'lossy'`. 2026-11-10 ([ADR-0153](./0153-one-way-sync-in-beside-federation.md), Proposed; #31780), pointer only — §2.2's two `DataSync` non-goals point mirrors at one-way sync-in; see the amendment note under §2.2. #41907 (2026-12-22, PR #42854; ruling 7934197174 on #41907) — a `default` the host resolved from a datasource the project declares in code reads that datasource's `OS_DATASOURCE_<NAME>_PASSWORD`, and every other `default` still reads none; see the 2026-12-22 note under §10. #45518 (2026-12-27), text only — §4.6: with #43516 on `main`, a `mysql` `binary(16)` column is `uuid`, so `mysql` is beside `oracle` a dialect whose type parameters change the answer, and `DIALECT_LOSSY_RULES` has a `mysql` row for that column: its `text` pairing is `'lossy'`, and so are `file`, `image` and `signature`.
 
 > **Amendment note D7 (2026-10-29, ruling 6486136301, letter A) — a second credential channel.**
 > §10 says credentials reach a datasource only through `credentialsRef`. That stays true for a
@@ -431,9 +431,11 @@ the EDM primitive types an OData service's `$metadata` declares, except
 `Edm.Duration` and the `Edm.Geography*` / `Edm.Geometry*` families, which it
 leaves unmapped so a draft flags them for review.
 
-`oracle` is the one dialect whose type PARAMETERS change the answer, so they are
+`oracle` and `mysql` are the dialects whose type PARAMETERS change the answer, so they are
 read before the matrix strips them (SQL Server's `(max)` length does not: an
-`nvarchar(max)` is text like any `nvarchar`). A `NUMBER` with scale > 0 is `decimal`; an
+`nvarchar(max)` is text like any `nvarchar`). On `mysql` it is the width of a `BINARY`
+column: `binary(16)` is `uuid`, any other width is `binary`, and so is `VARBINARY(16)`
+(#43516). On `oracle`, a `NUMBER` with scale > 0 is `decimal`; an
 integral `NUMBER(p)` / `NUMBER(p,0)` (a negative scale counts its `p − s`
 digits) is `integer` up to nine digits and `bigint` beyond, `NUMBER(*,0)` —
 Oracle's `INTEGER` — included; a bare `NUMBER` is `decimal`. `RAW(16)` is
@@ -456,7 +458,12 @@ names, and maps `timestamp` to binary, because on SQL Server it is the
 `oracle` demotes the exact `text` pairing of `uuid` (above), and `mssql` adds one, a
 text column backing a `json`, `tags` or `multiselect` field, because SQL Server
 keeps JSON in `nvarchar(max)` and the SQL driver stores those fields there as
-JSON text (#31327).
+JSON text (#31327). `mysql` does both, for a `BINARY(16)` column only (#43516). It
+demotes the exact `text` pairing of `uuid`, because the pattern operators match the
+stored bytes, not the string the column reads as. It adds `file`, `image` and
+`signature`: an import before #43516 drafted the column as `file`, and answered
+`false` that field would stop the server at start under `onMismatch: 'fail'`.
+MariaDB's own `UUID` type is not under this rule, so its `text` pairing stays exact.
 
 ---
 

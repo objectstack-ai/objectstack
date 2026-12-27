@@ -4155,7 +4155,7 @@ const zhHant = {
     approvals: '審批',
     inbox: '收件箱',
     inboxAriaLabel: '開啟收件箱',
-    area: '區域',
+    area: '模組',
     packageManagement: '軟體包管理',
     searchNavigation: '搜尋導航…',
     recent: '最近使用',
@@ -4602,6 +4602,7 @@ const zhHant = {
       settings: '系統設定',
       productHome: '{{product}} 首頁',
       addApp: '新增應用',
+      areasOf: '{{app}} 的模組',
     },
     systemNav: {
       systemSettings: '系統設定',

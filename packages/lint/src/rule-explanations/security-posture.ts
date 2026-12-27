@@ -181,8 +181,8 @@ export const SECURITY_PRIVATE_NO_READABLE_OWNER_EXPLANATION: RuleExplanation = {
     '`sharingModel: \'private\'` means the owner of a record plus the people it is shared with, so a private ' +
       'object needs an owner the platform can read: the record\'s `owner_id`. `ownership: \'user\'` (the ' +
       'default) gives every record one. `ownership: \'org\'` and `\'none\'` declare a record with no owner, and ' +
-      '`ownership: \'business_unit\'` says the owner is a unit, named by `owning_business_unit_id` (ADR-0117 ' +
-      'D1), which is not an owner the platform can read yet. An object the platform manages (`managedBy: ' +
+      '`ownership: \'business_unit\'` says the owner is a unit (ADR-0117), which is not an owner the platform ' +
+      'can read. An object the platform manages (`managedBy: ' +
       '\'synced\'`, for one) or one with `systemFields: false` gets no `owner_id` either, unless it declares ' +
       'that field itself.',
     'So `private` on such an object is refused where it is saved live or published (Studio, the metadata ' +

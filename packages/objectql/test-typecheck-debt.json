@@ -129,7 +129,7 @@
     },
     "src/registry.test.ts": {
       "TS18048: 'out.enable' is possibly 'undefined'.": 7,
-      "TS2339: Property 'indexed' does not exist on type '…'.": 3
+      "TS2339: Property 'indexed' does not exist on type '…'.": 2
     },
     "src/sys-metadata-repository.test.ts": {
       "TS2322: Type '\"theme\"' is not assignable to type '…'.": 2,

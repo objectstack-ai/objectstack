@@ -120,6 +120,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
+import { refusalTranslationTemplateIssues } from './validate-refusal-translation-templates.js';
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
 import { buildHookConditionReferenceIndex, HOOK_WILDCARD_TARGET, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
@@ -5386,6 +5387,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // message is, off an object write (the object write's snapshot carries no
   // bundle; a `translation` write ran this pass alone, above).
   if (!objectWrite) issues.push(...ruleMessageTranslationIssues(stack, { atSaveDoor: false, fields: fieldIndex }));
+  // [#45979] Each translated sentence of a hook's or an action's declared
+  // refusal, judged as the declared sentence is, off an object write for the
+  // same reason.
+  if (!objectWrite) issues.push(...refusalTranslationTemplateIssues(stack));
 
   return issues;
 }

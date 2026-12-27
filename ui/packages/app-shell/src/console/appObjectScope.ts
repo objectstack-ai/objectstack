@@ -575,7 +575,7 @@ function hasRecordFormOverlay(search: string): boolean {
  * A target is read for the cell that links and names it, so a field declared
  * `hidden: true` asks for none: no surface this scope serves draws it. That
  * includes the injected system scope anchors (`organization_id` and
- * `owning_business_unit_id`), which point at `sys_organization` and
+ * `owning_company_id`), which point at `sys_organization` and
  * `sys_business_unit` from every object; asking their definitions read nothing
  * a page draws, and for a caller the object read check refuses, the metadata
  * door answers that definition as absent (ADR-0106 as amended by ruling record

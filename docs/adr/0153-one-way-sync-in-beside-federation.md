@@ -1,6 +1,6 @@
 # ADR-0153: One-way sync-in beside federation — a connector or a federated object, a warehouse table included, fills an ordinary object marked `synced`, read-only to members, written back only through declared actions
 
-**Status**: Proposed (2026-11-10). `docs/adr/` is Tier H (Prime Directive #14): this record becomes **Accepted** by the maintainer's merge or an authorised approval. **This record declares; it implements nothing**: no schema, no code, no changeset. The child cards under [Children the epic files on acceptance](#children-the-epic-files-on-acceptance) are filed by the epic [#31763](https://github.com/objectstack-ai/objectstack/issues/31763) after acceptance and ⛔ never before it. · **Amends** [ADR-0015](./0015-external-datasource-federation.md) §2.2 by one dated note: its non-goals point mirrors at the retired `DataSync`, and now point here.
+**Status**: Proposed (2026-11-10). `docs/adr/` is Tier H (Prime Directive #14): this record becomes **Accepted** by the maintainer's merge or an authorised approval. **This record declares; it implements nothing**: no schema, no code, no changeset. The child cards under [Children the epic files on acceptance](#children-the-epic-files-on-acceptance) are filed by the epic [#31763](https://github.com/objectstack-ai/objectstack/issues/31763) after acceptance and ⛔ never before it. · **Amends** [ADR-0015](./0015-external-datasource-federation.md) §2.2 by one dated note: its non-goals point mirrors at the retired `DataSync`, and now point here. · **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D4: a `synced` object without a readable owner does not declare `sharingModel: 'private'`. See the note under D4.
 
 - **Date**: 2026-11-10
 - **Card**: [#31780](https://github.com/objectstack-ai/objectstack/issues/31780) (p1, `domain:spec`), the P1 child of the epic [#31763](https://github.com/objectstack-ai/objectstack/issues/31763). Its "Decisions the ADR must take" list, D1–D10 with a default each, is this record's skeleton; where a decision below departs from the card's default, the decision says so and why.
@@ -760,6 +760,9 @@ this table), injected by the plan in
   object with no sharing rule that grants read is warned at author time, because an owner-scoped model over
   owner-less rows reads to no member (G4). Object permissions stay configured locally from zero, as the ruling says: a
   member reads synced rows only through a grant.
+  - **Amended 2026-12-24** (the maintainer's ruling of 2026-12-23T23:57Z, #44503): a `synced` object without a
+    readable owner does not declare `sharingModel: 'private'`; publishing one is refused. An external member reads a
+    record of such an object only by a row rule (ADR-0090 D11).
 
 ### D5 — Write-back only through declared actions
 

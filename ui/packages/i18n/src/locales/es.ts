@@ -4586,6 +4586,7 @@ const es = {
       settings: "Configuración",
       productHome: "Inicio de {{product}}",
       addApp: 'Añadir aplicación',
+      areasOf: 'Áreas de {{app}}',
     },
     activityFeed: {
       title: "Actividad reciente",

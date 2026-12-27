@@ -4155,7 +4155,7 @@ const zh = {
     approvals: '审批',
     inbox: '收件箱',
     inboxAriaLabel: '打开收件箱',
-    area: '区域',
+    area: '模块',
     packageManagement: '软件包管理',
     searchNavigation: '搜索导航…',
     recent: '最近使用',
@@ -4602,6 +4602,7 @@ const zh = {
       settings: '系统设置',
       productHome: '{{product}} 首页',
       addApp: '添加应用',
+      areasOf: '{{app}} 的模块',
     },
     systemNav: {
       systemSettings: '系统设置',

@@ -18,7 +18,7 @@ import { expandEmptyOperator, type ValueShapeFieldDef } from '@objectstack/spec/
 // two `driver-sql`'s JSON-column registry is built from.
 import { STRUCTURED_JSON_TYPES, isMultiValueField } from '@objectstack/spec/data';
 import type { DriverIncrementChange, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
-import { Logger, createLogger, compensatedSum } from '@objectstack/core';
+import { Logger, createLogger, compensatedSum, defineOwnColumn } from '@objectstack/core';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
 // one source for every driver.
 import { findMisplacedReadableIds, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
@@ -329,16 +329,32 @@ function withoutUndefinedOwnKeys<T extends Record<string, any>>(record: T): T {
   return (out as T) ?? record;
 }
 
+/** The value `obj` holds under `key` as its OWN key; anything else is no value. */
+function ownValue(obj: any, key: string): any {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+
 /**
- * Read a nested property by dot-notation (`"user.name"`).
+ * Read a nested property by dot-notation (`"user.name"`), own keys only: a
+ * record holds what was stored in it.
  *
  * [#5930 step 4] Lived in `memory-matcher.ts` and was the ONE symbol this
- * driver imported from it; moved here, byte-for-byte, when ruling D6 retired
- * that reference matcher (no production caller).
+ * driver imported from it; moved here when ruling D6 retired that reference
+ * matcher (no production caller).
  */
 function getValueByPath(obj: any, path: string): any {
-  if (!path.includes('.')) return obj[path];
-  return path.split('.').reduce((o, i) => (o ? o[i] : undefined), obj);
+  if (!path.includes('.')) return ownValue(obj, path);
+  return path.split('.').reduce((o, i) => (o ? ownValue(o, i) : undefined), obj);
+}
+
+/**
+ * Read one column of a grouped row by its OUTPUT NAME — the grouping entry's
+ * `alias ?? field`, or the aggregation's `alias`. An output name is one name,
+ * dots included, so it is never walked as a path the way
+ * {@link getValueByPath} walks a stored record.
+ */
+function getOutputColumn(row: any, name: string): any {
+  return ownValue(row, name);
 }
 
 /**
@@ -750,15 +766,18 @@ export class InMemoryDriver implements IDataDriver {
         }
     }
 
-    // 1.5 Aggregation & Grouping
+    // 1.5 Aggregation & Grouping. From here on the rows are grouped rows, so
+    // the order and the projection below read them by output name.
+    let readColumn = getValueByPath;
     if (query.groupBy || (query.aggregations && query.aggregations.length > 0)) {
         results = this.performAggregation(results, query);
+        readColumn = getOutputColumn;
     }
 
     // 2. Sort
     if (query.orderBy) {
         const sortFields = Array.isArray(query.orderBy) ? query.orderBy : [query.orderBy];
-        results = this.applySort(results, sortFields, optionOrderDirectiveOf(query));
+        results = this.applySort(results, sortFields, optionOrderDirectiveOf(query), readColumn);
     }
 
     // 3. Pagination (Offset)
@@ -788,7 +807,7 @@ export class InMemoryDriver implements IDataDriver {
 
     // 5. Field Projection
     if (query.fields && Array.isArray(query.fields) && query.fields.length > 0) {
-      results = results.map(record => this.projectFields(record, query.fields!));
+      results = results.map(record => this.projectFields(record, query.fields!, readColumn));
     } else {
       // Return shallow copies, never live references into the backing table.
       // `create()` already honors this contract (`return { ...newRecord }`),
@@ -2123,7 +2142,12 @@ export class InMemoryDriver implements IDataDriver {
     const resultRows: any[] = [];
     
     for (const [_key, groupRecords] of groups.entries()) {
-        const row: any = {};
+        // Every column is written as one of the row's OWN keys, under exactly
+        // the output name the query gives: `alias ?? field` for a grouping
+        // entry, `alias` for an aggregation. A name with dots is one name, as
+        // an alias is in driver-sql and any name is in objectql's in-memory
+        // grouping.
+        const row: Record<string, unknown> = {};
         
         // A. Add Group fields to row (if groupBy exists)
         if (groupBy && groupBy.length > 0) {
@@ -2131,7 +2155,7 @@ export class InMemoryDriver implements IDataDriver {
                 const firstRecord = groupRecords[0];
                 for (const node of groupBy) {
                      const { field, alias } = normalizeGroupBy(node);
-                     this.setValueByPath(row, alias, getValueByPath(firstRecord, field));
+                     defineOwnColumn(row, alias, getValueByPath(firstRecord, field));
                 }
              }
         }
@@ -2140,7 +2164,7 @@ export class InMemoryDriver implements IDataDriver {
         if (aggregations) {
             for (const agg of aggregations) {
                  const value = this.computeAggregate(groupRecords, agg);
-                 row[agg.alias] = value;
+                 defineOwnColumn(row, agg.alias, value);
             }
         }
         
@@ -2263,17 +2287,6 @@ export class InMemoryDriver implements IDataDriver {
           default:
               return null;
       }
-  }
-
-  private setValueByPath(obj: any, path: string, value: any) {
-      const parts = path.split('.');
-      let current = obj;
-      for (let i = 0; i < parts.length - 1; i++) {
-          const part = parts[i];
-          if (!current[part]) current[part] = {};
-          current = current[part];
-      }
-      current[parts[parts.length - 1]] = value;
   }
 
   // ===================================
@@ -2623,7 +2636,7 @@ export class InMemoryDriver implements IDataDriver {
   /**
    * Apply manual sorting (Mingo sort has CJS build issues).
    */
-  private applySort(records: any[], sortFields: any[], optionOrder?: OptionOrderDirective): any[] {
+  private applySort(records: any[], sortFields: any[], optionOrder?: OptionOrderDirective, readColumn = getValueByPath): any[] {
     const sorted = [...records];
     for (let i = sortFields.length - 1; i >= 0; i--) {
       const sortItem = sortFields[i];
@@ -2640,8 +2653,8 @@ export class InMemoryDriver implements IDataDriver {
       const codes = optionOrder?.get(field);
       const order = direction === 'desc' ? 'desc' : 'asc';
       sorted.sort((a, b) => {
-        const aVal = getValueByPath(a, field);
-        const bVal = getValueByPath(b, field);
+        const aVal = readColumn(a, field);
+        const bVal = readColumn(b, field);
         if (codes !== undefined) {
           const byRank = declaredOptionRank(aVal, codes, order) - declaredOptionRank(bVal, codes, order);
           if (byRank !== 0) return byRank;
@@ -2660,17 +2673,17 @@ export class InMemoryDriver implements IDataDriver {
   /**
    * Project specific fields from a record.
    */
-  private projectFields(record: any, fields: string[]): any {
-    const result: any = {};
+  private projectFields(record: any, fields: string[], readColumn = getValueByPath): any {
+    const result: Record<string, unknown> = {};
     for (const field of fields) {
-      const value = getValueByPath(record, field);
+      const value = readColumn(record, field);
       if (value !== undefined) {
-        result[field] = value;
+        defineOwnColumn(result, field, value);
       }
     }
     // Always include id if not explicitly listed
     if (!fields.includes('id') && record.id !== undefined) {
-      result.id = record.id;
+      defineOwnColumn(result, 'id', record.id);
     }
     return result;
   }

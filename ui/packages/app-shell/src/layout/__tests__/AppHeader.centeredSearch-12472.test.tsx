@@ -49,6 +49,7 @@ vi.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: route.pathname, search: route.search, hash: '', state: null, key: 't' }),
   useParams: () => ({ appName: 'crm' }),
   useNavigate: () => vi.fn(),
+  useHref: (to: string) => to,
   useSearchParams: () => [new URLSearchParams(route.search), vi.fn()] as const,
   Link: ({ children, to, ...p }: Record<string, unknown> & { children?: React.ReactNode }) => (
     <a href={String(to)} {...p}>{children}</a>

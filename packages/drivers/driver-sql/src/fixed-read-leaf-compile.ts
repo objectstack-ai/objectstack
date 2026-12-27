@@ -38,7 +38,9 @@
  *    (`NOT (id IN (…))`) answers every row the set does not hold. On a dialect
  *    that stores the empty string as NULL (Oracle) `<> ''` is `<> NULL`, which
  *    is never true and would empty the set, so the half is omitted there:
- *    `IS NOT NULL` already excludes the empty id;
+ *    `IS NOT NULL` already excludes the empty id. A compiler may spell the half
+ *    another way that is true for the same rows: `driver-sql` does on PostgreSQL,
+ *    for its planner (`fixedReadLeafSubquery`);
  *  - **no tenant scope** (`tenantScope: 'none'`, ADR-0155 ① ruled A): ⛔ the
  *    compiler applies none to the inner read. The outer statement's wall is
  *    untouched.

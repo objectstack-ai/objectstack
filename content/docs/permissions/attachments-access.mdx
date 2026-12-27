@@ -352,6 +352,45 @@ requires only a signed-in caller (`AUTH_REQUIRED`, 401, otherwise). A browser's
 rendering these files. Only a file marked `acl: 'public_read'` is served to a
 caller with no session: mark a file that way when it must render before sign-in.
 
+### View on screen only
+
+An organization can keep people who only view a record from downloading its
+files. The hosted plans and the Enterprise edition offer a switch for it in
+**Setup → Access policy**; originals may be downloaded until an administrator
+turns that off. The open edition has no such switch: there, whoever may read a
+file may download it.
+
+Where downloads are restricted, a caller who may read a file downloads it when any one of
+these holds:
+
+- they may edit the record that holds the file, or for a file filed with an
+  approval decision, the record under approval (for an attachment on several
+  records, one of those they read): the same check that lets them attach a file.
+  A record locked while its approval is pending does not take this away;
+- they uploaded the file;
+- they are the platform administrator;
+- no business record holds the file: an upload no record has claimed yet, or a
+  file of a platform object, such as a profile picture.
+  Files marked `acl: 'public_read'` are not affected either.
+
+Everyone else is refused by both download endpoints with
+`FILE_DOWNLOAD_NOT_PERMITTED` (403) and sees the file on screen:
+
+- `GET /storage/files/:fileId/preview` and `/preview/url` answer an Office file's
+  PDF copy as before and, for these callers, also a PDF, picture, plain text,
+  audio or video file itself, to be shown in place. `/preview/url` also answers a
+  CSV or SVG file, which the Console draws. An API key alone is refused.
+- A type with no preview, such as a ZIP archive, can be neither seen nor
+  downloaded by them.
+- A picture still loads in an `<img>` from `GET /storage/files/:fileId`.
+- An AI assistant acting for them reads the file's content and gets no download
+  link.
+- They cannot put the file on another record, which would make them its editor.
+
+The person's browser still receives what it shows. This keeps copies off the
+usual paths; it does not stop a screenshot, or someone who reads the browser's own
+traffic.
+
 ### How a downloaded file is answered
 
 A file opened from its signed URL is rendered in place only when its type is on
@@ -428,6 +467,7 @@ without one.
 | Withdraw one's own upload (`DELETE /api/v1/attachments/:id`) | the row's `uploaded_by` is the caller, and the caller reads it; no delete grant | `UNAUTHENTICATED` (401) / `RECORD_NOT_FOUND` (404) / `PERMISSION_DENIED` (403) |
 | Rename (`PATCH /api/v1/attachments/:id`) | the caller reads the attachment, then is its uploader (no edit grant), or holds the edit grant and may edit the parent record | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404) / `RECORD_NOT_ACCESSIBLE` (403) / `PERMISSION_DENIED` (403) |
 | Download | session + owner-or-parent-read (attachments scope); session only for a file with no parent; none for `acl: 'public_read'` | `AUTH_REQUIRED` (401) / `ATTACHMENT_DOWNLOAD_DENIED` (403) |
+| Download where the organization restricts it ([view on screen only](#view-on-screen-only)) | the same, and edit of the record, being the uploader or the platform administrator; not asked for a file no business record holds | `FILE_DOWNLOAD_NOT_PERMITTED` (403) |
 
 ## See also
 

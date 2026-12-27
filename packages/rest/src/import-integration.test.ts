@@ -1922,7 +1922,7 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
     const { id } = await engine.insert('tier', { code: 'A' }, { context: { userId: 'u1', tenantId: 'org_default', positions: [], permissions: [], posture: 'MEMBER' } });
     const created = await engine.findOne('tier', { where: { id }, context: { isSystem: true } });
     const stamped = ['id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'tenant_id'];
-    const fields = [...stamped, 'preset', 'marked', 'no', 'line_count', 'line_sum', 'line_min', 'empty_text', 'plain', 'unmarked', 'queue', 'owning_business_unit_id'];
+    const fields = [...stamped, 'preset', 'marked', 'no', 'line_count', 'line_sum', 'line_min', 'empty_text', 'plain', 'unmarked', 'queue'];
     const refused: string[] = [];
     for (const field of fields) {
       engine.registry.registerItem('mapping', {

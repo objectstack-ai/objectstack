@@ -4582,6 +4582,7 @@ const fr = {
       settings: "Paramètres",
       productHome: "Accueil {{product}}",
       addApp: 'Ajouter une application',
+      areasOf: 'Zones de {{app}}',
     },
     activityFeed: {
       title: "Activité récente",
