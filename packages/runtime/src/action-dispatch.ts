@@ -253,14 +253,22 @@ class ActionDefinitionReadFault extends Error {
  * [ADR-0110 D3] The sequence's answer for a name its resolution found no
  * declaration for — and, [ADR-0106 D1], for an action the caller is not shown,
  * where the door states no answer of its own.
+ *
+ * One sentence for both, so it has to be true of both: it says what the caller
+ * can run, never that the declaration is missing, and names each case only as
+ * a possibility. "For example": an action is also not shown where the caller's
+ * access to an `objectOverride` param's object cannot be determined. What is
+ * wrong with an undeclared handler is told to the app's author by the startup
+ * inventory (`[action-governance]`, ADR-0110 D5).
  */
 function undeclaredActionRefusal(actionName: string, objectName: string): ActionRefusal {
     return {
         message:
-            `Action '${actionName}' on '${objectName}' has no declaration — ` +
-            `add \`defineAction({ name: '${actionName}', … })\`, or register the handler under a ` +
-            `declared action's \`target\`. Undeclared handlers cannot be permission-gated ` +
-            `(ADR-0110 D3); startup logs every one of them under [action-governance].`,
+            `There is no action '${actionName}' on '${objectName}' that you can run. ` +
+            `It may not be shown to you, for example because it names a field that you may not read, ` +
+            `or it may not be declared: an app declares it with ` +
+            `\`defineAction({ name: '${actionName}', … })\`, or registers the handler under a ` +
+            `declared action's \`target\`.`,
         status: 404,
     };
 }

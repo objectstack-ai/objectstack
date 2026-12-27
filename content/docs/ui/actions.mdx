@@ -1000,10 +1000,16 @@ no param contract to check, yet it would execute with system privileges, so the
 server declines it:
 
 ```
-Action 'recalc' on 'crm_account' has no declaration — add
-`defineAction({ name: 'recalc', … })`, or register the handler under a declared
-action's `target`.
+There is no action 'recalc' on 'crm_account' that you can run. It may not be
+shown to you, for example because it names a field that you may not read, or it
+may not be declared: an app declares it with `defineAction({ name: 'recalc', … })`,
+or registers the handler under a declared action's `target`.
 ```
+
+An action that is declared but names a field the caller may not read, for
+example in its `visible`, is answered with the same `404` and the same words, so
+the answer never tells a caller that a hidden action exists. The startup log is
+where to look for a handler without a declaration.
 
 If server-side logic should never be reachable over HTTP at all, do not register
 it as an action — export a plain function and call it from your own code.

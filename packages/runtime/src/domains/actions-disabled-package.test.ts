@@ -383,7 +383,7 @@ for (const { shape, environmentId } of SHAPES) {
             it(`answers an object-less name nothing declares the "no declaration" 404, spelled ${label}`, async () => {
                 const nowhere = await dispatchWithMessage(booted!.kernel, 'POST', path('qa_nowhere'), {});
                 expect(nowhere.status).toBe(404);
-                expect(String(nowhere.message)).toMatch(/^Action 'qa_nowhere' on '[^']*' has no declaration/);
+                expect(String(nowhere.message)).toMatch(/^There is no action 'qa_nowhere' on '[^']*' that you can run\./);
             });
         }
     });
