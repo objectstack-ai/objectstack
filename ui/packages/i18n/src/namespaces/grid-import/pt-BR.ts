@@ -2,8 +2,8 @@
  * Português (pt-BR) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/pt-BR.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -230,6 +230,53 @@ const pt = {
       requiredMark: "*",
       required: "Obrigatório",
       invalidType: "{{type}} inválido",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "Configuração de acesso para usuários importados",
+      policy: {
+        auto: "Automático (recomendado)",
+        invite: "Enviar convites",
+        temporary: "Senhas temporárias",
+        none: "Sem senha (apenas identidade)",
+      },
+      policyHint: {
+        auto: "Usuários acessíveis recebem um convite (e-mail ou SMS); quem não puder ser contatado recebe uma senha de uso único, exibida UMA ÚNICA VEZ na tela de resultados. Funciona com ou sem serviço de e-mail/SMS.",
+        invite: "Cada usuário criado recebe um e-mail para definir a senha (ou um SMS de convite nas linhas apenas com telefone). Requer um serviço de e-mail/SMS configurado — linhas inacessíveis falham.",
+        temporary: "Para implantações sem e-mail/SMS: cada usuário criado recebe uma senha de uso único, exibida UMA ÚNICA VEZ na tela de resultados. O primeiro acesso exige a troca.",
+        none: "Os usuários entram primeiro com um OTP por telefone, um link mágico ou um link de redefinição, e depois definem a própria senha.",
+      },
+      passwordsNote: "Senhas temporárias — exibidas uma única vez, nunca armazenadas. Salve-as agora; cada usuário deve trocar a sua no primeiro acesso.",
+      passwordsMore: "Demais entradas omitidas — use o download.",
+      positionsHint: "Cargos: mapeie uma coluna com nomes de máquina de cargos, vários separados por \";\". Cada um é atribuído como no Setup; um nome que não existe, ou que você não pode atribuir, é informado na linha, e o usuário é criado mesmo assim.",
+      businessUnitHint: "Unidade de negócios: mapeie uma coluna com o código ou o nome da unidade de negócios de cada usuário. O usuário entra nela, e os cargos da linha são ocupados ali. Uma unidade que não existe, ou à qual várias unidades correspondem, é informada na linha sem atribuir a unidade nem os cargos, e o usuário é criado mesmo assim.",
+      managerHint: "Gestor: mapeie uma coluna com o gestor de cada usuário, pelo endereço de e-mail (ou número de telefone quando o login por telefone está ativo). Os gestores são vinculados depois que todas as linhas entram, então um gestor mais abaixo no arquivo também conta; um gestor que não é encontrado, ou não pode ser vinculado, é informado na linha, e o usuário é criado mesmo assim.",
+      passwordsDownload: "Baixar CSV",
+      deliveryTitle: "Como cada usuário criado faz login",
+      delivery: {
+        email: "Convite por e-mail",
+        sms: "Convite por SMS",
+        temporary: "Senha de uso único",
+      },
+      notSavedTitle: "Importado, mas parte da linha não foi salva",
+      notSaved: {
+        fields: "Campos",
+        businessUnit: "Unidade de negócios",
+        positions: "Cargos",
+        manager: "Gestor",
+        notAllowed: "você não pode alterá-lo",
+        duplicate: "o valor já está em uso",
+        notFound: "não encontrado",
+        ambiguous: "várias unidades de negócios correspondem",
+        switchedOff: "a unidade de negócios está desativada",
+        membershipEnded: "o usuário já fez parte dela e essa participação terminou; altere o campo “Vigente até” para incluí-lo novamente",
+        unitNotAssigned: "a unidade de negócios não foi atribuída",
+        heldElsewhere: "já ocupado em outra unidade de negócios",
+        heldWithoutUnit: "já ocupado, sem unidade de negócios",
+        unreadable: "não foi possível ler a célula",
+      },
+      ignoredTitle: "Colunas que a importação não salvou e quantas linhas tinham valor",
     },
   },
 };

@@ -93,6 +93,11 @@
       "import": "./dist/namespaces/block-words/index.js",
       "default": "./dist/namespaces/block-words/index.js"
     },
+    "./namespaces/capability-words": {
+      "types": "./dist/namespaces/capability-words/index.d.ts",
+      "import": "./dist/namespaces/capability-words/index.js",
+      "default": "./dist/namespaces/capability-words/index.js"
+    },
     "./namespaces/setup-access": {
       "types": "./dist/namespaces/setup-access/index.d.ts",
       "import": "./dist/namespaces/setup-access/index.js",
