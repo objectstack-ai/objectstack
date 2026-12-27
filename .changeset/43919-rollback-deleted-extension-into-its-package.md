@@ -11,7 +11,7 @@ Add a field to an app's object, or a value to its picklist, in your own writable
 
 Send the rollback without `package`. The version says which package it belongs to, and the answer's `message` names that package. If two packages extended the same object or list and both extensions were deleted, each version goes back into its own package.
 
-While the package cannot take the extension back, the rollback is refused, the message names the package and says what to do, and nothing is written:
+While the package cannot take the extension back, the rollback is refused, the message says what to do, and nothing is written. It names the package, except a disabled one:
 
 - not installed any more: `422 WRITABLE_PACKAGE_REQUIRED`;
 - read-only: `422 WRITABLE_PACKAGE_REQUIRED`;
