@@ -408,6 +408,7 @@ describe('the history and the diff of a name two packages hold', () => {
             const { error, text } = await refusalOf({ type: 'doc', seeds: [liveOff, liveOn], versions: [[1, OFF]] }, door, true, 'com.acme.none');
             expect(error, door).toMatchObject({ status: 409 });
             expect(text, door).toContain(OFF);
+            expect(text, door).toContain(ON);
         }
     });
 });
@@ -418,6 +419,8 @@ describe('a save of an action a disabled package ships only inside its object', 
             ["object 'acmeoff_order' of a disabled package: save your own under a new name in a writable package"]);
         // The action is off with its package, so the switch is not a remedy.
         expect(error.message).not.toContain('switch it off');
+        const enabled = await refusalOf({ type: 'action', shipsInside: OFF, body: { objectName: 'acmeoff_order' } }, 'save', false);
+        expect(enabled.text).toContain('switch it off');
     });
 });
 
