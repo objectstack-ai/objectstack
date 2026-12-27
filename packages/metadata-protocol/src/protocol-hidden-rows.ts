@@ -106,6 +106,112 @@ export function rowHoldersOf<R extends StoredRow>(
     };
 }
 
+/** What a package hidden with a disabled one is: that package, or its customization pair. */
+export type HiddenHolderKind = 'disabled' | 'customization';
+
+/**
+ * Which packages a request naming no package may not reach through a disabled
+ * one: the ONE judgment, over the `disabled` holders of a name and the enabled
+ * ones (`holding`). A disabled package is hidden, and so is its customization
+ * pair, whose rows are the disabled package's items, unless an enabled holder
+ * has the same pair (two members of one App). `besidePairs`: `holding` without
+ * the pairs of the disabled holders.
+ */
+function hiddenHoldersOf(engine: unknown, disabled: readonly string[], holding: readonly string[]): {
+    readonly besidePairs: string[];
+    readonly enabledPairs: (ids: readonly string[]) => Set<string>;
+    readonly hiddenAs: (id: string, enabledPairs: ReadonlySet<string>) => HiddenHolderKind | undefined;
+} {
+    const registry: any = (engine as { registry?: unknown } | null | undefined)?.registry;
+    const installed = installedManifestsOfEngine(engine);
+    const pairsOfAny = (ids: readonly string[]): Set<string> => new Set(ids.flatMap((id) => pairsOf(id, installed)));
+    const disabledPairs = pairsOfAny(disabled);
+    return {
+        besidePairs: holding.filter((id) => !disabledPairs.has(id)),
+        enabledPairs: pairsOfAny,
+        hiddenAs: (id, enabledPairs) => (registry.isPackageDisabled(id) === true ? 'disabled'
+            : disabledPairs.has(id) && !enabledPairs.has(id) ? 'customization' : undefined),
+    };
+}
+
+/** What a refusal may call a package it would name: the kind of hidden package it is, `undefined` for one it names. */
+export type HiddenHolderOf = (packageId: string) => HiddenHolderKind | undefined;
+
+/**
+ * [ADR-0150 D3] The packages a refusal of a request that names NO package may
+ * not name: the disabled ones, and the customization pair of a disabled one
+ * that holds the name ({@link hiddenHoldersOf}, the judgment the address of
+ * such a request takes). `stored`: the packages the refusal knows a row or a
+ * draft of the item is bound to, or would name; the registry's holders are
+ * read here. `undefined` when no package is disabled, and for a `package`
+ * item, whose name is a package id: every package is then named.
+ *
+ * ⛔ Never handed to the refusal of a request that names a package: that one
+ * may be answered about it. Nor to a read's.
+ */
+export function hiddenHolderOf(
+    engine: unknown, requestType: string, name: string, stored: readonly (string | null | undefined)[] = [],
+): HiddenHolderOf | undefined {
+    const registry: any = (engine as { registry?: unknown } | null | undefined)?.registry;
+    const type = pluralToSingular(requestType);
+    if (type === 'package' || !anyPackageDisabled(registry)) return undefined;
+    const holders = new Set<string>([
+        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+        ...stored.filter((id): id is string => typeof id === 'string' && id !== ''),
+    ]);
+    const off = [...holders].filter((id) => registry.isPackageDisabled(id) === true);
+    const { besidePairs, enabledPairs, hiddenAs } = hiddenHoldersOf(engine, off, [...holders].filter((id) => !off.includes(id)));
+    const pairs = enabledPairs(besidePairs);
+    return (id) => hiddenAs(id, pairs);
+}
+
+/** The enabled packages the registry holds `(type, name)` by, sorted: the ones a refusal that hides the disabled holder names in its place. */
+export function enabledHoldersOf(engine: unknown, requestType: string, name: string, hidden: HiddenHolderOf): string[] {
+    const registry: any = (engine as { registry?: unknown } | null | undefined)?.registry;
+    const holders: readonly string[] = registry?.packageScopedHoldersOf?.(pluralToSingular(requestType), name, null) ?? [];
+    return holders.filter((id) => hidden(id) === undefined).sort();
+}
+
+/** The enabled packages that ship `(type, name)` in code, sorted: what a refusal over a disabled shipper prescribes for. */
+export function enabledShippersOf(engine: any, requestType: string, name: string): string[] {
+    const artifacts: ThisParameterType<typeof shippedArtifactsOf> = {
+        lookupArtifactItem: (...a) => lookupArtifactItem.call({ engine }, ...a),
+        shippingPackagesOf: (...a) => shippingPackagesOf.call({ engine }, ...a),
+    };
+    return [...shippingPackageIds(shippedArtifactsOf.call(artifacts, pluralToSingular(requestType), name))]
+        .filter((id) => engine?.registry?.isPackageDisabled?.(id) !== true).sort();
+}
+
+/** `packageId` as a refusal calls it: `named`, or what it is where `hidden` hides it. */
+export function holderPhrase(packageId: string, hidden: HiddenHolderOf | undefined, named = `'${packageId}'`): string {
+    switch (hidden?.(packageId)) {
+        case 'disabled':
+            return 'a disabled package';
+        case 'customization':
+            return 'the customization package of a disabled package';
+        default:
+            return named;
+    }
+}
+
+/** `packageIds` as a refusal lists them: the named ones (at most five), then how many others are hidden. */
+export function holdersPhrase(packageIds: readonly string[], hidden: HiddenHolderOf | undefined): string {
+    const named = packageIds.filter((id) => hidden?.(id) === undefined);
+    const count = (kind: HiddenHolderKind): number => packageIds.filter((id) => hidden?.(id) === kind).length;
+    const disabled = count('disabled');
+    const pairs = count('customization');
+    const more = named.length > 5 ? ` and ${named.length - 5} more` : '';
+    return [
+        ...(named.length > 0 ? [`${named.slice(0, 5).map((id) => `'${id}'`).join(', ')}${more}`] : []),
+        ...(disabled > 0 ? [disabled === 1 ? 'a disabled package' : `${disabled} disabled packages`] : []),
+        ...(pairs > 0 ? [pairs === 1 ? 'the customization package of a disabled package' : `the customization packages of ${pairs} disabled packages`] : []),
+    ].join(' and ');
+}
+
+/** Where a caller finds the package a refusal does not name, and what enables it. */
+export const FIND_DISABLED_PACKAGE = 'GET /api/v1/packages shows which packages are disabled';
+export const ENABLE_PACKAGE = 'PATCH /api/v1/packages/:id/enable';
+
 /** The rows and drafts of one name a request naming no package does not count ({@link hiddenRowsOf}). */
 export interface HiddenRows {
     /** Whether a row or draft bound to `packageId` is one. */
@@ -136,11 +242,8 @@ export function hiddenRowsOf<R extends StoredRow>(engine: unknown, at: NameRows<
     const registered: readonly string[] = registry.packageScopedHoldersOf(type, at.name, null, { includeDisabledPackages: true }) ?? [];
     const disabled = [...new Set([...registered.filter(off), ...rows.disabled])];
     if (disabled.length === 0 && !at.draftPackages.some(off)) return undefined;
-    const installed = installedManifestsOfEngine(engine);
-    const pairsOfAny = (ids: readonly string[]): Set<string> => new Set(ids.flatMap((id) => pairsOf(id, installed)));
-    const disabledPairs = pairsOfAny(disabled);
     const holding = [...new Set([...registered.filter((id) => !off(id)), ...rows.enabled])];
-    const besidePairs = holding.filter((id) => !disabledPairs.has(id));
+    const { besidePairs, enabledPairs: pairsOfEnabled, hiddenAs } = hiddenHoldersOf(engine, disabled, holding);
     // Of a type read by package, the registry may name the disabled package's
     // pair as the one holder, by load order: the reads then serve the pair's
     // row, so it counts, and the doors act on what the reads show.
@@ -150,8 +253,8 @@ export function hiddenRowsOf<R extends StoredRow>(engine: unknown, at: NameRows<
     // of 2026-12-22 counts it (the disabled package's pair with it, of a type
     // not read by package).
     if (enabled.length === 0 && rows.disabled.length > 0) return undefined;
-    const enabledPairs = pairsOfAny(enabled);
-    const ofDisabled = (id: string): boolean => off(id) || (disabledPairs.has(id) && !enabledPairs.has(id) && !enabled.includes(id));
+    const enabledPairs = pairsOfEnabled(enabled);
+    const ofDisabled = (id: string): boolean => hiddenAs(id, enabledPairs) !== undefined && !enabled.includes(id);
     if (enabled.length === 0 && at.draftPackages.every(ofDisabled)) return undefined;
     const pairCounts = enabled.length === 0 && registry.readsByPackage?.(type) !== true;
     const hidesPackage = (id: string): boolean => (pairCounts ? off(id) : ofDisabled(id));

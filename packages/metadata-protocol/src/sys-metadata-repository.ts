@@ -112,7 +112,7 @@ import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftCha
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 import { packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
-import { hiddenRowsOf, shipperBesideHiddenRowsOf } from './protocol-hidden-rows.js';
+import { ENABLE_PACKAGE, FIND_DISABLED_PACKAGE, hiddenHolderOf, hiddenRowsOf, holderPhrase, holdersPhrase, shipperBesideHiddenRowsOf, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
 import { lockEventLogAndReadNewestSeq, releaseEventLogBootstrapLock } from './sys-metadata-event-seq-lock.js';
 
@@ -446,6 +446,8 @@ export interface SysMetadataEngine {
 
 /** What {@link SysMetadataRepository.put} takes beside the shared contract's options; each addition is LOCAL. */
 interface OverlayPutOptions extends PutOptions {
+  /** [ADR-0150 D3] The request named no package, `packageId` being the address resolved for it: a refusal names no disabled package. */
+  namesNoPackage?: boolean;
   state?: OverlayState;
   opType?: ExtendedOperation;
   /**
@@ -702,7 +704,8 @@ export function isVersionOf(row: Record<string, unknown>, owner: HistoryVersionO
  * [#32905] The `404 VERSION_NOT_FOUND` for a version that is not `owner`'s
  * slot's ({@link isVersionOf} answered false for history row `row`), saying
  * whose it is. [#33308] One sentence for the rollback (`outcome`: nothing was
- * restored) and the diff door (nothing was compared).
+ * restored) and the diff door (nothing was compared). [ADR-0150 D3] `hidden`,
+ * stated by a rollback that named no package: what the sentence may not name.
  */
 export function versionOfAnotherSlotError(
   ref: { type: string; name: string },
@@ -710,9 +713,10 @@ export function versionOfAnotherSlotError(
   owner: HistoryVersionOwner,
   row: Record<string, unknown>,
   outcome: string,
+  hidden?: HiddenHolderOf,
 ): Error & { code: 'VERSION_NOT_FOUND'; status: 404 } {
   const attributed = historyRowAttribution(row);
-  const whose = (id: string | null) => (id === null ? 'the environment\'s own row' : `package '${id}'`);
+  const whose = (id: string | null) => (id === null ? 'the environment\'s own row' : holderPhrase(id, hidden, `package '${id}'`));
   const err = new Error(
     `No history row at version ${version} for ${ref.type}/${ref.name} of ${whose(owner.packageId)}: `
       + (attributed === undefined
@@ -761,7 +765,8 @@ export function versionOfAnotherSlotError(
  * (`importUnmanagedPackage`). The prescription first, because a 4xx message
  * crosses the REST boundary bounded at 500 characters with its tail
  * truncated; the candidates follow, sorted, so the message is the same on
- * every driver.
+ * every driver. [ADR-0150 D3] A candidate `hidden` hides is counted, never
+ * named: every write passes it, the layered read does not.
  *
  * Deliberately NOT exported from the package entry: a shared refusal between
  * this module and `protocol.ts`, as {@link packageScopedRowWhere} is a shared
@@ -772,9 +777,9 @@ export function packagelessAddressAmbiguityRefusal(
   type: string,
   name: string,
   packageIds: readonly string[],
+  hidden?: HiddenHolderOf,
 ): Error & { code: 'RESOURCE_CONFLICT'; status: 409 } {
-  const shown = packageIds.slice(0, 5).map((id) => `'${id}'`).join(', ');
-  const more = packageIds.length > 5 ? ` and ${packageIds.length - 5} more` : '';
+  const findHidden = packageIds.some((id) => hidden?.(id) !== undefined) ? ` ${FIND_DISABLED_PACKAGE}.` : '';
   const [nothing, single] = verb === 'save'
     ? ['Nothing was written.', 'no single row to write']
     : verb === 'publish'
@@ -785,7 +790,7 @@ export function packagelessAddressAmbiguityRefusal(
   const err = new Error(
     `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
     + `in process pass packageId. ${nothing} ${type} '${name}' belongs to ${packageIds.length} packages `
-    + `(${shown}${more}), and a ${verb} that names none has ${single}.`,
+    + `(${holdersPhrase(packageIds, hidden)}), and a ${verb} that names none has ${single}.${findHidden}`,
   ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
   err.code = 'RESOURCE_CONFLICT';
   err.status = 409;
@@ -1565,7 +1570,8 @@ export class SysMetadataRepository implements MetadataRepository {
     // resolution of {@link write}) on purpose — `undefined` means "the caller
     // named no base", which is the ordinary env-local overlay and must keep the
     // type-door codes; `?? null` there is a ROW-KEY default, a different fact.
-    this.assertAllowed(ref, 'save', opts.intent, opts.packageId);
+    this.assertAllowed(ref, 'save', opts.intent, opts.packageId, opts.namesNoPackage === true
+      ? hiddenHolderOf(this.engine, ref.type, ref.name, [opts.packageId]) : undefined);
     // [#44844] A published row is written at the key its caller stated, so
     // that row is all this write judges. A draft weighs the item's other rows
     // (its package, the published row it edits), and so does a caller's own
@@ -1643,7 +1649,9 @@ export class SysMetadataRepository implements MetadataRepository {
       // are bound to two or more packages, has no single row to write: refused
       // before anything is written, as the direct save is (#23165).
       if (ambiguousPackages) {
-        throw packagelessAddressAmbiguityRefusal('save', ref.type, ref.name, ambiguousPackages);
+        throw packagelessAddressAmbiguityRefusal(
+          'save', ref.type, ref.name, ambiguousPackages, hiddenHolderOf(this.engine, ref.type, ref.name, ambiguousPackages),
+        );
       }
       // The row's stored stamp, as written: the parent link this write records
       // (`previous_checksum`, the event's `parentHash`) and the no-op check's
@@ -2093,6 +2101,12 @@ export class SysMetadataRepository implements MetadataRepository {
        */
       adoptInto?: string;
       /**
+       * [ADR-0150 D3] Whether the request being served named no package, so
+       * `packageId` and `adoptInto` are the address the caller resolved for
+       * it: a refusal then names no disabled package.
+       */
+      namesNoPackage?: boolean;
+      /**
        * [#20312] The body the ACTIVE row stores, derived from the draft body
        * this promotion read — applied to the row actually promoted, inside the
        * same call, so the derivation and the write read one row rather than
@@ -2221,7 +2235,8 @@ export class SysMetadataRepository implements MetadataRepository {
       const activeBody = opts.deriveActiveBody ? opts.deriveActiveBody(promotable) : promotable;
       const intent = opts.intent ?? 'override-artifact';
       // As {@link put} asks it of the write it is handed.
-      this.assertAllowed(ref, 'save', intent, activePackageId);
+      this.assertAllowed(ref, 'save', intent, activePackageId, opts.namesNoPackage === true
+        ? hiddenHolderOf(this.engine, ref.type, ref.name, [activePackageId, draftPackageId]) : undefined);
       promoted = { draftHash: draft.hash, draftPackageId, activePackageId };
       return {
         spec: activeBody,
@@ -2347,6 +2362,8 @@ export class SysMetadataRepository implements MetadataRepository {
        * none, as before.
        */
       versionOfRemedy?: string;
+      /** [ADR-0150 D3] {@link promoteDraft}'s option of the same name: the rollback named no package. */
+      namesNoPackage?: boolean;
       /**
        * [#37130] Refuse the restore when the active row it would write is the
        * platform's own record (`refusePlatformRecordRestore`,
@@ -2386,6 +2403,9 @@ export class SysMetadataRepository implements MetadataRepository {
       throw versionOfAnotherSlotError(
         ref, targetVersion, opts.versionOf, row as Record<string, unknown>,
         opts.versionOfRemedy !== undefined ? `Nothing was restored. ${opts.versionOfRemedy}` : 'Nothing was restored.',
+        opts.namesNoPackage === true ? hiddenHolderOf(
+          this.engine, ref.type, ref.name, [opts.versionOf.packageId, historyRowAttribution(row as Record<string, unknown>)],
+        ) : undefined,
       );
     }
     const raw = (row as any).metadata;
@@ -2465,6 +2485,7 @@ export class SysMetadataRepository implements MetadataRepository {
       intent: opts.intent ?? 'override-artifact',
       state: 'active',
       opType: 'revert',
+      ...(opts.namesNoPackage === true ? { namesNoPackage: true } : {}),
       // [#29414] The stated package's row, found or not.
       packageId: 'packageId' in opts ? (opts.packageId ?? null) : activePackageId,
     });
@@ -3064,6 +3085,7 @@ export class SysMetadataRepository implements MetadataRepository {
     operation: 'save' | 'delete',
     intent: MetadataWriteIntent = 'override-artifact',
     packageId?: string | null,
+    hidden?: HiddenHolderOf,
   ): void {
     const { type } = ref;
     const singular = pluralToSingular(type);
@@ -3101,7 +3123,7 @@ export class SysMetadataRepository implements MetadataRepository {
     if (namedBase && !isWritablePackage(this.engine, packageId)) {
       throw intent === 'runtime-only'
         ? SysMetadataRepository.readOnlyBaseCreateError(type, packageId as string, hatchOpen)
-        : SysMetadataRepository.readOnlyBaseOverrideError(type, packageId as string);
+        : SysMetadataRepository.readOnlyBaseOverrideError(type, packageId as string, hidden);
     }
 
     // [#8146] The hatch unlocks the TYPE — for a write that named no base, or
@@ -3233,9 +3255,17 @@ export class SysMetadataRepository implements MetadataRepository {
    * one condition is how the `NOT_OVERRIDABLE`-everywhere problem started, and
    * a copy in `protocol.ts` would drift from this one the first time either
    * moves. ⛔ Do not re-privatise without deleting that call site.
+   *
+   * [ADR-0150 D3] `hidden`, stated for a request that named no package: a
+   * disabled package is then named neither in the sentence nor as `packageId`.
+   * Every prescription of the type opens with the enable, as an item of a
+   * disabled package takes no change that a read shows.
    */
-  static readOnlyBaseOverrideError(type: string, packageId: string): Error {
+  static readOnlyBaseOverrideError(type: string, packageId: string, hidden?: HiddenHolderOf): Error {
     const singular = pluralToSingular(type);
+    const hides = hidden?.(packageId) !== undefined;
+    const where = hides ? holderPhrase(packageId, hidden) : `package '${packageId}'`;
+    const enable = hides ? `Enable the disabled package first (${ENABLE_PACKAGE}). ` : '';
     // [#20910, ADR-0126 §2] A type with a Regime C row is told its row's
     // sanctioned path — never the hatch: a locked Regime C base is customized
     // by its clone or switched off. The opener is shortened to the lock, so the
@@ -3245,16 +3275,16 @@ export class SysMetadataRepository implements MetadataRepository {
     // type.
     const regimePrescription = packagedBaseRegimePrescription(singular);
     const err: any = new Error(regimePrescription !== undefined
-      ? `Cannot overlay '${type}' in package '${packageId}': that package is read-only, and its packaged base `
-        + `is locked against in-place edits. ${regimePrescription}`
-      : `Cannot overlay '${type}' in package '${packageId}': that package is read-only (a managed package) `
+      ? `Cannot overlay '${type}' in ${where}: that package is read-only, and its packaged base `
+        + `is locked against in-place edits. ${enable}${regimePrescription}`
+      : `Cannot overlay '${type}' in ${where}: that package is read-only (a managed package) `
       + `and the type has no environment overlay channel (allowEnvironmentOverlay=false), so this item is sealed `
       + `against runtime edits, and OS_METADATA_WRITABLE does not open a managed item. `
       + `Edit the source artifact and redeploy. See docs/adr/0010-metadata-protection-model.md.`);
     err.code = 'ITEM_LOCKED';
     err.status = 403;
     err.lockSource = 'package';
-    err.packageId = packageId;
+    if (!hides) err.packageId = packageId;
     err.docs = 'docs/adr/0010-metadata-protection-model.md';
     return err;
   }
