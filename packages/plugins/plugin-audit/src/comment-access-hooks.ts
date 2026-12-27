@@ -98,6 +98,16 @@
  * remove other people's comments from every master-detail child record of the
  * org.
  *
+ * ## A comment on an attachment
+ *
+ * [#46129] A thread may hang off a `sys_attachment` row (`sys_attachment:{id}`):
+ * a discussion of one file. Reading it and posting to it ask the attachment, as
+ * for any parent, and the attachment's own read gate asks the record it is on.
+ * Moderating asks that RECORD: may the caller edit it? The attachment row is no
+ * answer, because its by-id update judgement knows the object grant and not the
+ * record behind it: a member who holds the edit bit on `sys_attachment` would
+ * moderate the files of records they may only read ({@link moderatedRecordOf}).
+ *
  * Everything fails CLOSED. A `thread_id` that names no parseable parent (the
  * dangling `"crm_opportunity:"` of #4630, a free-form thread, a thread on
  * `sys_comment` itself) is REFUSED on write and EXCLUDED on read: an
@@ -297,6 +307,9 @@ export const COMMENT_OBJECT = 'sys_comment';
  * reactor's own record (`objects/sys-comment-reaction.object.ts`).
  */
 export const COMMENT_REACTION_OBJECT = 'sys_comment_reaction';
+
+/** A file on a record; a thread may hang off it ("A comment on an attachment" above). */
+const ATTACHMENT_OBJECT = 'sys_attachment';
 
 /** The reaction read gate's fail-closed sentinel. */
 const REACTION_READ_DENY_ALL = { id: '__comment_reaction_denied__' } as const;
@@ -733,6 +746,30 @@ async function callerCanRead(ctx: any, target: CommentThreadTarget): Promise<boo
 }
 
 /**
+ * [#46129] The record whose editors moderate a thread: the thread's own parent,
+ * or, for a thread on an attachment, the record the attachment is on, read as
+ * the system. `null`, which refuses, when the attachment is gone or names no
+ * record, and when it hangs off another attachment or a comment, which no
+ * record's editors answer for.
+ */
+async function moderatedRecordOf(
+  engine: Pick<CommentAccessEngine, 'findOne'>,
+  thread: CommentThreadTarget,
+): Promise<CommentThreadTarget | null> {
+  if (thread.object !== ATTACHMENT_OBJECT) return thread;
+  const row = await engine.findOne(ATTACHMENT_OBJECT, {
+    where: { id: thread.recordId },
+    fields: ['parent_object', 'parent_id'],
+    context: { ...SYSTEM_CTX },
+  });
+  const object = row?.parent_object;
+  const recordId = row?.parent_id;
+  if (typeof object !== 'string' || !object || recordId == null || recordId === '') return null;
+  if (object === ATTACHMENT_OBJECT || object === COMMENT_OBJECT) return null;
+  return { object, recordId: String(recordId) };
+}
+
+/**
  * Install the write-side gates on `sys_comment` (insert / update / delete).
  *
  * `getSharing` resolves plugin-sharing's service lazily so plugin registration
@@ -799,7 +836,9 @@ export function installCommentAccessHooks(
    * sharing service (the degraded mode). Where it serves none, the composition
    * the gate had before it could ask that judgement decides: record sharing
    * (or the degraded read) and the master check. */
-  const canEditParent = async (ctx: any, target: CommentThreadTarget, verb: string): Promise<boolean> => {
+  const canEditParent = async (ctx: any, thread: CommentThreadTarget, verb: string): Promise<boolean> => {
+    const target = await moderatedRecordOf(engine, thread);
+    if (!target) return false;
     let security: CommentSecurityLike | null | undefined;
     try {
       security = getSecurity?.();
