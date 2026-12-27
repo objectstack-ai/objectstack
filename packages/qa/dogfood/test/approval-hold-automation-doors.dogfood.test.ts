@@ -1,15 +1,16 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// [ADR-0162 D5] While the outcome of an approval is due on an object that
-// declares `closedStates`, app automation outside that approval does not change
-// the document, through one real door of each kind on a booted stack: a flow, a
+// While the outcome of an approval is due on an object that declares
+// `closedStates`, app automation outside that approval does not change the
+// document, through one real door of each kind on a booted stack: a flow, a
 // hook, a button's action, a job's body, a job's handler and a job's connector
 // pull. The approval's own flow writes it, and the document closes on what was
 // approved.
 //
-// The same stack shows two things a person meets: the button's refusal says to
-// try again once the approval has taken effect, and a scheduled flow that keeps
-// being refused reaches the administrators.
+// The same stack shows what a person meets: the button's refusal says to try
+// again once the approval's outcome has taken effect, a scheduled flow that
+// keeps being refused reaches the administrators, and a refused row that an
+// incremental pull's read position has passed is on the run's list.
 //
 // The approval's flow calls a function of the app between the decision and its
 // end; the cases run in that function, so the outcome is still to land.
@@ -31,6 +32,8 @@ const never = { type: 'cron', expression: '0 0 29 2 *' };
 
 /** The invoice each door writes a line of. */
 const target = { id: '' };
+/** What the source of the incremental pull holds. */
+let changes: Array<{ id: string; invoice: string; seq: number }> = [];
 /** Runs between the decision and the outcome. */
 let meanwhile: () => Promise<void> = async () => undefined;
 
@@ -84,6 +87,7 @@ const appOf = (baseUrl: string) => defineStack({
       name: 'docdoors_pulled_line', label: 'Pulled line', managedBy: 'synced', sharingModel: 'controlled_by_parent',
       fields: {
         external_id: { type: 'text', label: 'External id' },
+        seq: { type: 'number', label: 'Sequence', precision: 12, scale: 0 },
         invoice: { type: 'master_detail', label: 'Invoice', reference: 'docdoors_invoice', required: true },
       },
     },
@@ -105,6 +109,14 @@ const appOf = (baseUrl: string) => defineStack({
   },
   connectors: [{ name: 'docdoors_api', label: 'Lines API', type: 'api', provider: 'rest', providerConfig: { baseUrl } }],
   mappings: [{
+    name: 'docdoors_changes', label: 'Changes', targetObject: 'docdoors_pulled_line',
+    fieldMapping: [{ source: 'id', target: 'external_id' }, { source: 'invoice', target: 'invoice' }, { source: 'seq', target: 'seq' }],
+    mode: 'upsert', upsertKey: ['external_id'],
+    connectorSource: {
+      connector: 'docdoors_api', action: 'request', input: { method: 'GET', path: '/changes' }, deletePolicy: 'ignore',
+      watermark: { field: 'seq', param: 'since' }, paging: { style: 'none' },
+    },
+  }, {
     name: 'docdoors_lines', label: 'Lines', targetObject: 'docdoors_pulled_line',
     fieldMapping: [{ source: 'id', target: 'external_id' }, { source: 'invoice', target: 'invoice' }],
     mode: 'upsert', upsertKey: ['external_id'],
@@ -114,6 +126,7 @@ const appOf = (baseUrl: string) => defineStack({
     { name: 'docdoors_body', label: 'Body', schedule: never, body: { language: 'js', capabilities: ['api.read', 'api.write'], source: lineBody('job') } },
     { name: 'docdoors_handled', label: 'Handler', schedule: never, handler: 'docdoors_handler' },
     { name: 'docdoors_pull', label: 'Pull', schedule: never, pull: { mapping: 'docdoors_lines' } },
+    { name: 'docdoors_changes_pull', label: 'Changes', schedule: never, pull: { mapping: 'docdoors_changes' } },
   ],
   flows: [
     {
@@ -185,9 +198,11 @@ async function approveWhile(during: (id: string) => Promise<void>): Promise<stri
 
 beforeAll(async () => {
   process.env[SCHEDULED_WORK_ENV] = 'true';
-  source = createServer((_req, res) => {
+  source = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://source');
+    const since = Number(url.searchParams.get('since') ?? 0);
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify([{ id: `l_${target.id}`, invoice: target.id }]));
+    res.end(JSON.stringify(url.pathname === '/changes' ? changes.filter((c) => c.seq >= since) : [{ id: `l_${target.id}`, invoice: target.id }]));
   });
   await new Promise<void>((done) => source.listen(0, '127.0.0.1', done));
   stack = await bootStack(appOf(`http://127.0.0.1:${(source.address() as AddressInfo).port}`) as never, {
@@ -221,13 +236,13 @@ describe('a document whose outcome is due', () => {
     expect(await linesOf(id)).toEqual(['one', 'own', door].sort());
   });
 
-  it('tells the person who pressed the button to try again once the approval has taken effect', async () => {
+  it('tells the person who pressed the button to try again once the outcome has taken effect', async () => {
     let refusal: any;
     await approveWhile(async () => { refusal = await DOORS.button!().catch((err) => err); });
     expect(refusal.body).toMatchObject({
       error: {
         code: 'RECORD_LOCKED',
-        userMessage: 'The approval of this Invoice has not taken effect yet, so it cannot be changed now. Try again after the approval has taken effect.',
+        userMessage: "The outcome of the approval of this Invoice has not taken effect yet, so it cannot be changed now. Try again after the approval's outcome has taken effect.",
       },
     });
   });
@@ -241,5 +256,29 @@ describe('a document whose outcome is due', () => {
     });
     const { data } = await answered(stack.apiAs(admin, 'GET', '/notifications')) as any;
     expect(data.notifications.map((n: any) => n.title)).toContain('The job flow-schedule:docdoors_nightly keeps failing');
+  });
+
+  it('keeps a refused row on the list of an incremental pull that has read past it, until the source sends it again', async () => {
+    const pull = async () => {
+      await jobs.trigger('docdoors_changes_pull');
+      const runs = await ql.find('sys_sync_run', { where: { mapping: 'docdoors_changes' }, orderBy: [{ field: 'started_at', order: 'desc' }], context: SYS });
+      return [runs[0].status, Number(runs[0].open_refused_count ?? 0)];
+    };
+    const other: any = await ql.insert('docdoors_invoice', { name: 'Other' }, { context: SYS });
+    changes = [{ id: 'moves', invoice: other.id, seq: 1 }];
+    expect([await pull(), await linesOf(other.id)]).toEqual([['completed', 0], ['pull']]);
+
+    // The upsert would update the stored row, and move it into the held invoice.
+    let during: unknown;
+    const id = await approveWhile(async (invoice) => {
+      changes = [{ id: 'moves', invoice, seq: 2 }, { id: 'new', invoice: other.id, seq: 3 }];
+      during = [await pull(), await linesOf(invoice), await linesOf(other.id)];
+    });
+    expect(during).toEqual([['degraded', 1], ['one'], ['pull', 'pull']]);
+
+    // The outcome landed. The next run asks from 3 on, so the row is not read again.
+    expect([await pull(), await linesOf(id)]).toEqual([['degraded', 1], ['one', 'own']]);
+    changes[0]!.seq = 4;
+    expect([await pull(), await linesOf(id)]).toEqual([['completed', 0], ['one', 'own', 'pull']]);
   });
 });

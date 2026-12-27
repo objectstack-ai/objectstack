@@ -692,9 +692,9 @@ export async function recordsHeldByLockingApproval(
 //
 //  - the platform's own system context, and a caller's write that carries only
 //    the mirror field (the record lock's own caller-level passes). A system
-//    context an app's automation writes in is none of the platform's: it is
-//    held here from the decision until the outcome is on the record, whatever
-//    field it writes (`app-automation-hold.ts`);
+//    context an app's automation writes in is none of the platform's. It has a
+//    rule of its own, beside D5's: held here from the decision until the outcome
+//    is on the record, whatever field it writes (`app-automation-hold.ts`);
 //  - a write that carries a run of the approval: its root run is the one the
 //    request records (`flowRootRunId`, ADR-0162 Execution item 7), or it is
 //    one of the runs the request names;
@@ -871,7 +871,7 @@ async function passageHoldsAgainst(
   changedFields?: readonly string[],
   automation?: AutomationWrite,
 ): Promise<boolean> {
-  const writer = automation ? runsBehind(marked, automation, writes) : writes;
+  const writer = automation ? runsBehind(marked, automation, writes, !!changedFields) : writes;
   if (writer === 'passes' || writesAsApprovalRun(marked, writer)) return false;
   if (automation && (!wasDecided(marked) || await outcomeIsOnRecord(engine, marked, SYSTEM_CTX))) return false;
   if (changedFields && !automation) {
@@ -1042,7 +1042,7 @@ export function bindApprovalLockHook(
     // Allow the platform's own writes (the status mirror from the approvals
     // service, etc). A system write of an app's automation is held through a
     // passage, and by nothing else (`app-automation-hold.ts`).
-    const automation = automationWriteOf(ctx);
+    const automation = automationWriteOf(engine, ctx);
     if ((ctx?.session as any)?.isSystem && !automation) return;
 
     // NOTE (#4839): there is deliberately NO admin exemption here. A privileged
@@ -1422,13 +1422,15 @@ export function bindDetailRowLockHook(
   const madeInUnit = RecordsMadeInUnit.of(engine);
   const forgetFreeMasters = () => { freeMasters = new WeakMap(); };
 
-  const guard = (event: 'insert' | 'update' | 'delete') => async (ctx: any) => {
+  const guard = (event: 'insert' | 'update' | 'delete' | 'restore') => async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object || isApprovalBookkeepingObject(object)) return;
     const edges = masterEdgesOf(engine, object);
     if (edges.length === 0) return;
-    const automation = automationWriteOf(ctx);
+    const automation = automationWriteOf(engine, ctx);
     if ((ctx?.session as any)?.isSystem && !automation) return;
+    // `beforeRestore` is bound for the hold on app automation.
+    if (event === 'restore' && !automation) return;
 
     const data = (ctx?.input?.data ?? {}) as Record<string, unknown>;
     // An update that changes nothing writes nothing (the record lock's own rule).
@@ -1437,7 +1439,7 @@ export function bindDetailRowLockHook(
     // The masters this write touches, per edge.
     const touched: Array<{ master: string; id: string }> = [];
     let unresolved = false;
-    if (event === 'insert') {
+    if (event === 'insert' || event === 'restore') {
       for (const e of edges) {
         const id = scalarFk(data[e.fk]);
         if (id) touched.push({ master: e.master, id });
@@ -1559,6 +1561,7 @@ export function bindDetailRowLockHook(
   engine.registerHook('beforeInsert', guard('insert'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeUpdate', guard('update'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeDelete', guard('delete'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  engine.registerHook('beforeRestore', guard('restore'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   for (const event of ['beforeInsert', 'beforeUpdate']) {
     engine.registerHook(event, forgetFreeMasters, { object: 'sys_approval_request', packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   }

@@ -7,7 +7,7 @@
  *
  * A person reads it where a button runs the automation, so it says what the
  * record lock's own sentence does not: that the write can be made again once
- * the approval has taken effect. It names the object by its label and nothing
+ * the outcome has taken effect. It names the object by its label and nothing
  * else of the record.
  */
 

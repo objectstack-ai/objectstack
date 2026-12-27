@@ -2325,18 +2325,36 @@ approval's own flow, or start the automation from the outcome, as below.
 App automation outside the approval is held as well when it writes as the system:
 a flow with `runAs: 'system'`, a hook, an action body, a job and its connector
 pull. From an approver's decision until the outcome is on the record, its write to
-the record or its lines is refused `RECORD_LOCKED` at the write, with a message
-that says to try again after the approval has taken effect. The person who
-pressed an action's button reads that message. A flow step or a job fails with it,
-and the run is in its history: a schedule tries again at its next time, and
-administrators are told about a job that
-[keeps failing](/docs/automation/jobs#when-a-job-keeps-failing). A connector pull counts the row
-as an error and goes on.
+the record or its lines is refused `409 RECORD_LOCKED` at the write, with a message
+that says to try again after the approval's outcome has taken effect. The person
+who pressed an action's button reads that message; the button's own answer is a
+`400` with the same code. A flow step or a job fails with it, and the run is in
+its history: a schedule runs again at its next time, and administrators are told
+about a job that [keeps failing](/docs/automation/jobs#when-a-job-keeps-failing).
+
+A pull goes on without the refused row and lists it on its run. The next pull
+writes it where it reads the row again. An incremental pull whose read position has
+passed the row does not: the row stays on the list of
+[refused rows](/docs/automation/jobs#pulling-a-mapping) until it changes at the source
+or a full pull reads it.
 
 The outcome's own write ends this hold: a hook or a record-change flow that it
 starts writes the document. A decision between two steps is not an outcome, so
 automation that must write after a decision belongs in the approval's own flow,
 or starts from the outcome: a record-change flow on the status field.
+
+The hold on app automation is over once the status field reads `approved`,
+`rejected` or a value the object closes on, and that can be the outcome of a newer
+approval on the record. So an object that closes on another field than the status
+field has no such stretch for automation: each decision is on the status field as
+it is made. Where the approval names no status field, the hold lasts for the whole
+passage.
+
+A hook on a write that puts the record back after a newer approval was recalled
+writes the record, but not its lines while the outcome of an older approval is
+due. Where the hook does not catch that refusal, the recall still stands: the
+status field keeps its value until the older outcome lands, and the request's
+timeline and a notice to the administrators say why.
 
 What passes the hold:
 

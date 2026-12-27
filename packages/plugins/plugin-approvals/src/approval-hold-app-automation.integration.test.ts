@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0162 D5] App automation is held through a passage as a caller is.
+ * App automation is held from the decision of an approval until its outcome.
  *
  * On an object that declares `closedStates`, from an approver's decision until
  * the outcome of the approval is on the record, a write to the record or to one
@@ -23,6 +23,7 @@ import { appAuthoredSystemContext, ObjectKernel } from '@objectstack/core';
 import { bindHooksToEngine, ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
+import { RECYCLE_BIN_ENTRY_FIELDS } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { bindApprovalLockHook, bindDetailRowLockHook } from './lifecycle-hooks.js';
@@ -57,15 +58,30 @@ const status = {
 const invoiceFields = {
   name: text('name'), note: text('note'), approval_status: status,
   total: sumOf('total', 'crm_line', 'price'), hours: sumOf('hours', 'crm_timesheet', 'hours'),
+  customer: { name: 'customer', type: 'lookup' as const, reference: 'crm_customer' },
 };
 /** Closes on its approval's outcome. */
 const INVOICE = { name: 'crm_invoice', label: 'Invoice', fields: invoiceFields, closedStates: { approval_status: ['approved', 'rejected'] } };
 /** Declares no closed state. */
 const MEMO = { name: 'crm_memo', label: 'Memo', fields: { name: text('name'), note: text('note'), approval_status: status } };
+/** Closes on a field that no approval writes. */
+const ORDER = {
+  name: 'crm_order', label: 'Order', closedStates: { state: ['paid'] },
+  fields: { ...MEMO.fields, state: { name: 'state', type: 'select' as const, defaultValue: 'open', options: ['open', 'paid'].map((value) => ({ label: value, value })) } },
+};
 const LINE = {
   name: 'crm_line', label: 'Line',
-  fields: { name: text('name'), price: number('price'), invoice: { name: 'invoice', type: 'master_detail' as const, reference: 'crm_invoice', required: true } },
+  fields: {
+    name: text('name'), price: number('price'),
+    invoice: { name: 'invoice', type: 'master_detail' as const, reference: 'crm_invoice', required: true },
+  },
 };
+/** A line that goes with its product. */
+const PART = { name: 'crm_part', label: 'Part', fields: { ...LINE.fields, product: { name: 'product', type: 'lookup' as const, reference: 'crm_product', deleteBehavior: 'cascade' as const } } };
+/** An invoice names one, whose delete clears the link. */
+const CUSTOMER = { name: 'crm_customer', label: 'Customer', fields: { name: text('name') } };
+const PRODUCT = { name: 'crm_product', label: 'Product', fields: { name: text('name') } };
+const BIN = { name: 'sys_recycle_bin', label: 'Recycle Bin Entry', managedBy: 'engine-owned', fields: { ...RECYCLE_BIN_ENTRY_FIELDS } };
 /** A record of its own that the invoice only sums. */
 const TIMESHEET = {
   name: 'crm_timesheet', label: 'Timesheet',
@@ -80,6 +96,7 @@ const step = (id: string) => ({
   id, type: 'approval', label: id,
   config: { approvers: [{ type: 'user', value: 'ann' }], behavior: 'first_response', approvalStatusField: 'approval_status' },
 });
+const noStatus = (id: string) => ({ ...step(id), config: { ...step(id).config, approvalStatusField: undefined } });
 const slow = { id: 'slow', type: 'slow', label: 'Slow' };
 const flow = (name: string, nodes: unknown[], edges: unknown[], more: Record<string, unknown> = {}) => ({
   name, label: name, type: 'autolaunched',
@@ -105,6 +122,14 @@ const FLOWS = [
   flow('writes_own_after_a_pause', [step('only'), { id: 'pause', type: 'pause', label: 'Pause' }, recordWrite('record'), lineWrite('line')], [
     edge('start', 'only'), edge('only', 'pause', 'approve'), edge('only', 'end', 'reject'), edge('pause', 'record'), edge('record', 'line'), edge('line', 'end'),
   ], { runAs: 'system' }),
+  // An approval that writes no status, and waits on a timer between its steps before it writes its order.
+  flow('waits_between_steps', [
+    noStatus('first'), { id: 'wait', type: 'wait', label: 'Wait', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } },
+    { id: 'write', type: 'update_record', label: 'write', config: { objectName: 'crm_order', filter: { id: ID }, fields: { note: 'by the flow' } } }, noStatus('second'),
+  ], [
+    edge('start', 'first'), edge('first', 'wait', 'approve'), edge('first', 'end', 'reject'), edge('wait', 'write'), edge('write', 'second'),
+    edge('second', 'end', 'approve'), edge('second', 'end', 'reject'),
+  ], { runAs: 'system' }),
   // Flows that run as the system, with no approval of their own.
   flow('system_record', [recordWrite('write')], [edge('start', 'write'), edge('write', 'end')], { runAs: 'system' }),
   flow('system_line', [lineWrite('write')], [edge('start', 'write'), edge('write', 'end')], { runAs: 'system' }),
@@ -123,6 +148,8 @@ let ql: ObjectQL;
 let automation: AutomationEngine;
 let svc: ApprovalService;
 let records = 0;
+/** The timers that are armed, by job name. */
+const timers = new Map<string, () => Promise<unknown>>();
 /** Runs in the node `slow`, while the outcome is still to land. */
 let meanwhile: () => Promise<void> = async () => undefined;
 /** What the app's hook on `crm_signal` and on the invoice does. */
@@ -135,6 +162,15 @@ let onAction: (ctx: any) => Promise<unknown> = async () => undefined;
 beforeAll(async () => {
   kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
   await kernel.use(new ObjectQLPlugin());
+  await kernel.use({
+    name: 'test.jobs', version: '1.0.0',
+    init(ctx: any) {
+      ctx.registerService('job', {
+        schedule: async (name: string, _at: unknown, handler: () => Promise<unknown>) => { timers.set(name, handler); },
+        cancel: async (name: string) => { timers.delete(name); },
+      });
+    },
+  } as any);
   await kernel.use(new AutomationServicePlugin());
   await kernel.bootstrap();
   ql = kernel.getService<ObjectQL>('objectql');
@@ -142,7 +178,7 @@ beforeAll(async () => {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   await driver.connect();
   ql.registerDriver(driver, true);
-  for (const def of [INVOICE, MEMO, LINE, TIMESHEET, SIGNAL, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+  for (const def of [INVOICE, MEMO, ORDER, CUSTOMER, PRODUCT, LINE, PART, TIMESHEET, SIGNAL, BIN, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
     ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   }
   for (const { def, owner } of DIRECTORY) ql.registry.registerObject(def as any, owner);
@@ -203,6 +239,8 @@ async function newInvoice(): Promise<string> {
   const id = `invoice_${++records}`;
   await ql.insert('crm_invoice', { id, name: id, note: 'as sent', organization_id: ORG }, { context: SYS });
   await ql.insert('crm_line', { id: `${id}_one`, name: 'one', price: 10, invoice: id, organization_id: ORG }, { context: SYS });
+  await ql.insert('crm_line', { id: `${id}_zero`, name: 'zero', price: 5, invoice: id, organization_id: ORG }, { context: SYS });
+  await ql.delete('crm_line', { where: { id: `${id}_zero` }, context: SYS });
   await ql.insert('crm_line', { id: `${id}_two`, name: 'two', price: 20, invoice: id, organization_id: ORG }, { context: SYS });
   return id;
 }
@@ -232,7 +270,7 @@ const settle = async (write: Promise<unknown>): Promise<{ code: string; message?
   }
 };
 
-type Api = { object(name: string): any };
+type Api = { object(name: string): any; transaction(work: (api: Api) => Promise<unknown>): Promise<unknown> };
 /** Every write of the record or its lines, through an app body's own `ctx.api`. */
 const WRITES: Record<string, (api: Api, id: string) => Promise<unknown>> = {
   'an update of the record': (api, id) => api.object('crm_invoice').update({ id, note: 'changed' }),
@@ -242,6 +280,8 @@ const WRITES: Record<string, (api: Api, id: string) => Promise<unknown>> = {
   'new lines at once': (api, id) => api.object('crm_line').insert(['three', 'four'].map((name) => ({ name, price: 999, invoice: id, organization_id: ORG }))),
   'an update of a line': (api, id) => api.object('crm_line').update({ id: `${id}_one`, price: 999 }),
   'an update of the lines by a filter': (api, id) => api.object('crm_line').update({ price: 999 }, { where: { invoice: id }, multi: true }),
+  'updates of the lines, each its own, in one call': (api, id) => api.object('crm_line').updateEach([{ where: { id: `${id}_one` }, data: { price: 999 } }]),
+  'a new line in a transaction': (api, id) => api.transaction((trx) => WRITES['a new line']!(trx, id)),
   'a delete of a line': (api, id) => api.object('crm_line').delete({ where: { id: `${id}_two` } }),
 };
 
@@ -436,9 +476,9 @@ describe('what the hold leaves as it was', () => {
 
 describe('what a person reads whose button ran the automation', () => {
   it.each([
-    ['en', 'The approval of this Invoice has not taken effect yet, so it cannot be changed now. Try again after the approval has taken effect.'],
-    ['zh-CN', '这条Invoice的审批尚未生效，现在不能修改。请在审批生效后重试。'],
-  ])('says to try again once the approval has taken effect, in %s', async (locale, sentence) => {
+    ['en', "The outcome of the approval of this Invoice has not taken effect yet, so it cannot be changed now. Try again after the approval's outcome has taken effect."],
+    ['zh-CN', '这条Invoice的审批结果尚未生效，现在不能修改。请在审批结果生效后重试。'],
+  ])('says to try again once the outcome has taken effect, in %s', async (locale, sentence) => {
     const { answer } = await whileDue(async (id) => [
       await inAction((ctx) => ctx.api.object('crm_invoice').update({ id, note: 'changed' }), { locale }),
       await inAction((ctx) => ctx.api.object('crm_line').update({ id: `${id}_one`, price: 11 }), { locale }),
@@ -482,17 +522,116 @@ describe('a newer approval on the document, while the outcome of an older one is
     expect((await requestsOn(id)).map((r) => r.status)).toEqual(['approved', 'pending']);
   });
 
-  it('is withdrawn, and an app hook on the write that puts the status back is not refused', async () => {
-    const met: unknown[] = [];
-    await whileDue(async (invoice) => {
+  /** Withdraw the newer approval of `invoice` while `hook` stands on the write that puts the status back. */
+  const withdraw = async (invoice: string, hook: (ctx: any) => Promise<unknown>) => {
+    await start('approval', invoice);
+    afterInvoice = async (ctx) => { if (ctx.input.data.approval_status === 'recalled') await hook(ctx); };
+    const newer = (await requestsOn(invoice))[1];
+    return await svc.recall(newer.id, { actorId: 'owner' } as any, as('owner'));
+  };
+
+  it('is withdrawn: an app hook on the write that puts the status back writes the record, and is refused a line', async () => {
+    let met: unknown[] = [];
+    const { id } = await whileDue((invoice) => withdraw(invoice, async (ctx) => {
+      afterInvoice = async () => undefined;
+      met = [
+        (await settle(ctx.api.object('crm_invoice').update({ id: invoice, note: 'withdrawn' }))).code,
+        (await settle(ctx.api.object('crm_line').update({ id: `${invoice}_one`, price: 11 }))).code,
+      ];
+    }));
+    expect(met).toEqual(['LANDED', 'RECORD_LOCKED']);
+    expect(await recordOf(id)).toMatchObject({ note: 'withdrawn', total: 30 });
+  });
+
+  it('is withdrawn all the same where that hook fails on the refusal, and the older outcome lands', async () => {
+    const { id, answer } = await whileDue((invoice) => withdraw(invoice, (ctx) => ctx.api.object('crm_line').update({ id: `${invoice}_one`, price: 11 })));
+    const told = await ql.find('sys_approval_action', { where: { request_id: answer.request.id, action: 'comment' }, context: SYS }) as any[];
+    expect([answer.request.status, told.map((a) => a.comment)]).toEqual(['recalled', [expect.stringContaining("The approval status 'recalled' could not be written to the record: RECORD_LOCKED")]]);
+    expect((await requestsOn(id)).map((q) => [q.status, q.unjudged_since ?? null])).toEqual([['approved', null], ['recalled', null]]);
+    expect(await recordOf(id)).toMatchObject({ approval_status: 'approved', total: 30 });
+  });
+
+  it.each(['before', 'after'])('lands its own outcome, and an app hook that this sets off %s it is stored writes a line', async (when) => {
+    const { id } = await whileDue(async (invoice) => {
+      const hook = async (ctx: any) => { if (ctx.input.data.approval_status === 'approved') await ctx.api.object('crm_line').update({ id: `${invoice}_one`, price: 11 }); };
+      if (when === 'before') beforeInvoice = hook; else afterInvoice = hook;
       await start('approval', invoice);
-      afterInvoice = async (ctx) => {
-        if (ctx.input.data.approval_status !== 'recalled') return;
-        met.push((await settle(ctx.api.object('crm_invoice').update({ id: invoice, note: 'withdrawn' }))).code);
-      };
-      const [, newer] = await requestsOn(invoice);
-      await svc.recall(newer.id, { actorId: 'owner' } as any, as('owner'));
+      await decide(invoice);
     });
-    expect([...new Set(met)]).toEqual(['LANDED']);
+    expect((await requestsOn(id)).map((q) => [q.status, q.unjudged_since ?? null])).toEqual([['approved', null], ['approved', null]]);
+    expect(await recordOf(id)).toMatchObject({ approval_status: 'approved', total: 31 });
+  });
+});
+
+describe('what reaches the document by way of another record', () => {
+  const byAJob = FORMS['a scheduled job']!;
+
+  it('a delete that would clear a link of the record, or take a line with it, is refused whole', async () => {
+    const { id, answer } = await whileDue(async (invoice) => {
+      const platform = ql.createContext(SYS as any);
+      for (const object of ['crm_customer', 'crm_product']) await platform.object(object).insert({ id: `${object}_of_${invoice}`, name: 'one', organization_id: ORG });
+      await platform.object('crm_invoice').update({ id: invoice, customer: `crm_customer_of_${invoice}` });
+      await platform.object('crm_part').insert({ id: `part_of_${invoice}`, name: 'part', invoice, product: `crm_product_of_${invoice}`, organization_id: ORG });
+      return [
+        (await byAJob((api) => api.object('crm_customer').delete({ where: { id: `crm_customer_of_${invoice}` } }))).code,
+        (await byAJob((api) => api.object('crm_product').delete({ where: { id: `crm_product_of_${invoice}` } }))).code,
+      ];
+    });
+    expect(answer).toEqual(['RECORD_LOCKED', 'RECORD_LOCKED']);
+    expect(await recordOf(id)).toMatchObject({ customer: `crm_customer_of_${id}` });
+    expect(await ql.find('crm_part', { where: { invoice: id }, context: SYS })).toHaveLength(1);
+  });
+
+  it('the delete of the document itself lands, with its lines, and ends the approval', async () => {
+    const { id, answer } = await whileDue((invoice) => byAJob((api) => api.object('crm_invoice').delete({ where: { id: invoice } })));
+    expect(answer.code).toBe('LANDED');
+    expect([await recordOf(id), await linesOf(id)]).toEqual([undefined, {}]);
+  });
+
+  it('a line that comes back from the recycle bin is refused', async () => {
+    const { id, answer } = await whileDue(async (invoice) => {
+      const [entry] = await ql.find('sys_recycle_bin', { where: { record_id: `${invoice}_zero` }, context: SYS }) as any[];
+      return await settle(ql.restore(entry.id, { context: appAuthoredSystemContext('job', { tenantId: ORG }) } as any));
+    });
+    expect(answer.code).toBe('RECORD_LOCKED');
+    expect(await linesOf(id)).toEqual({ one: 10, two: 20 });
+  });
+
+  it('a write is a roll-up of the engine\'s where it carries roll-up fields only', async () => {
+    const recompute = Symbol.for('objectstack.objectql.summaryRecomputeWrite');
+    const { id, answer } = await whileDue((invoice) => byAJob((api) => api.object('crm_invoice').update({ id: invoice, note: 'changed' }, { [recompute]: true })));
+    expect(answer.code).toBe('RECORD_LOCKED');
+    expect((await recordOf(id)).note).toBe('as sent');
+  });
+});
+
+describe('an object that closes on another field than its approval writes', () => {
+  const newOrder = async () => {
+    const id = `order_${++records}`;
+    await ql.insert('crm_order', { id, name: id, note: 'as sent', organization_id: ORG }, { context: SYS });
+    return id;
+  };
+  const write = (id: string) => FORMS['a scheduled job']!((api) => api.object('crm_order').update({ id, note: 'by the job' }));
+
+  it('has each decision on the record as it is made, so app automation writes', async () => {
+    const id = await newOrder();
+    await start('approval', id, 'crm_order');
+    let met: unknown[] = [];
+    meanwhile = async () => { met = [(await recordOf(id, 'crm_order')).approval_status, (await write(id)).code]; };
+    await decide(id);
+    expect(met).toEqual(['approved', 'LANDED']);
+  });
+
+  it('and is held through a wait where the approval writes no status, but for the approval\'s own run that its timer resumes', async () => {
+    const id = await newOrder();
+    const run = await start('waits_between_steps', id, 'crm_order');
+    await decide(id);
+    expect((await write(id)).code).toBe('RECORD_LOCKED');
+
+    const [timer] = [...timers.keys()].filter((name) => name.includes(run.runId));
+    await timers.get(timer!)!();
+
+    expect(await recordOf(id, 'crm_order')).toMatchObject({ note: 'by the flow' });
+    expect((await requestsOn(id)).map((q) => q.status)).toEqual(['approved', 'pending']);
   });
 });

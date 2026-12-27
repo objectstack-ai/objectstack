@@ -1188,7 +1188,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
       await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, {
-        ...held, context: asApprovalWrite(context, about?.request, status === 'pending'),
+        ...held, context: asApprovalWrite(context, about?.request, status),
       });
       return undefined;
     } catch (err: any) {
