@@ -108,8 +108,8 @@ const DEAL = {
   },
 };
 
-/** The seven columns the registry injects onto every object (the card's table). */
-const INJECTED = ['organization_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id'];
+/** The six columns the registry injects onto every object (the card's table). */
+const INJECTED = ['organization_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id'];
 
 /**
  * A security service's `explain` answering "may create" for every object —

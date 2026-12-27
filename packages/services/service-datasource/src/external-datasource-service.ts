@@ -1816,7 +1816,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
 
     // [#21788] The anchors the platform injects with NO storage behind them
     // (`organization_id`, the audit pair, `owner_id`,
-    // `owning_business_unit_id` on a federated object) are not remote columns
+    // `owning_company_id` on a federated object) are not remote columns
     // and never were: the remote owns the schema. An object read as the
     // registry holds it — every stored object the metadata door or the import
     // saved, rehydrated at boot — carries them in `fields`, and comparing them

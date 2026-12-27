@@ -141,38 +141,8 @@ export const OWNER_FIELD_DEF: Readonly<Record<string, unknown>> = {
 };
 
 /**
- * [ADR-0117 D1] `owning_business_unit_id` — record-level business-unit
- * ownership. Shaped after `organization_id` (a server-stamped scope anchor), NOT
- * after `owner_id` (a user-assignable business field). The full reasoning for
- * each of `readonly` / `hidden` / `required` — and for why the shape presumes
- * nothing about the still-unruled D2 policy — stays at the injection site in
- * `@objectstack/objectql`'s `applySystemFields`, which is where an author of the
- * stamping middleware will be reading.
- */
-export const OWNING_BUSINESS_UNIT_FIELD_DEF: Readonly<Record<string, unknown>> = {
-  type: 'lookup',
-  reference: 'sys_business_unit',
-  label: 'Owning Business Unit',
-  required: false,
-  // `restrict`, not the lookup default `set_null`: a unit that owns records is
-  // not deleted (`409 DELETE_RESTRICTED`, naming the object, and the count only
-  // to a caller whose own read returns those rows). Under `set_null` the delete
-  // answered 200 and emptied the owning unit of every record that named it. A
-  // unit no longer in use is switched off.
-  deleteBehavior: 'restrict',
-  hidden: true,
-  readonly: true,
-  system: true,
-  description:
-    'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; ' +
-    'NULL until the stamping middleware lands.',
-};
-
-/**
  * [ADR-0117] `owning_company_id` — the company a record belongs to: a business
- * unit of kind `company`, or empty. A column of its own beside
- * {@link OWNING_BUSINESS_UNIT_FIELD_DEF}, whose unit may be a department.
- * Shaped after `organization_id`; why each of `readonly` / `hidden` /
+ * unit of kind `company`, or empty. Shaped after `organization_id`; why each of `readonly` / `hidden` /
  * `required` is set so stays at the injection site in `@objectstack/objectql`'s
  * `applySystemFields`. The values are written by its `owning-company-stamp.ts`.
  */
@@ -181,7 +151,11 @@ export const OWNING_COMPANY_FIELD_DEF: Readonly<Record<string, unknown>> = {
   reference: 'sys_business_unit',
   label: 'Owning Company',
   required: false,
-  // `restrict`, for the reason above: a company that records belong to is not deleted.
+  // `restrict`, not the lookup default `set_null`: a company that records belong
+  // to is not deleted (`409 DELETE_RESTRICTED`, naming the object, and the count
+  // only to a caller whose own read returns those rows). Under `set_null` the
+  // delete would answer 200 and empty the company of every record that named it.
+  // A unit no longer in use is switched off.
   deleteBehavior: 'restrict',
   hidden: true,
   readonly: true,
@@ -318,7 +292,6 @@ export function injectedSystemColumnDefs(def: unknown): Record<string, Readonly<
   if (plan.tenant) defs[SystemFieldName.ORGANIZATION_ID] = TENANT_SCOPE_FIELD_DEF;
   if (plan.audit) for (const name of AUDIT_PROVENANCE_FIELDS) defs[name] = AUDIT_FIELD_DEFS[name];
   if (plan.owner) defs[SystemFieldName.OWNER_ID] = OWNER_FIELD_DEF;
-  if (plan.owningBusinessUnit) defs[SystemFieldName.OWNING_BUSINESS_UNIT_ID] = OWNING_BUSINESS_UNIT_FIELD_DEF;
   if (plan.owningCompany) defs[SystemFieldName.OWNING_COMPANY_ID] = OWNING_COMPANY_FIELD_DEF;
   if (plan.queue) defs[SystemFieldName.QUEUE] = QUEUE_FIELD_DEF;
   if (plan.sync) for (const name of SYNC_PROVENANCE_COLUMNS) defs[name] = SYNC_PROVENANCE_FIELD_DEFS[name];
@@ -394,6 +367,34 @@ export function isPlatformOwningCompanyColumn(def: unknown): boolean {
   if (!def || typeof def !== 'object' || Array.isArray(def)) return false;
   const { type, reference, system } = def as { type?: unknown; reference?: unknown; system?: unknown };
   return type === 'lookup' && reference === 'sys_business_unit' && system === true;
+}
+
+/**
+ * The description every version that added `owning_business_unit_id` (17.0.0 to
+ * 19.0.0) gave the column, word for word.
+ */
+const WITHDRAWN_OWNING_BUSINESS_UNIT_DESCRIPTION =
+  'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; ' +
+  'NULL until the stamping middleware lands.';
+
+/**
+ * [ADR-0117] Is `def`, found under `owning_business_unit_id`, the column an
+ * earlier version of the platform added, coming back on a document that version
+ * served (a Studio tab opened before the upgrade and saved after it)? The
+ * platform adds the column to no object any more
+ * ({@link resolveInjectedSystemColumns}), so nothing compares it with a current
+ * definition: this is the whole of what is remembered of it.
+ *
+ * Read by its marks, not by every key: the label was served translated, and
+ * `deleteBehavior` differed between versions. The description was the same in
+ * every released version and none of them translated it, so an author's own field of this name
+ * is never taken for the platform's, unless it is a copy of it.
+ */
+export function isWithdrawnOwningBusinessUnitColumn(def: unknown): boolean {
+  if (!def || typeof def !== 'object' || Array.isArray(def)) return false;
+  const { type, reference, system, description } = def as Record<string, unknown>;
+  return type === 'lookup' && reference === 'sys_business_unit' && system === true
+    && description === WITHDRAWN_OWNING_BUSINESS_UNIT_DESCRIPTION;
 }
 
 /**

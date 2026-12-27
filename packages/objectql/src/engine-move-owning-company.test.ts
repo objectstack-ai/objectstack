@@ -123,11 +123,10 @@ describe('[#44086] moving a record to another company, in the engine', () => {
   });
 
   it('opens this one column and no other the platform keeps', async () => {
-    await update({ [COLUMN]: 'south', created_by: 'somebody', owning_business_unit_id: 'finance' }, { [MOVE_OWNING_COMPANY]: true });
+    await update({ [COLUMN]: 'south', created_by: 'somebody' }, { [MOVE_OWNING_COMPANY]: true });
     const row = d.storeFor('account').get('a1')!;
     expect(row[COLUMN]).toBe('south');
     expect(row.created_by).toBeUndefined();
-    expect(row.owning_business_unit_id).toBeUndefined();
   });
 
   it.each(['group', 'finance', 'foreign', 'no_such'])('refuses %s, which is no company of the organization', async (unit) => {

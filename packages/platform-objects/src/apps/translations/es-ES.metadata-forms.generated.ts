@@ -549,8 +549,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Propiedad",
         helpText: "Modelo de propiedad del registro. Si se omite, se resuelve como user.",
         options: {
-          user: "Usuario — owner_id reasignable más owning_business_unit_id",
-          business_unit: "Unidad de negocio — solo owning_business_unit_id, sin owner_id",
+          user: "Usuario — owner_id reasignable más owning_company_id",
+          business_unit: "Unidad de negocio — sin owner_id",
           org: "Organización",
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }

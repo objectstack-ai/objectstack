@@ -549,8 +549,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "歸屬模型",
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
-          user: "使用者 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "業務單位 — 僅 owning_business_unit_id，無 owner_id",
+          user: "使用者 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }

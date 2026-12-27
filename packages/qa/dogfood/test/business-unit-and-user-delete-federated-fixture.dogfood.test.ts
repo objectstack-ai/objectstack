@@ -10,9 +10,9 @@
  * (`ObjectQL.cascadeDeleteRelations`), which probes every registered `lookup`
  * that references the deleted object. The registry injects the platform's
  * anchors into a federated (ADR-0015 `external`) object too: the tenant anchor
- * `organization_id`, the ADR-0117 D1 anchor `owning_business_unit_id`, and the
- * owner and audit lookups `owner_id` / `created_by` / `updated_by`. None of them
- * exists on the remote table. #21910 taught the scan to skip the tenant anchor
+ * `organization_id`, the business-unit anchor (`owning_business_unit_id` at the
+ * time, `owning_company_id` today), and the owner and audit lookups `owner_id` /
+ * `created_by` / `updated_by`. None of them exists on the remote table. #21910 taught the scan to skip the tenant anchor
  * alone, so on the showcase with its federated fixture:
  *
  *  - an admin's `DELETE /api/v1/data/sys_business_unit/:id` answered 400, the
@@ -130,7 +130,7 @@ describe('[#21918] business-unit and user deletes with the showcase federated fi
 
     const schema = ql.getSchema(FEDERATED);
     expect(schema?.external, `${FEDERATED} is federated`).toBeTruthy();
-    for (const column of ['owning_business_unit_id', 'owner_id', 'created_by', 'updated_by']) {
+    for (const column of ['owning_company_id', 'owner_id', 'created_by', 'updated_by']) {
       expect(resolveInjectedColumnProvenance(schema, column), column).toBe('injected-unprovisioned');
       // The read the cascade scan used to issue: SYSTEM identity, filtered on
       // the injected column. It is refused, so a scan that still probed this

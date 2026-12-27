@@ -39,7 +39,7 @@
  *
  *  - registry-backed → the schema AFTER `applySystemFields`, carrying
  *    `created_at` / `created_by` / `updated_at` / `updated_by` /
- *    `organization_id` / `owner_id` / `owning_business_unit_id` / `owning_company_id` even when the
+ *    `organization_id` / `owner_id` / `owning_company_id` even when the
  *    author declared none of them;
  *  - overlay-backed (a `sys_metadata` row, or a MetadataService body) → the
  *    stored document VERBATIM, so every one of those columns was simply absent.
@@ -56,7 +56,9 @@
 import {
   injectedSystemColumnDefs,
   isInjectedColumnDefinition,
+  isWithdrawnOwningBusinessUnitColumn,
 } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 
 // [#8116] Re-export shim — the definition tables and the #7865 provenance
 // derivation moved to `@objectstack/spec/data` so author-time consumers can
@@ -67,7 +69,6 @@ export {
   AUDIT_FIELD_DEFS,
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
   OWNING_COMPANY_FIELD_DEF,
   QUEUE_FIELD_DEF,
   injectedSystemColumnDefs,
@@ -140,6 +141,11 @@ export function applyInjectedSystemColumns<T>(doc: T): T {
  * `isInjectedColumnDefinition` (`@objectstack/spec/data`): only a field
  * identical to the platform's own is removed.
  *
+ * `owning_business_unit_id` is the one name asked about that the read no longer
+ * adds (ADR-0117): a document served before the upgrade that stopped adding it
+ * and saved after would otherwise store the platform's old column as a field
+ * the author declared, hidden and `system`.
+ *
  * Returns the **same reference** when nothing needed removing. Pure and total.
  */
 export function stripInjectedSystemColumns<T>(doc: T): T {
@@ -151,6 +157,10 @@ export function stripInjectedSystemColumns<T>(doc: T): T {
     if (!isInjectedColumnDefinition(declared[name], def)) continue;
     kept ??= { ...declared };
     delete kept[name];
+  }
+  if (isWithdrawnOwningBusinessUnitColumn(declared[SystemFieldName.OWNING_BUSINESS_UNIT_ID])) {
+    kept ??= { ...declared };
+    delete kept[SystemFieldName.OWNING_BUSINESS_UNIT_ID];
   }
   if (kept === undefined) return doc;
 

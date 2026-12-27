@@ -113,7 +113,7 @@ async function makeEngine(options: {
    * Necessary rather than decorative, and it is the shape the real fixtures
    * have: `registerObject({ fields: {} })` does NOT leave the map empty — the
    * registry INJECTS `organization_id`, `created_at`, `created_by`,
-   * `updated_at`, `updated_by`, `owner_id` and `owning_business_unit_id` on
+   * `updated_at`, `updated_by`, `owner_id` and `owning_company_id` on
    * top, measured here. So an object registered with an empty map is not an
    * object whose map the door SEES as empty, and a control built that way
    * would pass for a reason that has nothing to do with the rule it claims to

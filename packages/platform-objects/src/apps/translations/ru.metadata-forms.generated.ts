@@ -549,8 +549,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Владение",
         helpText: "Модель владения записями. Если отсутствует, принимается user.",
         options: {
-          user: "Пользователь — переназначаемый owner_id плюс owning_business_unit_id",
-          business_unit: "Бизнес-подразделение — только owning_business_unit_id, без owner_id",
+          user: "Пользователь — переназначаемый owner_id плюс owning_company_id",
+          business_unit: "Бизнес-подразделение — без owner_id",
           org: "Организация",
           none: "Нет — без владельца записи, ни одной из привязок"
         }

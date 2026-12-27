@@ -20,30 +20,29 @@ import {
   AUDIT_FIELD_DEFS,
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
   OWNING_COMPANY_FIELD_DEF,
   externalColumnMapTargets,
   injectedSystemColumnDefs,
   isInjectedColumnDefinition,
   isOwnerAnchorUnprovable,
+  isWithdrawnOwningBusinessUnitColumn,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,
   unprovisionedInjectedColumns,
 } from './injected-system-column-provenance';
 
-/** The seven anchors #7865's showcase measurement counted on a federated object. */
-const SEVEN_ANCHORS = [
+/** The anchors #7865's showcase measurement counted on a federated object and the platform still adds. */
+const MEASURED_ANCHORS = [
   'organization_id',
   'created_at',
   'created_by',
   'updated_at',
   'updated_by',
   'owner_id',
-  'owning_business_unit_id',
 ] as const;
 
-/** Every injected anchor today: #7865's seven, the owning company, and the ownership `queue` (ADR-0142 D3). */
-const INJECTED_ANCHORS = [...SEVEN_ANCHORS, 'owning_company_id', 'queue'] as const;
+/** Every injected anchor today: those, the owning company, and the ownership `queue` (ADR-0142 D3). */
+const INJECTED_ANCHORS = [...MEASURED_ANCHORS, 'owning_company_id', 'queue'] as const;
 
 const external = () => ({
   name: 'showcase_ext_customer',
@@ -120,12 +119,40 @@ describe('provenance derivation at its spec home — where the author-time linte
     const defs = injectedSystemColumnDefs(external());
     expect(defs.organization_id).toEqual(TENANT_SCOPE_FIELD_DEF);
     expect(defs.owner_id).toEqual(OWNER_FIELD_DEF);
-    expect(defs.owning_business_unit_id).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
+    expect(defs.owning_business_unit_id).toBeUndefined();
     expect(defs.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
     expect(defs.created_at).toEqual(AUDIT_FIELD_DEFS.created_at);
     // `id` is the driver's column — never in the defs, never in the marker.
     expect(defs.id).toBeUndefined();
     expect(resolveInjectedColumnProvenance(external(), 'id')).toBe('absent');
+  });
+});
+
+describe('[ADR-0117] the owning_business_unit_id column earlier versions added', () => {
+  /** Word for word what 17.0.0, 18.0.0 and 19.0.0 served. */
+  const released = {
+    type: 'lookup', reference: 'sys_business_unit', label: 'Owning Business Unit',
+    required: false, hidden: true, readonly: true, system: true,
+    description: 'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; NULL until the stamping middleware lands.',
+  };
+
+  it.each([
+    ['as released', released],
+    ['with its label served translated', { ...released, label: '所属业务单元' }],
+    ['as main described it after 19.0.0', { ...released, deleteBehavior: 'restrict' }],
+  ])('is recognised %s', (_what, def) => {
+    expect(isWithdrawnOwningBusinessUnitColumn(def)).toBe(true);
+  });
+
+  it.each([
+    ['an app\'s own lookup', { type: 'lookup', reference: 'sys_business_unit', label: 'Business Unit' }],
+    ['one it describes itself', { ...released, description: 'The branch that sold it' }],
+    ['one it does not mark system', { ...released, system: undefined }],
+    ['one that points elsewhere', { ...released, reference: 'crm_branch' }],
+    ['no definition', undefined],
+    ['junk', []],
+  ])('is not taken for %s', (_what, def) => {
+    expect(isWithdrawnOwningBusinessUnitColumn(def)).toBe(false);
   });
 });
 

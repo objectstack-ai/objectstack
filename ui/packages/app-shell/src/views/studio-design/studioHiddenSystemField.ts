@@ -8,8 +8,8 @@
  * The test is the platform's own pair of marks on the served field definition:
  * `system: true` AND `hidden: true`, together. objectstack stamps both on the
  * columns it injects for its own bookkeeping — the search companion `__search`
- * (`provisionSearchCompanion`), `owning_business_unit_id`
- * (`OWNING_BUSINESS_UNIT_FIELD_DEF`) and the tenant anchor `organization_id`
+ * (`provisionSearchCompanion`), `owning_company_id`
+ * (`OWNING_COMPANY_FIELD_DEF`) and the tenant anchor `organization_id`
  * (`TENANT_SCOPE_FIELD_DEF`). The runtime list already drops them; before this
  * predicate the records grid, the Form preview and the form designer showed
  * them to every author, because those readers knew only a fixed name list.
