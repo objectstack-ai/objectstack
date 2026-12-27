@@ -21,8 +21,8 @@
  *
  * Renders nothing without a record identity (e.g. a page composed outside a
  * RecordContext). A missing dataSource is tolerated: the panel issues no read.
- * Studio's page editor hands a read-only one, and there the panel lists the
- * files and offers no write.
+ * For a page composed of blocks, Studio's page editor hands a read-only one,
+ * and there the panel lists the files and offers no write.
  */
 
 import * as React from 'react';

@@ -25,6 +25,11 @@
  * listed here, and one added to `DataSource` does not compile until
  * {@link CONTRACT_MEMBERS} says which kind it is.
  *
+ * ⚠️ It covers a page composed of blocks, and only that. An html or react page
+ * (`SourcePageEditor`) and an interface list page (`InterfaceListPage`) are
+ * drawn by `PagePreview` without it, and still write through the shell's
+ * adapter.
+ *
  * ⚠️ What this cannot stop is a block that writes past the data source, with a
  * fetch of its own or through the host's action runner.
  * `RecordAttachmentsPanel` (the storage routes) is one, and withholds its own
@@ -37,8 +42,8 @@ import type { DataSource } from '@object-ui/types';
 import { t as tr } from '../i18n.js';
 import { useCanvasDataSource } from './canvasDataSource.js';
 
-/** What each member of the contract does, every one named. */
-const CONTRACT_MEMBERS: { readonly [K in keyof DataSource]-?: 'read' | 'write' } = {
+/** What each member of the contract does, every one named. Exported for its test. */
+export const CONTRACT_MEMBERS: { readonly [K in keyof DataSource]-?: 'read' | 'write' } = {
   find: 'read',
   findOne: 'read',
   searchAll: 'read',
@@ -92,8 +97,11 @@ const CONTRACT_MEMBERS: { readonly [K in keyof DataSource]-?: 'read' | 'write' }
   undoImportJob: 'write',
 };
 
-/** Reads the adapter offers beside the contract and a page's blocks ask for. */
-const ADAPTER_READS: ReadonlySet<string> = new Set([
+/**
+ * Reads the adapter offers beside the contract and a page's blocks ask for.
+ * Exported for its test.
+ */
+export const ADAPTER_READS: ReadonlySet<string> = new Set([
   'queryDataset',
   'queryDatasetBatch',
   'getDiscovery',

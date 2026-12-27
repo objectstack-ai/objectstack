@@ -148,7 +148,8 @@ export interface RecordContextValue<TData = any, TObjectSchema = any> {
    *
    * Optional: hosts that render a record with no adapter bound leave it
    * undefined, and renderers treat that as "cannot self-fetch" rather than
-   * throwing. The Studio page editor hands one that reads and never writes.
+   * throwing. For a page composed of blocks, the Studio page editor hands one
+   * that reads and never writes.
    */
   dataSource?: DataSource;
   /** Loaded record data (flat record map). Undefined while loading. */

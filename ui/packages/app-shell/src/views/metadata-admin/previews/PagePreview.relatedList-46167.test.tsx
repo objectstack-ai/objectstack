@@ -18,7 +18,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SchemaRendererProvider } from '@object-ui/react';
 // Registers the `record:*` blocks and the form, which the page resolves
 // through the registry.
@@ -39,7 +39,12 @@ vi.mock('../../../providers/AdapterProvider', async (importOriginal) => {
 });
 
 import { PagePreview } from './PagePreview';
-import { CanvasWriteRefusedError, readOnlyCanvasSource } from './readOnlyCanvasDataSource';
+import {
+  ADAPTER_READS,
+  CONTRACT_MEMBERS,
+  CanvasWriteRefusedError,
+  readOnlyCanvasSource,
+} from './readOnlyCanvasDataSource';
 
 const VENDOR = {
   name: 'vendor',
@@ -81,11 +86,10 @@ const page = (components: unknown[], extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** Every write the adapter offers, each a spy. */
-const WRITES = [
-  'create', 'update', 'delete', 'bulk', 'bulkUpdate', 'bulkDelete', 'updateRecords',
-  'batchTransaction', 'cancelPendingApproval', 'uploadFile',
-] as const;
+/** Every write the source's own table names, each a spy on the adapter. */
+const WRITES = Object.entries(CONTRACT_MEMBERS)
+  .filter(([, kind]) => kind === 'write')
+  .map(([name]) => name);
 
 function makeAdapter() {
   const adapter: Record<string, any> = {
@@ -93,7 +97,7 @@ function makeAdapter() {
       object === 'receipt' ? { data: RECEIPTS, total: RECEIPTS.length }
         : object === 'vendor' ? { data: [SAMPLE], total: 1 }
           : object === 'sys_attachment'
-            ? { data: [{ id: 'a1', file_id: 'f1', file_name: 'invoice.pdf', uploaded_by: 'u1' }], total: 1 }
+            ? { data: attachments, total: attachments.length }
             : { data: [], total: 0 }),
     findOne: vi.fn(async () => null),
     getObjectSchema: vi.fn(async (name: string) => (name === 'receipt' ? RECEIPT : name === 'vendor' ? vendorDef : { name, fields: {} })),
@@ -106,12 +110,14 @@ function makeAdapter() {
 /** What the page asked of the browser's `fetch`, method and address. */
 let fetched: string[];
 let samples: unknown[];
+let attachments: unknown[];
 let vendorDef: Record<string, unknown>;
 
 beforeEach(() => {
   current.adapter = makeAdapter();
   fetched = [];
   samples = [SAMPLE];
+  attachments = [{ id: 'a1', file_id: 'f1', file_name: 'invoice.pdf', uploaded_by: 'u1' }];
   vendorDef = VENDOR;
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -133,6 +139,11 @@ const FACES = [
   ['Preview', false],
 ] as const;
 
+/** Where the editor is: a press that navigates changes it. */
+function Address() {
+  return <output data-testid="address">{useLocation().pathname}</output>;
+}
+
 function renderPage(draft: Record<string, unknown>, editing: boolean) {
   // The shell's own provider, as the console mounts it over Studio: the REAL
   // adapter, writes included.
@@ -150,6 +161,7 @@ function renderPage(draft: Record<string, unknown>, editing: boolean) {
           locale="en-US"
         />
       </SchemaRendererProvider>
+      <Address />
     </MemoryRouter>,
   );
 }
@@ -215,6 +227,17 @@ describe.each(FACES)('a related list on a record page, on %s', (_face, editing) 
     fireEvent.drop(panel, { dataTransfer: { files: [new File(['x'], 'x.txt')], types: ['Files'] } });
     expectNothingWritten();
   });
+
+  it('with no attachment, says how many there are and asks for no upload', async () => {
+    attachments = [];
+    renderPage(page([{ type: 'record:attachments' }]), editing);
+    const empty = await waitFor(() => {
+      const line = document.querySelector('[data-attachments-empty]');
+      expect(line).not.toBeNull();
+      return line;
+    });
+    expect(empty).toHaveTextContent(/^0 attachments$/);
+  });
 });
 
 /**
@@ -239,7 +262,7 @@ const EVERY_RECORD_BLOCK = [
 ];
 
 describe('every record block on one page, in Preview', () => {
-  it('writes nothing when every control on the page is pressed', async () => {
+  it('writes nothing and stays on the page when every control on it is pressed', async () => {
     const vendor = {
       ...VENDOR,
       fields: {
@@ -260,6 +283,11 @@ describe('every record block on one page, in Preview', () => {
     expect(await screen.findByDisplayValue('RC-1002')).toBeInTheDocument();
     expect(await screen.findByText('invoice.pdf')).toBeInTheDocument();
 
+    // The rows are the sample's own, written for the record page: none is a way
+    // out of the editor.
+    expect(screen.queryAllByRole('link', { hidden: true })).toEqual([]);
+    for (const row of screen.getAllByText('RC-1001')) fireEvent.click(row);
+
     for (const text of screen.getAllByText('New')) fireEvent.doubleClick(text);
     // Three rounds: a press may draw the control the write hangs on.
     const pressed = new Set<Element>();
@@ -274,6 +302,7 @@ describe('every record block on one page, in Preview', () => {
     }
     expect(pressed.size).toBeGreaterThan(0);
     expectNothingWritten();
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/$/);
   });
 });
 
@@ -292,6 +321,20 @@ describe('a form on a page, in Preview', () => {
 });
 
 describe('readOnlyCanvasSource', () => {
+  // The writes above come from the table, so a write filed there as a read would
+  // drop out of every case. What a member does is in its first word: a read
+  // starts with one of these, and a word that is not here has to be a write.
+  const READING_WORDS =
+    /^(find|search|aggregate|query|get|peek|list|prefetch|held|on|export|download)(?=[A-Z]|$)/;
+
+  it.each(Object.entries(CONTRACT_MEMBERS))('files %s as a %s, as its name says', (name, kind) => {
+    expect(READING_WORDS.test(name) ? 'read' : 'write').toBe(kind);
+  });
+
+  it('lists no write among the reads the contract does not name', () => {
+    expect([...ADAPTER_READS].filter((name) => !READING_WORDS.test(name))).toEqual([]);
+  });
+
   it('refuses the writes the contract requires, with the sentence people read', async () => {
     const adapter = makeAdapter();
     const source = readOnlyCanvasSource(adapter, 'Nothing is saved.');
