@@ -173,6 +173,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `name`            | text      | snake_case name, unique **per organization** — referenced in logs and audit. |
 | `label`           | text      | Optional display label.                                                            |
 | `object_name`     | text      | Short object name whose record events fire this webhook; empty means any object. `sys_http_delivery` and `sys_webhook` are refused ([see below](#objects-a-webhook-cannot-subscribe-to)). |
+| `record_company_id`      | lookup    | Optional. The one company (a business unit of kind `company`) whose records this webhook sends; empty means every record ([see below](#a-webhook-for-one-company)). |
 | `triggers`        | select    | Multi-select of `create` / `update` / `delete` plus the opt-in bulk pair `bulk_update` / `bulk_delete` ([see below](#bulk-writes-bulk_update-and-bulk_delete)), stored as an array (the enqueuer also accepts a legacy comma-separated string). |
 | `url`             | text      | External endpoint that receives each delivery, sent with the row's `method`.       |
 | `method`          | select    | HTTP method — one of `POST` / `PUT` / `PATCH` / `DELETE`. Default `POST`. No `GET`: every delivery carries the event as its body ([see below](#stored-get-webhooks-are-parked)). |
@@ -185,7 +186,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `updated_at`      | datetime  |                                                                                    |
 
 Matching at runtime is purely `object_name` + the multi-select `triggers`
-list; the per-attempt timeout is parsed out of `definition_json` when an event
+list + the optional `record_company_id`; the per-attempt timeout is parsed out of `definition_json` when an event
 is enqueued, and **both** credentials are dereferenced server-side when the
 enqueuer refreshes its subscription cache — the signing key from
 `signing_secret`, the custom header map from `headers_secret`. There is no
@@ -308,6 +309,35 @@ when nothing else about the object changed: send only the fields you change, or
 change `object_name` too. For a declared webhook, change `object` in its
 declaration, or switch it off through the activation door. To alert on failed deliveries,
 filter the delivery list by `status` (§3.2) instead of subscribing to it.
+
+### A webhook for one company
+
+A `sys_webhook` row can name one company in `record_company_id`. It then sends only the
+changes of records that belong to exactly that company (the record's
+`owning_company_id`), on create, update and delete. A record of another company,
+of a company below it, or of no company is not sent. With `record_company_id` empty the
+webhook sends every record's changes. The field, Company, shows on the webhook
+form in Setup once the organization has a second company. The data API takes
+`record_company_id` at any time.
+
+- **An update is judged on the record as saved**, so a record moved from one
+  company to another is sent to the webhook of the company it moved to.
+- **No bulk triggers.** A bulk event says how many records changed and not whose
+  they are, so a webhook limited to a company never receives one. Saving
+  `record_company_id` together with `bulk_update` or `bulk_delete` is refused
+  (`400 VALIDATION_FAILED`).
+- **A company records can belong to.** A department, the top unit of a group and
+  a unit of another organization are refused at save
+  (`400 VALIDATION_FAILED`, on the Company field).
+- **The company cannot be deleted** while a webhook is limited to it. Point the
+  webhook at another company, or delete it, first.
+- **A webhook declared in code has no such key**, because a company's id differs
+  from one database to the next. To choose by company there, use a record-change
+  flow with a condition such as `record.owning_company_id == "…"`, or route on
+  `owningCompanyId` in the body (§5).
+
+The limit chooses which messages are sent. It is not a permission: it does not
+change who may read a record or a delivery.
 
 ### Stored GET webhooks are parked
 
@@ -532,7 +562,8 @@ For each incoming event the subscriber:
 
 1. Loads `sys_webhook` rows where `active = true`, and the declared
    webhooks switched on (§3.0), whose `object_name` matches the event's
-   object AND whose `triggers` include the event's action. An event on
+   object AND whose `triggers` include the event's action AND whose
+   `record_company_id`, when set, is the company of the record. An event on
    `sys_http_delivery` or `sys_webhook` matches nothing
    ([see above](#objects-a-webhook-cannot-subscribe-to)).
 2. For each match, builds the payload (§5). The name of the record's company is

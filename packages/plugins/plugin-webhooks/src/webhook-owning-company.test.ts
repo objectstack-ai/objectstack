@@ -6,6 +6,9 @@
  * call: `owningCompanyId` and `owningCompanyName`, on a create, an update and a
  * delete. A record without a company sends the body it always sent.
  *
+ * And a webhook can be limited to one company (`sys_webhook.record_company_id`): it
+ * then sends that company's records alone.
+ *
  * The whole chain on real parts, because each half lives in another package:
  * `ObjectQL` → `SqlDriver` → `AutoEnqueuer` → `SqlHttpOutbox` →
  * `HttpDispatcher` → a real loopback receiver through the egress guard, opened
@@ -22,6 +25,7 @@ import type { IRealtimeService, RealtimeEventHandler, RealtimeEventPayload } fro
 import { HttpDelivery, HttpDispatcher, MessagingService, SqlHttpOutbox, type EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer } from './auto-enqueuer.js';
 import { SysWebhook } from './sys-webhook.object.js';
+import { bindWebhookCompanyGate } from './webhook-owning-company.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const SYSTEM = { context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID } } as any;
@@ -48,6 +52,9 @@ class FanOut implements IRealtimeService {
 const open: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of open.splice(0).reverse()) await close(); });
 
+/** The refusal of a write, or `undefined` where it was stored. */
+const refusalOf = (write: Promise<unknown>): Promise<any> => write.then(() => undefined, (error) => error);
+
 /** The path from the write to the receiver, with `companies` as the companies below a group. */
 async function boot(companies: Record<string, string>, webhook: Record<string, unknown> = {}) {
     const received: any[] = [];
@@ -70,16 +77,19 @@ async function boot(companies: Record<string, string>, webhook: Record<string, u
     register(SysWebhook);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
+    bindWebhookCompanyGate(engine);
     if (Object.keys(companies).length > 0) {
         await engine.insert(UNIT, { id: 'group', name: 'Group', kind: 'company' }, SYSTEM);
         for (const [id, name] of Object.entries(companies)) {
             await engine.insert(UNIT, { id, name, kind: 'company', parent_business_unit_id: 'group' }, SYSTEM);
         }
     }
-    await engine.insert('sys_webhook', {
+    const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/erp`;
+    const saveWebhook = (values: Record<string, unknown>) => engine.insert('sys_webhook', {
         name: 'erp_invoice', label: 'ERP', object_name: 'invoice', triggers: ['create', 'update', 'delete'],
-        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/erp`, method: 'post', active: true, ...webhook,
+        url: address, method: 'post', active: true, ...values,
     }, SYSTEM);
+    const saved: any = await saveWebhook(webhook);
 
     const realtime = new FanOut();
     engine.setRealtimeService(realtime);
@@ -111,7 +121,8 @@ async function boot(companies: Record<string, string>, webhook: Record<string, u
     open.push(async () => { await dispatcher.stop(); });
 
     return {
-        engine, received, warned, nameReads,
+        engine, received, warned, nameReads, saved, saveWebhook,
+        refresh: () => enqueuer.refresh(),
         failUnitReads: () => { unitReads = 'fail'; },
         /** The bodies that arrived, once `count` of them did; a moment later, so one too many shows. */
         async bodies(count: number): Promise<any[]> {
@@ -168,6 +179,20 @@ describe('[#44090] the webhook body names the company of the record', () => {
         expect(bodies.map((b) => b.owningCompanyName)).toEqual(['East Trading Ltd', 'East Trading Ltd', 'East Holding Ltd']);
     });
 
+    it('never names a unit of another organization', async () => {
+        const path = await boot({});
+        await path.engine.getDriverForObject('sys_organization').create('sys_organization', { id: 'org_other', name: 'Other' });
+        await path.engine.insert(UNIT, { id: 'foreign', name: 'Foreign', kind: 'company' }, { context: { isSystem: true, tenantId: 'org_other' } });
+        const invoice = await path.engine.insert('invoice', { id: 'i1', title: 'a' }, SYSTEM);
+        await path.bodies(1);
+        await path.engine.getDriverForObject('invoice').update('invoice', invoice.id, { owning_company_id: 'foreign' });
+        await path.engine.update('invoice', { title: 'b' }, { where: { id: 'i1' }, ...SYSTEM });
+
+        const body = (await path.bodies(2))[1];
+        expect(body.owningCompanyId).toBe('foreign');
+        expect(body).not.toHaveProperty('owningCompanyName');
+    });
+
     it('is delivered with the id alone, and said once, when the name cannot be read', async () => {
         const path = await boot(EAST);
         path.failUnitReads();
@@ -208,5 +233,87 @@ describe('[#44090] waiting for a company name keeps the order of the events', ()
         answer([{ id: 'east', name: 'East Trading Ltd' }]);
         await new Promise((r) => setTimeout(r, 10));
         expect(enqueued.map((p) => [p.recordId, p.owningCompanyName])).toEqual([['first', 'East Trading Ltd'], ['second', undefined]]);
+    });
+});
+
+describe('[#44090] a webhook limited to one company', () => {
+    it('is offered by no form of its own accord: the field is served hidden', () => {
+        expect(SysWebhook.fields.record_company_id).toMatchObject({ type: 'lookup', reference: UNIT, hidden: true, deleteBehavior: 'restrict' });
+    });
+
+    it('sends the records of that company and no other', async () => {
+        const path = await boot(EAST, { record_company_id: 'east' });
+        for (const [id, company] of [['e1', 'east'], ['s1', 'south'], ['n1', undefined], ['e2', 'east']] as const) {
+            await path.engine.insert('invoice', { id, title: 'a', ...(company ? { owning_company_id: company } : {}) }, SYSTEM);
+        }
+        await path.bodies(2);
+        for (const id of ['s1', 'n1', 'e1']) {
+            await path.engine.update('invoice', { title: 'b' }, { where: { id }, ...SYSTEM });
+        }
+        await path.bodies(3);
+        for (const id of ['s1', 'n1', 'e1']) await path.engine.delete('invoice', { where: { id }, ...SYSTEM });
+
+        const bodies = await path.bodies(4);
+        // One batch of deliveries is sent at once, so its arrival order is not asserted.
+        expect(bodies.map((b) => `${b.action} ${b.recordId} ${b.owningCompanyId}`).sort()).toEqual([
+            'created e1 east', 'created e2 east', 'deleted e1 east', 'updated e1 east',
+        ]);
+        expect(path.warned).toEqual([]);
+    });
+
+    it('means exactly that company: a company below it is another one', async () => {
+        const path = await boot(EAST, { record_company_id: 'east' });
+        await path.engine.insert(UNIT, { id: 'east_sub', name: 'East Sub', kind: 'company', parent_business_unit_id: 'east' }, SYSTEM);
+        await path.engine.insert('invoice', { id: 'x1', title: 'a', owning_company_id: 'east_sub' }, SYSTEM);
+        await path.engine.insert('invoice', { id: 'e1', title: 'a', owning_company_id: 'east' }, SYSTEM);
+        expect((await path.bodies(1))[0].recordId).toBe('e1');
+    });
+
+    it('takes no bulk trigger, and one stored with it receives no bulk event', async () => {
+        const path = await boot(EAST, { triggers: ['update', 'bulk_update'] });
+        const both = await refusalOf(path.saveWebhook({ name: 'both', record_company_id: 'east', triggers: ['create', 'bulk_delete'] }));
+        expect(both?.message).toMatch(/bulk/i);
+        const added = await refusalOf(path.engine.update('sys_webhook', { record_company_id: 'east' }, { where: { id: path.saved.id }, ...SYSTEM }));
+        expect(added?.message).toMatch(/bulk/i);
+
+        // A row no save judged, as a restore from another system could leave it.
+        await path.engine.getDriverForObject('sys_webhook').update('sys_webhook', path.saved.id, { record_company_id: 'east' });
+        await path.refresh();
+        await path.engine.insert('invoice', { id: 'e1', title: 'a', owning_company_id: 'east' }, SYSTEM);
+        await path.engine.update('invoice', { title: 'b' }, { where: { title: 'a' }, multi: true, ...SYSTEM });
+        await path.engine.update('invoice', { title: 'c' }, { where: { id: 'e1' }, ...SYSTEM });
+        expect((await path.bodies(1))[0].action).toBe('updated');
+    });
+
+    it('is saved only with a company of its own organization', async () => {
+        const path = await boot(EAST);
+        await path.engine.insert(UNIT, { id: 'dept', name: 'Sales', kind: 'department', parent_business_unit_id: 'east' }, SYSTEM);
+        await path.engine.getDriverForObject('sys_organization').create('sys_organization', { id: 'org_other', name: 'Other' });
+        await path.engine.insert(UNIT, { id: 'foreign', name: 'Foreign', kind: 'company' }, { context: { isSystem: true, tenantId: 'org_other' } });
+
+        for (const unit of ['dept', 'group', 'foreign', 'nowhere']) {
+            const created = await refusalOf(path.saveWebhook({ name: `limited_${unit}`, record_company_id: unit }));
+            expect(created, unit).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_company_id', code: 'invalid_value', value: unit }] });
+            const updated = await refusalOf(path.engine.update('sys_webhook', { record_company_id: unit }, { where: { id: path.saved.id }, ...SYSTEM }));
+            expect(updated, unit).toMatchObject({ code: 'VALIDATION_FAILED' });
+        }
+        // Named as a person knows it, but never a unit of another organization.
+        const top = await refusalOf(path.saveWebhook({ name: 'limited_top', record_company_id: 'group' }));
+        expect(top.message).toContain('"Group" is not a company');
+        const other = await refusalOf(path.saveWebhook({ name: 'limited_other', record_company_id: 'foreign' }));
+        expect(other.message).not.toContain('Foreign');
+        for (const record_company_id of ['south', 'east', null, 'east']) {
+            await path.engine.update('sys_webhook', { record_company_id }, { where: { id: path.saved.id }, ...SYSTEM });
+        }
+        // Another edit of a limited webhook is no new choice of its company.
+        await path.engine.update('sys_webhook', { label: 'ERP East' }, { where: { id: path.saved.id }, ...SYSTEM });
+        expect(await path.engine.findOne('sys_webhook', { where: { id: path.saved.id }, ...SYSTEM })).toMatchObject({ record_company_id: 'east', label: 'ERP East' });
+    });
+
+    it('keeps its company: a company a webhook is limited to cannot be deleted', async () => {
+        const path = await boot(EAST, { record_company_id: 'east' });
+        const refused = await refusalOf(path.engine.delete(UNIT, { where: { id: 'east' }, ...SYSTEM }));
+        expect(refused?.code).toBe('DELETE_RESTRICTED');
+        await path.engine.delete(UNIT, { where: { id: 'south' }, ...SYSTEM });
     });
 });

@@ -32,7 +32,12 @@ import {
     type DeclaredWebhook,
     type DeclaredWebhookReader,
 } from './declared-webhooks.js';
-import { COMPANY_OBJECT, OwningCompanyNames, eventOwningCompanyId } from './webhook-owning-company.js';
+import {
+    COMPANY_OBJECT,
+    OwningCompanyNames,
+    WEBHOOK_COMPANY_FIELD,
+    eventOwningCompanyId,
+} from './webhook-owning-company.js';
 
 /**
  * [#21913] The execution context the subscription cache refresh
@@ -247,6 +252,14 @@ interface CachedSubscription {
      * slot, and its deliveries carry no link.
      */
     webhookId?: string;
+    /**
+     * [#44090] The one company this subscription is limited to
+     * (`sys_webhook.record_company_id`): it matches a record of exactly that company
+     * (`DataEvent.owningCompanyId`). Absent: every record. A bulk event names no
+     * company, so a limited subscription never matches one. A declared webhook
+     * has none, because a company's id differs per database.
+     */
+    companyId?: string;
     /**
      * [#8069] Set when a credential this subscription needs could not be
      * recovered, or [#34098] when the stored `sys_webhook` row carries the
@@ -1398,6 +1411,7 @@ export class AutoEnqueuer {
             // This cache read is a dispatcher-side unscoped find, so the column
             // comes back for every organization's rows.
             organizationId: row.organization_id ? String(row.organization_id) : undefined,
+            ...(row[WEBHOOK_COMPANY_FIELD] ? { companyId: String(row[WEBHOOK_COMPANY_FIELD]) } : {}),
         };
     }
 
@@ -1495,6 +1509,8 @@ export class AutoEnqueuer {
             // the payload on a dead `sys_http_delivery` row (#8069), and another
             // organization's record must not land there either.
             if (!this.admitsOrganization(sub, organization.organizationId, event)) continue;
+            // [#44090] Another company's record is no match, like another object's.
+            if (sub.companyId !== undefined && sub.companyId !== companyId) continue;
 
             // Fire-and-forget — never await on the hot path. Map the webhook
             // delivery onto the generic HTTP-outbox shape (ADR-0018 M3):
@@ -1694,6 +1710,8 @@ export class AutoEnqueuer {
             // [#13566] See the per-record path — decided before the parked
             // branch for the same reason.
             if (!this.admitsOrganization(sub, organization.organizationId, event)) continue;
+            // [#44090] A bulk event names no company (`CachedSubscription.companyId`).
+            if (sub.companyId !== undefined) continue;
 
             const input: EnqueueHttpInput = {
                 source: 'webhook',
