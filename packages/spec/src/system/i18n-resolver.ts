@@ -2188,6 +2188,14 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
     }
   };
   visit(base.navigation, 0);
+  if (Array.isArray(base.areas)) {
+    for (const raw of base.areas) {
+      const area = asRecord(raw);
+      if (area === undefined) continue;
+      visit([area], 0);
+      visit(area.navigation, 0);
+    }
+  }
   return (id) => byId.get(id) ?? {};
 }
 
@@ -2196,6 +2204,11 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * `label` / `description` and walks the (possibly nested) `navigation` tree,
  * replacing each node's `label` with `apps.<app>.navigation.<id>.label` when a
  * translation exists. The input document is not mutated.
+ *
+ * An app that splits its menu in `areas` is walked the same way: every
+ * `areas[].navigation` tree, and each area's own `label`, whose key is the
+ * area's `id` in that one `apps.<app>.navigation` map. An area has no
+ * `keywords`, so it takes none.
  *
  * Translation keys are addressed by the stable navigation-node `id`
  * (e.g. `group_overview`, `nav_users`) — the same flat keyspace used by the
@@ -2240,12 +2253,17 @@ export function translateApp<T extends AppLike>(
   ) ?? doc.description;
   const packagedNode = packagedNavNodes(base);
 
+  /** The label the catalog gives the entry or area `id`, against the base's own text for that id. */
+  const navLabel = (id: string, ownLabel: unknown): string | undefined =>
+    lookupNavLabel(
+      catalogFor(catalogs, valueOverridesPackagedBase(packagedNode(id), 'label', ownLabel)), appName, id, opts,
+    );
+
   const translateNav = (node: NavNodeLike): NavNodeLike => {
     if (!node || typeof node !== 'object') return node;
     const next: NavNodeLike = { ...node };
     if (typeof node.id === 'string') {
-      const changed = valueOverridesPackagedBase(packagedNode(node.id), 'label', node.label);
-      const translated = lookupNavLabel(catalogFor(catalogs, changed), appName, node.id, opts);
+      const translated = navLabel(node.id, node.label);
       if (translated) next.label = translated;
       const navId = node.id;
       const keywords = mergeNavKeywords(
@@ -2264,11 +2282,23 @@ export function translateApp<T extends AppLike>(
     ? doc.navigation.map(translateNav)
     : doc.navigation;
 
+  const translateArea = (area: NavNodeLike): NavNodeLike => {
+    if (!area || typeof area !== 'object') return area;
+    const translated = typeof area.id === 'string' ? navLabel(area.id, area.label) : undefined;
+    return {
+      ...area,
+      ...(translated ? { label: translated } : {}),
+      ...(Array.isArray(area.navigation) ? { navigation: area.navigation.map(translateNav) } : {}),
+    };
+  };
+  const areas = Array.isArray(doc.areas) ? doc.areas.map(translateArea) : doc.areas;
+
   return {
     ...doc,
     ...(label !== undefined ? { label } : {}),
     ...(description !== undefined ? { description } : {}),
     ...(navigation !== undefined ? { navigation } : {}),
+    ...(areas !== undefined ? { areas } : {}),
   };
 }
 
