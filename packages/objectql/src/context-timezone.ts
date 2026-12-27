@@ -71,6 +71,19 @@ export async function withContextTimezone<C extends ExecutionContext | undefined
 }
 
 /**
+ * [#46215] Resolve the zones a save asks for before it opens its transaction:
+ * the saver's own, and those of the system work it sets off, with the saver's
+ * organization and with none.
+ * The resolution remembers its answer for a while and serves it inside the
+ * transaction as well, so there it costs no read while the lock is held.
+ */
+export async function warmContextTimezone(engine: object, saver: ExecutionContext | undefined): Promise<void> {
+  const asSystem: ExecutionContext[] = [{ isSystem: true } as ExecutionContext];
+  if (saver?.tenantId) asSystem.push({ isSystem: true, tenantId: saver.tenantId } as ExecutionContext);
+  await Promise.all([saver, ...asSystem].map((context) => withContextTimezone(engine, context)));
+}
+
+/**
  * True when a filter holds a value whose meaning can depend on the zone: a
  * bare day, padded or not, or a `{placeholder}` that may resolve to one. A
  * filter without either needs no zone, so its stage reads no setting.

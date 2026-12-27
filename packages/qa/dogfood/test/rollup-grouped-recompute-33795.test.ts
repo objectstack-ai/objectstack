@@ -367,9 +367,10 @@ describe.each(CELLS)('roll-up grouped recompute (#33795): $name', ({ url, make }
     expect(measured.createMany[1] - base.createMany, JSON.stringify(measured)).toBe(1 * 2 + PARENTS * 3);
     expect(measured.createMany[2] - base.createMany, JSON.stringify(measured)).toBe(2 * 2 + PARENTS * 3);
     // The per-row update loop names one parent per row: per row, two
-    // aggregates per field and one write carrying every field.
+    // aggregates and one write carrying every field. Fields over the same rows
+    // of one parent share the aggregate (#46215), so a second one costs nothing.
     expect(measured.updateLoop[1] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
-    expect(measured.updateLoop[2] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (2 * 2 + 3));
+    expect(measured.updateLoop[2] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
     console.log(`[#33795] statements ${url === 'sqlite' ? 'sqlite' : 'postgresql'}: ${JSON.stringify(measured)}`);
   });
 
@@ -475,9 +476,9 @@ describe.each(CELLS)('roll-up batch deferral through the bulk update door (#3379
       expect(delta(key, 1), `${key} ${JSON.stringify(measured)}`).toBe(1 * 2 + PARENTS * 3 + holds);
       expect(delta(key, 2), `${key} ${JSON.stringify(measured)}`).toBe(2 * 2 + PARENTS * 3 + holds);
     }
-    // Without the member: today's per-row recompute, one per row.
+    // Without the member: today's per-row recompute, one per row, both fields in one aggregate (#46215).
     expect(delta('updateManyNoScope', 1), JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
-    expect(delta('updateManyNoScope', 2), JSON.stringify(measured)).toBe(BATCH * (2 * 2 + 3));
+    expect(delta('updateManyNoScope', 2), JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
     // The no-summary control costs the same either way.
     expect(measured.updateManyNoScope[0], JSON.stringify(measured)).toBe(measured.updateMany[0]);
     console.log(`[#33795] door statements ${url === 'sqlite' ? 'sqlite' : 'postgresql'}: ${JSON.stringify(measured)}`);
