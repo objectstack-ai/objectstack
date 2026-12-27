@@ -3480,6 +3480,7 @@ jobs:
             controlled-by-parent-leaf-switch \
             explain-cross-class-refusal \
             explain-json-column-refusal \
+            query-declared-names \
             rls-boolean-comparand-door \
             rls-check-cross-class-field-refused
 

@@ -405,6 +405,27 @@ interface CarryProgress {
   rows: number;
 }
 
+/**
+ * Which of `names` somebody holds, or `undefined` when that could not be read:
+ * then each claim reads for itself, so one failed read is not every claim's.
+ */
+async function heldNames(engine: PositionRenameCarryReads, names: readonly string[]): Promise<ReadonlySet<string> | undefined> {
+  if (names.length < 2 || !registers(engine, POSITION_ASSIGNMENT_OBJECT)) return undefined;
+  const held = new Set<string>();
+  try {
+    for await (const page of pagesOf(engine, POSITION_ASSIGNMENT_OBJECT, { [POSITION_COLUMN]: { $in: [...names] } }, ['id', POSITION_COLUMN])) {
+      for (const row of page) {
+        const name = text(row[POSITION_COLUMN]);
+        if (name !== null) held.add(name);
+      }
+      if (held.size >= names.length) break;
+    }
+  } catch {
+    return undefined;
+  }
+  return held;
+}
+
 /** Move every holder row of `claim.from` to `claim.to` (module doc), recording each move in `progress`. */
 async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRenameClaim, progress: CarryProgress, write: PositionRenameCarryEngine | undefined): Promise<void> {
   const fields = ['id', POSITION_COLUMN, HOLDER_COLUMN, ORGANIZATION_COLUMN, UNIT_COLUMN];
@@ -717,6 +738,11 @@ async function judgeRenames(
     }
   }
 
+  // Every boot judges every claim, and once carried an old name has no holder:
+  // one read says which still have one. A name a claim takes is no standing
+  // position, so no carry of this run adds holders to it.
+  const held = await heldNames(engine, olds);
+
   // The old names a carry ran for: the only ones whose other references are left behind by it.
   const carriedOlds = new Set<string>();
   for (const [from, claims] of claimsByOld) {
@@ -763,7 +789,7 @@ async function judgeRenames(
     carriedOlds.add(from);
     const progress: CarryProgress = { byOrganization: {}, alreadyHolds: [], failedRows: [], rows: 0 };
     try {
-      await carryHolders(engine, claim, progress, write);
+      if (!held || held.has(from)) await carryHolders(engine, claim, progress, write);
     } catch (e: unknown) {
       // A read that fails ends this claim only: the other claims still run.
       failed.push({ ...claim, error: e instanceof Error ? e.message : String(e), rows: progress.rows, byOrganization: progress.byOrganization, failedRows: progress.failedRows });
