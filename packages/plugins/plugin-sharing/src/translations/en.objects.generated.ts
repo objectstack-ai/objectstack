@@ -155,6 +155,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recipient",
         help: "The specific user, team, business unit, position or queue that receives access — or, for the \"Field\" recipient type, the name of the record field that holds the user or users to share with."
       },
+      within_record_company: {
+        label: "Only within the record's company",
+        help: "Only for the \"Position\" recipient type. Shares each record only with the holders of the position whose post covers the record's company: a post in that company, or above it. Records without a company go to the holders at the top of the group. Changes nothing while there are fewer than two companies."
+      },
       access_level: {
         label: "Access Level",
         help: "What the recipients may do with the matching records — read them, or read and edit them.",

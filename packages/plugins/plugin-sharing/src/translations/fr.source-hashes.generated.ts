@@ -26,6 +26,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_share_link.fields.audience.label": "6530e0148b77428f",
   "objects.sys_share_link.fields.audience.options.public": "2c35c3a6c016e6e1",
   "objects.sys_sharing_rule.fields.description.label": "779a4342c8eb6707",
+  "objects.sys_sharing_rule.fields.within_record_company.help": "0917f99d4328a39b",
+  "objects.sys_sharing_rule.fields.within_record_company.label": "2a3ac36cb7216a86",
   "objects.sys_sharing_rule_backfill.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_sharing_rule_pass.fields.version.label": "b74a37c0879ec50e",
 };

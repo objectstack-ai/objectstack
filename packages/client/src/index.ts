@@ -8104,6 +8104,8 @@ export class ObjectStackClient {
             criteria?: any;
             recipientType?: string;
             recipientId?: string;
+            /** With `recipientType: 'position'` only: share each record within the company it belongs to. */
+            withinRecordCompany?: boolean;
             accessLevel?: string;
             label?: string;
             description?: string;
