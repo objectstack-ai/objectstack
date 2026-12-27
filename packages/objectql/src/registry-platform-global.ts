@@ -672,19 +672,13 @@ export class PlatformGlobalFacet {
     return resolved;
   }
 
-  /**
-   * [#28574] The body of `SchemaRegistry#withdrawObjectExtension`.
-   *
-   * Withdraw ONE package's `'extend'` contribution to an object — the delete of
-   * that package's `object_extension` item. The owner, the overlay layer and
-   * every other package's extension stay exactly where they are; a package's
-   * whole set leaves with `unregisterObjectsByPackage`.
-   *
-   * @returns whether a contribution was removed (idempotent: `false` when the
-   *   package contributes no extension to the object).
-   */
-  static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
-    const fqn = this.resolveObjectKey(name) ?? name;
+  /** The body of `SchemaRegistry#withdrawObjectExtension`; the method's docblock there is its contract. */
+  static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'extensionSpellingWarned' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    // The key the contribution was FILED under at registration (`extensionTargetKey`),
+    // so withdrawal reads the one key registration wrote — never `resolveObjectKey`'s
+    // `matches[0]`, which names another key when `name` is itself a key AND an
+    // ambiguous short name of an earlier-registered one (ADR-0168 D4.7).
+    const fqn = PlatformGlobalFacet.extensionTargetKey.call(this, name, packageId);
     const contributors = this.objectContributors.get(fqn);
     if (!contributors) return false;
     const idx = contributors.findIndex(c => c.ownership === 'extend' && c.packageId === packageId);
@@ -701,37 +695,24 @@ export class PlatformGlobalFacet {
     return true;
   }
 
-  /**
-   * [ADR-0168 D4.7] The body of `SchemaRegistry#markObjectExtensionUnread`.
-   *
-   * Mark the package's `'extend'` layer of `name` as not read (`_unreadableBody`)
-   * WHERE IT STANDS: its keys, its priority and its place in the fold stay exactly
-   * as they are, so the served object is the one it was, and a tie it wins or loses
-   * is unchanged. The mark goes off at the layer's next registration (which replaces
-   * it whole) or its withdrawal.
-   *
-   * The layer is found under the key `name` is filed under — the key
-   * `registerObjectExtension` files under and `getObject` reads — so a standing
-   * layer is kept, never passed over.
-   *
-   * @returns whether a standing layer was found to mark (`false` = the package
-   *   contributes no `'extend'` layer to the object; the caller registers the
-   *   mark on its own). Idempotent: `true` with no change when already marked.
-   */
-  static markObjectExtensionUnread(this: Pick<PlatformGlobalHost, '_objectRevision' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
-    const fqn = this.resolveObjectKey(name) ?? name;
-    const standing = this.objectContributors.get(fqn)?.find(c => c.ownership === 'extend' && c.packageId === packageId);
-    if (standing === undefined) return false;
-    const def = standing.definition as Record<string, unknown>;
-    if (def._unreadableBody === true) return true;
-    // Mark the layer where it stands: its keys, its priority and its PLACE in
-    // the fold (the winner of a tie is registration order, `reportRedeclaredFields`)
-    // all stay. A re-registration would splice-and-push the layer after its
-    // equal-priority peers, which the fold reads — so mark in place instead.
-    def._unreadableBody = true;
-    // [#35609] Recorded for an open registration run, as a contributor mutation.
+  /** The body of `SchemaRegistry#markObjectExtensionUnread`; the method's docblock there is its contract. */
+  static markObjectExtensionUnread(this: Pick<PlatformGlobalHost, '_objectRevision' | 'extensionSpellingWarned' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    // The key the row is filed under at registration (`judgeRegistrationDoors`), so
+    // the mark and the registration read the one key, never two (ADR-0168 D4.7).
+    const fqn = PlatformGlobalFacet.extensionTargetKey.call(this, name, packageId);
+    const list = this.objectContributors.get(fqn);
+    const idx = list?.findIndex(c => c.ownership === 'extend' && c.packageId === packageId) ?? -1;
+    if (!list || idx === -1) return false;
+    const standing = list[idx];
+    if ((standing.definition as Record<string, unknown>)._unreadableBody === true) return true;
+    // [#35609] Recorded for an open registration run BEFORE the write, so a refusal
+    // later in the run puts the original (unmarked) layer back (no-op outside a run).
     this.noteObjectEntry(fqn);
-    // The same two invalidations every other contributor mutation performs.
+    // Mark the layer where it stands: a NEW contributor in the same slot, its
+    // definition a shallow copy carrying the mark. Priority and PLACE in the fold
+    // (a tie's winner is registration order, `reportRedeclaredFields`) do not move,
+    // and the original body is left for a restored run to put back untouched.
+    list[idx] = { ...standing, definition: { ...(standing.definition as Record<string, unknown>), _unreadableBody: true } as unknown as typeof standing.definition };
     this.mergedObjectCache.delete(fqn);
     this._objectRevision += 1;
     this.log(`[Registry] Marked extend contribution to ${fqn} from ${packageId} as not read`);

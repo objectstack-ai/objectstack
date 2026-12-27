@@ -263,9 +263,33 @@ describe('[ADR-0168 D4.7] the not-read mark reaches exactly the rule: a customiz
   it('the gate\'s early-return side: a non-customization package leaves no mark', async () => {
     const { protocol, ql } = environment('public_read_write', [{ body: noKeyRefused, packageId: VENDOR }]); // not a `.custom` package
     await protocol.loadMetaFromDb();
+    // The vendor row IS refused — so the early return is about a refused row, not an
+    // accepted one: its reach of the gate does not rest on the boot loop alone.
+    expect(notRegistered()).toHaveLength(1);
+    expect(notRegistered()[0]).toContain(`object_extension/${DEAL}`);
     // `isCustomizationPackage` returns early for a vendor package: no layer of the
     // object carries the mark, and the app's fields stand beside it (nothing is not read).
     expect(ql.registry.getObjectContributors(DEAL).some((c) => (c.definition as { _unreadableBody?: unknown } | undefined)?._unreadableBody === true)).toBe(false);
     expect(fieldsBesideApp(ql.registry as never, BASE)(DEAL)).not.toBeUndefined();
+  });
+
+  // N4 — through the real seam, with an equal-priority peer beside the pair's layer,
+  // so the in-place mark is told apart from a re-registration (which would move the
+  // layer after its peer, changing the fold's tie-winner). The refused door is the
+  // roll-up (DOORS[4]), which the strict write parse refuses whole.
+  it('marks the pair\'s layer where it stands beside an equal-priority peer, not after it', async () => {
+    const { protocol, ql } = environment('public_read_write', []);
+    const write = (packageId: string, body: Body) => protocol.applyRegistryWriteThrough({
+      type: 'object_extension', name: DEAL, item: { extend: DEAL, ...body }, packageId, organizationId: null,
+    });
+    const extendOrder = () => ql.registry.getObjectContributors(DEAL).filter((c) => c.ownership === 'extend').map((c) => c.packageId);
+
+    await write(PAIR, { fields: { note__c: text }, priority: 200 }); // the pair's layer, first
+    await write(VENDOR, { fields: { v__c: text }, priority: 200 }); // a peer of equal priority, second
+    expect(extendOrder()).toEqual([PAIR, VENDOR]); // the tie-winner is the pair (registration order)
+
+    await write(PAIR, DOORS[4]!.keys); // a refused update to the pair's row → the no-key arm marks it
+    expect(markedNotRead(ql, PAIR)).toBe(true); // the pair's standing layer carries the mark
+    expect(extendOrder()).toEqual([PAIR, VENDOR]); // STILL first — a re-registration would have put the pair after the peer
   });
 });

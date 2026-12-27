@@ -88,4 +88,60 @@ describe('markObjectExtensionUnread', () => {
     r.registerObject(owner('crm_deal'));
     expect(r.markObjectExtensionUnread('crm_deal', 'com.acme.crm.custom')).toBe(false);
   });
+
+  // S5 — a mark written inside a registration run that then refuses is rolled back
+  // with the run: the mark is a NEW contributor in the slot, so the restore puts the
+  // ORIGINAL (unmarked) layer back, not a layer carrying the mark.
+  it('a refused registration run puts the unmarked layer back', () => {
+    const r = quiet();
+    r.registerObject(owner('crm_deal'));
+    r.registerObjectExtension({ extend: 'crm_deal', fields: { a__c: { type: 'text' } }, _provenance: 'org', priority: 200 }, 'com.acme.crm.custom');
+
+    expect(() => r.restoringOnRefusal(() => {
+      r.markObjectExtensionUnread('crm_deal', 'com.acme.crm.custom');
+      expect((layerOf(r, 'crm_deal', 'com.acme.crm.custom').definition as Record<string, unknown>)._unreadableBody).toBe(true); // marked inside the run
+      throw new Error('refused');
+    })).toThrow('refused');
+
+    const back = layerOf(r, 'crm_deal', 'com.acme.crm.custom');
+    expect((back.definition as Record<string, unknown>)._unreadableBody).toBeUndefined(); // the mark did not survive the rollback
+    expect((back.definition as Record<string, unknown>).fields).toBeDefined(); // the original layer is intact
+  });
+
+  // S4 — the arrangement where the two keys diverge: `vendor__deal` is registered
+  // FIRST and `deal` itself SECOND, so both sit under the short name `deal` with the
+  // prefixed one first. `resolveObjectKey('deal')` returns that first match
+  // (`vendor__deal`), but a row with `extend: 'deal'` is FILED under `extensionTargetKey`
+  // = `deal` (an explicit key beats the short-name fold). So the mark and the
+  // withdrawal must read `extensionTargetKey`, not `resolveObjectKey`, or they look
+  // under `vendor__deal` and miss the layer standing under `deal`.
+  describe('two keys share the short name, the prefixed one registered first', () => {
+    const arrange = () => {
+      const r = quiet();
+      r.registerObject(owner('vendor__deal')); // short name `deal`, FIRST under it
+      r.registerObject(owner('deal')); // `deal` itself is also a key, SECOND under the short name
+      r.registerObjectExtension({ extend: 'deal', fields: { note__c: { type: 'text' } }, _provenance: 'org', priority: 200 }, 'com.acme.crm.custom');
+      return r;
+    };
+
+    it('resolveObjectKey points at the other key, so the fix cannot lean on it', () => {
+      const r = arrange();
+      expect((r as any).resolveObjectKey('deal')).toBe('vendor__deal'); // the first match, NOT where the row is filed
+      expect(r.getObjectContributors('deal').filter((c) => c.ownership === 'extend')).toHaveLength(1); // the layer is under `deal`
+      expect(r.getObjectContributors('vendor__deal').filter((c) => c.ownership === 'extend')).toEqual([]); // not under `vendor__deal`
+    });
+
+    it('marks the layer under the registration key, not resolveObjectKey\'s first match', () => {
+      const r = arrange();
+      expect(r.markObjectExtensionUnread('deal', 'com.acme.crm.custom')).toBe(true); // found under `deal` via extensionTargetKey
+      expect((layerOf(r, 'deal', 'com.acme.crm.custom').definition as Record<string, unknown>)._unreadableBody).toBe(true);
+      expect(r.getObjectContributors('vendor__deal').filter((c) => c.ownership === 'extend')).toEqual([]); // nothing mis-filed under the other key
+    });
+
+    it('withdraws the layer under the registration key, not resolveObjectKey\'s first match', () => {
+      const r = arrange();
+      expect(r.withdrawObjectExtension('deal', 'com.acme.crm.custom')).toBe(true); // found and removed under `deal`
+      expect(r.getObjectContributors('deal').filter((c) => c.ownership === 'extend')).toEqual([]);
+    });
+  });
 });
