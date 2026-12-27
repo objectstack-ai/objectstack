@@ -38,6 +38,7 @@ import {
     WEBHOOK_COMPANY_FIELD,
     eventOwningCompanyId,
 } from './webhook-owning-company.js';
+import { WebhookRecordRate } from './webhook-record-rate.js';
 
 /**
  * [#21913] The execution context the subscription cache refresh
@@ -325,6 +326,9 @@ export interface AutoEnqueuerOptions {
  *   3. Calls `outbox.enqueue()` fire-and-forget for each match. The
  *      enqueue itself is a single INSERT, which runs *after* the user's
  *      request has already returned.
+ *      One webhook sends a bounded number of notices about one record: past it
+ *      the notice is recorded with its reason and not sent
+ *      (`webhook-record-rate.ts`).
  *
  * [#44090] A record of a company is sent with that company's name, read once and
  * then held in memory (`webhook-owning-company.ts`); an enqueue waits for that
@@ -435,7 +439,9 @@ export class AutoEnqueuer {
     private readonly declarationWithheldReported = new Set<string>();
     /** [#44090] The company names the bodies carry, see {@link OwningCompanyNames}. */
     private readonly companyNames: OwningCompanyNames;
-    /** [#44090] The last enqueue that waits for a company name, see {@link inOrder}. */
+    /** How many notices one webhook sends about one record, see {@link WebhookRecordRate}. */
+    private readonly recordRate: WebhookRecordRate;
+    /** [#44090] The last enqueue that waits for a read, see {@link inOrder}. */
     private waiting: Promise<void> | undefined;
 
     constructor(
@@ -449,6 +455,7 @@ export class AutoEnqueuer {
         this.logger = opts.logger;
         this.declared = opts.declaredWebhooks;
         this.companyNames = new OwningCompanyNames(engine, (message, meta) => this.logger?.warn?.(message, meta));
+        this.recordRate = new WebhookRecordRate(engine, (message, meta) => this.logger?.warn?.(message, meta));
     }
 
     /**
@@ -1564,13 +1571,24 @@ export class AutoEnqueuer {
             };
             // [#44090] The company's id is in the event (`owningCompanyId`); its
             // name is added here. Asked for only where a webhook takes a record
-            // of a company, so no other record costs or waits for a read.
+            // of a company, so no other record costs a read for it.
             const name = companyId === undefined
                 ? undefined
                 : this.companyNames.nameOf(companyId, organization.organizationId);
-            this.inOrder(name, (owningCompanyName) => {
+            // How many of these it has sent already is asked of the stored rows.
+            // A parked subscription sends nothing, so it is not asked.
+            const refusal = sub.parkedReason === undefined
+                ? this.recordRate.refusal({
+                    webhook: sub.name,
+                    recordId,
+                    kind: `${sub.id}:${event.object}:${recordId}:${action}:`,
+                    timestamp: event.timestamp,
+                    dedupKey: input.dedupKey,
+                })
+                : sub.parkedReason;
+            this.inOrder(Promise.all([name, refusal]), ([owningCompanyName, undeliverableReason]) => {
                 if (owningCompanyName !== undefined) body.owningCompanyName = owningCompanyName;
-                void this.enqueue(input).then(
+                void this.enqueue({ ...input, undeliverableReason }).then(
                     () => this.recordedWrite(sub),
                     (err) => this.reportWriteFailure(sub, eventId, err, 'enqueue'),
                 );
@@ -1579,23 +1597,25 @@ export class AutoEnqueuer {
     }
 
     /**
-     * [#44090] Hand over an enqueue that carries a company's name: at once where
-     * the name is held, as every enqueue was before, else when its read answers.
-     * One enqueued meanwhile waits behind it, so two changes of one record are
-     * still enqueued in the order they were published. The write never waits.
+     * [#44090] Hand over an enqueue once what it reads first has answered: the
+     * company's name, and how many notices the webhook already sent about the
+     * record. The reads run beside each other and the enqueues wait for their
+     * turn, so two changes are enqueued in the order they were published, and a
+     * bulk change, which reads nothing, does not overtake the records before
+     * it. The write never waits.
      *
-     * One chain for the whole enqueuer: while a name is read, the enqueues of
-     * every organization wait behind it. A name is one read by id and then held.
+     * One chain for the whole enqueuer: while one read is out, the enqueues of
+     * every organization behind it wait.
      */
-    private inOrder(name: string | undefined | Promise<string | undefined>, enqueue: (name: string | undefined) => void): void {
-        if (!(name instanceof Promise) && !this.waiting) {
-            enqueue(name);
+    private inOrder<T>(ready: T | Promise<T>, enqueue: (value: T) => void): void {
+        if (!(ready instanceof Promise) && !this.waiting) {
+            enqueue(ready);
             return;
         }
         const before = this.waiting;
         const waiting: Promise<void> = (async () => {
             await before;
-            enqueue(await name);
+            enqueue(await ready);
         })().catch((err) => {
             this.logger?.warn?.('[webhook-auto-enqueuer] handling a data event failed', { err });
         }).finally(() => {
