@@ -144,7 +144,7 @@ export const actionForm = defineMetadataForm({
               label: 'Check As Caller',
               widget: 'default-on',
               visibleWhen: "data.type in ['lookup', 'master_detail', 'user', 'tree'] || (data.type == null && data.field != null)",
-              helpText: 'Refuse the action when the person running it cannot see the record picked here. Turn it off only when the action may take a record they cannot see: its own code must then check the record. For an input that picks a record.',
+              helpText: 'On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action\'s own code must check it.',
             },
             { field: 'defaultFromRow', label: 'Default From Row', helpText: 'Prefill this input from the same field of the record the action runs on.' },
             { field: 'carryOver', label: 'Carry Over', helpText: 'Send the record\'s value as it is: shown read-only, never edited, always sent. Needs Default From Row.' },
