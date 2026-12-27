@@ -1043,7 +1043,7 @@ class ObjectQueueColumnRefusedError extends Error {
         'whose records have a user owner (`ownership: \'user\'`, the default): it holds the ownership queue a ' +
         'record without an owner sits in, and the platform injects it. Rename the business field (for ' +
         'example `support_queue`), or, when the object\'s records have no user owner, declare ' +
-        '`ownership: \'business_unit\'`, `\'org\'` or `\'none\'`.',
+        '`ownership: \'org\'` or `\'none\'`.',
     );
     this.name = 'ObjectQueueColumnRefusedError';
     this.objectName = objectName;

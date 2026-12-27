@@ -82,8 +82,8 @@ objects: {
 - **The owner is the record's current owner** (`owner_id`). Having created the
   record, holding it through a share, reaching it by write depth or being in
   the queue that owns it does not count. A record without an owner, and an
-  object without an owner column (`ownership: 'none'`, `'org'` or
-  `'business_unit'`), stay with `allowDelete`.
+  object without an owner column (`ownership: 'none'` or
+  `'org'`), stay with `allowDelete`.
 - **One record, by its id.** A delete by filter and the permanent delete stay
   with `allowDelete` and `manageRecycleBin`. An object whose records the
   recycle bin does not keep gives nothing to this key, and neither does one on

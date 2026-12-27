@@ -2,6 +2,7 @@
 "@objectstack/spec": minor
 "@objectstack/lint": patch
 "@objectstack/cli": patch
+"@objectstack/objectql": patch
 "@objectstack/plugin-sharing": patch
 "@objectstack/plugin-security": patch
 "@objectstack/platform-objects": patch
