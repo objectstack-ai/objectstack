@@ -69,7 +69,7 @@ import {
     type Logger,
 } from '@objectstack/spec/contracts';
 import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
-import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
+import { ifNoneMatchHits, isMissingTableError, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
 import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
 import { appsWithoutProtocol, namedApps } from './me-apps-fallback';
 
@@ -509,12 +509,14 @@ const SEVERAL_COMPANIES = 2;
  * as the insert's own reads are (`owning-company-stamp.ts`): the driver's scope
  * stands down on a deployment without a wall. A unit with no organization is
  * asked about only by a caller with none. The boolean is all it discloses. ⛔ It
- * is never a permission: nothing is allowed or refused by a company.
+ * is never a permission: nothing is allowed or refused by a company. A
+ * security-wired body tells it only to a caller who may read units
+ * ({@link severalCompaniesForReader}).
  *
  * `false` for a person outside every organization, for a caller with no active
- * organization behind a tenancy wall, with no unit object, and, logged, when
- * the read fails: a fault hides a column and must not cost the caller the
- * permissions body. It never throws.
+ * organization behind a tenancy wall, with no unit object or table, and,
+ * logged, when the read fails: a fault hides a column and must not cost the
+ * caller the permissions body. It never throws.
  */
 async function organizationHasSeveralCompanies(
     ctx: CurrentUserEndpointsContext,
@@ -534,6 +536,8 @@ async function organizationHasSeveralCompanies(
         });
         return Array.isArray(rows) && rows.length >= SEVERAL_COMPANIES;
     } catch (err: any) {
+        // Registered and never created: it holds no unit, on every request.
+        if (isMissingTableError(err, BUSINESS_UNIT_OBJECT)) return false;
         ctx.logger?.warn?.('[hono] /auth/me/permissions: hasSeveralCompanies could not be resolved — answering false', {
             err: err?.message,
         });
@@ -551,6 +555,19 @@ function readableObjectsUsingQueues(
     objects: Record<string, { allowRead?: unknown } | undefined>,
 ): string[] {
     return names.filter((name) => objects[name]?.allowRead === true);
+}
+
+/**
+ * [#44083] The disclosure bound of `hasSeveralCompanies` on a security-wired
+ * body: a caller who may not read units, as an external member may not, is not
+ * told that a second company exists. Showing them the column would name no
+ * company anyway.
+ */
+function severalCompaniesForReader(
+    several: boolean,
+    objects: Record<string, { allowRead?: unknown } | undefined>,
+): boolean {
+    return several && objects[BUSINESS_UNIT_OBJECT]?.allowRead === true;
 }
 
 /**
@@ -1270,6 +1287,7 @@ export function registerCurrentUserEndpoints(
                     hasAnyQueue,
                     // Not narrowed: this body serves no `objects` map to narrow
                     // by, and the server enforces no object grant here either.
+                    // `hasSeveralCompanies` likewise.
                     objectsUsingQueues,
                     hasSeveralCompanies,
                 });
@@ -1358,7 +1376,7 @@ export function registerCurrentUserEndpoints(
                 tabPermissions,
                 hasAnyQueue,
                 objectsUsingQueues: readableObjectsUsingQueues(objectsUsingQueues, objects as Record<string, { allowRead?: unknown } | undefined>),
-                hasSeveralCompanies,
+                hasSeveralCompanies: severalCompaniesForReader(hasSeveralCompanies, objects as Record<string, { allowRead?: unknown } | undefined>),
             }) });
         } catch (err: any) {
             ctx.logger?.warn?.('[hono] /auth/me/permissions failed', { err: err?.message });

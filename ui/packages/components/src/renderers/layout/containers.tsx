@@ -3389,8 +3389,9 @@ function recordStageTag(
 /**
  * The company the record belongs to, beside its stage (objectstack#44083): the
  * unit's name, from the record's own read. Nothing where the organization has
- * no second company, the record has none, or the reader may not read the
- * column (`owningCompanyNameOf`). A readout: the company is not changed here.
+ * no second company, the record has none, or the server served no name: it
+ * withholds the value from a reader who may not read the column or the unit.
+ * A readout: the company is not changed here.
  */
 function recordCompanyTag(objSchema: any, data: any): React.ReactNode {
   const name = owningCompanyNameOf(objSchema, data);

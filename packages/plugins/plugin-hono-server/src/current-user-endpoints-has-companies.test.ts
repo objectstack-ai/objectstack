@@ -6,7 +6,9 @@
 //
 //   - from the second company on, the top one and a switched-off one included;
 //   - the caller's own organization alone, named in the read's own filter;
-//   - read as the system, two rows at most, no name and no count disclosed;
+//   - read as the system, two rows at most, no name disclosed;
+//   - on a security-wired body only to a caller who may read units: the others
+//     learn nothing, and would see no company's name anyway;
 //   - `false` outside every organization, with no active organization behind a
 //     wall, with no unit object, and on a failed read, which is logged and
 //     costs nothing else of the body;
@@ -45,11 +47,14 @@ function mount(units: Row[], options: {
     activeOrganization?: string | null; tenancy?: Record<string, unknown>;
     /** false: no `sys_business_unit` is registered. */
     registered?: boolean;
-    unitsThrow?: boolean;
+    /** What the unit read throws. */
+    unitsThrow?: Error;
+    /** false: the caller's sets grant no read of units, as an external member's may not. */
+    readsUnits?: boolean;
 } = {}) {
     const {
         security = true, signedIn = true, mergeThrows = false, member = true,
-        activeOrganization = ACTIVE_ORG, tenancy, registered = true, unitsThrow = false,
+        activeOrganization = ACTIVE_ORG, tenancy, registered = true, unitsThrow, readsUnits = true,
     } = options;
     const tables: Record<string, Row[]> = {
         sys_user: [{ id: USER, email: 'member@example.com' }],
@@ -62,7 +67,7 @@ function mount(units: Row[], options: {
             // The session resolver reads units of its own; only the question here names a kind.
             if (object === UNITS && opts?.where?.kind) {
                 asked.push(opts);
-                if (unitsThrow) throw new Error('unit read failed');
+                if (unitsThrow) throw unitsThrow;
             }
             const rows = (tables[object] ?? []).filter((r) => matches(r, opts?.where));
             return typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
@@ -85,7 +90,7 @@ function mount(units: Row[], options: {
             security: {
                 resolvePermissionSetsForContext: async () => (mergeThrows
                     ? [{ name: 'member_default', objects: { x: null } }]
-                    : [{ name: 'member_default', systemPermissions: [], objects: {}, fields: {} }]),
+                    : [{ name: 'member_default', systemPermissions: [], objects: readsUnits ? { [UNITS]: { allowRead: true } } : {}, fields: {} }]),
             },
         } : {}),
     };
@@ -158,6 +163,27 @@ describe('[#44083] /auth/me/permissions carries hasSeveralCompanies', () => {
         expect(asked.filter((opts) => opts.where.organization_id === null)).toEqual([]);
     });
 
+    it('with no active organization and no wall, the units of no organization count', async () => {
+        const options = { activeOrganization: null, tenancy: { posture: 'single' } };
+        expect(await answerOf([company('one', null), company('two', null)], options)).toBe(true);
+        expect(await answerOf([company('one', null), company('two', ACTIVE_ORG)], options)).toBe(false);
+    });
+
+    it('a caller who may not read units is not told, on the body that says so', async () => {
+        const units = [company('one'), company('two')];
+        const body = await read(mount(units, { readsUnits: false }).app);
+        expect(body.objects[UNITS]?.allowRead).not.toBe(true);
+        expect(body.hasSeveralCompanies).toBe(false);
+        // The degraded body serves no object grants, and the server enforces none there.
+        expect(await answerOf(units, { readsUnits: false, security: false })).toBe(true);
+    });
+
+    it('a unit table registered and never created holds no company, and is no fault', async () => {
+        const { app, warn } = mount([], { unitsThrow: new Error(`no such table: ${UNITS}`) });
+        expect((await read(app)).hasSeveralCompanies).toBe(false);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
     it('no unit object registered is answered false, and is no fault', async () => {
         const { app, asked, warn } = mount([company('one'), company('two')], { registered: false });
         expect((await read(app)).hasSeveralCompanies).toBe(false);
@@ -166,7 +192,7 @@ describe('[#44083] /auth/me/permissions carries hasSeveralCompanies', () => {
     });
 
     it('a failed read is answered false and logged, and the rest of the body stands', async () => {
-        const { app, warn } = mount([], { unitsThrow: true });
+        const { app, warn } = mount([], { unitsThrow: new Error('unit read failed') });
         const body = await read(app);
         expect(body.hasSeveralCompanies).toBe(false);
         expect(body.permissionSets).toEqual(['member_default']);

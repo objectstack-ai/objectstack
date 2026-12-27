@@ -108,6 +108,7 @@ import {
   bulkDeleteRefusalLines,
   formatDate,
   toDisplayDate,
+  withoutOfferedCompany,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -3604,7 +3605,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       'code',
       'number',
     ];
-    const entries = Object.entries(objectSchema.fields)
+    // objectstack#44083 — a list whose columns nobody declared does not gain the company's.
+    const entries = Object.entries(withoutOfferedCompany(objectSchema).fields)
       .filter(([key, def]: [string, any]) => {
         if (key.startsWith('_')) return false;
         if (key === 'id' || key === referenceField) return false;

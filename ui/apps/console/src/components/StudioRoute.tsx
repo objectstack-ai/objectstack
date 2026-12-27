@@ -167,7 +167,9 @@ export function RequireStudioAccess({
   const answered = entry.status === 'loaded';
   const severalCompanies = answered ? entry.hasSeveralCompanies : undefined;
   useLayoutEffect(() => {
-    if (answered) setSeveralCompanies(severalCompanies);
+    if (!answered) return;
+    setSeveralCompanies(severalCompanies);
+    return () => setSeveralCompanies(undefined);
   }, [answered, severalCompanies]);
 
   // Loading window. The builder must not mount for a single frame while the

@@ -13,8 +13,9 @@
  * serves that column `hidden`, so every column list, filter, group-by and
  * header leaves it out. That is right for an organization with one company,
  * where it would name the same company on every record. With a second company
- * the column says something, so it is served as an ordinary system column (as
- * `owner_id` is): offered everywhere, last in each list, in no default layout.
+ * the column says something, so every place that offers fields to choose from
+ * offers it too, last in each list. A layout nobody wrote still leaves it out
+ * ({@link withoutOfferedCompany}): the record header names the company there.
  *
  * The server answers the question once per session
  * (`hasSeveralCompanies` on `GET /auth/me/permissions`); the Console's shell
@@ -26,8 +27,11 @@
  * apart from this, and nothing is allowed or refused by a company.
  *
  * Module state, not a React context, because the definitions are taken in by
- * the data adapter, which is outside React. A page has one session.
+ * the data adapter, which is outside React. A page has one session. ⛔ So this
+ * cannot serve server-side rendering, where one module answers many sessions.
  */
+
+import { platformProvisionsStorage, resolveInjectedSystemColumns } from '@objectstack/spec/browser-safe';
 
 const COLUMN = 'owning_company_id';
 const UNIT_OBJECT = 'sys_business_unit';
@@ -53,9 +57,17 @@ export function subscribeSeveralCompanies(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** The platform's own column. Its name is reserved, so the `system` mark is enough beside it. */
-function isPlatformColumn(field: string, def: unknown): def is Record<string, unknown> {
-  return field === COLUMN && !!def && typeof def === 'object' && (def as { system?: unknown }).system === true;
+/**
+ * Is `def` the platform's own company column? Read by its kind, as the spec's
+ * `isPlatformOwningCompanyColumn` does, and only on an object the platform adds
+ * the column to. Everywhere else the name is free, and a field under it is its
+ * author's: this module never touches one.
+ */
+function isPlatformColumn(field: string, def: unknown, object: unknown): def is Record<string, unknown> {
+  if (field !== COLUMN || !def || typeof def !== 'object') return false;
+  const { type, reference, system } = def as { type?: unknown; reference?: unknown; system?: unknown };
+  return type === 'lookup' && reference === UNIT_OBJECT && system === true
+    && resolveInjectedSystemColumns(object).owningCompany;
 }
 
 /**
@@ -63,8 +75,8 @@ function isPlatformColumn(field: string, def: unknown): def is Record<string, un
  * every other field, and on an object bound to an `external` table, which has
  * no such column to read.
  */
-export function offersOwningCompany(field: string, def: unknown, object?: unknown): boolean {
-  return several && isPlatformColumn(field, def) && !(object as { external?: unknown } | null | undefined)?.external;
+export function offersOwningCompany(field: string, def: unknown, object: unknown): boolean {
+  return several && isPlatformColumn(field, def, object) && platformProvisionsStorage(object);
 }
 
 /**
@@ -78,10 +90,35 @@ export function applyOwningCompanyOffer<T>(schema: T): T {
   const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return schema;
   const def = (fields as Record<string, unknown>)[COLUMN];
-  if (!isPlatformColumn(COLUMN, def)) return schema;
+  if (!isPlatformColumn(COLUMN, def, schema)) return schema;
   const hidden = !offersOwningCompany(COLUMN, def, schema);
   if (def.hidden !== hidden) def.hidden = hidden;
   return schema;
+}
+
+/** Does the author place the column in a field group, by the group's own list? */
+function placedByAuthor(schema: unknown): boolean {
+  const groups = (schema as { fieldGroups?: unknown }).fieldGroups;
+  return Array.isArray(groups)
+    && groups.some((group) => Array.isArray(group?.fields) && group.fields.includes(COLUMN));
+}
+
+/**
+ * The definition for a layout nobody wrote: a default record page, the
+ * quick-look panel, a related list's own choice of columns, the field count
+ * that picks a drawer or a page. The company column is left out of them as it
+ * is with one company, so a second company moves no field of theirs. A place
+ * that lets a person or an author choose reads the definition itself.
+ *
+ * The same object back when there is nothing to leave out, and when the author
+ * lists the column in a field group: an explicit listing wins.
+ */
+export function withoutOfferedCompany<T>(schema: T): T {
+  const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return schema;
+  const def = (fields as Record<string, unknown>)[COLUMN];
+  if (!offersOwningCompany(COLUMN, def, schema) || placedByAuthor(schema)) return schema;
+  return { ...schema, fields: { ...fields, [COLUMN]: { ...(def as object), hidden: true } } };
 }
 
 /**
@@ -108,9 +145,12 @@ export function owningCompanyLabelOf(schema: unknown): string {
  * The records a filter's value picker offers for a field, when that is fewer
  * than all of its target: only units of kind company for the company column,
  * also when it is reached through a lookup (`account.owning_company_id`).
- * `undefined` for every other field.
+ * `undefined` for every other field, and while the column is not shown. A
+ * filter's field carries its path and target only, so a lookup to units that an
+ * author calls `owning_company_id` on an object of another ownership is
+ * narrowed too, by the meaning of its name.
  */
 export function filterValueScopeOf(fieldPath: string, reference: string | undefined): Record<string, unknown> | undefined {
-  if (reference !== UNIT_OBJECT) return undefined;
+  if (!several || reference !== UNIT_OBJECT) return undefined;
   return fieldPath.slice(fieldPath.lastIndexOf('.') + 1) === COLUMN ? { kind: 'company' } : undefined;
 }

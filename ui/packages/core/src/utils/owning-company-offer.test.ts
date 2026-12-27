@@ -12,11 +12,12 @@ import {
   owningCompanyNameOf,
   setSeveralCompanies,
   subscribeSeveralCompanies,
+  withoutOfferedCompany,
 } from './owning-company-offer.js';
 
 /** An object as the server serves it: the platform's own column definitions. */
 const served = (extra: Record<string, unknown> = {}): any =>
-  ({ name: 'deal', fields: { ...injectedSystemColumnDefs({ name: 'deal', fields: {} }), title: { type: 'text' } }, ...extra });
+  ({ name: 'deal', fields: { ...structuredClone(injectedSystemColumnDefs({ name: 'deal', fields: {} })), title: { type: 'text' } }, ...extra });
 const hiddenOf = (schema: any) => Object.keys(schema.fields).filter((name) => schema.fields[name].hidden === true);
 
 afterEach(() => setSeveralCompanies(undefined));
@@ -48,6 +49,20 @@ describe('applyOwningCompanyOffer', () => {
     expect(offersOwningCompany('owning_company_id', external.fields.owning_company_id, external)).toBe(false);
   });
 
+  it('leaves a field of the author\'s own under that name alone, where the platform adds no such column', () => {
+    setSeveralCompanies(true);
+    const platform = served().fields.owning_company_id;
+    for (const extra of [{ ownership: 'org' }, { ownership: 'none' }, { managedBy: 'engine-owned' }, { name: 'sys_thing' }]) {
+      const own = served(extra);
+      expect(applyOwningCompanyOffer(structuredClone(own)), JSON.stringify(extra)).toEqual(own);
+      expect(offersOwningCompany('owning_company_id', platform, own)).toBe(false);
+    }
+    // Another kind of field, or one without the platform's mark, is never the platform's.
+    for (const other of [{ ...platform, type: 'text' }, { ...platform, reference: 'account' }, { ...platform, system: undefined }]) {
+      expect(offersOwningCompany('owning_company_id', other, served())).toBe(false);
+    }
+  });
+
   it('touches nothing else: no fields, a field that is not the platform\'s, no schema', () => {
     setSeveralCompanies(true);
     const own = { fields: { owning_company_id: { type: 'text', hidden: true } } };
@@ -69,6 +84,26 @@ it('tells its subscribers only when the answer changes', () => {
   expect(listener).toHaveBeenCalledTimes(1);
 });
 
+describe('withoutOfferedCompany', () => {
+  it('hides the column in a copy, for a layout nobody wrote', () => {
+    const one = served();
+    expect(withoutOfferedCompany(one)).toBe(one);
+    setSeveralCompanies(true);
+    const two = applyOwningCompanyOffer(served());
+    expect(withoutOfferedCompany(two)).toEqual(one);
+    expect(two.fields.owning_company_id.hidden).toBe(false);
+  });
+
+  it('answers the same object where there is nothing to leave out, or the author lists the column', () => {
+    setSeveralCompanies(true);
+    const listed = applyOwningCompanyOffer(served({ fieldGroups: [{ key: 'main' }, { key: 'who', fields: ['owning_company_id'] }] }));
+    expect(withoutOfferedCompany(listed)).toBe(listed);
+    for (const other of [null, undefined, {}, { fields: [] }, { fields: { title: { type: 'text' } } }]) {
+      expect(withoutOfferedCompany(other)).toBe(other);
+    }
+  });
+});
+
 describe('owningCompanyNameOf', () => {
   it('is the related unit\'s name, and never an id', () => {
     const record = { owning_company_id: { id: 'bu_east', name: 'East Ltd' } };
@@ -83,7 +118,9 @@ describe('owningCompanyNameOf', () => {
   });
 });
 
-it('filterValueScopeOf narrows the company column alone, also through a lookup', () => {
+it('filterValueScopeOf narrows the company column alone, also through a lookup, and only while it is shown', () => {
+  expect(filterValueScopeOf('owning_company_id', 'sys_business_unit')).toBeUndefined();
+  setSeveralCompanies(true);
   expect(filterValueScopeOf('owning_company_id', 'sys_business_unit')).toEqual({ kind: 'company' });
   expect(filterValueScopeOf('account.owning_company_id', 'sys_business_unit')).toEqual({ kind: 'company' });
   expect(filterValueScopeOf('owning_business_unit_id', 'sys_business_unit')).toBeUndefined();

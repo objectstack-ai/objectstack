@@ -480,7 +480,11 @@ function accountMenuEntries() {
  */
 function SeveralCompaniesAnswer(): null {
   const { hasSeveralCompanies } = usePermissions();
-  useLayoutEffect(() => { setSeveralCompanies(hasSeveralCompanies); }, [hasSeveralCompanies]);
+  useLayoutEffect(() => {
+    setSeveralCompanies(hasSeveralCompanies);
+    // Signed out, or another account: the answer is not theirs.
+    return () => setSeveralCompanies(undefined);
+  }, [hasSeveralCompanies]);
   return null;
 }
 

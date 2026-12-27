@@ -46,7 +46,7 @@ describe('[#44083] the company of a record, as the Console reads it', () => {
   let stack: VerifyStack;
   let ql: any;
   let organization: string;
-  const token = { east: '', nomad: '' };
+  const token = { east: '', nomad: '', partner: '' };
 
   const unit = (id: string, name: string, kind: string, extra: Record<string, unknown> = {}) =>
     ql.insert('sys_business_unit', { id, name, kind, active: true, organization_id: organization, ...extra }, SYS);
@@ -78,6 +78,11 @@ describe('[#44083] the company of a record, as the Console reads it', () => {
     token.east = await stack.signUp('oci-east@verify.test');
     token.nomad = await stack.signUp('oci-nomad@verify.test');
 
+    token.partner = await stack.signUp('oci-partner@verify.test');
+    const partner = await ql.findOne('sys_user', { where: { email: 'oci-partner@verify.test' }, ...SYS });
+    const membership = await ql.findOne('sys_member', { where: { user_id: partner.id }, ...SYS });
+    await ql.update('sys_member', { id: membership.id, role: 'external' }, SYS);
+
     const me = await json('east', 'GET', '/auth/me/permissions');
     organization = (me.data ?? me).tenantId;
     expect(organization, 'the member works in an organization').toBeTruthy();
@@ -102,6 +107,10 @@ describe('[#44083] the company of a record, as the Console reads it', () => {
     expect(await answerOf('east')).toBe(true);
     // The organization's answer, not the person's: a member of no unit gets it too.
     expect(await answerOf('nomad')).toBe(true);
+    // An external member reads no unit, and is not told that there are two.
+    const units = await stack.apiAs(token.partner, 'GET', '/data/sys_business_unit');
+    expect(units.status).toBe(403);
+    expect(await answerOf('partner')).toBe(false);
   });
 
   it('a member reads the company by name, filters by it, and reports by it', async () => {

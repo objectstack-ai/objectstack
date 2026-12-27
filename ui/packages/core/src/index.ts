@@ -405,6 +405,7 @@ export {
   owningCompanyNameOf,
   setSeveralCompanies,
   subscribeSeveralCompanies,
+  withoutOfferedCompany,
 } from './utils/owning-company-offer.js';
 // Binds a fetched record into an expression scope the way the SERVER binds it
 // (a relation is its foreign key, never the expanded record) — see
