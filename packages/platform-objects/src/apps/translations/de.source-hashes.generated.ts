@@ -91,7 +91,6 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.sections.gantt.label": "57ffc6ef520edfc5",
   "metadataForms.view.sections.kanban.label": "dd95c452aa71459e",
   "objects.sys_api_key.fields.name.label": "5274417ff1ccaf01",
-  "objects.sys_attachment.fields.version_number.help": "eb3043092cc0f067",
   "objects.sys_attachment.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_business_unit.fields.bank_name.label": "f52112e1c48f14ec",
   "objects.sys_business_unit.fields.code.label": "083180bdf83435b3",

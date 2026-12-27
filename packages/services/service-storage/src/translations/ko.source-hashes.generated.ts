@@ -18,22 +18,5 @@
  */
 
 export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "objects.sys_attachment_version.description": "a42488f1dffd6995",
-  "objects.sys_attachment_version.fields.attachment_id.help": "421b8e880e6fbe4e",
-  "objects.sys_attachment_version.fields.attachment_id.label": "96247b73020753e0",
-  "objects.sys_attachment_version.fields.created_at.label": "1f02d416befb595b",
-  "objects.sys_attachment_version.fields.file_id.help": "71120c9d5e09b4b2",
-  "objects.sys_attachment_version.fields.file_id.label": "5c5e4faca0366da5",
-  "objects.sys_attachment_version.fields.file_name.label": "850d403550ac0496",
-  "objects.sys_attachment_version.fields.id.label": "82a6d1d2a9955cb7",
-  "objects.sys_attachment_version.fields.mime_type.label": "91cc4a31d0d13132",
-  "objects.sys_attachment_version.fields.note.help": "1b07b63b0a224554",
-  "objects.sys_attachment_version.fields.note.label": "f78f61778f71bf68",
-  "objects.sys_attachment_version.fields.size.label": "c1a8265591bb4152",
-  "objects.sys_attachment_version.fields.uploaded_by.label": "38670eb090c500c7",
-  "objects.sys_attachment_version.fields.version_number.help": "2e5fc72e84a38b58",
-  "objects.sys_attachment_version.fields.version_number.label": "b74a37c0879ec50e",
-  "objects.sys_attachment_version.label": "c558988e873f80d4",
-  "objects.sys_attachment_version.pluralLabel": "eab60ddd0d6d4c2f",
   "objects.sys_file.fields.etag.label": "a62e7fe0bac46fcb",
 };

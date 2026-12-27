@@ -18,8 +18,6 @@
  */
 
 export const esESGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "objects.sys_attachment.fields.version_number.help": "eb3043092cc0f067",
-  "objects.sys_attachment.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_email.fields.cc_addresses.label": "02946d952cf15623",
   "objects.sys_email.fields.error.label": "786fed84bd8d5a32",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",

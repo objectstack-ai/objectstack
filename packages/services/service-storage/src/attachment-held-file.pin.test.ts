@@ -40,19 +40,21 @@ function callText(source: string, from: number): string {
  * `file_id`, or through a constant whose value is that.
  */
 function readsByFileId(source: string): string[] {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/.*$/gm, '');
-  const constants = new Map([...code.matchAll(/const\s+(\w+)\s*(?::[^=]+)?=\s*['"`]([\w]+)['"`]/g)].map((m) => [m[1], m[2]]));
+  const constants = new Map([...source.matchAll(/const\s+(\w+)\s*(?::[^=]+)?=\s*['"`]([\w]+)['"`]/g)].map((m) => [m[1], m[2]]));
   constants.set('ATTACHMENT_VERSION_OBJECT', 'sys_attachment_version');
   const hits: string[] = [];
-  for (const match of code.matchAll(READ_CALL)) {
+  for (const match of source.matchAll(READ_CALL)) {
     const object = match[1] ? match[2] : constants.get(match[2]);
     if (object !== 'sys_attachment' && object !== 'sys_attachment_version') continue;
-    const call = callText(code, match.index);
+    const call = callText(source, match.index);
     const where = call.slice(call.search(/\bwhere\b/));
     const filter = where.slice(0, where.indexOf('}') + 1);
     const keyed = /\bfile_id['"]?\s*:/.test(filter)
       || [...filter.matchAll(/\[\s*(\w+)\s*\]\s*:/g)].some((k) => constants.get(k[1]) === 'file_id');
-    if (keyed) hits.push(`${code.slice(0, match.index).split('\n').length}: ${object}`);
+    if (!keyed) continue;
+    const before = source.slice(0, match.index).split('\n');
+    if (/^\s*(\/\/|\*)/.test(before[before.length - 1])) continue; // a comment line is not a call
+    hits.push(`${before.length}: ${object}`);
   }
   return hits;
 }

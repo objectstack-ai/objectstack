@@ -18,8 +18,6 @@
  */
 
 export const zhCNGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "objects.sys_attachment.fields.version_number.help": "eb3043092cc0f067",
-  "objects.sys_attachment.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_email_template.fields.id.label": "00b0385c9c152888",
   "objects.sys_exchange_rate.fields.id.label": "00b0385c9c152888",
