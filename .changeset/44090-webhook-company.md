@@ -2,6 +2,7 @@
 '@objectstack/spec': patch
 '@objectstack/objectql': patch
 '@objectstack/plugin-webhooks': patch
+'@object-ui/core': patch
 ---
 
 feat(plugin-webhooks): a webhook can be limited to one company, and its body names the company of the record
