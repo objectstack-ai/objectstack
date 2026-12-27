@@ -140,16 +140,18 @@ document **whole** for every read that serves the base's name:
   `page`, `app`, `dataset`, `doc`, `book` or `mapping`. A declaration from any other package is ignored.
   The import door and the connector pull read a named `mapping` through the by-name read,
   so they run the pair's mapping.
-- **An `action` override changes what runs, never who may run it**. It is served
+- **An `action` override may add to what its base asks of a caller, never take away**. It is served
   wherever the action is drawn or run (the object read's `actions`, the run doors) and replaces
-  the base's behaviour (`type`, `target`, `body`, `params`, `label`, `visible`, …) whole, for the
-  people who could already run the base's action. It keeps the base's `objectName`: every door
+  the base's behaviour (`type`, `target`, `body`, `params`, `label`, `visible`, …) whole. It changes
+  who may run the action only by narrowing. It keeps the base's `objectName`: every door
   matches the base's action as `OBJECT:NAME`, so an override that moves it to another object is
   refused `403 NOT_OVERRIDABLE` with rule `declared_package_ships_no_such_item`. An override that
   drops a capability from the base's `requiredPermissions`, sets `ai.exposed: true` on an action
   the base keeps off the agent surface, or drops the base's `ai.requiresConfirmation: true` is
   refused `403 NOT_OVERRIDABLE` with rule `declared_action_widens_access`; adding a capability
-  is allowed.
+  is allowed, and every door that runs the action asks for it. A confirmation the base's action
+  asks for stays with the flow the base's action starts, also when the override starts another
+  one: an AI service account does not start that flow by name.
 - **Removing the override brings the base's back.** `DELETE /meta/:type/:name?package=hotcrm.custom`
   ("Restore package original") deletes the pair's row, for every type above, and every read
   then serves the base's document again. A `DELETE` naming `hotcrm` removes nothing of the pair's.
