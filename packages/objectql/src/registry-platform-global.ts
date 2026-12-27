@@ -672,7 +672,17 @@ export class PlatformGlobalFacet {
     return resolved;
   }
 
-  /** The body of `SchemaRegistry#withdrawObjectExtension`; the method's docblock there is its contract. */
+  /**
+   * [#28574] The body of `SchemaRegistry#withdrawObjectExtension`.
+   *
+   * Withdraw ONE package's `'extend'` contribution to an object — the delete of
+   * that package's `object_extension` item. The owner, the overlay layer and
+   * every other package's extension stay exactly where they are; a package's
+   * whole set leaves with `unregisterObjectsByPackage`.
+   *
+   * @returns whether a contribution was removed (idempotent: `false` when the
+   *   package contributes no extension to the object).
+   */
   static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
     const fqn = this.resolveObjectKey(name) ?? name;
     const contributors = this.objectContributors.get(fqn);
@@ -691,7 +701,23 @@ export class PlatformGlobalFacet {
     return true;
   }
 
-  /** The body of `SchemaRegistry#markObjectExtensionUnread`; the method's docblock there is its contract. */
+  /**
+   * [ADR-0168 D4.7] The body of `SchemaRegistry#markObjectExtensionUnread`.
+   *
+   * Mark the package's `'extend'` layer of `name` as not read (`_unreadableBody`)
+   * WHERE IT STANDS: its keys, its priority and its place in the fold stay exactly
+   * as they are, so the served object is the one it was, and a tie it wins or loses
+   * is unchanged. The mark goes off at the layer's next registration (which replaces
+   * it whole) or its withdrawal.
+   *
+   * The layer is found under the key `name` is filed under — the key
+   * `registerObjectExtension` files under and `getObject` reads — so a standing
+   * layer is kept, never passed over.
+   *
+   * @returns whether a standing layer was found to mark (`false` = the package
+   *   contributes no `'extend'` layer to the object; the caller registers the
+   *   mark on its own). Idempotent: `true` with no change when already marked.
+   */
   static markObjectExtensionUnread(this: Pick<PlatformGlobalHost, '_objectRevision' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
     const fqn = this.resolveObjectKey(name) ?? name;
     const standing = this.objectContributors.get(fqn)?.find(c => c.ownership === 'extend' && c.packageId === packageId);

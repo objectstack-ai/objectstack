@@ -3757,37 +3757,13 @@ export class SchemaRegistry {
     return PlatformGlobalFacet.extensionTargetKey.call(platformGlobalHost.of(this), name, packageId);
   }
 
-  /**
-   * [#28574] Withdraw ONE package's `'extend'` contribution to an object — the
-   * delete of that package's `object_extension` item. The owner, the overlay
-   * layer and every other package's extension stay exactly where they are; a
-   * package's whole set leaves with {@link unregisterObjectsByPackage}.
-   *
-   * @returns whether a contribution was removed (idempotent: `false` when the
-   *   package contributes no extension to the object).
-   */
   withdrawObjectExtension(name: string, packageId: string): boolean {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts` (see `PlatformGlobalHost`).
+    // Body and its contract in `registry-platform-global.ts` (see `PlatformGlobalHost`).
     return PlatformGlobalFacet.withdrawObjectExtension.call(platformGlobalHost.of(this), name, packageId);
   }
 
-  /**
-   * [ADR-0168 D4.7] Mark the package's `'extend'` layer of `name` as not read
-   * (`_unreadableBody`) WHERE IT STANDS: its keys, its priority and its place in
-   * the fold stay exactly as they are, so the served object is the one it was,
-   * and a tie it wins or loses is unchanged. The mark goes off at the layer's
-   * next registration (which replaces it whole) or its withdrawal.
-   *
-   * The layer is found under the key `name` is filed under — the key
-   * {@link registerObjectExtension} files under and {@link getObject} reads —
-   * so a standing layer is kept, never passed over.
-   *
-   * @returns whether a standing layer was found to mark (`false` = the package
-   *   contributes no `'extend'` layer to the object; the caller registers the
-   *   mark on its own). Idempotent: `true` with no change when already marked.
-   */
   markObjectExtensionUnread(name: string, packageId: string): boolean {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts` (see `PlatformGlobalHost`).
+    // Body and its contract in `registry-platform-global.ts` (see `PlatformGlobalHost`).
     return PlatformGlobalFacet.markObjectExtensionUnread.call(platformGlobalHost.of(this), name, packageId);
   }
 
