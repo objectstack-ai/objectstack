@@ -892,6 +892,30 @@ describe('two approvals on one record', () => {
       })).toMatchObject({ weight: 500, tare: 25, unit: 'GRM', stage: 's0' });
     });
 
+    // An older request does not say which of its values a send-back read: `prior_values_from_send_back` is not in its readings.
+    it.each<[what: string, before: (id: string) => Promise<unknown>]>([
+      ['approved in kilogram', async (id) => {
+        await write(id, { weight: 0.4, tare: 0.01, unit: 'KGM' });
+        await act(await submit('crm_load', id, { weight: 0.5 }), 'approve');
+        await write(id, { weight: 500, tare: 20, unit: 'GRM' });
+      }],
+      ['converted it and was put back', async (id) => { await act(await submit('crm_load', id, IN_KILOGRAM), 'recall'); }],
+    ])('puts an older request back as held, whatever unit an approval before it read: one that %s', async (_what, before) => {
+      const id = await load();
+      await before(id);
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 20, unit: 'GRM' });
+      const request = await submit('crm_load', id, { weight: 600 });
+      await act(request, 'sendBack');
+      const [stored] = await ql.find('sys_approval_request', { where: { id: request }, fields: ['id', 'prior_values_json'], context: SYS }) as any[];
+      const { prior_values_from_send_back: _names, ...rest } = JSON.parse(stored.prior_values_json);
+      await ql.update('sys_approval_request', { id: request, prior_values_json: JSON.stringify(rest) }, { context: SYS });
+      await write(id, { tare: 25 });
+
+      await act(request, 'recall');
+
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 20, unit: 'GRM' });
+    });
+
     it('goes back to what an approval that keeps its changes had saved, where the record was converted before its request opened', async () => {
       expect(await rejectedAfter(async (id) => {
         await act(await submit('crm_load', id, { tare: 30 }, 'one_step_keep', IN_KILOGRAM), 'recall');

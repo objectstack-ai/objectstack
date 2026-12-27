@@ -73,6 +73,8 @@ export interface PutBack {
   set: PutBackSet;
   /** What the approvals read of the record, oldest first. */
   readings: readonly Moment[];
+  /** When the approval of a value without a moment opened. */
+  openedAt?: number;
   /** Whether an approval that keeps its changes changed `field` since. */
   kept?(field: string, since: number): boolean;
 }
@@ -142,6 +144,7 @@ export function putBackOf(requests: readonly unknown[], set: Values, at: number,
     .sort(byTime)[grown.includes(f) ? 'pop' : 'shift']() : moment);
   return {
     readings: [moment, ...readings].sort(byTime),
+    openedAt: at,
     set: Object.fromEntries(Object.entries(set).map(([f, value]): [string, PutBackValue] => {
       const read = readAt(f, value);
       return [f, f in moment.record ? { value: moment.record[f] ?? null, moment, ...(read ? { read } : {}) } : { value }];
@@ -228,7 +231,7 @@ export interface Together {
  * changed a field since the request opened.
  */
 export function withUnits(
-  { set, readings, kept }: PutBack,
+  { set, readings, openedAt = -Infinity, kept }: PutBack,
   live: Values,
   groups: readonly UnitGroup[],
   same: (field: string, a: unknown, b: unknown) => boolean,
@@ -246,8 +249,9 @@ export function withUnits(
     const moments = concerned.map((f) => set[f].moment);
     const moment = moments.includes(undefined) ? undefined : (moments as Moment[]).reduce((a, b) => (byTime(b, a) < 0 ? b : a));
     if (!moment || !within.every((f) => f in moment.record)) {
-      // Not known what the values were in: each is on its own only where that never changed.
-      if (!readings.every((m) => isIn(within, m.record, live))) stay(concerned);
+      // Not known what the values were in: each is on its own only where that never changed since the approval opened.
+      const since = Math.min(...moments.map((m) => m?.at ?? openedAt));
+      if (!readings.every((m) => m.at < since || isIn(within, m.record, live))) stay(concerned);
       continue;
     }
     const target = moment.record;
