@@ -46,7 +46,7 @@ import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadata, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
+import { FilePreviewDialog, isViewOnlyRefusal, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
@@ -388,6 +388,11 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       if (has('ATTACHMENT_DOWNLOAD_DENIED')) {
         return t('detail.attachmentDownloadDenied', {
           defaultValue: "You don't have access to download this attachment.",
+        });
+      }
+      if (has('FILE_DOWNLOAD_NOT_PERMITTED')) {
+        return t('detail.attachmentViewOnly', {
+          defaultValue: 'You can view this attachment, but you do not have permission to download it.',
         });
       }
       if (has('AUTH_REQUIRED')) {
@@ -752,6 +757,29 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [doorAnswerFor, linkIn],
   );
 
+  // Where the organization restricts downloads (objectstack#46121), the answer
+  // hangs on the right to edit this record and on who uploaded the file, so one
+  // file somebody else uploaded answers for them all. The preview asks again
+  // for the file it shows, and a refused download says why.
+  const restricted = perms.fileDownloadsRestricted === true;
+  const askedRow = restricted ? rows.find((row) => !isOwnUpload(row)) : undefined;
+  const askedFileId = askedRow?.file_id;
+  const [refusedFileId, setRefusedFileId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!askedRow) return;
+    let live = true;
+    void signedUrlFor(askedRow).then(
+      () => live && setRefusedFileId(null),
+      (err) => live && setRefusedFileId(isViewOnlyRefusal(err) ? askedRow.file_id : null),
+    );
+    return () => {
+      live = false;
+    };
+    // Keyed on the file's id, never on the row object (ui/AGENTS.md #10).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedFileId, signedUrlFor]);
+  const othersViewOnly = !!askedFileId && refusedFileId === askedFileId;
+
   const handleDownload = React.useCallback(
     async (row: AttachmentRow) => {
       setError(null);
@@ -1088,6 +1116,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
             const name = row.file_name || row.file_id;
+            const mayDownload = !othersViewOnly || isOwnUpload(row);
             const uploader = uploaderOf(row);
             return (
               // One 33 px row: type mark, name, size, uploader, date, ⋮. Size
@@ -1151,6 +1180,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     corner at full scroll — under the console assistant's
                     button, which no further scroll can move it out from. The
                     marker makes that button step aside while they overlap. */}
+                {(mayDownload || canRename(row) || canDeleteRow(row)) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -1164,10 +1194,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                      <Download className="me-2 h-4 w-4" />
-                      {t('detail.downloadAttachment', { defaultValue: 'Download' })}
-                    </DropdownMenuItem>
+                    {mayDownload && (
+                      <DropdownMenuItem onSelect={() => void handleDownload(row)}>
+                        <Download className="me-2 h-4 w-4" />
+                        {t('detail.downloadAttachment', { defaultValue: 'Download' })}
+                      </DropdownMenuItem>
+                    )}
                     {canRename(row) && (
                       <DropdownMenuItem
                         onSelect={() => {
@@ -1190,6 +1222,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+                )}
               </li>
             );
           })}

@@ -51,6 +51,14 @@
  * download's refusal. When the browser cannot read a file in the page (a
  * bucket on another origin without the CORS rule the preview needs), the
  * dialog offers the new tab instead.
+ *
+ * A person who may view a file and not download it (objectstack#46121) gets the
+ * same views, read through the preview door, with no download, no print and no
+ * way to the file's own address: the new tab is the host's own page
+ * (`FilePreviewHostContext`), and a file that no view can draw says whom to
+ * ask. The server decides per file. Where the caller's organization restricts
+ * downloads (`fileDownloadsRestricted`) the download door is asked before
+ * anything is drawn; elsewhere nothing more is asked.
  */
 
 import * as React from 'react';
@@ -65,10 +73,12 @@ import {
   useIsMobile,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { usePermissions } from '@object-ui/permissions';
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, ExternalLink, FileX, Loader2, Lock, Printer, RotateCw } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { LightboxImageView } from './ImageLightbox.js';
 import { decodeSpreadsheetText, parseDelimited } from './delimitedText.js';
+import { FilePreviewHostContext, isViewOnlyAnswer, isViewOnlyRefusal } from './filePreviewHost.js';
 import { PdfView } from './PdfView.js';
 import { printPdf } from './pdfPrint.js';
 
@@ -128,6 +138,11 @@ export interface FilePreviewDialogProps {
    * a phone. It is offered for every file, one the dialog cannot draw included.
    */
   panel?: FilePreviewPanel;
+  /**
+   * The dialog is the page itself, a host's own page for one file: it fills the
+   * window and offers no close and no new tab.
+   */
+  page?: boolean;
 }
 
 /** The dialog's side panel. Open or closed is the host's to hold. */
@@ -193,6 +208,10 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.passwordProtected': 'This file is password-protected and cannot be previewed. Please download it.',
   'fields.filePreview.previewFailed': 'A preview of this file could not be generated. Please download it.',
   'fields.filePreview.converterBusy': 'The preview service is busy. Try again in a moment, or download the file.',
+  'fields.filePreview.viewOnlyCannotShow':
+    'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
+  'fields.filePreview.viewOnlyBusy': 'The preview service is busy. Try again in a moment.',
+  'fields.filePreview.viewOnlySheets': 'Showing the first {{limit}} rows of each sheet.',
   'fields.filePreview.retry': 'Try again',
   'fields.filePreview.print': 'Print',
   'fields.filePreview.printing': 'Preparing to print…',
@@ -227,7 +246,7 @@ function sizeText(bytes: number | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-type PreviewKind = 'image' | 'pdf' | 'text' | 'csv' | 'office' | 'unsupported';
+type PreviewKind = 'image' | 'pdf' | 'text' | 'csv' | 'office' | 'media' | 'unsupported';
 
 const MB = 1024 * 1024;
 const MEDIA_LIMIT_BYTES = 20 * MB;
@@ -275,9 +294,23 @@ export function filePreviewKind(file: FilePreviewItem): PreviewKind {
   return 'office';
 }
 
+/**
+ * The view a file gets for a person who may not download it. Audio, video and
+ * the rarer pictures are left to the download for everyone else; here the door
+ * hands them over to be shown.
+ */
+function viewOnlyKind(file: FilePreviewItem): PreviewKind {
+  const kind = filePreviewKind(file);
+  if (kind !== 'office') return kind;
+  const type = essenceOf(file.mimeType);
+  if (type.startsWith('image/')) return 'image';
+  return type.startsWith('video/') || type.startsWith('audio/') ? 'media' : kind;
+}
+
 function limitFor(kind: PreviewKind): number {
-  // An Office file's cap is the preview door's, configured on the server.
-  if (kind === 'office') return Number.POSITIVE_INFINITY;
+  // An Office file's cap is the preview door's, configured on the server; audio
+  // and video play as they load.
+  if (kind === 'office' || kind === 'media') return Number.POSITIVE_INFINITY;
   return kind === 'text' || kind === 'csv' ? TEXT_LIMIT_BYTES : MEDIA_LIMIT_BYTES;
 }
 
@@ -321,18 +354,23 @@ class PreviewDoorAnswer extends Error {
  * on the default storage base. `undefined` when neither is known.
  */
 function previewRouteOf(file: FilePreviewItem): string | undefined {
+  return storageRouteOf(file, '/preview/url');
+}
+
+/** One of a stored file's JSON routes, as {@link previewRouteOf} finds it. */
+function storageRouteOf(file: FilePreviewItem, door: '/url' | '/preview/url'): string | undefined {
   const url = file.url?.trim();
   if (url && typeof window !== 'undefined') {
     try {
       const parsed = new URL(url, window.location.href);
       if (/\/storage\/files\/[^/]+$/.test(parsed.pathname) && !parsed.search && parsed.origin === window.location.origin) {
-        return `${url.replace(/\/+$/, '')}/preview/url`;
+        return `${url.replace(/\/+$/, '')}${door}`;
       }
     } catch {
       /* not a URL */
     }
   }
-  if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}/preview/url`;
+  if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}${door}`;
   return undefined;
 }
 
@@ -417,7 +455,10 @@ function useResolver(
             res = undefined; // Unreadable here; the view itself will say so.
           }
           if (res) {
-            void res.body?.cancel().catch(() => undefined);
+            if (res.status === 403 && (await isViewOnlyAnswer(res))) {
+              throw Object.assign(new PreviewRefusal(t('fields.filePreview.denied')), { code: 'FILE_DOWNLOAD_NOT_PERMITTED' });
+            }
+            if (!res.bodyUsed) void res.body?.cancel().catch(() => undefined);
             if (res.status === 401 || res.status === 403) throw new PreviewRefusal(t('fields.filePreview.denied'));
             if (res.status >= 400) throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
           }
@@ -555,6 +596,7 @@ export function FilePreviewDialog({
   onDownload,
   fetchImpl,
   panel,
+  page = false,
 }: FilePreviewDialogProps) {
   const { t: translate } = useObjectTranslation();
   const tr = React.useCallback(
@@ -572,14 +614,22 @@ export function FilePreviewDialog({
   // Once the door says this deployment converts nothing, the next Office file
   // draws the unsupported state at once, without asking again.
   const [doorAbsent, setDoorAbsent] = React.useState(false);
-  const classified: PreviewKind = file ? filePreviewKind(file) : 'unsupported';
+  // Whether this person may download each file asked about so far, by key.
+  const restricted = usePermissions().fileDownloadsRestricted === true;
+  const host = React.useContext(FilePreviewHostContext);
+  const key = file ? fileKey(file, index) : '';
+  const [viewOnly, setViewOnly] = React.useState<Record<string, boolean>>({});
+  const settleAccess = React.useCallback((of: string, value: boolean) => {
+    setViewOnly((prev) => (prev[of] === value ? prev : { ...prev, [of]: value }));
+  }, []);
+  const access = viewOnly[key] ? 'view' : restricted && viewOnly[key] === undefined ? 'checking' : 'full';
+  const classified: PreviewKind = !file ? 'unsupported' : access === 'view' ? viewOnlyKind(file) : filePreviewKind(file);
   const kind: PreviewKind = classified === 'office' && doorAbsent ? 'unsupported' : classified;
   const tooLargeByDeclaration = !!file && typeof file.size === 'number' && file.size > limitFor(kind);
-  const needsBody = open && !!file && kind !== 'unsupported' && !tooLargeByDeclaration;
+  const needsBody = open && !!file && access !== 'checking' && kind !== 'unsupported' && !tooLargeByDeclaration;
   // Bumped by the busy state's retry: the door is asked again.
   const [attempt, setAttempt] = React.useState(0);
 
-  const key = file ? fileKey(file, index) : '';
   // Each answer carries the key of the file it is about, so a file never
   // draws the previous file's answer while its own is on the way.
   const [answer, setAnswer] = React.useState<{ key: string; state: BodyState; url?: string }>({
@@ -593,11 +643,39 @@ export function FilePreviewDialog({
     [key],
   );
 
+  // Where downloads are restricted, the download door says which this file is.
+  // Any other answer is left to the read that follows, which says it itself.
+  const checking = open && access === 'checking';
+  React.useEffect(() => {
+    if (!checking || !file) return;
+    let live = true;
+    (async () => {
+      let refused = false;
+      try {
+        if (resolveUrl) {
+          await resolve(file, index);
+        } else {
+          const route = storageRouteOf(file, '/url');
+          if (route) refused = await isViewOnlyAnswer(await doFetch(route, { credentials: 'same-origin' }));
+        }
+      } catch (err) {
+        refused = isViewOnlyRefusal(err);
+      }
+      if (live) settleAccess(key, refused);
+    })();
+    return () => {
+      live = false;
+    };
+    // Keyed on the file's primitives, as the read below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checking, key, resolve, settleAccess]);
+
   React.useEffect(() => {
     if (!needsBody || !file) return;
     const controller = new AbortController();
     let live = true;
-    if (kind === 'office') {
+    // A person who may not download reads every file through the preview door.
+    if (kind === 'office' || access === 'view') {
       const slow = setTimeout(() => {
         if (live) setState({ status: 'generating' });
       }, GENERATING_AFTER_MS);
@@ -607,6 +685,11 @@ export function FilePreviewDialog({
         try {
           const answer = await resolvePreview(file, index);
           if (!live) return;
+          if (answer.status !== 'generating' && (kind === 'text' || kind === 'csv')) {
+            const next = await readTextBody(answer.url, kind, doFetch, controller.signal, tr);
+            if (live) setState(next);
+            return;
+          }
           if (answer.status !== 'generating') {
             // The PDF copy's link is the view's own, never the download's:
             // the remembered URL stays the original file's.
@@ -637,6 +720,7 @@ export function FilePreviewDialog({
       void ask();
       return () => {
         live = false;
+        controller.abort();
         clearTimeout(slow);
         clearTimeout(nextAsk);
       };
@@ -647,6 +731,11 @@ export function FilePreviewDialog({
         url = await resolve(file, index);
       } catch (err) {
         if (!live) return;
+        // Restricted since this page read its permissions: view it instead.
+        if (isViewOnlyRefusal(err)) {
+          settleAccess(key, true);
+          return;
+        }
         const message = err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed');
         setState({ status: 'error', message });
         return;
@@ -670,7 +759,7 @@ export function FilePreviewDialog({
     // Keyed on the file's primitives (`key`), never on the item object (ui/AGENTS.md #10);
     // `doFetch` and `tr` are read through the run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsBody, key, kind, resolve, resolvePreview, setState, attempt]);
+  }, [needsBody, key, kind, access, resolve, resolvePreview, setState, settleAccess, attempt]);
 
   // The link our own PDF view could not draw: that file goes to the browser's.
   const [undrawable, setUndrawable] = React.useState<string | null>(null);
@@ -706,8 +795,14 @@ export function FilePreviewDialog({
   // An Office file whose PDF copy is ready opens that copy; any other file,
   // and an Office file without a copy, opens the original.
   const previewCopyUrl = kind === 'office' && state.status === 'ready' ? state.url : undefined;
+  const pageHref = file && !page ? host?.pageHref(file) : undefined;
+  const ownPage = access === 'view' || host?.marked ? pageHref : undefined;
   const openInNewTab = React.useCallback(async () => {
     if (!file) return;
+    if (ownPage) {
+      window.open(ownPage, '_blank', 'noopener,noreferrer');
+      return;
+    }
     if (previewCopyUrl) {
       // Synchronously, inside the click: a phone's browser lets a new tab
       // open only from the gesture itself.
@@ -718,12 +813,16 @@ export function FilePreviewDialog({
       const url = resolvedUrl ?? (await resolve(file, index));
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
+      if (isViewOnlyRefusal(err)) {
+        settleAccess(key, true);
+        return;
+      }
       setState({
         status: 'error',
         message: err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed'),
       });
     }
-  }, [file, index, previewCopyUrl, resolvedUrl, resolve, setState, tr]);
+  }, [file, index, key, ownPage, previewCopyUrl, resolvedUrl, resolve, setState, settleAccess, tr]);
 
   const download = React.useCallback(async () => {
     if (!file) return;
@@ -742,12 +841,16 @@ export function FilePreviewDialog({
       a.click();
       a.remove();
     } catch (err) {
+      if (isViewOnlyRefusal(err)) {
+        settleAccess(key, true);
+        return;
+      }
       setState({
         status: 'error',
         message: err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed'),
       });
     }
-  }, [file, index, onDownload, resolvedUrl, resolve, setState, tr]);
+  }, [file, index, key, onDownload, resolvedUrl, resolve, setState, settleAccess, tr]);
 
   const retry = React.useCallback(() => {
     setState({ status: 'loading' });
@@ -805,13 +908,25 @@ export function FilePreviewDialog({
   const sheetRowsNote = (limit: number | undefined) =>
     limit ? (
       <p className="text-xs text-muted-foreground" data-preview-truncation="sheets">
-        {t('fields.filePreview.truncatedSheets', { limit })}
+        {t(access === 'view' ? 'fields.filePreview.viewOnlySheets' : 'fields.filePreview.truncatedSheets', { limit })}
       </p>
     ) : null;
 
   const doorRefusal = state.status === 'door' ? state.refusal : undefined;
+  // What a person who may not download reads where the others are sent to the file itself.
+  const outOfReach =
+    kind === 'unsupported' ||
+    tooLargeByDeclaration ||
+    state.status === 'tooLarge' ||
+    state.status === 'blocked' ||
+    (state.status === 'door' && state.refusal !== 'converterBusy') ||
+    ((kind === 'pdf' || kind === 'office') && state.status === 'ready' && undrawable === state.url);
   let body: React.ReactNode;
-  if (kind === 'unsupported' || doorRefusal === 'unsupported') {
+  if (access === 'checking') {
+    body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.loading'), 'loading');
+  } else if (access === 'view' && outOfReach) {
+    body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.viewOnlyCannotShow'), 'view-only');
+  } else if (kind === 'unsupported' || doorRefusal === 'unsupported') {
     body = notice(<FileX className="size-10" aria-hidden="true" />, t('fields.filePreview.unsupported'), 'unsupported', downloadButton);
   } else if (tooLargeByDeclaration || state.status === 'tooLarge' || doorRefusal === 'tooLarge') {
     body = notice(<FileX className="size-10" aria-hidden="true" />, t('fields.filePreview.tooLarge'), 'too-large', downloadButton);
@@ -824,14 +939,14 @@ export function FilePreviewDialog({
   } else if (doorRefusal === 'converterBusy') {
     body = notice(
       <AlertTriangle className="size-10" aria-hidden="true" />,
-      t('fields.filePreview.converterBusy'),
+      t(access === 'view' ? 'fields.filePreview.viewOnlyBusy' : 'fields.filePreview.converterBusy'),
       'converter-busy',
       <div className="flex flex-wrap justify-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={retry}>
           <RotateCw className="me-2 size-4" aria-hidden="true" />
           {t('fields.filePreview.retry')}
         </Button>
-        {downloadButton}
+        {access === 'view' ? null : downloadButton}
       </div>,
     );
   } else if (state.status === 'door') {
@@ -850,6 +965,18 @@ export function FilePreviewDialog({
           className="max-h-full max-w-full rounded-md object-contain"
           onError={() => setState({ status: 'error', message: tr('fields.filePreview.loadFailed') })}
         />
+      </div>
+    );
+  } else if (kind === 'media') {
+    const failed = () => setState({ status: 'door', refusal: 'previewFailed' });
+    const player = { src: state.url, controls: true, controlsList: 'nodownload', 'aria-label': file.name, onError: failed };
+    body = (
+      <div className="flex h-full items-center justify-center p-4 sm:p-6" data-preview-state="media">
+        {essenceOf(file.mimeType).startsWith('audio/') ? (
+          <audio {...player} className="w-full max-w-xl" />
+        ) : (
+          <video {...player} disablePictureInPicture playsInline className="max-h-full max-w-full rounded-md" />
+        )}
       </div>
     );
   } else if ((kind === 'pdf' || kind === 'office') && undrawable !== state.url) {
@@ -983,6 +1110,9 @@ export function FilePreviewDialog({
   const previous = headerButton(t('fields.filePreview.previous'), <ChevronLeft className="size-4" aria-hidden="true" />, () => go(-1));
   const next = headerButton(t('fields.filePreview.next'), <ChevronRight className="size-4" aria-hidden="true" />, () => go(1));
   const about = [sizeText(file.size), file.detail].filter(Boolean).join(' · ');
+  const downloadIcon =
+    access === 'full' && headerButton(t('fields.filePreview.download'), <Download className="size-4" aria-hidden="true" />, () => void download());
+  const offersNewTab = !page && (access === 'full' || !!ownPage);
   const showsPdf = kind === 'pdf' || kind === 'office';
   // React events bubble out of a portal along the React TREE: a click in the
   // dialog would otherwise reach the grid row or card that opened it.
@@ -992,7 +1122,13 @@ export function FilePreviewDialog({
       <MobileDialogContent
         // Nearly the whole window, with a margin that keeps the page behind in
         // sight. The close button is the shared one, lined up with the header.
-        className="flex flex-col gap-0 overflow-hidden p-0 sm:h-[94vh] sm:max-h-[94vh] sm:max-w-[96vw] sm:p-0 [&>button:last-child]:end-1.5 [&>button:last-child]:top-1.5 sm:[&>button:last-child]:end-4 sm:[&>button:last-child]:top-3.5"
+        className={cn(
+          'flex flex-col gap-0 overflow-hidden p-0 sm:p-0',
+          page
+            ? 'sm:h-dvh sm:max-h-dvh sm:max-w-full sm:rounded-none sm:border-0 focus-visible:outline-none'
+            : 'sm:h-[94vh] sm:max-h-[94vh] sm:max-w-[96vw] [&>button:last-child]:end-1.5 [&>button:last-child]:top-1.5 sm:[&>button:last-child]:end-4 sm:[&>button:last-child]:top-3.5',
+        )}
+        showCloseButton={!page}
         onKeyDown={handleKeyDown}
         // Escape closes one thing at a time: the PDF view's find, then the side
         // panel, then the dialog. The find and the panel take an Escape pressed
@@ -1003,7 +1139,7 @@ export function FilePreviewDialog({
           else if (panel?.open) {
             e.preventDefault();
             closePanel();
-          }
+          } else if (page) e.preventDefault();
         }}
         onClick={keepInside}
         onDoubleClick={keepInside}
@@ -1011,7 +1147,7 @@ export function FilePreviewDialog({
         onMouseDown={keepInside}
         data-testid="file-preview-dialog"
       >
-        <header className="flex h-14 shrink-0 items-center gap-1 border-b pe-13 ps-3 sm:h-11">
+        <header className={cn('flex h-14 shrink-0 items-center gap-1 border-b ps-3 sm:h-11', page ? 'pe-3' : 'pe-13')}>
           <FileBadge name={file.name} mimeType={file.mimeType} />
           {/* One line on a computer; two on a phone, where one has no room for both. */}
           <div className="min-w-0 flex-1 px-2 sm:flex sm:items-baseline sm:gap-2">
@@ -1029,8 +1165,9 @@ export function FilePreviewDialog({
             </>
           )}
           {!isMobile && panelToggle}
-          {!isMobile && headerButton(t('fields.filePreview.download'), <Download className="size-4" aria-hidden="true" />, () => void download())}
+          {!isMobile && downloadIcon}
           {!isMobile &&
+            access === 'full' &&
             showsPdf &&
             printable &&
             headerButton(
@@ -1039,7 +1176,7 @@ export function FilePreviewDialog({
               () => void print(),
               printState === 'busy',
             )}
-          {headerButton(t('fields.filePreview.openInNewTab'), <ExternalLink className="size-4" aria-hidden="true" />, () => void openInNewTab())}
+          {offersNewTab && headerButton(t('fields.filePreview.openInNewTab'), <ExternalLink className="size-4" aria-hidden="true" />, () => void openInNewTab())}
         </header>
         <DialogDescription className="sr-only">{t('fields.filePreview.title')}</DialogDescription>
         {printState === 'failed' && (
@@ -1048,7 +1185,14 @@ export function FilePreviewDialog({
           </p>
         )}
         <div className="flex min-h-0 flex-1">
-          <div className="min-w-0 flex-1 bg-muted">{body}</div>
+          <div
+            className="min-w-0 flex-1 bg-muted"
+            // No print and no "save as" for a person who may not download: the
+            // print stylesheet takes a marked element off paper.
+            {...(access === 'view' ? { 'data-print-hide': '', onContextMenu: (e: React.MouseEvent) => e.preventDefault() } : {})}
+          >
+            {body}
+          </div>
           {panel?.open && (
             <div
               className={isMobile ? 'absolute inset-0 z-10 bg-background' : 'w-[380px] max-w-[50%] shrink-0 border-s bg-background'}
@@ -1070,7 +1214,7 @@ export function FilePreviewDialog({
             {count > 1 && previous}
             {count > 1 && counter}
             {panelToggle}
-            {headerButton(t('fields.filePreview.download'), <Download className="size-4" aria-hidden="true" />, () => void download())}
+            {downloadIcon}
             {count > 1 && next}
           </div>
         )}

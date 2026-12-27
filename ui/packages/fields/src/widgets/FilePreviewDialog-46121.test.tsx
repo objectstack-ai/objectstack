@@ -1,0 +1,182 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#46121 — a person who may view a file and not download it. The
+ * server's answer decides per file; where nothing restricts downloads the
+ * dialog asks nothing more than it did.
+ */
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { I18nProvider } from '@object-ui/i18n';
+
+const { state } = vi.hoisted(() => ({ state: { restricted: undefined as boolean | undefined } }));
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  return { ...actual, usePermissions: () => ({ ...actual.usePermissions(), fileDownloadsRestricted: state.restricted }) };
+});
+
+import { FilePreviewDialog, type FilePreviewItem } from './FilePreviewDialog';
+import { FilePreviewHostContext, type FilePreviewHost } from './filePreviewHost';
+
+const FILE = '/api/v1/storage/files/f1';
+const REFUSED = () =>
+  new Response(JSON.stringify({ success: false, error: { code: 'FILE_DOWNLOAD_NOT_PERMITTED' } }), { status: 403 });
+const json = (data: unknown, status = 200) => new Response(JSON.stringify({ success: true, data }), { status });
+
+const TEXT: FilePreviewItem = { id: 'f1', name: 'a.txt', mimeType: 'text/plain', url: FILE };
+const VIDEO: FilePreviewItem = { id: 'f1', name: 'a.mp4', mimeType: 'video/mp4', url: FILE };
+const ZIP: FilePreviewItem = { id: 'f1', name: 'a.zip', mimeType: 'application/zip', url: FILE };
+
+/** A server that lets the caller view the file and not download it. */
+function viewOnlyServer(preview: () => Response = () => json({ status: 'ready', url: 'https://bucket.test/inline' })) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === `${FILE}/preview/url`) return preview();
+    if (url === 'https://bucket.test/inline') return new Response('the words of the file');
+    return REFUSED();
+  });
+}
+
+const pageHref = vi.fn((file: FilePreviewItem) => `/files/${file.id}`);
+function mount(
+  file: FilePreviewItem,
+  server: ReturnType<typeof vi.fn>,
+  { host = { pageHref, marked: false } as FilePreviewHost | null, ...props }: Partial<React.ComponentProps<typeof FilePreviewDialog>> & { host?: FilePreviewHost | null } = {},
+) {
+  return render(
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+      <FilePreviewHostContext.Provider value={host}>
+        <FilePreviewDialog files={[file]} index={0} open onOpenChange={vi.fn()} fetchImpl={server as never} {...props} />
+      </FilePreviewHostContext.Provider>
+    </I18nProvider>,
+  );
+}
+const asked = (server: ReturnType<typeof vi.fn>) => server.mock.calls.map(([url]) => String(url));
+const button = (name: string) => screen.queryByRole('button', { name });
+
+const width = window.innerWidth;
+let open: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  state.restricted = true;
+  open = vi.spyOn(window, 'open').mockReturnValue(null);
+});
+afterEach(() => {
+  window.innerWidth = width;
+  open.mockRestore();
+});
+
+describe('FilePreviewDialog — view only (objectstack#46121)', () => {
+  it('shows the file through the preview door, with no download and no print', async () => {
+    const server = viewOnlyServer();
+    mount(TEXT, server);
+    // Nothing is offered before the door has said which file this is.
+    expect(button('Download')).toBeNull();
+    expect(await screen.findByText('the words of the file')).toBeInTheDocument();
+    expect(button('Download')).toBeNull();
+    expect(button('Print')).toBeNull();
+    // Off paper, and no "save as" from the browser's menu.
+    const area = document.querySelector('[data-print-hide]')!;
+    expect(area).toContainElement(screen.getByText('the words of the file'));
+    expect(fireEvent.contextMenu(area)).toBe(false);
+  });
+
+  it('the new tab is the host\'s own page, and none without one', async () => {
+    mount(TEXT, viewOnlyServer());
+    await screen.findByText('the words of the file');
+    fireEvent.click(button('Open in new tab')!);
+    expect(open).toHaveBeenCalledWith('/files/f1', '_blank', 'noopener,noreferrer');
+  });
+
+  it('without a host page there is no new tab', async () => {
+    mount(TEXT, viewOnlyServer(), { host: null });
+    await screen.findByText('the words of the file');
+    expect(button('Open in new tab')).toBeNull();
+  });
+
+  it('plays a video, with no download in the player', async () => {
+    mount(VIDEO, viewOnlyServer());
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull());
+    expect(document.querySelector('video')).toHaveAttribute('controlslist', 'nodownload');
+  });
+
+  it('a file no view can draw says whom to ask, and never "download it"', async () => {
+    const refusal = () => new Response(JSON.stringify({ error: { code: 'PREVIEW_TYPE_UNSUPPORTED' } }), { status: 415 });
+    mount(ZIP, viewOnlyServer(refusal));
+    expect(await screen.findByText(/Ask someone who can edit this record/)).toBeInTheDocument();
+    expect(button('Download')).toBeNull();
+    expect(screen.queryByText(/Please download/)).toBeNull();
+  });
+
+  it('on a phone there is no download either', async () => {
+    window.innerWidth = 390;
+    mount(TEXT, viewOnlyServer());
+    expect(await screen.findByText('the words of the file')).toBeInTheDocument();
+    expect(button('Download')).toBeNull();
+  });
+
+  it('a caller\'s own links are read the same way: its refusal is the answer', async () => {
+    const resolveUrl = vi.fn(async () => {
+      throw Object.assign(new Error('no'), { cause: { code: 'FILE_DOWNLOAD_NOT_PERMITTED' } });
+    });
+    const resolvePreviewUrl = vi.fn(async () => 'https://bucket.test/inline');
+    mount(TEXT, viewOnlyServer(), { resolveUrl, resolvePreviewUrl });
+    expect(await screen.findByText('the words of the file')).toBeInTheDocument();
+    expect(resolveUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page that read its permissions before the restriction turns to viewing on the first refusal', async () => {
+    state.restricted = undefined;
+    mount(TEXT, viewOnlyServer());
+    expect(await screen.findByText('the words of the file')).toBeInTheDocument();
+    expect(button('Download')).toBeNull();
+  });
+});
+
+describe('FilePreviewDialog — who may download (objectstack#46121)', () => {
+  const served = () => vi.fn(async (_input: RequestInfo | URL) => new Response('the words of the file'));
+
+  it('where downloads are restricted, a person the door serves keeps the dialog as it was', async () => {
+    const server = served();
+    mount(TEXT, server);
+    expect(await screen.findByText('the words of the file')).toBeInTheDocument();
+    expect(button('Download')).not.toBeNull();
+    expect(asked(server)).toContain(`${FILE}/url`);
+  });
+
+  it('where nothing restricts them, the download door is not asked, and the new tab is the file itself', async () => {
+    state.restricted = undefined;
+    const server = served();
+    mount(TEXT, server);
+    expect(await screen.findByText('the words of the file')).toBeInTheDocument();
+    expect(asked(server)).not.toContain(`${FILE}/url`);
+    expect(button('Download')).not.toBeNull();
+    fireEvent.click(button('Open in new tab')!);
+    await waitFor(() => expect(open).toHaveBeenCalledWith(FILE, '_blank', 'noopener,noreferrer'));
+  });
+
+  it('with the screen marked, the new tab is the host\'s own page for everyone', async () => {
+    state.restricted = undefined;
+    mount(TEXT, served(), { host: { pageHref, marked: true } });
+    await screen.findByText('the words of the file');
+    fireEvent.click(button('Open in new tab')!);
+    expect(open).toHaveBeenCalledWith('/files/f1', '_blank', 'noopener,noreferrer');
+    expect(button('Download')).not.toBeNull();
+  });
+
+  it('as a page it has no new tab and does not close', async () => {
+    const onOpenChange = vi.fn();
+    mount(TEXT, served(), { page: true, onOpenChange });
+    await screen.findByText('the words of the file');
+    expect(button('Open in new tab')).toBeNull();
+    fireEvent.keyDown(screen.getByTestId('file-preview-dialog'), { key: 'Escape' });
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});

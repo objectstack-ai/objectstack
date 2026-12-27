@@ -28,6 +28,7 @@ import { Badge } from '@object-ui/components';
 import { formatDateTime } from '@object-ui/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { FilePreviewHostContext, isViewOnlyRefusal } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/react';
 import { Loader2, Paperclip, ShieldAlert } from 'lucide-react';
 import type { ApprovalActionKind, ApprovalActionRow } from '@objectstack/spec/contracts';
@@ -212,12 +213,28 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
    * follow-up): open the tab synchronously, then point it at the URL.
    */
   const authFetch = React.useMemo(() => createAuthenticatedFetch(), []);
+  const host = React.useContext(FilePreviewHostContext);
   const openAttachment = React.useCallback(async (att: ApprovalActionAttachmentLite) => {
+    // The console's own page for the file, where the screen is marked or this
+    // person may view the file and not download it (objectstack#46121).
+    const pageHref = host?.pageHref({ id: att.id, name: att.name || att.id });
+    if (host?.marked && pageHref) {
+      window.open(pageHref, '_blank', 'noopener');
+      return;
+    }
     const win = window.open('', '_blank', 'noopener');
     try {
       const base = String((import.meta as any).env?.VITE_SERVER_URL || '').replace(/\/$/, '');
       const res = await authFetch(`${base}/api/v1/storage/files/${encodeURIComponent(att.id)}/url`);
-      if (!res.ok) throw new Error(`HTTP_${res.status}`);
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        if (pageHref && isViewOnlyRefusal(refusal?.error ?? refusal)) {
+          if (win) win.location.href = pageHref;
+          else window.open(pageHref, '_blank', 'noopener');
+          return;
+        }
+        throw new Error(`HTTP_${res.status}`);
+      }
       const body = await res.json().catch(() => null);
       const raw = body?.data?.url ?? body?.url;
       if (!raw) throw new Error('NO_URL');
@@ -228,7 +245,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
       win?.close();
       toast.error(tr('attachmentOpenFailed', 'Could not open the attachment — please try again'));
     }
-  }, [authFetch, tr]);
+  }, [authFetch, host, tr]);
 
   const labelText = ([key, defaultValue]: readonly [string, string]): string => tr(key, defaultValue);
 
