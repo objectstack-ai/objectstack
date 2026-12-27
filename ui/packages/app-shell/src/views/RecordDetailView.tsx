@@ -668,17 +668,39 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#46129 — a comment notice about one of the record's files names
   // the file: the page opens at its attachments tab, in either layout.
   const linkedAttachment = embedded ? null : tabSearchParams.get(RECORD_ATTACHMENT_PARAM) || null;
+  // A strip reads its tab when it mounts, so a link followed on the record
+  // already open, and Back out of one, draw the page again at the address's tab
+  // (`usePageTabsAddress` does the same). The page's own way out of a link, a
+  // closed file or a tab picked, draws nothing again.
+  const attachmentLinkKey = linkedAttachment
+    ? [linkedAttachment, tabSearchParams.get(RECORD_COMMENTS_PARAM), tabSearchParams.get(RECORD_COMMENT_PARAM)].join(' ')
+    : null;
+  const drawnLinkKey = useRef(attachmentLinkKey);
+  const leftLink = useRef(false);
+  const [linkGeneration, setLinkGeneration] = useState(0);
+  useLayoutEffect(() => {
+    if (drawnLinkKey.current === attachmentLinkKey) return;
+    drawnLinkKey.current = attachmentLinkKey;
+    const left = attachmentLinkKey === null && leftLink.current;
+    leftLink.current = false;
+    if (!left) setLinkGeneration((n) => n + 1);
+  }, [attachmentLinkKey]);
+  const leaveAttachmentLink = useCallback((params: URLSearchParams) => {
+    const linked = dropAttachmentLinkParams(params);
+    if (linked) leftLink.current = true;
+    return linked;
+  }, []);
   const activeTabParam = linkedAttachment ? ATTACHMENTS_TAB : tabSearchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
   const location = useLocation();
   const handleTabChange = useCallback((value: string) => {
     const sp = new URLSearchParams(window.location.search);
-    if (!dropAttachmentLinkParams(sp) && sp.get(RECORD_DETAIL_TAB_PARAM) === value) return;
+    if (!leaveAttachmentLink(sp) && sp.get(RECORD_DETAIL_TAB_PARAM) === value) return;
     sp.set(RECORD_DETAIL_TAB_PARAM, value);
     // `setSearchParams` is a navigation: without an explicit `state` it drops
     // the entry's history state, losing the list-origin `state.from` that
     // renders the "← All <object>" back link — switching tabs must keep it.
     setTabSearchParams(sp, { replace: true, state: location.state });
-  }, [setTabSearchParams, location.state]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state]);
   // ── The active tab, `?related=object.field` (objectstack#27055, Target 9;
   // objectstack#27524, Targets 8 and 9) ── One path to a related list's every
   // record and column: a tab of the record's tab row (or a panel's header)
@@ -693,7 +715,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // narrowed out of its layout keeps the tab it implied (objectstack#35890).
   const openEnlargedRelated = useCallback((id: string, options?: { replace?: boolean }) => {
     const sp = new URLSearchParams(window.location.search);
-    const linked = dropAttachmentLinkParams(sp);
+    const linked = leaveAttachmentLink(sp);
     const open = linked ? ATTACHMENTS_TAB : sp.get(RECORD_RELATED_ENLARGE_PARAM);
     if (open === id && !linked) return;
     sp.set(RECORD_RELATED_ENLARGE_PARAM, id);
@@ -703,17 +725,17 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     const state = location.state && typeof location.state === 'object' ? location.state : {};
     setTabSearchParams(sp, { state: { ...(state as object), [RELATED_ENLARGE_PUSHED]: true } });
-  }, [setTabSearchParams, location.state]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state]);
   const closeEnlargedRelated = useCallback(() => {
     if ((location.state as Record<string, unknown> | null)?.[RELATED_ENLARGE_PUSHED]) {
       navigate(-1);
       return;
     }
     const sp = new URLSearchParams(window.location.search);
-    dropAttachmentLinkParams(sp);
+    leaveAttachmentLink(sp);
     sp.delete(RECORD_RELATED_ENLARGE_PARAM);
     setTabSearchParams(sp, { replace: true, state: location.state });
-  }, [setTabSearchParams, location.state, navigate]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state, navigate]);
   // The way back to where the page was opened from, which the page's top bar
   // draws (objectstack#27524, Target 7). Prefers an explicit history-state
   // `from` (legacy, in-session only), then falls back to the last ancestor in
@@ -1130,10 +1152,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const linkedAttachmentComment = linkedAttachmentThread ? tabSearchParams.get(RECORD_COMMENT_PARAM) || null : null;
   const dropAttachmentLink = useCallback(() => {
     const sp = new URLSearchParams(window.location.search);
-    if (!dropAttachmentLinkParams(sp)) return;
+    if (!leaveAttachmentLink(sp)) return;
     sp.set(pageColumnsEligible ? RECORD_RELATED_ENLARGE_PARAM : RECORD_DETAIL_TAB_PARAM, ATTACHMENTS_TAB);
     setTabSearchParams(sp, { replace: true, state: location.state });
-  }, [setTabSearchParams, location.state, pageColumnsEligible]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state, pageColumnsEligible]);
   const attachmentLink = useMemo<AttachmentLink | null>(
     () =>
       linkedAttachment
@@ -6128,7 +6150,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                           reader's arrangement belongs to the right column and
                           the tab row (objectstack#27524). */}
                       <ApprovalBandOnceScope>
-                        <SchemaRenderer schema={withPageTabsUrlSync(fallbackTabs.page, { defaultTab: activeTabParam, onTabChange: handleTabChange }) as any} />
+                        <SchemaRenderer key={linkGeneration} schema={withPageTabsUrlSync(fallbackTabs.page, { defaultTab: activeTabParam, onTabChange: handleTabChange }) as any} />
                       </ApprovalBandOnceScope>
                     </RecordBodyTablesContext.Provider>
                   </DefaultRecordPageContext.Provider>

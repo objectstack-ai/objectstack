@@ -763,18 +763,17 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // The comments beside the previewed file, kept open while walking the list.
   const [commentsOpen, setCommentsOpen] = React.useState(false);
   // The file the page's address names (a comment notice's link): opened with its
-  // comments once the list holds it, and once per link. One the list does not
-  // hold (deleted since) opens nothing.
+  // comments once the list holds it, and once per link; gone from the address
+  // (Back), the file closes. One the list does not hold (deleted since, or past
+  // the rows it reads) opens nothing.
   const link = React.useContext(AttachmentLinkContext);
   const linkKey = link ? JSON.stringify([link.attachmentId, link.threadId, link.commentId]) : null;
   const [openedLink, setOpenedLink] = React.useState<string | null>(null);
   const linkedIndex = link ? rows.findIndex((row) => row.id === link.attachmentId) : -1;
   if (linkKey !== openedLink && (linkKey === null || linkedIndex >= 0)) {
     setOpenedLink(linkKey);
-    if (linkKey !== null) {
-      setPreviewIndex(linkedIndex);
-      setCommentsOpen(true);
-    }
+    setPreviewIndex(linkKey === null ? null : linkedIndex);
+    setCommentsOpen(linkKey !== null);
   }
   // Read by name: reading `objects` would load the whole registry onto a record's open.
   const metadata = useMetadata();

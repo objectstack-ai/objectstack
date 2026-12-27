@@ -1288,15 +1288,6 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     setPendingTab(undefined);
     setSelectedValue(pendingTab);
   }
-  // objectstack#46129 — the host asks for another tab on a page already drawn (a
-  // link to the same record that names one): that tab is selected. The value a
-  // switch here reported (`onTabChange`) coming back is not such a request.
-  const [heardDefault, setHeardDefault] = React.useState(requestedDefault);
-  const [reportedTab, setReportedTab] = React.useState<string | undefined>(undefined);
-  if (requestedDefault !== heardDefault) {
-    setHeardDefault(requestedDefault);
-    if (requestedDefault !== undefined && requestedDefault !== reportedTab) setPendingTab(requestedDefault);
-  }
   const activeValue =
     (selectedValue && itemsWithValue.some((it) => it.value === selectedValue)
       ? selectedValue
@@ -1378,7 +1369,6 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
       onValueChange={(v) => {
         setPendingTab(undefined);
         setSelectedValue(v);
-        setReportedTab(v);
         onTabChange?.(v);
       }}
       orientation={isVertical ? 'vertical' : 'horizontal'}

@@ -55,23 +55,24 @@ function makeDataSource() {
   };
 }
 
-function mount(dataSource: ReturnType<typeof makeDataSource>, enable: Record<string, unknown> = { files: true }, link: AttachmentLink | null = null) {
+function tree(dataSource: ReturnType<typeof makeDataSource>, enable: Record<string, unknown> = { files: true }, link: AttachmentLink | null = null) {
   const metadata = {
     apps: [], dashboards: [], reports: [], pages: [], loading: false, error: null,
     objects: [{ name: 'crm_deal', enable }],
     refresh: async () => {}, invalidate: () => {}, ensureType: async () => [], getItem: async () => null,
     getItemsByType: () => [], getTypeStatus: () => 'ready' as const,
   };
-  render(
+  return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MetadataCtx.Provider value={metadata as never}>
         <AttachmentLinkContext.Provider value={link}>
           <RecordAttachmentsPanel objectName="crm_deal" recordId="r1" dataSource={dataSource} currentUserId="u1" />
         </AttachmentLinkContext.Provider>
       </MetadataCtx.Provider>
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
+const mount = (...args: Parameters<typeof tree>) => render(tree(...args));
 
 beforeEach(() => {
   verdicts.mockClear();
@@ -139,6 +140,15 @@ describe('RecordAttachmentsPanel — comments on a file (objectstack#46129)', ()
     await user.keyboard('{Escape}{Escape}');
     await waitFor(() => expect(screen.queryByTestId('file-preview-dialog')).toBeNull());
     expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('Back out of a link closes the file', async () => {
+    const ds = makeDataSource();
+    const link = { attachmentId: 'a1', threadId: 'c1', commentId: null, onClosed: vi.fn() };
+    const { rerender } = mount(ds, undefined, link);
+    await screen.findByTestId('file-preview-dialog');
+    rerender(tree(ds, undefined, null));
+    await waitFor(() => expect(screen.queryByTestId('file-preview-dialog')).toBeNull());
   });
 
   it('a link to a file the list does not hold opens nothing', async () => {

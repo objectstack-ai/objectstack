@@ -303,6 +303,10 @@ Comments on files follow the record's own switch: on a record whose object sets
 `enable: { feeds: false }`, the Console shows no comment button on the files, and
 the server refuses a new comment on them (`FEEDS_DISABLED`, 403).
 
+Removing the attachment removes its discussion from view with it: the comment
+rows stay in `sys_comment`, and no one but the system reads them again, since a
+comment is readable only through what it hangs off.
+
 A mention or reply notice about such a comment opens the record at that file,
 with the comment in view:
 `/<object>/<record id>?attachment=<attachment id>&comments=<thread>`.

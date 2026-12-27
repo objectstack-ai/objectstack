@@ -1142,7 +1142,8 @@ export function installCommentAccessHooks(
       }
       if (!allowed) {
         const namedMessage =
-          `Cannot ${verb} comment ${row.id}: only its author or a user who can edit the parent record ` +
+          `Cannot ${verb} comment ${row.id}: only its author or a user who can edit ` +
+          `${target.object === ATTACHMENT_OBJECT ? 'the record its file is on' : 'the parent record'} ` +
           `(${target.object}/${target.recordId}) may ${verb} it`;
         // The named refusal is for a caller who can READ the parent and may
         // not edit it; one who cannot read it gets the not-visible refusal.
