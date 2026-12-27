@@ -1,16 +1,12 @@
 # Part 2 — Plugin Development & Kernel Extension
 
-`check:skill-examples` skips every block here: it does not resolve
-`@objectstack/core`.
-
+`check:skill-examples` skips the unmarked blocks: fragments, or imports of an app file.
 
 ## Quick Reference — Detailed Rules
 
 - **[Plugin Lifecycle](../rules/plugin-lifecycle.md)** — 3-phase lifecycle (init/start/destroy), execution order, complete examples
 - **[Service Registry](../rules/service-registry.md)** — DI container, factories, lifecycles (singleton/transient/scoped), core fallbacks
 - **[Hooks & Events](./plugin-hooks.md)** — Kernel hooks & events reference (record-level lifecycle hooks → [objectstack-data](../../objectstack-data/SKILL.md))
-
----
 
 ## ObjectKernel vs LiteKernel
 
@@ -38,6 +34,7 @@ gateway.
 
 ### ObjectKernel Configuration
 
+<!-- os:check -->
 ```typescript
 import { ObjectKernel } from '@objectstack/core';
 
@@ -56,6 +53,7 @@ const kernel = new ObjectKernel({
 
 ### LiteKernel Configuration
 
+<!-- os:check -->
 ```typescript
 import { LiteKernel } from '@objectstack/core';
 
@@ -64,15 +62,11 @@ const kernel = new LiteKernel({
 });
 ```
 
----
-
 ## Plugin Interface
 
 `name`, optional `version` / `type` / `dependencies`, then `init(ctx)`
 (required), `start(ctx)` and `destroy()`: the typed interface, and what belongs
 in each phase, are in [rules/plugin-lifecycle.md](../rules/plugin-lifecycle.md#plugin-interface).
-
----
 
 ## PluginContext API
 
@@ -116,16 +110,18 @@ ctx.logger.error('Connection failed', error);
 
 ### Kernel Access
 
+<!-- os:check -->
 ```typescript
+import type { PluginContext } from '@objectstack/core';
+declare const ctx: PluginContext;
 const kernel = ctx.getKernel();
 const isRunning = kernel.isRunning();
 const state = kernel.getState(); // 'idle' | 'initializing' | 'running' | 'stopping' | 'stopped'
 ```
 
----
-
 ## Complete Plugin Example
 
+<!-- os:check -->
 ```typescript
 // src/plugins/audit.ts
 import type { Plugin, PluginContext } from '@objectstack/core';
@@ -154,7 +150,6 @@ const AuditPlugin: Plugin = {
   type: 'standard',
 
   async init(ctx: PluginContext) {
-    // Phase 1: Register service and kernel hooks
     const auditService = new AuditService();
     ctx.registerService('audit', auditService);
 
@@ -170,19 +165,14 @@ const AuditPlugin: Plugin = {
   },
 
   async start(ctx: PluginContext) {
-    // Phase 2: Log that audit is active
     ctx.logger.info('Audit logging active');
   },
 
-  async destroy() {
-    // Phase 3: Cleanup
-  },
+  async destroy() {},
 };
 
 export default AuditPlugin;
 ```
-
----
 
 ## Using Plugins
 
@@ -199,11 +189,8 @@ await kernel.use(new DriverPlugin(new InMemoryDriver()));
 await kernel.use(AuditPlugin);
 await kernel.bootstrap();
 
-// Services are now available
 const audit = kernel.getService('audit');
 ```
-
----
 
 ## Testing Plugins
 
@@ -218,14 +205,11 @@ describe('AuditPlugin', () => {
     const kernel = new LiteKernel({ logger: { level: 'silent' } });
     kernel.use(AuditPlugin);
 
-    // `kernel.context` is protected — to fire events in a test, capture a
-    // PluginContext from a probe plugin instead.
     let probe!: PluginContext;
     kernel.use({ name: 'test.probe', init(ctx) { probe = ctx; } });
 
     await kernel.bootstrap();   // fires kernel:ready → recorded
 
-    // Simulate a metadata hot-reload announcement
     await probe.trigger('metadata:reloaded', { changed: ['object/task'] });
 
     const audit = kernel.getService<{ getLog(): { event: string }[] }>('audit');
@@ -237,8 +221,6 @@ describe('AuditPlugin', () => {
   });
 });
 ```
-
----
 
 ## Well-Known Plugin Names & Services
 
@@ -256,8 +238,6 @@ describe('AuditPlugin', () => {
 | `com.objectstack.studio` | — | `@objectstack/studio` → `createStudioAppPlugin` |
 | `com.objectstack.account` | — | `@objectstack/account` → `createAccountAppPlugin` |
 | `com.objectstack.cloud.connection` | — | `@objectstack/cloud-connection` → `createCloudConnectionPlugin` |
-
----
 
 ## MetadataPlugin Runtime Boundary
 
@@ -277,16 +257,17 @@ metadata is read-only and artifact/file backed:
   control-plane services that explicitly own metadata revisions, history, or
   overlays.
 
+<!-- os:check -->
 ```typescript
+import { ObjectKernel } from '@objectstack/core';
 import { MetadataPlugin } from '@objectstack/metadata';
 
+const kernel = new ObjectKernel();
 await kernel.use(new MetadataPlugin({
   watch: false,
   artifactSource: { mode: 'local-file', path: './dist/objectstack.json' },
 }));
 ```
-
----
 
 ## Health Monitoring (ObjectKernel Only)
 
@@ -295,13 +276,14 @@ A plugin opts in by adding an `async healthCheck()` returning
 (`PluginHealthStatus`, importable from `@objectstack/core`). Return `healthy:
 false` rather than throwing. The kernel side is three calls:
 
+<!-- os:check -->
 ```typescript
+import type { ObjectKernel } from '@objectstack/core';
+declare const kernel: ObjectKernel;
 const health = await kernel.checkPluginHealth('com.example.db');
 const allHealth = await kernel.checkAllPluginsHealth();
 const durations = kernel.getPluginStartupDurations();  // Map<name, startup ms>
 ```
-
----
 
 ## Feature Flags
 

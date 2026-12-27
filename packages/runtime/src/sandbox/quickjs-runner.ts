@@ -46,7 +46,8 @@ import {
 import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecordEnvelope, isNativeErrorName, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import { runWithLockWaitLimit } from '@objectstack/core';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
-import { TransactionUnsupportedError, isUnlandedWriteRefusal } from '@objectstack/objectql';
+import { TransactionUnsupportedError, isUnlandedWriteRefusal, markHookTimeLimit } from '@objectstack/objectql';
+import { INSTALL_BATCH_RECORDS, batchGlobals, readBatchWrites } from './batch-records.js';
 import { actionBodyFunctionExpression, hookBodyFunctionExpression } from '@objectstack/lint/runtime';
 import type {
   ScriptContext,
@@ -494,9 +495,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
             { status: 500 },
           ));
         }
-        return new SandboxError(
+        return markHookTimeLimit(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' exceeded CPU budget of ${cpuBudget}ms (after ${pumps} pump iterations)`,
-        );
+        ));
       }
       if (deferreds.isOver()) {
         if (deferreds.commitUnderWay) {
@@ -507,9 +508,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
               { status: 500 },
             ));
           }
-          return new SandboxError(
+          return markHookTimeLimit(new SandboxError(
             `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
-          );
+          ));
         }
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
@@ -518,9 +519,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
             { status: 500 },
           ));
         }
-        return new SandboxError(
+        return markHookTimeLimit(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
-        );
+        ));
       }
       return null;
     };
@@ -900,12 +901,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (resStr !== undefined && resStr !== null) {
           const value = resStr === 'null' ? undefined : safeJsonParse(resStr);
           // Capture mutated ctx.input so the host can write through.
-          const mutatedInput = readCtxInputJson(vm);
+          const mutatedRecords = args.ctx.records && readBatchWrites(vm, args.ctx.records.length, () => new SandboxError(
+            `${args.origin.kind} '${args.origin.name}' ran, but what it did to ctx.records cannot be read back.`,
+          ));
+          const mutatedInput = mutatedRecords ? undefined : readCtxInputJson(vm);
           // …and, on the hook path, WHICH of those keys the body actually
           // wrote (commit 84199cb87), so the write-back carries the body's own key set
           // rather than re-asserting the whole dump onto the engine's payload.
           const mutatedInputKeys =
-            args.origin.kind === 'hook' ? readInputWritesJson(vm) : undefined;
+            args.origin.kind === 'hook' && !mutatedRecords ? readInputWritesJson(vm) : undefined;
           // …and the ctx.record writes the host will NOT write through, so it
           // can say so instead of dropping them silently (#4345).
           const droppedRecordWrites =
@@ -920,6 +924,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             resultChanged,
             mutatedInput,
             mutatedInputKeys,
+            mutatedRecords,
             droppedRecordWrites,
             durationMs: Date.now() - start,
           };
@@ -1013,6 +1018,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     setGlobalJson(vm, '__previous', ctx.previous);
 
     const ctxObj = vm.newObject();
+    // [#46004] Where `title` and `notice` go: on `ctx`, or, for a batch hook, on
+    // each of its records (`batch-records.ts`).
+    const perRecord = ctx.records ? vm.newObject() : ctxObj;
     setObjectJson(vm, ctxObj, 'input', ctx.input);
     setObjectJson(vm, ctxObj, 'previous', ctx.previous);
     setObjectJson(vm, ctxObj, 'user', ctx.user);
@@ -1401,7 +1409,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // — which is what a body writes when the right answer is inconvenient.
     // Declared = enforced, per form.
     if (typeof ctx.title === 'function') {
-      const titleFn = vm.newFunction('title', (fieldH) => {
+      const titleFn = vm.newFunction('title', (fieldH, atH) => {
+        const at = atH === undefined ? undefined : vm.dump(atH);
         const field = fieldH === undefined ? undefined : vm.dump(fieldH);
         // `vm.dump`, like every other host bridge here — `getString` on a
         // non-string handle coerces INSIDE the VM and would turn a mistaken
@@ -1414,8 +1423,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
             origin,
             'api.read',
             `capability 'api.read' not granted to ${origin.kind} '${origin.name}' ` +
-              `(called ctx.title('${fieldName}'), which reads the related record). ` +
-              `ctx.title() with no argument needs no capability.`,
+              `(called ${ctx.records ? 'record' : 'ctx'}.title('${fieldName}'), which reads the related record). ` +
+              `${ctx.records ? 'record' : 'ctx'}.title() with no argument needs no capability.`,
           );
         }
         const deferred = vm.newPromise();
@@ -1427,7 +1436,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             // or it asks the pool for a second connection — a deadlock on
             // `pool max=1` (SQLite, the `objectstack dev` default).
             const source = txState.api ?? (ctx.api as Record<string, unknown> | undefined);
-            const value = await ctx.title!(fieldName, source);
+            const value = await ctx.title!(fieldName, source, at);
             if (!vm.alive) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
@@ -1441,7 +1450,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         });
         return deferred.handle;
       });
-      vm.setProp(ctxObj, 'title', titleFn);
+      vm.setProp(perRecord, 'title', titleFn);
       titleFn.dispose();
     }
 
@@ -1497,21 +1506,34 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // capability gate: the call reads nothing and writes nothing but the
     // requester's own answer.
     if (typeof ctx.notice === 'function') {
-      const noticeFn = vm.newFunction('notice', (messageH) => {
+      const noticeFn = vm.newFunction('notice', (messageH, atH) => {
         const message = messageH === undefined ? undefined : vm.dump(messageH);
         try {
-          ctx.notice!(message as string);
+          ctx.notice!(message as string, atH === undefined ? undefined : vm.dump(atH));
         } catch (err) {
           throw hostErrorToVm(vm, err);
         }
         return vm.undefined;
       });
-      vm.setProp(ctxObj, 'notice', noticeFn);
+      vm.setProp(perRecord, 'notice', noticeFn);
       noticeFn.dispose();
     }
 
     vm.setProp(vm.global, '__ctx', ctxObj);
     ctxObj.dispose();
+
+    if (ctx.records) {
+      vm.setProp(vm.global, '__batchCalls', perRecord);
+      perRecord.dispose();
+      for (const [name, value] of Object.entries(batchGlobals(ctx.records, ctx.recordRefusals))) setGlobalJson(vm, name, value);
+      const installed = vm.evalCode(INSTALL_BATCH_RECORDS);
+      if (installed.error) {
+        const msg = vm.dump(installed.error);
+        installed.error.dispose();
+        throw new SandboxError(`failed to install ctx.records: ${formatErr(msg)}`);
+      }
+      installed.value.dispose();
+    }
 
     // [#11552] Per-row dispatch signal + D2 options visibility. Grafted AFTER
     // `__ctx` is bound, via evalCode, because both need property semantics the

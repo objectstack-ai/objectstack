@@ -830,9 +830,10 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
       // Act
       await kernel.bootstrap();
 
-      // Assert - syncSchemasBatch should have been called twice (Phase 1: built-in schemas,
-      // Phase 3: schemas hydrated from DB) with all app objects present in at least one call
-      expect(batchCalls.length).toBe(2);
+      // Assert - one syncSchemasBatch with every app object. The second pass, for objects the
+      // boot reads from the database, asks for nothing here: it leaves out what the first
+      // covered (#46070), and this database held none.
+      expect(batchCalls.length).toBe(1);
       const allBatchedObjects = batchCalls.flat().map((s) => s.object);
       expect(allBatchedObjects).toContain('alpha');
       expect(allBatchedObjects).toContain('beta');

@@ -143,6 +143,42 @@ describe('rowsSavedTogether', () => {
   });
 });
 
+describe('rowsSavedTogether: a hook with `batch: true`', () => {
+  const batch = { batch: true, body: body('api.read', 'api.write') };
+
+  it('keeps nothing one by one, on either event; another hook of the app still does', () => {
+    expect(withHook(engineOf(), batch)).toEqual(['doc']);
+    expect(withHook(engineOf(), batch, 'afterInsert')).toEqual(['doc']);
+    expect(withHook(engineOf(), { batch: true })).toEqual(['doc']); // in process
+    // One that may write other records reaches the hooks of those.
+    const reaching = engineOf();
+    withHook(reaching, { handler: 'inProcess' }, 'beforeInsert', 'log_entry');
+    expect(withHook(reaching, batch)).toBeUndefined();
+    expect(withHook(reaching, { batch: true })).toBeUndefined();
+    const engine = engineOf();
+    withHook(engine, batch);
+    expect(withHook(engine, { body: body('api.read') })).toBeUndefined();
+  });
+
+  it('lifts a rule of the parent that reads the total, not one of the line or of another object', () => {
+    expect(withHook(engineOf({}, refusedAbove('total')), batch)).toEqual(['doc']);
+    expect(withHook(engineOf({}, { fields: { total: { type: 'summary', label: 'Total', max: 100, summaryOperations: { object: 'line', field: 'amount', function: 'sum' } } } }), batch)).toEqual(['doc']);
+    const locked = { type: 'number', label: 'Extra', readonlyWhen: 'parent.total > 100' };
+    expect(withHook(engineOf({ locked }), batch)).toBeUndefined();
+    const other = engineOf();
+    other.registry.registerObject({
+      name: 'memo', label: 'Memo', fields: { doc: { type: 'lookup', label: 'Document', reference: 'doc' } }, ...refusedAbove('doc.total'),
+    } as any, 'test', 'test');
+    expect(withHook(other, batch)).toBeUndefined();
+  });
+
+  it('answers for an object without one as before', () => {
+    const engine = engineOf({}, refusedAbove('total'));
+    engine.registerHook('beforeInsert', async () => {}, { object: 'doc', meta: { name: 'h', object: 'doc', events: ['beforeInsert'], ...batch } } as any);
+    expect(engine.rowsSavedTogether('line')).toBeUndefined();
+  });
+});
+
 describe('insert: listenersOfRow', () => {
   const locked = { amount: { type: 'number', label: 'Amount', readonly: true } };
 

@@ -25,8 +25,10 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * REAL, built from source at run time and running in the page: `MobileAppPage`
  * and its `mobileConnect` / `deploymentReach` helpers, `PageHeader`, the Shadcn
  * `Alert`, `Button` and `Card` primitives, `qrcode`, `lucide-react`,
- * `react-router-dom` (a `MemoryRouter`, for `PageHeader`'s Setup check) and
- * React. The copy is the real English pack (`packages/i18n/src/locales/en.ts`),
+ * `react-router-dom` (a `MemoryRouter`, for `PageHeader`'s Setup check),
+ * React, and `I18nNamespaceGate`, the frame the page waits for its strings in.
+ * The copy is the real English pack (`packages/i18n/src/locales/en.ts`) with the
+ * page's lazy namespace beside it (`namespaces/settings-pages/en.ts`),
  * interpolated the way i18next does. The stylesheet is real Tailwind, compiled
  * from the installed `tailwindcss` for the class strings in those sources.
  *
@@ -35,9 +37,11 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *   - `@object-ui/auth` is a stub whose `getAuthConfig()` answers the
  *     `features` object each test sets: the public auth config the server
  *     serves, reduced to the one key this page reads.
- *   - `@object-ui/i18n` is a stub that looks each key up in the English pack.
- *   - `@object-ui/components` is a stub re-exporting the four primitives the
- *     page and its header draw, from their source files.
+ *   - `@object-ui/i18n` is a stub that looks each key up in those two files.
+ *   - `@object-ui/i18n/namespaces/settings-pages` is a stub that answers
+ *     `ready`: the wait itself is `settingsPagesNamespaceGate.test.tsx`'s.
+ *   - `@object-ui/components` is a stub re-exporting the primitives the
+ *     page, its header and its frame draw, from their source files.
  *   - `@object-ui/react` is a stub exporting a `SchemaRenderer` that renders
  *     nothing; the components' `lib/utils` imports it for helpers this page
  *     does not call.
@@ -56,7 +60,10 @@ const PAGE_HEADER = source('packages/app-shell/src/layout/PageHeader.tsx');
 // The page draws inside the settings column frame (objectstack#41436).
 const COLUMN_PAGE = source('packages/app-shell/src/layout/ColumnPage.tsx');
 const EN_PACK = source('packages/i18n/src/locales/en.ts');
+/** The lazy namespace that holds the page's strings (objectstack#46041). */
+const EN_SETTINGS_PAGES = source('packages/i18n/src/namespaces/settings-pages/en.ts');
 const UI = (name: string) => source(`packages/components/src/ui/${name}.tsx`);
+const EMPTY = source('packages/components/src/custom/empty.tsx');
 const UTILS = source('packages/components/src/lib/utils.tsx');
 /** The page bar's height, which `PageHeader` reads (objectstack#43758). */
 const PAGE_BAR = source('packages/components/src/custom/page-bar-height.ts');
@@ -66,6 +73,7 @@ const STYLED_SOURCES = [PAGE, PAGE_HEADER, COLUMN_PAGE, UI('alert'), UI('button'
 
 const STUB_AUTH = '\0mobile-app-qr:auth';
 const STUB_I18N = '\0mobile-app-qr:i18n';
+const STUB_SETTINGS_PAGES = '\0mobile-app-qr:settings-pages';
 const STUB_COMPONENTS = '\0mobile-app-qr:components';
 const STUB_REACT = '\0mobile-app-qr:react';
 const ENTRY = '\0mobile-app-qr:entry';
@@ -78,7 +86,9 @@ const getAuthConfig = () => Promise.resolve({ features: window.__features });
 export const useAuth = () => ({ getAuthConfig });
 `,
     [STUB_I18N]: `
-import en from ${at(EN_PACK)};
+import pack from ${at(EN_PACK)};
+import settingsPages from ${at(EN_SETTINGS_PAGES)};
+const en = { ...pack, ...settingsPages };
 const t = (key, options) => {
   let text = key.split('.').reduce((node, part) => (node == null ? node : node[part]), en);
   if (typeof text !== 'string') return key;
@@ -89,11 +99,16 @@ const t = (key, options) => {
 };
 export const useObjectTranslation = () => ({ t, language: 'en' });
 `,
+    [STUB_SETTINGS_PAGES]: `
+export const useSettingsPagesNamespace = () => ({ status: 'ready', retry: () => {} });
+`,
     [STUB_COMPONENTS]: `
 export { Alert, AlertTitle, AlertDescription } from ${at(UI('alert'))};
 export { Button } from ${at(UI('button'))};
 export { Card, CardContent } from ${at(UI('card'))};
 export { Popover, PopoverContent, PopoverTrigger } from ${at(UI('popover'))};
+export { Empty, EmptyTitle } from ${at(EMPTY)};
+export { Skeleton } from ${at(UI('skeleton'))};
 export { cn } from ${at(UTILS)};
 export { PAGE_BAR_HEIGHT } from ${at(PAGE_BAR)};
 `,
@@ -116,6 +131,7 @@ window.__mounted = true;
     async resolveId(id, importer) {
       if (id === '@object-ui/auth') return STUB_AUTH;
       if (id === '@object-ui/i18n') return STUB_I18N;
+      if (id === '@object-ui/i18n/namespaces/settings-pages') return STUB_SETTINGS_PAGES;
       if (id === '@object-ui/components') return STUB_COMPONENTS;
       if (id === '@object-ui/react') return STUB_REACT;
       if (id === 'mobile-app-qr:entry') return ENTRY;

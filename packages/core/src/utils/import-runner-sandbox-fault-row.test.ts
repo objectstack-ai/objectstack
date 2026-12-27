@@ -106,6 +106,8 @@ const SAMPLES: Readonly<Record<string, string>> = {
   token: 'email.send',
   member: 'email',
   fnName: 'send',
+  // Where the body wrote `title`: on a record in a hook with `batch: true`.
+  "ctx.records ? 'record' : 'ctx'": 'ctx',
   // Why a hook's change to `ctx.result` cannot be carried back (`hook-result-carry.ts`).
   reason: 'the new ctx.result holds itself',
 };

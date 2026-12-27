@@ -31,7 +31,7 @@ lane 里一道门红了其余照跑(`lint.yml` 头注 EVERY GATE RUNS);实测仍
 `check:variant-docs`)不跑;dogfood 不在 PR 上跑,只在合并队列跑(§4 末项)。
 
 先读验证侧:`packages/spec/liveness/README.md`(裁定怎么得出、`verifiedAt`、为什么
-preview renderer 不算消费者)与 AGENTS.md §"Touched `packages/spec`?"(六个生成产
+preview renderer 不算消费者)与 AGENTS.md §"Touched `packages/spec`?"(生成产
 物)。本文不重复它们。
 
 ## 0. 动手删之前:删除是正确的处置吗?

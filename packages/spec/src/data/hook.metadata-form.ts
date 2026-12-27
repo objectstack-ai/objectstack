@@ -122,6 +122,7 @@ export const hookForm = defineMetadataForm({
       collapsed: true,
       columns: 2,
       fields: [
+        { field: 'batch', type: 'boolean', colSpan: 1, helpText: 'Run once for all records of one insert, which the code reads in ctx.records, instead of once per record. Insert events only' },
         { field: 'async', type: 'boolean', colSpan: 1, helpText: 'Run in background, do not block the transaction' },
         { field: 'onError', type: 'select', colSpan: 1, helpText: 'What happens when the hook fails. Abort refuses the operation and shows the error; Log records the error and goes on.', options: [
           { label: 'Abort', value: 'abort' },

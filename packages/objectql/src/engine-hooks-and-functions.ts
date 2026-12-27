@@ -54,6 +54,7 @@ import { startSummaryRefreshOnEnable } from './summary-enable-refresh.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { declaredHookCondition } from './hook-wrappers.js';
 import { CoreServiceName } from '@objectstack/spec/system';
+import type { InsertHookHost } from './batch-hooks.js';
 import { bindHookNotice } from './hook-notice.js';
 import { keepStoredHookRow } from './hook-stored-row.js';
 import { bindHooksToEngine } from './hook-binder.js';
@@ -62,7 +63,7 @@ import {
   DISPATCHABLE_HOOK_EVENTS, assertDispatchableHookEvent, assertHookScopeNotSelfCancelling,
   assertValidHookExcludeObjects, assertValidHookObject, assertValidUnscopedMultiWriteFlag, hookMatchesObject,
 } from './engine-top-level.js';
-import type { FunctionEntry, FunctionRegistrationOptions, HookHandler, HookRegistrationOptions } from './engine-top-level.js';
+import type { FunctionEntry, FunctionRegistrationOptions, HookEntry, HookHandler, HookRegistrationOptions } from './engine-top-level.js';
 import {
   asksForUnit, assertValidRequireTransaction, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
 } from './hook-write-unit.js';
@@ -420,11 +421,12 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#triggerHooks`; the method's docblock there is its contract. */
-  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: string, context: HookContext): Promise<void> {
-    const entries = this.hooks.get(event) || [];
+  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: string, context: HookContext, only?: readonly HookEntry[]): Promise<void> {
+    const entries = only ?? (this.hooks.get(event) || []);
     // [#28251] `ctx.notice` — the write's own `onNotice` listener, bound here
     // so every insert / update dispatch site carries it (see hook-notice.ts).
-    bindHookNotice(event, context);
+    // [#46004] With `only`, `dispatchInsertHooks` (`batch-hooks.ts`) has bound it.
+    if (!only) bindHookNotice(event, context);
 
     if (entries.length === 0) {
       this.logger.debug('No hooks registered for event', { event });
@@ -442,7 +444,7 @@ export class HooksAndFunctionsFacet {
     const skipAutomations =
       (context.session as { skipAutomations?: boolean } | undefined)?.skipAutomations === true;
 
-    let rowKept = false;
+    let rowKept = only !== undefined; // kept once, before the first of its stretches
     for (const entry of entries) {
       // Per-object matching — allow face minus exclusion face, the one shared
       // rule `hasHooksFor` also reads (#5928).
@@ -467,6 +469,14 @@ export class HooksAndFunctionsFacet {
         throw hookStoppedRefusal(e, event, context.object, entry.hookName);
       }
     }
+  }
+
+  /** [#46004] What `batch-hooks.ts` dispatches the hooks of one insert through. */
+  static insertHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>): InsertHookHost {
+    return {
+      hooksOn: (event) => this.hooks.get(event) ?? [],
+      trigger: (event, context, only) => HooksAndFunctionsFacet.triggerHooks.call(this, event, context, only),
+    };
   }
 
   /**

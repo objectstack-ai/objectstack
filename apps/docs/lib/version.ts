@@ -8,12 +8,12 @@
  *
  * - `OS_DOCS_CHANNEL`: `next` (the text describes `main`, which nobody can
  *   install yet) or `released` (it describes the version npm serves as
- *   `latest`). Whoever starts the build says it: the deploy workflow for each of
- *   its two builds, CI for Build Docs. Only the `dev` script fills it in, with
- *   `next`: a preview is of the working tree, and it is never published.
+ *   `latest`). Whoever starts the build says it: the deploy workflow, which
+ *   publishes only `released`, and CI for Build Docs. Only the `dev` script fills
+ *   it in, with `next`: a preview is of the working tree. A `next` build is never
+ *   published.
  * - `OS_DOCS_RELEASE`: the latest release. Nobody types it:
- *   `docs-version-inputs.mjs` reads it from the tree being built, or, for the
- *   next docs, from what the deploy workflow read off npm.
+ *   `docs-version-inputs.mjs` reads it from the tree being built.
  *
  * A build that lacks one fails. It never guesses, because the wrong guess
  * prints "released" over text that no install has.
@@ -23,7 +23,7 @@
  * the build's values, not the environment of the server that answers.
  */
 
-import { sourceBranch } from '../source-branch.mjs';
+import { sourceRef } from '../source-ref.mjs';
 
 export type DocsChannel = 'next' | 'released';
 
@@ -82,5 +82,5 @@ export const DOCS_VERSION = parseDocsVersion(
   process.env.OS_DOCS_RELEASE,
 );
 
-/** The branch this build's text comes from. */
-export const SOURCE_BRANCH = sourceBranch(DOCS_VERSION.channel, DOCS_VERSION.release);
+/** What this build's text comes from: `main`, or the tag of the release. */
+export const SOURCE_REF = sourceRef(DOCS_VERSION.channel, DOCS_VERSION.release);

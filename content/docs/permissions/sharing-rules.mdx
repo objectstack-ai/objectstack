@@ -348,9 +348,11 @@ export const AccountTeamSharingRule = defineSharingRule({
 
 ### Recipient types
 
-`sharedWith` accepts a `{ type, value }` recipient. Every recipient expands to
-concrete users and materializes `sys_record_share` grants — once per **rule**
-for the first six, once per **matched record** for `field`:
+`sharedWith` accepts a `{ type, value }` recipient. A rule stores its grants as
+`sys_record_share` rows. A recipient other than a business unit is expanded to
+its people, once per **rule**, or once per **matched record** for `field`, and
+each of them gets a row on each matched record. A business unit gets one row
+that names the unit ([below](#a-business-unit-gets-one-grant)):
 
 | `type` | Shares with |
 |:--|:--|
@@ -441,10 +443,10 @@ be an explicit act, and it happens at **seven** moments:
 |:--|:--|
 | **The write that deactivates or edits the rule** | That rule's grants, immediately — deactivating with `active: false` (or `POST {basePath}/sharing/rules` with the same name) revokes them before the call returns |
 | **The next insert/update of a matching record** | That record's grants for every rule on the object — an inactive rule desires nothing, so its rows are revoked |
-| **A `sys_business_unit` or `sys_business_unit_member` write** | The grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule |
+| **A `sys_business_unit` or `sys_business_unit_member` write** | Where grants are [stored for each person](#a-business-unit-gets-one-grant): the grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule |
 | **A `sys_user_position`, `sys_member` or `sys_team_member` write** | The grants of rules whose recipient is the position or team the row names (a `sys_member` row names a position by each membership tier it holds, one or a comma-separated list, matched as stored: a rule naming `admin` reaches a member stored as `admin` or `admin,member`, and a rule naming `org_admin` or `delegated_admin` does not), re-evaluated for the user the row names — inserts, deletes, and updates to the user, the recipient, the organization or the validity window. A user who still holds the position through another row keeps the grants. A new holder gains the rule's grants and a former holder loses them **before the write returns**; other users' grants and rules naming other recipients are not touched |
 | **A position switched off or on** in the activation ledger | The grants of rules whose recipient is the position, or a queue with the position among its members, in every organization. Switching it off revokes them **before the write returns**, and a revocation that fails fails the switch. Outside a transaction the switch itself stays recorded; repeat it, and it revokes what is left. Switching it on queues the re-grant |
-| **A date passes** on a business unit membership (`effective_from`, `effective_to`) or a position assignment (`valid_from`, `valid_until`) | The grants of that one person, in the rules and queues that name the unit, a unit above it or the position. No write happens at that moment, so a background pass follows it within about five minutes, on one node of a cluster, for beginnings and ends alike. It recomputes the people whose date passed since the last pass and nobody else. A pass that fails, or that did not run, is caught up by the next one; while a date waits, [Setup shows it](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
+| **A date passes** on a business unit membership (`effective_from`, `effective_to`) or a position assignment (`valid_from`, `valid_until`) | The grants of that one person, in the queues that name the unit, a unit above it or the position, and in the rules that name the position. Rules that name a unit are among them where grants are [stored for each person](#a-business-unit-gets-one-grant); elsewhere the date counts at once. No write happens at that moment, so a background pass follows it within about five minutes, on one node of a cluster, for beginnings and ends alike. It recomputes the people whose date passed since the last pass and nobody else. A pass that fails, or that did not run, is caught up by the next one; while a date waits, [Setup shows it](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
 | **Every boot** | Every stored rule in full. For a rule a package declares, the grants of recipients the rule does not reach now; the rule in full when its declaration changed, or when the server stopped before a recompute of it had finished. A recompute that was stopped goes on from the last record it had settled. Plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
 
 Deleting a rule withdraws its grants too, whether you delete it through
@@ -469,6 +471,59 @@ rule withdraws it.
   forces a reconcile on demand. When it answers that it could not confirm the
   grants, send it again once the database answers.
 </Callout>
+
+### A business unit gets one grant
+
+On PostgreSQL and SQLite, a rule for a `business_unit` or for
+`unit_and_subordinates` stores **one** row for each record it matches. Its
+`recipient_type` is that word and its `recipient_id` is the unit, however many
+people are in the unit. Who is in it is read with each request, so somebody who
+joins or leaves, a membership date that passes, and a change of the unit tree
+count at once, and no grant is rewritten. While the grants of an earlier version
+are still being moved there is [an exception](#upgrading-to-one-grant-for-a-unit).
+
+MySQL, MariaDB, `node-sqlite3`, and Turso with an embedded replica or on a remote
+database store one row for each person in the unit instead. There the table above
+says when those rows follow a change. The server's log says at each start, in one
+line, which of the two it does and why.
+
+To find out who may see a record, read both columns or use the
+[access explain](/docs/permissions/explain) page: a row for a unit names no
+person.
+
+A database has to be able to match a person to a unit. A rule for a unit on an
+object of one that cannot, such as an object of another datasource than the one
+that holds the grants, is refused when it is saved, with `422
+SHARING_NOT_ENABLED`. Name a position, a team or users there. Such a rule that was
+stored before shares nothing, and the log names it at each start.
+
+#### Upgrading to one grant for a unit
+
+The first start of the new version runs each of these rules once: it stores the
+rows for the unit first and removes the rows for people after, so nobody on the
+new version loses access meanwhile. The rules administrators saved are run before
+the server listens, as at every start, and the rules an app declares after it. A
+start that is stopped goes on where it was.
+
+Until a rule has only rows for the unit, a leftover row for a person can still
+admit somebody who has since left the unit. At the first start this ends when the
+rule has been run. Beside a server of the earlier version it ends within about five
+minutes and the time the rule takes, or about ten minutes and that time when a
+server stopped while it ran the rule. Without the job service it ends at the next
+start.
+
+Servers of the earlier version may run beside the new one. They do not know a row
+that names a unit, so their users can miss records that such a rule shares, and a
+record that is saved there gets rows for people again. The job
+`sharing_unit_row_upkeep` looks every five minutes, on one node, and moves those
+too. While the earlier version runs, a record that only it saved can stay missing
+for a unit that had no member at that moment, until the record is saved again or
+a server of the new version starts. Without the job service this happens at each
+start only, and the log says so.
+
+Going back to the earlier version needs no step: its start stores the rows for
+people again. Until it has run a rule, the people of the unit do not see what that
+rule shares.
 
 ### Declared rules are read-only: clone one, then switch it off
 

@@ -54,7 +54,7 @@ const shared = {
  */
 const workerSources: Record<string, string[]> = {
   '@objectstack/core': ['core/src/lock-wait-limit.ts'],
-  '@objectstack/objectql': ['objectql/src/transaction-errors.ts', 'objectql/src/summary-errors.ts'],
+  '@objectstack/objectql': ['objectql/src/transaction-errors.ts', 'objectql/src/summary-errors.ts', 'objectql/src/hook-time-limit.ts'],
   '@objectstack/lint/runtime': ['lint/src/action-body-wrapper.ts'],
   '@objectstack/types': [
     'types/src/data-error-classification.ts',

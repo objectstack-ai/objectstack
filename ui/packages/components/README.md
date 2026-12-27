@@ -246,6 +246,23 @@ example, how the object is managed) by passing `objectLabelNote` to
 - `avatar` - User avatar
 - `progress` - Progress bar
 
+#### A file's type icon: `FileTypeIcon`
+
+A direct-import React component (not a schema block) for any surface that lists
+files:
+
+```tsx
+import { FileTypeIcon } from '@object-ui/components';
+
+<FileTypeIcon mimeType="application/pdf" name="invoice.pdf" />;
+```
+
+The MIME type decides the kind; the extension of `name` decides only when the
+type is missing or `application/octet-stream`. Each kind has its own shape, so
+the colour is never the only hint. `className` sets the size (16px by default).
+The icon is hidden from assistive tech, so draw the file's name beside it.
+`fileTypeKind(mimeType, name)` answers the kind alone.
+
 ### Feedback
 - `alert` - Alert messages
 - `toast` - Toast notifications

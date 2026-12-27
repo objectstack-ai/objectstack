@@ -91,14 +91,16 @@ function writeReport(): WriteReport {
  *
  * All or none: an error is about the whole call, and the caller holds the
  * transaction that takes back what was stored. The cross-object batch is that
- * caller (`batch-create-runs.ts`, `@objectstack/rest`).
+ * caller (`batch-create-runs.ts`, `@objectstack/rest`). `onBatchHookRefusal` is
+ * the engine's, for a caller that then creates them one by one.
  */
-export async function createRowsData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'engine'>, request: { object: string, records: any[], context?: any }): Promise<CreatedRow[]> {
+export async function createRowsData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'engine'>, request: { object: string, records: any[], context?: any, onBatchHookRefusal?: () => void }): Promise<CreatedRow[]> {
     host.assertObjectRegistered(request.object); // [#3770]
     const reports = request.records.map(() => writeReport());
     const records: any[] = await host.engine.insert(request.object, request.records, {
         ...(request.context !== undefined ? { context: request.context } : {}),
         listenersOfRow: (index: number) => reports[index]!.listeners,
+        ...(request.onBatchHookRefusal ? { onBatchHookRefusal: request.onBatchHookRefusal } : {}),
     } as any);
     omitInternalFieldsFromWriteResponse(host.engine.registry?.getObject(request.object), records); // [#7823]
     return records.map((record, i) => ({ id: record.id, record, ...reports[i]!.told() }));

@@ -4,7 +4,6 @@ import type { MetadataRoute } from 'next';
 
 import { absoluteUrl } from '@/lib/site';
 import { blog, source } from '@/lib/source';
-import { DOCS_VERSION } from '@/lib/version';
 
 /**
  * `/sitemap.xml`.
@@ -108,10 +107,6 @@ function loadGitDates(): Map<string, Date> {
 type SitemapEntry = MetadataRoute.Sitemap[number];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  // The next docs are not to be indexed, and every address below is the released
-  // site's: listing them from here would vouch for pages it may not have.
-  if (DOCS_VERSION.channel === 'next') return [];
-
   const dates = loadGitDates();
   const undated: string[] = [];
 
