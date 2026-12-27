@@ -24,7 +24,7 @@
 
 ## Context
 
-Code was read at `fbe3d1029` (2026-12-27). The first revision read `2cb6b271a`, and the third read what it added to [D2](#d2--the-record-write-and-where-its-unit-of-work-is-asked-for) at `cfa127269`. What the fourth revision added was read at `e7d646570`, and what the fifth added at `6cd678628`, the `main` this branch last merged. No code file this record cites differs between the first four (diff of the cited paths). Between the last two, the handlers that follow a write of a rule, or of the activation ledger, read the row as stored (#46150), in `unit-rule-rows.ts` and `sharing-rule-service.ts` among the files named here; nothing this record says of them changed.
+Code was read at `fbe3d1029` (2026-12-27). The first revision read `2cb6b271a`, and the third read what it added to [D2](#d2--the-record-write-and-where-its-unit-of-work-is-asked-for) at `cfa127269`. What the fourth revision added was read at `e7d646570`, and what the fifth added at `6cd678628`. The `main` this branch last merged is `3ddd14240`. No code file this record cites differs between the first four (diff of the cited paths). After them, the handlers that follow a write of a rule, or of the activation ledger, read the row as stored (#46150), in `unit-rule-rows.ts` and `sharing-rule-service.ts` among the files named here, and one comment changed in `engine.ts`; nothing this record says of them changed.
 
 What M3 stands on:
 
