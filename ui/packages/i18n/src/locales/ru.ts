@@ -697,6 +697,7 @@ const ru = {
       noItemsAddHint: "Пока нет элементов — нажмите «{{label}}», чтобы начать.",
       optionalColumns: "Дополнительные столбцы",
       computed: "Вычисляется",
+      totalAwaitsSave: "Позиции без суммы будут добавлены к итогу при сохранении",
       openRow: "Открыть строку",
       duplicateRow: "Дублировать строку",
       removeRow: "Удалить строку",

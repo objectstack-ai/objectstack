@@ -8,12 +8,14 @@
  * Studio draws an unset switch by that `default`. What each reader does without
  * the key is held equal to it beside the reader, in `@object-ui/plugin-gantt`
  * for the Gantt keys, in `@object-ui/plugin-report` for the header row of an
- * exported report and in `@object-ui/app-shell` for the others.
+ * exported report and in `@object-ui/app-shell` for the others, the two of an
+ * object (objectstack#46035) included.
  */
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { FieldSchema } from '../data/field.zod';
+import { ObjectSchema } from '../data/object.zod';
 import { ReportExportOptionsSchema } from './list-view-export-options';
 import { InterfacePageConfigSchema } from './page.zod';
 import { GanttConfigSchema, KanbanConfigSchema, ListViewSchema } from './view.zod';
@@ -29,6 +31,7 @@ function published(schema: z.ZodType, path: string): Node | undefined {
 const BOARD = { groupByField: 'status', columns: ['name'] };
 const GANTT = { startDateField: 'starts', endDateField: 'ends', titleField: 'name' };
 const BANDS = [{ key: 'day', label: 'Day', start: '08:00', end: '20:00' }];
+const DEAL = { name: 'deal', fields: { name: { type: 'text' } } };
 const LIST = { type: 'grid', columns: ['name'], data: { provider: 'object', object: 'task' } };
 
 const SWITCHES: ReadonlyArray<{ schema: z.ZodType; path: string; without: Record<string, unknown> }> = [
@@ -47,6 +50,8 @@ const SWITCHES: ReadonlyArray<{ schema: z.ZodType; path: string; without: Record
   { schema: InterfacePageConfigSchema, path: 'showRecordCount', without: {} },
   { schema: ReportExportOptionsSchema, path: 'includeHeaders', without: {} },
   { schema: FieldSchema, path: 'showOnCreate', without: { type: 'text' } },
+  { schema: ObjectSchema, path: 'pinOverview', without: DEAL },
+  { schema: ObjectSchema, path: 'userActions.exportCsv', without: { ...DEAL, userActions: {} } },
 ];
 
 const at = (value: unknown, path: string): unknown =>

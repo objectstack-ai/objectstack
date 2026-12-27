@@ -104,7 +104,7 @@ function Harness({ onReady }: { onReady: (runtime: Runtime) => void }) {
 /** Every error toast raised so far, whoever raised it. */
 const errorToasts = () => vi.mocked(toast.error).mock.calls.map((c) => String(c[0]));
 
-async function openCreateUser(): Promise<{ result: () => ActionResult | undefined }> {
+async function openCreateUser(extra: Record<string, unknown> = {}): Promise<{ result: () => ActionResult | undefined }> {
   let runtime!: Runtime;
   render(<Harness onReady={(r) => { runtime = r; }} />);
   const props = runtime.actionProviderProps;
@@ -122,6 +122,7 @@ async function openCreateUser(): Promise<{ result: () => ActionResult | undefine
         label: 'Create User',
         target: '/api/v1/auth/admin/create-user',
         params: [{ name: 'email', label: 'Email', type: 'text' }],
+        ...extra,
       } as any)
       .then((r) => { result = r; });
   });
@@ -132,6 +133,7 @@ async function openCreateUser(): Promise<{ result: () => ActionResult | undefine
 beforeEach(() => {
   vi.mocked(toast.error).mockClear();
   vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.dismiss).mockClear();
   fetchMock.mockClear();
 });
 
@@ -165,5 +167,22 @@ describe('console runtime — one refusal, one error toast (objectui#13340)', ()
     await waitFor(() => expect(session.result()).toBeDefined());
     await act(async () => {});
     expect(errorToasts()).toEqual([]);
+  });
+});
+
+describe('console runtime — a refusal`s toast stays until the next run (objectstack#46050)', () => {
+  it('raised after a dialog run, it has no end of its own and the next Confirm takes it away', async () => {
+    vi.mocked(toast.error).mockReturnValueOnce('refusal-1');
+    // The authored sentence is one the dialog does not show, so it is a toast.
+    await openCreateUser({ errorMessage: 'The user was not created.' });
+    fireEvent.click(screen.getByText('actionDialog.confirm'));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('The user was not created.', { duration: Infinity }));
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('actionDialog.confirm').closest('button')).not.toBeDisabled());
+
+    fireEvent.click(screen.getByText('actionDialog.confirm'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(toast.dismiss).toHaveBeenCalledWith('refusal-1');
   });
 });

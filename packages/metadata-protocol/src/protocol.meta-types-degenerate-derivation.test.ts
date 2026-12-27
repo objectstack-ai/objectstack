@@ -404,6 +404,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // [#34167] `skill` 16 → 17: `mcpPrompt`, the owner's opt-out of MCP
     // prompt projection for a skill written for the in-product agents only.
     // [#45611] `hook` 25 → 26: `memoryMb`, the memory limit of a `handler` function.
+    // [#46004] `hook` 26 → 27: `batch`, a hook that takes every record of one insert.
     // [#13718] `hook` 24 → 25: `capabilities`, what a `handler` function may use.
     // [#34374] `hook` 23 → 24: the declared texts, `texts`, a hook's
     // sentences written into records in the organization's language.
@@ -454,7 +455,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // value is empty.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 28, app: 24, dashboard: 21, dataset: 17, field: 92, flow: 24,
-        hook: 26, object: 57, page: 28, position: 14, report: 25, skill: 19, tool: 17,
+        hook: 27, object: 57, page: 28, position: 14, report: 25, skill: 19, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

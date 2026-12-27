@@ -209,6 +209,22 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             expect(await crm.total()).toBe(59);
         });
 
+        it('hands a hook with `batch: true` the records of a group at once, and one by one after a refusal', async () => {
+            const crm = await boot(dialect);
+            const sizes: number[] = [];
+            declareHook(crm.ql, 'beforeInsert', 'abort', async (ctx) => {
+                sizes.push(ctx.records.length);
+                for (const { index, input } of ctx.records) {
+                    if (input.person === 'p003') throw refuse('p003 is not welcome');
+                    input.place = index;
+                }
+            }, { batch: true });
+            expect((await crm.run(people(3))).enrolled).toMatchObject({ created: 3, refused: 0 });
+            expect((await crm.members()).map((r) => Number(r.place))).toEqual([0, 1, 2]);
+            expect((await crm.run(people(5).slice(3))).enrolled).toMatchObject({ created: 1, refused: 1 });
+            expect([sizes, await crm.names()]).toEqual([[3, 2, 1, 1], ['p000', 'p001', 'p002', 'p004']]);
+        });
+
         it.each(['beforeInsert', 'afterInsert'])('a declared %s hook that refuses one record costs the others nothing', async (event) => {
             const crm = await boot(dialect);
             declareHook(crm.ql, event, 'abort', async (ctx) => {

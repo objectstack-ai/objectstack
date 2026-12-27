@@ -33,6 +33,7 @@ import { readActionPayload } from './actionResponse.js';
 import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
 import { holdsRecordField, needsRecordValues } from './pendingRecord.js';
+import { closeStandingRefusal, keepStandingRefusal, refusalKeyOf } from './standingRefusals.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { readBrowserTimeZone } from './serverActionHandler.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
@@ -685,6 +686,12 @@ export interface ActionDialogNotices {
 
 /**
  * Toast handler — consumers can wire to Sonner or any toast library.
+ *
+ * A refused action's toast arrives with `duration: Infinity` unless the action
+ * sets its own `toast.duration`: it stays until the person closes it
+ * (objectstack#46050). A handler may return a function that closes the toast it
+ * raised; the runner calls it when the same action runs again on the same
+ * record. Any other return value is ignored.
  */
 export type ToastHandler = (message: string, options?: {
   type?: 'success' | 'error' | 'info' | 'warning';
@@ -698,7 +705,7 @@ export type ToastHandler = (message: string, options?: {
   /** When set, the toast offers an "Undo" affordance (the runner has already
    *  pushed the operation onto the global UndoManager). */
   undo?: { label?: string };
-}) => void;
+}) => unknown;
 
 /**
  * The text the runner writes itself, and so the only text
@@ -2144,6 +2151,8 @@ export class ActionRunner {
    * and once for the successful one when the session ends.
    */
   private async dispatchCollected(action: ActionDef, actionType: string): Promise<ActionResult> {
+    // The new run answers for itself: the last one's refusal leaves (objectstack#46050).
+    closeStandingRefusal(this.refusalKey(action));
     try {
       return await this.dispatchByType(action, actionType);
     } finally {
@@ -2589,6 +2598,11 @@ export class ActionRunner {
       : (this.context.record as { id?: unknown } | undefined)?.id;
   }
 
+  /** The run a refusal of `action` answers: this action on this record (`standingRefusals`). */
+  private refusalKey(action: ActionDef): string | undefined {
+    return refusalKeyOf(action, readContextObjectName(this.context), dispatchRow(action)?.id ?? this.pageRecordId());
+  }
+
   /**
    * Post-execution: emit toast notifications, handle chaining, callbacks.
    */
@@ -2697,7 +2711,12 @@ export class ActionRunner {
           : (raw && typeof (raw as { message?: unknown }).message === 'string')
             ? (raw as { message: string }).message
             : this.runnerText(RUNNER_TEXT.failed);
-        this.toastHandler(message, { type: 'error', duration });
+        // objectstack#46050 — a refusal says what to do about it, so it stays
+        // until the person closes it; the author's own `toast.duration` wins.
+        // One refusal per action and record: this one replaces the last.
+        const key = this.refusalKey(action);
+        closeStandingRefusal(key);
+        keepStandingRefusal(key, this.toastHandler(message, { type: 'error', duration: duration ?? Infinity }));
       }
     }
 

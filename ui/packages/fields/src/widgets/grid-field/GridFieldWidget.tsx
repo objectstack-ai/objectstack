@@ -71,13 +71,13 @@ import {
   computeRow,
   currencyOfCell,
   currencyWidth,
-  isRowArithmetic,
   isUntouchedNewRow,
   cellsNotCopied,
   lineCurrencies,
   planLookupAutofill,
   sumColumn,
   sumColumnByCurrency,
+  totalAwaitsSave,
   UNTOUCHED_NEW_ROW,
   HOST_FILLED_CELLS,
   hostFilledCells,
@@ -972,8 +972,8 @@ function GridFieldBody({
     return Math.max(0, ...[...codes].map((code) => (currencyAdornment(c, code, displayLocale).length - 1) * SIGN_CHARACTER_PX));
   };
   const workedOut = useCallback(
-    (cols: GridColumn[], line: Row) =>
-      computeRow(cols, line, tenantCurrency, lineCurrencies(cols, line, tenantCurrency, columnCurrencies, columnFields), fieldAccess),
+    (cols: GridColumn[], line: Row, before?: Row) =>
+      computeRow(cols, line, tenantCurrency, lineCurrencies(cols, line, tenantCurrency, columnCurrencies, columnFields), fieldAccess, before),
     [tenantCurrency, columnCurrencies, columnFields, fieldAccess],
   );
 
@@ -992,12 +992,10 @@ function GridFieldBody({
   const columns: GridColumn[] = allColumns.filter(
     (c) => !c.defaultHidden || c.required || extraShown.has(c.name),
   );
-  // Every column an edit works out. One that is not drawn is included only when
-  // this grid can evaluate it: its stored value would otherwise turn blank
-  // where nobody sees it, and leave the total (objectstack#45096).
+  // Every column an edit works out, drawn or not (objectstack#45096).
   const workedOutColumns: GridColumn[] = [
     ...columns,
-    ...[...allColumns, ...(offGridColumns ?? [])].filter((c) => !columns.includes(c) && !!c.expr && isRowArithmetic(c.expr)),
+    ...[...allColumns, ...(offGridColumns ?? [])].filter((c) => !columns.includes(c) && !!c.expr),
   ];
   const toggleColumn = useCallback((fieldName: string) => {
     setExtraShown((prev) => {
@@ -1096,7 +1094,7 @@ function GridFieldBody({
         emit([...rows, line]);
         return;
       }
-      emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, workedOut(workedOutColumns, { ...touched(r), ...patch })) : r)), false);
+      emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, workedOut(workedOutColumns, { ...touched(r), ...patch }, r)) : r)), false);
     },
     [rows, allColumns, workedOutColumns, maxRows, blankRow, emit, workedOut, booleanColumns, contextRecord, fieldAccess, lineKeys],
   );
@@ -1387,7 +1385,7 @@ function GridFieldBody({
       const left = { ...removedChoicesNotCopied(copy, allColumns), ...cellsNotCopied(copy, fieldAccess, newRowValues) };
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
-      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? workedOut([...allColumns, ...(offGridColumns ?? [])], line) : line);
+      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? workedOut([...allColumns, ...(offGridColumns ?? [])], line, src) : line);
       cellVisit.current = null;
       emit(next);
     },
@@ -1481,6 +1479,15 @@ function GridFieldBody({
           {columns.length - totalColIndex - 1 + actionCells > 0 && (
             <td colSpan={columns.length - totalColIndex - 1 + actionCells} />
           )}
+        </tr>
+      )}
+      {totalAwaitsSave(rows, totalField!) && (
+        <tr>
+          <td colSpan={1 + columns.length + actionCells} className="px-3 pb-2 text-end">
+            <div className="sticky end-3 inline-block text-xs text-muted-foreground" data-testid="line-items-total-awaits-save">
+              {t('fields.grid.totalAwaitsSave', { defaultValue: 'Lines without an amount are added to the total when you save' })}
+            </div>
+          </td>
         </tr>
       )}
     </tfoot>
