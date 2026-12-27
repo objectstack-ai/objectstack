@@ -717,4 +717,17 @@ describe('#46056 a number and its unit are put back together', () => {
     await svc.decide(second, { decision: 'reject', actorId: 'approver', comment: 'read' }, APPROVER);
     expect(await read()).toBe('500 GRM');
   });
+
+  it('puts what a revise window changed back to before the save, where another approval was opened over it in that window', async () => {
+    // The save changes the note alone; the flow then writes the load as 0.6 kilogram.
+    await ql.update('wh_load', { note: 'converts_first' }, { where: { id: 'l1' }, context: OWNER });
+    await at('pending');
+    await sendBack();
+    await write({ weight: 700, weight_unit: 'GRM' });
+    await ql.update('wh_load', { note: 'converts_never' }, { where: { id: 'l1' }, context: OWNER });
+    const second = await at('pending');
+    await recall();
+    await svc.decide(second, { decision: 'reject', actorId: 'approver', comment: 'read' }, APPROVER);
+    expect(await read()).toBe('500 GRM');
+  });
 });
