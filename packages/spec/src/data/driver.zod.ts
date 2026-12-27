@@ -518,7 +518,9 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * any row runs its hooks for every row it read. The stored expression is
    * worked out from a second read that takes no lock. The `increment` hands
    * the number it read to `incrementById()` as a condition. `updateEach` runs
-   * its entries one by one.
+   * its entries one by one. On a federated object the predicate write and the
+   * stored expression take no lock either, since its remote role may hold no
+   * privilege to lock.
    *
    * Why a bit and not the option alone: an option a driver silently ignores is
    * a lock the engine believes it holds and does not. The bit is the driver's
