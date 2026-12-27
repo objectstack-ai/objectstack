@@ -1,8 +1,8 @@
 ---
-'@object-ui/fields': minor
-'@object-ui/app-shell': minor
-'@object-ui/i18n': minor
-'@object-ui/console': minor
+'@object-ui/fields': patch
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
+'@object-ui/console': patch
 ---
 
 feat(fields,app-shell): one clean dialog for an attachment preview, with the console's own PDF view
