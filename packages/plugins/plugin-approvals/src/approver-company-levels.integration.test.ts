@@ -221,7 +221,7 @@ describe('whom a position leads to, by the company of the record', () => {
 
 describe('a slot that names the position itself', () => {
   it('⭐ is listed for, readable by and decided by the holders the record\'s company leads to, and no other', async () => {
-    const rig = await boot(GROUP, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']], other: [['o_b', 'coB']] });
+    const rig = await boot(GROUP, { mgr: [['m_a', 'deptA'], ['u_sub', 'deptA'], ['m_b', 'coB']], other: [['o_b', 'coB']] });
     const request = await rig.open('d1', 'coB', POSITION('other'));
     await rig.svc.reassign(request.id, { to: 'position:mgr' } as any, as('o_b', ['other']));
     const inA = as('m_a', ['mgr']);
@@ -233,6 +233,14 @@ describe('a slot that names the position itself', () => {
     expect(await rig.svc.getRequest(request.id, inA)).toBeNull();
     await expect(rig.svc.decide(request.id, { decision: 'approve' } as any, inA)).rejects.toThrow(/^(FORBIDDEN|REQUEST_NOT_FOUND)/);
     expect((await rig.stored(request.id)).status).toBe('pending');
+
+    // One who reads the request for another reason, its submitter, takes no slot of it either.
+    const submitter = as('u_sub', ['mgr']);
+    expect((await rig.svc.getRequest(request.id, submitter) as any).viewer.can_act).toBe(false);
+    for (const act of [
+      rig.svc.decide(request.id, { decision: 'approve' } as any, submitter),
+      rig.svc.reassign(request.id, { to: 'u_hand', from: 'position:mgr' } as any, submitter),
+    ]) await expect(act).rejects.toThrow(/^FORBIDDEN/);
 
     expect(await rig.seen(inB)).toEqual([request.id]);
     expect((await rig.svc.getRequest(request.id, inB) as any).viewer.can_act).toBe(true);
