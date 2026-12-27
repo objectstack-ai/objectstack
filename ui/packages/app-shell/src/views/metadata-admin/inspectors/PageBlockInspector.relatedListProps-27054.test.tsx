@@ -5,7 +5,7 @@
  * `RecordRelatedListProps` declares for a related list: `columns` (the child
  * object's field names), `sort`, `filter` (the list toolbar's filter builder),
  * `limit`, `showViewAll` and `add`, beside `objectName` / `relationshipField` /
- * `title`.
+ * `title`, and `variant` (objectstack#43401).
  *
  * The REAL inspector, inside a host that applies every patch to the draft the
  * next render reads, as the page designer does. Every block it writes is judged
@@ -171,6 +171,29 @@ describe('record:related_list block inspector — columns, sort, filter, limit, 
     fireEvent.click(box);
     expect(writes.at(-1)!.showViewAll).toBe(false);
     expectSpecAccepts(writes.at(-1)!);
+  });
+
+  it('sets the outline, and Default takes the key away (objectstack#43401)', () => {
+    const writes: Row[] = [];
+    render(<Host props={BASE} writes={writes} />);
+    const outline = () => screen.getByRole('combobox', { name: 'Outline' });
+    const pick = (option: string) => {
+      fireEvent.click(outline());
+      fireEvent.click(screen.getByRole('option', { name: option }));
+    };
+    expect(outline()).toHaveTextContent('Default');
+
+    pick('No outline (for a list inside a card)');
+    expect(writes.at(-1)).toEqual({ ...BASE, variant: 'bare' });
+    expectSpecAccepts(writes.at(-1)!);
+    expect(outline()).toHaveTextContent('No outline');
+
+    pick('With outline');
+    expect(writes.at(-1)).toEqual({ ...BASE, variant: 'card' });
+    expectSpecAccepts(writes.at(-1)!);
+
+    pick('Default');
+    expect(JSON.parse(JSON.stringify(writes.at(-1)))).toEqual(BASE);
   });
 
   it('shows a stored sort row by row, and a string-arm sort as JSON rather than an empty list', () => {

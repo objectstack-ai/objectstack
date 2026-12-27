@@ -553,6 +553,15 @@ export const BLOCK_CONFIG: Record<string, BlockPropField[]> = {
     { name: 'objectName', label: 'engine.inspector.pageBlock.field.record:related_list.objectName', kind: 'object-picker' },
     { name: 'relationshipField', label: 'engine.inspector.pageBlock.field.record:related_list.relationshipField', kind: 'field-picker', objectFrom: 'self', objectProp: 'objectName' },
     { name: 'title', label: 'engine.inspector.pageBlock.field.record:related_list.title', kind: 'text' },
+    {
+      name: 'variant', label: 'engine.inspector.pageBlock.field.record:related_list.variant', kind: 'select',
+      options: [
+        // Takes the key away: the list draws its own card when it is absent.
+        { value: '', label: CLEARED_OPTION_LABEL },
+        { value: 'card', label: 'engine.inspector.pageBlock.option.variant.card' },
+        { value: 'bare', label: 'engine.inspector.pageBlock.option.variant.bare' },
+      ],
+    },
     // The string arm of the `columns` union. A list that arrives in the
     // `ListColumn` arm (a saved view's decoration) is shown as JSON instead,
     // never flattened (the `field-list` case in PageBlockInspector).
