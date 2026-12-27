@@ -110,6 +110,34 @@ describe('a withdrawal of many grants', { timeout: 60_000 }, () => {
     expect(await held({ recipient_id: 'u_stays' })).toBe(FEW);
   });
 
+  it('each delete for a person who leaves names the object and the kind of recipient, as stored, and leaves none of the person\'s rows', async () => {
+    await seed('sys_queue', { id: 'q_4', name: 'moved', label: 'Moved' });
+    await rule('r_moved', 'queue', 'moved');
+    await seed('sys_queue_member', { id: 'm_moved', queue: 'moved', recipient_type: 'user', recipient_id: 'v_leaves' });
+    await grant('r_moved', 'v_leaves', FEW);
+    // The rule named another object before.
+    await seed(SHARES, {
+      id: 'v_before', object_name: 'object_before', record_id: 'x', recipient_type: 'user', recipient_id: 'v_leaves',
+      access_level: 'read', source: 'rule', source_id: 'r_moved',
+    });
+    const engine = s.ql as unknown as { delete(object: string, options: { where: Record<string, unknown> }): Promise<unknown> };
+    const remove = engine.delete;
+    const named: unknown[] = [];
+    engine.delete = async function (object, options) {
+      if (object === SHARES) named.push([options.where.object_name, options.where.recipient_type]);
+      return remove.call(this, object, options);
+    };
+    try {
+      await s.ql.delete('sys_queue_member', { where: { id: 'm_moved' }, context: IN_ORG } as never);
+    } finally {
+      engine.delete = remove;
+    }
+
+    expect(named).toHaveLength(2);
+    expect(named).toEqual(expect.arrayContaining([[DEAL, 'user'], ['object_before', 'user']]));
+    expect(await held({ recipient_id: 'v_leaves' })).toBe(0);
+  });
+
   it('a queue follows a business unit among its members', async () => {
     await seed('sys_business_unit', { id: 'bu_desk', name: 'Desk unit', kind: 'department', active: true });
     await seed('sys_queue', { id: 'q_units', name: 'desk_of_units', label: 'Desk of units' });

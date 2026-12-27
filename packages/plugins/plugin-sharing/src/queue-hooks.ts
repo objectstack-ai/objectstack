@@ -219,9 +219,10 @@ export interface QueueRecipientRuleService {
 /**
  * Rules with a re-grant queued by {@link recomputeRuleRecipients} and not yet
  * started, with what that pass answers for an unreadable ledger. Coalescing
- * keeps the stricter answer: one caller's `'refuse'` holds for the shared pass.
+ * keeps the stricter answer: one caller's `'refuse'` holds for the shared pass,
+ * and so does one caller's failed withdrawal, for what its failure is said to be.
  */
-const pendingQueueRegrants = new Map<string, FailedLedgerReadAnswer | undefined>();
+const pendingQueueRegrants = new Map<string, { onFailedLedgerRead?: FailedLedgerReadAnswer; withdrawalFailed: boolean }>();
 
 /** Test seam: are any coalesced queue re-grants outstanding? */
 export function pendingQueueRecipientRegrants(): number {
@@ -283,6 +284,7 @@ export async function recomputeRuleRecipients(
   // another pass of the rule may be running (`bu-tree-recompute.ts`).
   if (affected.length > 0) await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
   for (const rule of affected) {
+    let withdrawalFailed = false;
     try {
       const retired = await service.revokeRuleGrantsForRetiredRecipients(rule, options);
       if (retired > 0) {
@@ -292,6 +294,7 @@ export async function recomputeRuleRecipients(
       }
     } catch (err: any) {
       failures.push(err);
+      withdrawalFailed = true;
       const at = { rule: rule.name ?? rule.id, ...meta, error: err?.message };
       if (committed) {
         reportError(
@@ -310,19 +313,33 @@ export async function recomputeRuleRecipients(
     }
     if (beforeCommit) continue;
     const ruleId = String(rule.id);
-    const queued = pendingQueueRegrants.has(ruleId);
     const waiting = pendingQueueRegrants.get(ruleId);
-    pendingQueueRegrants.set(ruleId, waiting === 'refuse' ? waiting : options.onFailedLedgerRead ?? waiting);
-    if (queued) continue;
+    if (waiting) {
+      if (waiting.onFailedLedgerRead !== 'refuse') waiting.onFailedLedgerRead = options.onFailedLedgerRead ?? waiting.onFailedLedgerRead;
+      waiting.withdrawalFailed ||= withdrawalFailed;
+      continue;
+    }
+    const pass = { onFailedLedgerRead: options.onFailedLedgerRead, withdrawalFailed };
+    pendingQueueRegrants.set(ruleId, pass);
     ruleRegrantQueue.enqueue(
       async () => {
-        const onFailedLedgerRead = pendingQueueRegrants.get(ruleId);
+        const { onFailedLedgerRead } = pass;
         pendingQueueRegrants.delete(ruleId);
         await service.evaluateRule(ruleId, SYSTEM_CTX as any, ...(onFailedLedgerRead ? [{ onFailedLedgerRead }] : []));
       },
       (err: any) => {
         pendingQueueRegrants.delete(ruleId);
         if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
+        if (pass.withdrawalFailed) {
+          reportError(
+            logger,
+            `[sharing-rule] ${cause}: the grants sharing rule '${String(rule.name ?? ruleId)}' no longer gives could not be withdrawn, ` +
+              'and its pass in the background failed too, so people it no longer reaches may keep them ' +
+              `until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            { rule: rule.name ?? ruleId, error: err?.message },
+          );
+          return;
+        }
         logger?.warn?.(
           `[sharing-rule] ${cause}: the re-grant failed — new recipients stay without the rule's access until the ` +
             'next reconcile (any sharing-rule write, or a restart)',

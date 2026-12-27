@@ -304,7 +304,7 @@ export function bindRuleHooks(
     /** What a follow-up after the commit could not do: no write is left to fail, so it is said at `error`. */
     const reportFollowUpFailure = (what: string, err: any): void => reportError(
       logger,
-      `[sharing-rule] an update of '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
+      `[sharing-rule] a write to '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
         `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
       { object: objectName, error: err?.message },
     );
@@ -366,12 +366,18 @@ export function bindRuleHooks(
         { object: objectName, reason, cap: RULE_RECOMPUTE_ROW_CAP },
       );
       ruleRegrantQueue.enqueue(
-        () => service.evaluateAllRulesForObject(objectName).then(() => undefined),
-        (err: any) => logger?.warn?.(
-          '[sharing-rule] background re-grant failed — grants stay revoked until the next reconcile ' +
-            '(any sharing-rule write, or a restart)',
-          { object: objectName, error: err?.message },
-        ),
+        () => service.evaluateAllRulesForObject(objectName, { withdrawalFailed: !withdrawn }).then(() => undefined),
+        (err: any) => {
+          if (!withdrawn) {
+            reportFollowUpFailure('recomputing its rule grants after they could not be withdrawn', err);
+            return;
+          }
+          logger?.warn?.(
+            '[sharing-rule] background re-grant failed — grants stay revoked until the next reconcile ' +
+              '(any sharing-rule write, or a restart)',
+            { object: objectName, error: err?.message },
+          );
+        },
       );
     };
 

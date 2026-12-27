@@ -16,7 +16,7 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objects
 import { RULE_RECOMPUTE_ROW_CAP } from './bulk-recompute.js';
 import { declaredRuleVersion, prepareDeclaredRuleBackfill, runDeclaredRuleBackfill } from './declared-rule-backfill.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
-import { DEAL, IN_ORG, ORG, bootServer, freshModules, type Server } from './__tests__/rule-pass.testkit.js';
+import { DEAL, IN_ORG, ORG, SYSTEM, bootServer, deferred, freshModules, type Server } from './__tests__/rule-pass.testkit.js';
 
 const SHARES = 'sys_record_share';
 const CAUSE = 'this withdrawal fails in this test';
@@ -42,8 +42,12 @@ describe('a withdrawal that fails', () => {
     });
   };
   const held = (recipient_id: string) => s.driver.count(SHARES, { object: SHARES, where: { recipient_id } } as never);
+  const spoken = (line: Server['log'][number]) => `${line.level}${line.message.includes('Remedy: ') ? ' with a remedy' : ''}`;
   /** The lines that carry the cause, as `level` and whether the line names a remedy. */
-  const said = () => s.log.filter((line) => line.meta.includes(CAUSE)).map((line) => `${line.level}${line.message.includes('Remedy: ') ? ' with a remedy' : ''}`);
+  const said = () => s.log.filter((line) => line.meta.includes(CAUSE)).map(spoken);
+  /** The lines that say a background pass failed, and the rule each names. */
+  const ofPasses = () => s.log.filter((line) => /its pass in the background failed|re-?grant failed|reconcile failed/.test(line.message))
+    .map((line) => [spoken(line), JSON.parse(line.meta).rule]);
 
   beforeAll(async () => {
     s = await bootServer(
@@ -118,8 +122,51 @@ describe('a withdrawal that fails', () => {
     expect(await held(person)).toBe(0);
   });
 
+  it.each(LEAVING)('for a person who leaves %s, and the background pass fails too: both are errors with the remedy', async (_from, object, row, column, ruleId) => {
+    const person = `${ruleId}_three`;
+    await seed(object, { id: `m_${person}`, ...row, [column]: person });
+    await grant(ruleId, person);
+
+    failing = 1;
+    s.faults.read = (read) => read === DEAL;
+    try {
+      await s.ql.delete(object, { where: { id: `m_${person}` }, context: IN_ORG } as never);
+      await s.drained();
+    } finally {
+      delete s.faults.read;
+    }
+
+    expect(said()).toEqual(['error with a remedy']);
+    expect(ofPasses()).toEqual([['error with a remedy', ruleId]]);
+    expect(await held(person)).toBe(1);
+    await s.rules.evaluateRule(ruleId, SYSTEM);
+    expect(await held(person)).toBe(0);
+  });
+
+  it('for an update of many records, and the pass of a rule fails too: an error with the remedy for that rule', async () => {
+    await s.driver.execute(
+      `INSERT INTO ${DEAL} (id, stage, organization_id) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n `
+        + `WHERE i <= ${RULE_RECOMPUTE_ROW_CAP}) SELECT 'again_' || i, 'open_again', '${ORG}' FROM n`,
+    );
+    // The pass waits until its reads are to fail: the update reads the same records.
+    const held = deferred();
+    s.modules.ruleRegrantQueue.enqueue(() => held.promise);
+    failing = 1;
+    await s.ql.update(DEAL, { stage: 'lost' }, { where: { stage: 'open_again' }, multi: true, context: IN_ORG } as never);
+    s.faults.read = (read) => read === DEAL;
+    try {
+      held.resolve();
+      await s.drained();
+    } finally {
+      delete s.faults.read;
+    }
+
+    expect(said()).toEqual(['error with a remedy']);
+    expect(ofPasses()).toEqual(expect.arrayContaining([['error with a remedy', 'r_queue'], ['error with a remedy', 'r_unit']]));
+  });
+
   it('in the check of a declared rule: its whole pass runs after listening, and its version is recorded once that completed', async () => {
-    const [row] = (await s.rules.listEveryRule({}, { isSystem: true, positions: [], permissions: [] } as never)).filter((r) => r.name === DECLARED.name);
+    const [row] = (await s.rules.listEveryRule({}, SYSTEM)).filter((r) => r.name === DECLARED.name);
     await grant(row!.id, 'team_leaver');
     const version = declaredRuleVersion(DECLARED);
     let markers: Array<Record<string, unknown>> = [{ id: 'm_1', rule: DECLARED.name, version }];

@@ -392,6 +392,9 @@ describe('#5103 record delete revokes every share on the record', () => {
       expect.stringContaining('next '),
       expect.objectContaining({ object: 'contract' }),
     );
+    // The rows it left are swept in the background: a record made later under the same id would inherit them.
+    await orphanShareSweepQueue.whenIdle();
+    expect(boom.sweepOrphanedRecordShares.mock.calls).toEqual([[{ object: 'contract' }]]);
   });
 
   it('unbinds cleanly (idempotent re-bind never doubles the hooks)', () => {

@@ -459,6 +459,16 @@ export async function runDeclaredRuleBackfill(deps: {
       report.completed.push(name);
     } catch (err: any) {
       report.failed.push(name);
+      if (whole) {
+        reportError(
+          logger,
+          `SharingServicePlugin: the recipients of declared sharing rule '${name}' could not be checked, and its pass in the ` +
+            'background failed too, so recipients the rule no longer reaches may keep its grants until the next boot runs ' +
+            `the pass again. Remedy: ${RULE_PASS_REMEDY}.`,
+          { rule: name, error: err?.message },
+        );
+        continue;
+      }
       logger?.warn?.(
         'SharingServicePlugin: declared rule backfill did not complete for rule — its version is not recorded, ' +
           'so the next boot runs it again; records it has not reached hold no grant from it meanwhile',

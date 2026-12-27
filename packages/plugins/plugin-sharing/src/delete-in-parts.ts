@@ -5,9 +5,8 @@
  *
  * One home for the set-based deletes of this package whose row count nothing
  * bounds: how many rows a rule, a record or a person has is a property of the
- * data. A part is far below the engine's ceiling for one predicate write
- * (`MAX_BULK_PER_ROW_HOOK_ROWS`), so the size of a withdrawal does not decide
- * whether it can run.
+ * data. A part is of a bounded size, so the size of a withdrawal does not
+ * decide whether it can run.
  *
  *  1. The ids of the matching rows are read a page at a time in `id` order, and
  *     a full page is deleted by id, {@link ROWS_PER_PART} rows a statement. The
@@ -31,7 +30,15 @@
  * It runs where it is called: inside the caller's transaction when one is open.
  * It opens none itself, so outside a transaction a part that fails leaves the
  * parts before it removed. The failure is the caller's, never swallowed here.
+ *
+ * ## What the condition should name
+ *
+ * Every page reads under the condition, so on a large table it should name the
+ * leading columns of an index: a condition no index serves is searched for
+ * again on every page.
  */
+
+import { keysetWalk } from '@objectstack/types';
 
 /** System-elevated context for the plugin's own reads and deletes. */
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -56,21 +63,17 @@ export async function deleteInParts(
 ): Promise<void> {
   const remove = (condition: Record<string, unknown>) =>
     engine.delete(object, { where: condition, multi: true, context: SYSTEM_CTX });
-  for (let after: string | undefined; ;) {
-    const page = await engine.find(object, {
-      where: after === undefined ? where : { $and: [where, { id: { $gt: after } }] },
-      fields: ['id'],
-      orderBy: [{ field: 'id', order: 'asc' }],
-      limit: IDS_PER_PAGE,
-      context: SYSTEM_CTX,
-    });
-    const ids = (Array.isArray(page) ? page : []).map((row) => String(row.id));
-    const last = ids[ids.length - 1];
-    if (ids.length < IDS_PER_PAGE || last === after) break;
+  // A walk that ends early leaves the rest to the last delete, which decides.
+  const walk = keysetWalk<Record<string, unknown>>(
+    (page) => engine.find(object, { ...page, fields: ['id'], context: SYSTEM_CTX }),
+    { where, pageSize: IDS_PER_PAGE },
+  );
+  for await (const page of walk.pages()) {
+    if (page.length < IDS_PER_PAGE) break;
+    const ids = page.map((row) => String(row.id));
     for (let i = 0; i < ids.length; i += ROWS_PER_PART) {
       await remove({ $and: [where, { id: { $in: ids.slice(i, i + ROWS_PER_PART) } }] });
     }
-    after = last;
   }
   await remove(where);
 }

@@ -91,7 +91,7 @@ import {
 } from './declared-rule-recipient-check.js';
 import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
-import { RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
+import { RULE_PASS_REMEDY, RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
 import { bindUnitRuleWriteOrder, UnitRuleRows } from './unit-rule-rows.js';
 import { UNIT_WORDS, type UnitRuleEngine } from './unit-rule-pass.js';
@@ -2516,8 +2516,11 @@ export class SharingRuleService implements ISharingRuleService {
    * Inactive rules are included: `evaluateRule` purges their grants (#4433),
    * so excluding them would leave withdrawal to the next restart. Best-effort
    * per rule — one broken rule must not stop its siblings being restored.
+   *
+   * `withdrawalFailed`: the grants were not revoked first, so a rule whose pass
+   * fails may still give what it should not. That is said at `error`.
    */
-  async evaluateAllRulesForObject(object: string): Promise<number> {
+  async evaluateAllRulesForObject(object: string, options: { withdrawalFailed?: boolean } = {}): Promise<number> {
     if (!object) return 0;
     // A declared rule under a wall is listed as one projection per
     // organization, all carrying one id: one rule, run as one pass.
@@ -2534,12 +2537,18 @@ export class SharingRuleService implements ISharingRuleService {
         reconciled += projections.length;
       } catch (err: any) {
         if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
-        this.logger?.warn?.('[sharing-rule] object reconcile failed for rule', {
-          object,
-          rule: projections[0].name ?? projections[0].id,
-          code: err?.code,
-          error: err?.message,
-        });
+        const rule = projections[0].name ?? projections[0].id;
+        const meta = { object, rule, code: err?.code, error: err?.message };
+        if (options.withdrawalFailed) {
+          reportError(
+            this.logger,
+            `[sharing-rule] the grants of sharing rule '${rule}' could not be withdrawn, and its pass in the background failed ` +
+              `too, so people it no longer reaches may keep its grants until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            meta,
+          );
+        } else {
+          this.logger?.warn?.('[sharing-rule] object reconcile failed for rule', meta);
+        }
       }
     }
     return reconciled;
@@ -2683,25 +2692,42 @@ export class SharingRuleService implements ISharingRuleService {
     // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
     if (rule.recipient_type === 'field' || this.storesUnitRows(rule)) return 0;
     const granted = new Set<string>();
-    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', ruleGrantScope(rule), ['id', 'recipient_id'])) {
-      for (const { recipient_id: rid } of page) if (rid != null && rid !== '') granted.add(String(rid));
+    /** The recipients again, by the object and the kind of recipient their rows name. */
+    const holders = new Map<string, { named: Record<string, unknown>; recipients: Set<string> }>();
+    const columns = ['id', 'recipient_id', 'object_name', 'recipient_type'];
+    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', ruleGrantScope(rule), columns)) {
+      for (const { recipient_id: rid, object_name, recipient_type } of page) {
+        if (rid == null || rid === '') continue;
+        granted.add(String(rid));
+        const key = JSON.stringify([object_name, recipient_type]);
+        let group = holders.get(key);
+        if (!group) {
+          const named = Object.fromEntries(Object.entries({ object_name, recipient_type }).filter(([, value]) => value != null));
+          holders.set(key, (group = { named, recipients: new Set() }));
+        }
+        group.recipients.add(String(rid));
+      }
     }
     if (granted.size === 0) return 0;
 
     const desired = rule.active
       ? new Set(await this.expandRecipient(rule, { onFailedLedgerRead: options.onFailedLedgerRead }))
       : new Set<string>();
-    const stale = [...granted].filter((recipientId) => !desired.has(recipientId));
-    if (stale.length === 0) return 0;
-
+    // The object and the kind of recipient lead an index of the table, so each
+    // delete finds these people's rows without reading the rule's others. Both
+    // are as stored, never as the rule says: it may have named another object.
     const CHUNK = 200;
-    for (let i = 0; i < stale.length; i += CHUNK) {
-      await deleteInParts(this.engine, 'sys_record_share', {
-        ...ruleGrantScope(rule),
-        recipient_id: { $in: stale.slice(i, i + CHUNK) },
-      });
+    for (const { named, recipients } of holders.values()) {
+      const stale = [...recipients].filter((recipientId) => !desired.has(recipientId));
+      for (let i = 0; i < stale.length; i += CHUNK) {
+        await deleteInParts(this.engine, 'sys_record_share', {
+          ...named,
+          ...ruleGrantScope(rule),
+          recipient_id: { $in: stale.slice(i, i + CHUNK) },
+        });
+      }
     }
-    return stale.length;
+    return [...granted].filter((recipientId) => !desired.has(recipientId)).length;
   }
 
   /**
