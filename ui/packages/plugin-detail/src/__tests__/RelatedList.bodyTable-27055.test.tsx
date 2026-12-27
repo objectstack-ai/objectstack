@@ -882,7 +882,6 @@ describe('RelatedList — a body table in the record preview drawer settles its 
       expect(el).not.toBeNull();
       return el!;
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(host.hasAttribute('data-body-table-columns-omitted')).toBe(false);
     expect(headerKeys()).toEqual(Object.keys(lineFields));
     expect(document.querySelector('thead th[data-column-key="product"]')).toHaveClass('sticky');
