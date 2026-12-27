@@ -82,10 +82,10 @@
         },
         "memoryMb": {
           "status": "live",
-          "verifiedAt": "2026-10-03",
+          "verifiedAt": "2026-12-27",
           "evidenceScope": "in-repo",
-          "evidence": "packages/runtime/src/sandbox/quickjs-runner.ts#QuickJSScriptRunner (`runScript`: `memoryMb: body.memoryMb ?? this.opts.memoryMb`, applied through `setMemoryLimit` — advisory under quickjs, as for hooks and actions); packages/spec/src/data/hook-body.zod.ts#ScriptBodySchema (`memoryMb: z.number().int().positive().max(256).optional()`)",
-          "note": "Applied per invocation, advisory under quickjs exactly as for hooks and actions. 2026-10-03: FLIPPED to `live` (#21489) on the commit that binds it — the binder's job half (`scheduleAppArtifactJobs`) schedules a job `body` through `jobBodyRunnerFactory` on every door that brings an artifact in; `authorWarn` / `authorHint` dropped in the same edit, as this row's carrier note prescribed."
+          "evidence": "packages/runtime/src/sandbox/quickjs-runner.ts#QuickJSScriptRunner (`runScript`: `memoryMb: body.memoryMb ?? this.opts.memoryMb`, applied through `setMemoryLimit` for one block and `limitBodyMemory` for the total, as for hooks and actions); packages/runtime/src/sandbox/body-memory.ts#limitBodyMemory (the run's own memory refuses to grow past the limit, and the run ends); packages/spec/src/data/hook-body.zod.ts#ScriptBodySchema (`memoryMb: z.number().int().positive().max(256).optional()`)",
+          "note": "Enforced per invocation, exactly as for hooks and actions: it covers all the memory the body keeps, and a run that goes over ends with an out-of-memory error. 2026-12-27: re-read against `body-memory.ts`. 2026-10-03: FLIPPED to `live` (#21489) on the commit that binds it — the binder's job half (`scheduleAppArtifactJobs`) schedules a job `body` through `jobBodyRunnerFactory` on every door that brings an artifact in; `authorWarn` / `authorHint` dropped in the same edit, as this row's carrier note prescribed."
         }
       },
       "note": "Drilled on the day the key landed: `body` is `ScriptBodySchema` behind a slot refinement, and its five keys do not share one verdict — `timeoutMs` is refused on a job (at parse, and at bind for a body that never parsed) while the other four are live since #21489's binder."

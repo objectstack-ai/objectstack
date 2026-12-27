@@ -23,7 +23,7 @@
     "body": {
       "status": "live",
       "evidence": "packages/objectql/src/hook-wrappers.ts",
-      "note": "body.{language,source,capabilities,timeoutMs} wired (L1/L2); body.memoryMb is advisory/soft under QuickJS."
+      "note": "body.{language,source,capabilities,timeoutMs} wired (L1/L2); body.memoryMb is enforced per invocation (packages/runtime/src/sandbox/body-memory.ts#limitBodyMemory). 2026-12-27: re-read — it covers all the memory the body keeps, and a run that goes over ends with an out-of-memory error."
     },
     "capabilities": {
       "status": "live",

@@ -16,32 +16,30 @@
  *   back, and the engine writes its own initial data again when it starts.
  * - Nothing an earlier run does later. Its engine is cut off before the memory
  *   is given back: its exports refuse, and the views it wrote through are detached.
- * - Only a memory whose run ended in order. One that grew, or whose engine
- *   threw (a trap, an abort, a failed teardown), is dropped for V8 to reclaim.
+ * - Only a memory whose run ended in order. One that grew, whose run went over
+ *   its memory limit, or whose engine threw (a trap, an abort, a failed
+ *   teardown), is dropped for V8 to reclaim.
+ * - A memory limit of its own: what an earlier run was allowed, or refused, is
+ *   forgotten when the next one starts (`body-memory.ts`).
  *
  * The pool belongs to one runner, so to one kernel: a memory never passes from
  * one environment to another.
  */
 
 import { newVariant, RELEASE_SYNC, type QuickJSSyncVariant } from 'quickjs-emscripten';
+import { INITIAL_PAGES, PAGE_BYTES, RunMemory, withRunMemory } from './body-memory.js';
 
 type VariantOptions = Parameters<typeof newVariant>[1];
 type Loaded<T> = Exclude<T, undefined | ((...args: never[]) => unknown)>;
 /** The engine's compiled code: stateless, shared by every run of a process. */
 export type CompiledWasm = Loaded<VariantOptions['wasmModule']>;
-export type SandboxMemory = Loaded<VariantOptions['wasmMemory']>;
 type EngineExports = Record<string, unknown>;
 // The package compiles against lib ES2020 without DOM, which has no WebAssembly
 // global; this names what is used here (Node provides it).
 declare const WebAssembly: {
-  Memory: new (shape: { initial: number; maximum: number }) => SandboxMemory;
   Instance: new (code: CompiledWasm, imports: unknown) => { exports: EngineExports };
 };
 
-const PAGE_BYTES = 65_536;
-/** The size the engine's binary declares; it refuses a smaller memory. */
-const INITIAL_PAGES = 256;
-const MAXIMUM_PAGES = 32_768;
 /** Memories kept for later runs. More are made when more bodies run at once. */
 const MAX_IDLE = 4;
 /** An idle runner gives its memories up after this long. */
@@ -66,18 +64,23 @@ export interface EngineLease {
   /** The engine variant to build this run's module from. */
   readonly variant: QuickJSSyncVariant;
   /**
-   * End the hold, after the run's context was disposed without an error. A run
-   * that never gets this far leaves its memory to V8, and no later run sees it.
+   * End the hold, after the run's context was disposed without an error, or
+   * after a run that went over its memory limit. A run that never gets this far
+   * leaves its memory to V8, and no later run sees it.
    */
   release(): void;
 }
 
 export class SandboxMemoryPool {
-  private readonly idle: SandboxMemory[] = [];
+  private readonly idle: RunMemory[] = [];
   private trimTimer: ReturnType<typeof setTimeout> | undefined;
 
-  lease(wasm: CompiledWasm): EngineLease {
-    const memory = this.idle.pop() ?? new WebAssembly.Memory({ initial: INITIAL_PAGES, maximum: MAXIMUM_PAGES });
+  /** Without the engine's compiled code, each run compiles it again and its memory is never kept. */
+  lease(wasm: CompiledWasm | undefined): EngineLease {
+    const memory = this.idle.pop() ?? new RunMemory();
+    memory.startRun();
+    const wasmMemory = memory as unknown as VariantOptions['wasmMemory'];
+    if (!wasm) return { variant: withRunMemory(newVariant(RELEASE_SYNC, { wasmMemory }), memory), release: () => {} };
     let live = true;
     let faulted = false;
 
@@ -92,8 +95,8 @@ export class SandboxMemoryPool {
       }
     };
 
-    const variant = newVariant(RELEASE_SYNC, {
-      wasmMemory: memory,
+    const variant = withRunMemory(newVariant(RELEASE_SYNC, {
+      wasmMemory,
       emscriptenModule: {
         instantiateWasm(imports: unknown, started: (instance: { exports: EngineExports }) => void) {
           // Synchronous: a throw here rejects the module's promise, where one in a
@@ -113,19 +116,19 @@ export class SandboxMemoryPool {
           started({ exports: fenced });
         },
       } as VariantOptions['emscriptenModule'],
-    });
+    }), memory);
 
     return {
       variant,
       release: () => {
         if (!live) return;
         live = false;
-        if (!faulted) this.takeBack(memory);
+        if (!faulted && !memory.over) this.takeBack(memory);
       },
     };
   }
 
-  private takeBack(memory: SandboxMemory): void {
+  private takeBack(memory: RunMemory): void {
     if (memory.buffer.byteLength !== INITIAL_PAGES * PAGE_BYTES || this.idle.length >= MAX_IDLE) return;
     // Growing by nothing detaches the buffer the ended engine's views look at.
     memory.grow(0);
