@@ -21,7 +21,7 @@ const TABLE = 'delivery';
 const LITERAL_NAMES = Object.getOwnPropertyNames(Object.getPrototypeOf({}));
 const OUTPUT_NAMES = [...LITERAL_NAMES.map((n) => `${n}.status`), ...LITERAL_NAMES, 'delivery.status', 'a.b.c', 'status'];
 
-/** The own names of the two objects every other object in the process shares. */
+/** The names the built-ins carry, compared before and after a read. */
 const sharedNames = () => [Object.prototype, Object].map((o) => Object.getOwnPropertyNames(o));
 const SHARED_NAMES = sharedNames();
 
@@ -39,7 +39,7 @@ describe('a grouped row carries the output names the query gives', () => {
     await driver.create(TABLE, { id: '3', status: 'open', hours: 1, address: { city: 'Oslo' } });
   });
 
-  // Keeps one failing case from being read by the next.
+  // One failing case stays out of the next.
   afterEach(() => {
     [Object.prototype, Object].forEach((o, i) => {
       for (const name of Object.getOwnPropertyNames(o)) {
@@ -60,7 +60,7 @@ describe('a grouped row carries the output names the query gives', () => {
     });
 
     it(`${door}: a grouping field names what the record holds`, async () => {
-      for (const field of ['constructor.prototype', 'constructor', 'address.constructor']) {
+      for (const field of [...LITERAL_NAMES, ...LITERAL_NAMES.map((n) => `address.${n}`)]) {
         const rows = await doors[door]({ groupBy: [{ field, alias: 'g' }], aggregations: [{ function: 'count', alias: 'n' }] });
         expect(rows).toEqual([{ g: undefined, n: 3 }]);
       }
