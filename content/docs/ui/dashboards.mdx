@@ -680,10 +680,23 @@ the condition instead. Two `$not`s cancel: `{ $not: { $not: CONDITION } }`
 selects exactly the rows `CONDITION` selects, so it leaves such a row out
 wherever `CONDITION` does.
 
-A related field in a **dataset's own** `filter` is evaluated on both paths, as
-in the query's filter. A related field in a **measure's** own `filter` is still
-evaluated only on the native SQL path; the engine-aggregate path refuses it
-(`400 INVALID_FIELD`) rather than count rows it cannot join.
+A related field in a **dataset's own** `filter`, or in a **measure's** own
+`filter`, is evaluated on both paths, as in the query's filter, with the same
+rules and refusals. So a dashboard or a report can put two measures that differ
+only by a field of the parent side by side, and subtract them:
+
+```typescript
+measures: [
+  { name: 'taken', aggregate: 'sum', field: 'quantity', filter: { 'stock_movement.movement_type': 'issue' } },
+  { name: 'returned', aggregate: 'sum', field: 'quantity', filter: { 'stock_movement.movement_type': 'receipt' } },
+  { name: 'used', derived: { op: 'difference', of: ['taken', 'returned'] } },
+],
+```
+
+A direct call to `/analytics/query` is narrower: there, a related field in a
+measure's own `filter` is evaluated only on the native SQL path, and the
+engine-aggregate path refuses it (`400 INVALID_FIELD`, or `400 INVALID_FILTER`
+for the nested form) rather than count rows it cannot join.
 
 ### Date Filter Defaults
 

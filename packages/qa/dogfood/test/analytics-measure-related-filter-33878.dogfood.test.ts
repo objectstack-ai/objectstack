@@ -10,9 +10,11 @@
 // is the shape the card was restarted for: stock movement lines, told apart by
 // the movement's type.
 //
-// The answers are read as two people. The member may read the parents they
-// created and no other, so their numbers must hold their own lines only, in the
-// measures that name the parent and in the one that does not.
+// The answers are read as two people under one owner rule on the parent: each may
+// read the parents they created and no other, so each person's numbers hold
+// their own lines only, in the measures that name the parent and in the one that
+// does not. The two people hold different numbers of lines, so an unscoped
+// answer matches neither.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -83,7 +85,9 @@ describe('dogfood: a measure filtered by its parent\'s field, over a controlled_
     'grouped by year': { dimensions: ['created'], timeDimensions: [{ dimension: 'created', granularity: 'year' }] },
   };
 
-  it('premise: the member reads only the details of their own parents', async () => {
+  it('premise: ten lines exist, and the member reads only the five under their own parents', async () => {
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    expect(await ql.find('cbp_note', { context: { isSystem: true } })).toHaveLength(10);
     const res = await stack.apiAs(member, 'GET', '/data/cbp_note');
     const { records } = (await res.json()) as { records: unknown[] };
     expect(records).toHaveLength(5);
@@ -91,9 +95,9 @@ describe('dogfood: a measure filtered by its parent\'s field, over a controlled_
 
   for (const [shape, selection] of Object.entries(SHAPES)) {
     for (const spelling of ['dotted', 'nested'] as const) {
-      it(`${shape}, ${spelling}: the member counts their own lines, the admin every line`, async () => {
+      it(`${shape}, ${spelling}: each person counts the lines under their own parents`, async () => {
         expect(await ask(member, spelling, selection)).toEqual({ every: 5, issued: 3, returned: 2, net: 1 });
-        expect(await ask(admin, spelling, selection)).toEqual({ every: 10, issued: 7, returned: 3, net: 4 });
+        expect(await ask(admin, spelling, selection)).toEqual({ every: 5, issued: 4, returned: 1, net: 3 });
       });
     }
   }
