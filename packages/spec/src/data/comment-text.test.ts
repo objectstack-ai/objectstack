@@ -69,7 +69,7 @@ describe('the words of a comment', () => {
 describe('a comment reads in time linear in its length', () => {
   const SIZE = 100_000;
   const BUDGET_MS = 1_000;
-  const MAX_DEPTH = 8;
+  const MAX_DEPTH = 10;
   const depthOf = (nodes: readonly CommentInlineNode[]): number =>
     Math.max(0, ...nodes.map((node) => ('children' in node ? 1 + depthOf(node.children) : 0)));
 

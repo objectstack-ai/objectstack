@@ -110,7 +110,7 @@ function closingStars(text: string, from: number, size: 1 | 2, lastTick: number)
  * innermost one a star is text, so a line reads in time linear in its length
  * and what is drawn from it is never deeper than this.
  */
-const MAX_MARK_DEPTH = 8;
+const MAX_MARK_DEPTH = 10;
 
 /** Running text cut into plain, code, bold and italic pieces. */
 export function readCommentInline(text: string): CommentInlineNode[] {
