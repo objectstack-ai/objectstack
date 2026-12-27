@@ -155,6 +155,8 @@ let ql: ObjectQL;
 let automation: AutomationEngine;
 let svc: ApprovalService;
 let records = 0;
+/** What was told. */
+const notices: any[] = [];
 /** The timers that are armed, by job name. */
 const timers = new Map<string, () => Promise<unknown>>();
 /** Runs in the node `slow`, while the outcome is still to land. */
@@ -199,8 +201,10 @@ beforeAll(async () => {
   const logger: any = { debug() {}, info() {}, warn() {}, error() {} };
   svc = new ApprovalService({ engine: ql as any, logger });
   svc.noteSweepClockScheduled();
-  svc.attachMessaging({ emit: async () => undefined } as any);
+  svc.attachMessaging({ emit: async (notice: any) => { notices.push(notice); } } as any);
   svc.attachAutomation(automation as any);
+  // Who the administrators are is pinned elsewhere (`admin-rescue-named-slate.integration.test.ts`).
+  (svc as any).holders.organizationAdministrators = async () => ({ ids: ['boss'] });
   registerApprovalNode(automation as any, svc, logger);
   (automation as any).registerNodeExecutor({
     type: 'slow', descriptor: { type: 'slow', supportsPause: false },
@@ -591,6 +595,44 @@ describe('a newer approval that writes another status field, while the outcome o
     expect(landedOn).toEqual({ one: 10, two: 20 });
     expect(await recordOf(id)).toMatchObject({ approval_status: 'approved', second_status: outcome, total: 31 });
     expect((await requestsOn(id)).map((q) => q.unjudged_since ?? null)).toEqual([null, null]);
+  });
+
+  /** Decide an approval on each of the two fields while `hook` stands on the outcome of either, sweep, and take the hook away. */
+  const bothDecided = async (hook: (ctx: any, invoice: string) => Promise<unknown>) => {
+    const { id } = await whileDue(async (invoice) => {
+      beforeInvoice = async (ctx) => { await hook(ctx, invoice); };
+      await start('on_second_status', invoice);
+      await decide(invoice);
+    });
+    await svc.reconcileMarkedApprovals();
+    const read = async () => {
+      const { approval_status, second_status, total } = await recordOf(id);
+      return { approval_status, second_status, total, due: (await requestsOn(id)).map((q) => q.unjudged_since != null) };
+    };
+    const kept = await read();
+    beforeInvoice = async () => undefined;
+    await svc.reconcileMarkedApprovals();
+    return { id, kept, after: await read() };
+  };
+
+  it('and a hook that writes a line on either outcome keeps both off the record until it is changed, and the administrators are told of each', async () => {
+    notices.length = 0;
+    const { id, kept, after } = await bothDecided(async (ctx, invoice) => {
+      if (ctx.input.data.approval_status === 'approved' || ctx.input.data.second_status === 'approved') await ctx.api.object('crm_line').update({ id: `${invoice}_one`, price: 11 });
+    });
+    expect(kept).toEqual({ approval_status: 'pending', second_status: 'pending', total: 30, due: [true, true] });
+    const told = notices.filter((n) => n.topic === 'approval.status_mirror_refused');
+    expect(new Set(told.map((n) => n.source.id))).toEqual(new Set((await requestsOn(id)).map((q) => q.id)));
+    expect(told.map((n) => n.audience)).toEqual(told.map(() => ['boss']));
+    expect(after).toEqual({ approval_status: 'approved', second_status: 'approved', total: 30, due: [false, false] });
+  });
+
+  it('and a rule of the app that refuses its outcome does not keep the older one waiting', async () => {
+    const { kept, after } = await bothDecided(async (ctx) => {
+      if (ctx.input.data.second_status === 'approved') throw new Error('The second status is not open yet.');
+    });
+    expect(kept).toEqual({ approval_status: 'approved', second_status: 'pending', total: 30, due: [false, true] });
+    expect(after).toEqual({ approval_status: 'approved', second_status: 'approved', total: 30, due: [false, false] });
   });
 
   it.each(['before', 'after'])('an app hook that a step\'s decision sets off %s it is stored writes the record, and is refused a line', async (when) => {

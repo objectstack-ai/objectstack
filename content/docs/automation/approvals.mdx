@@ -2361,7 +2361,15 @@ A hook on the outcome of a newer approval writes the lines as well, where both
 approvals name the same status field. Where they name different ones, or where the
 hook runs on a step's decision, it writes the record but not its lines while the
 older outcome is due. A newer outcome whose write is refused for that is tried
-again once the older one is on the record.
+again once the older one is on the record. A decision on a status field the object
+does not close on is not: a write of it that the hook fails is only in the server
+log, and the field keeps its value.
+
+A hook that writes a line on the outcome of both, on two status fields, and does
+not catch the refusal keeps both off the record: each is refused while the other is
+due. The administrators get a notice for each approval. Change the hook so that it
+leaves the lines alone while another approval is due, or write them from the
+approval's own flow; the next sweep then writes both outcomes.
 
 What passes the hold:
 
