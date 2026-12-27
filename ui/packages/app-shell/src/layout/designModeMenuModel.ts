@@ -22,6 +22,12 @@
  * level put in that order ({@link inShownOrder}), and a save writes the order
  * back as `order` ({@link withOrderRewritten}).
  *
+ * An app whose menu is split in areas (objectstack#46246) is one tree here
+ * too: {@link areasMenu} puts each area at the top level as a group of its own
+ * id, holding the area's `navigation`. An entry moved from one area to another
+ * is then a move between groups, its stored keys and everything it holds kept,
+ * and an id is unique over the whole app. {@link areasOf} turns the tree back.
+ *
  * @module
  */
 
@@ -63,23 +69,59 @@ function idOf(entry: MenuEntry): string | null {
   return typeof entry.id === 'string' && entry.id ? entry.id : null;
 }
 
+/** Every entry id of `menu`, at every depth. */
+export function entryIdsOf(menu: Menu): string[] {
+  return menu.flatMap((entry) => {
+    const id = idOf(entry);
+    return [...(id ? [id] : []), ...entryIdsOf(childrenOf(entry))];
+  });
+}
+
 /**
- * The tree with an id on every entry: an entry without one gets
- * `nav_item_<n>`, the first `n` from 1 that no entry of the tree holds. The
- * answer is the tree given when every entry already has an id.
+ * The areas of an app as one menu (objectstack#46246): each area a top-level
+ * group of its own id, its `navigation` the group's `children`, every other
+ * key as the area holds it.
+ */
+export function areasMenu(areas: unknown): Menu {
+  if (!Array.isArray(areas)) return [];
+  return (areas as unknown[]).flatMap((area) => {
+    if (!area || typeof area !== 'object' || Array.isArray(area)) return [];
+    const { navigation, ...own } = area as Record<string, unknown>;
+    return [{ ...own, type: 'group', children: Array.isArray(navigation) ? navigation : [] }];
+  });
+}
+
+/** The areas an {@link areasMenu} tree stands for. */
+export function areasOf(menu: Menu): Array<Record<string, unknown>> {
+  return menu.map((entry) => {
+    const { type: _type, children: _children, ...own } = entry as Record<string, unknown>;
+    return { ...own, navigation: childrenOf(entry) };
+  });
+}
+
+/**
+ * The menu the editor is seeded from in an app with areas (objectstack#46246):
+ * every area as stored, in the stored order, with what this reader was served
+ * of it. An area the server left out (none of its entries may be opened by
+ * this reader) is there with nothing in it, under its stored name.
+ */
+export function servedAreasMenu(served: unknown, stored: unknown): Menu {
+  const copies = new Map(areasMenu(served).map((area) => [idOf(area), area]));
+  return areasMenu(stored).map((area) => copies.get(idOf(area)) ?? { ...area, children: [] });
+}
+
+/**
+ * The tree with an id of its own on every entry: an entry without one, or
+ * with one an earlier entry holds, gets `nav_item_<n>`, the first `n` from 1
+ * that no entry of the tree holds. The answer is the tree given when every
+ * entry already has an id of its own. The save never writes such an id: it
+ * finds the stored entry behind it (`storedKeyer`).
  */
 export function withEntryIds(menu: Menu): Menu {
-  const taken = new Set<string>();
-  const collect = (entries: Menu) => {
-    for (const entry of entries) {
-      const id = idOf(entry);
-      if (id) taken.add(id);
-      collect(childrenOf(entry));
-    }
-  };
-  collect(menu);
+  const taken = new Set(entryIdsOf(menu));
   let next = 1;
   let changed = false;
+  const seen = new Set<string>();
   const fresh = () => {
     while (taken.has(`nav_item_${next}`)) next += 1;
     const id = `nav_item_${next}`;
@@ -87,9 +129,16 @@ export function withEntryIds(menu: Menu): Menu {
     return id;
   };
   const walk = (entries: Menu): Menu => {
-    const next = entries.map((entry) => {
-      const kids = Array.isArray(entry.children) ? walk(entry.children as Menu) : null;
+    // A level keeps its ids before what it holds: an area never loses its own to an entry.
+    const kept = entries.map((entry) => {
       const id = idOf(entry);
+      if (!id || seen.has(id)) return null;
+      seen.add(id);
+      return id;
+    });
+    const next = entries.map((entry, i) => {
+      const id = kept[i];
+      const kids = Array.isArray(entry.children) ? walk(entry.children as Menu) : null;
       if (id && (kids === null || kids === entry.children)) return entry;
       changed = true;
       return { ...entry, ...(id ? {} : { id: fresh() }), ...(kids ? { children: kids } : {}) };
@@ -140,15 +189,7 @@ export function withOrderRewritten(menu: Menu): Menu {
 
 /** A new entry id no entry of `menu` holds. */
 export function newEntryId(menu: Menu, stem = 'nav_item'): string {
-  const taken = new Set<string>();
-  const collect = (entries: Menu) => {
-    for (const entry of entries) {
-      const id = idOf(entry);
-      if (id) taken.add(id);
-      collect(childrenOf(entry));
-    }
-  };
-  collect(menu);
+  const taken = new Set(entryIdsOf(menu));
   let n = 1;
   while (taken.has(`${stem}_${n}`)) n += 1;
   return `${stem}_${n}`;
@@ -275,19 +316,21 @@ export function moveEntry(menu: Menu, id: string, parentId: string | null, index
  * `menu` with a new top-level group `groupId`, named `label`, holding the
  * entry `id` alone (objectstack#43573). The group takes the place of a
  * top-level entry; for an entry in a group it follows the top-level group
- * that holds it.
+ * that holds it. In an app with areas the top level is that of the entry's
+ * area, `root`.
  */
-export function moveToNewGroup(menu: Menu, id: string, groupId: string, label: string): Menu {
+export function moveToNewGroup(menu: Menu, id: string, groupId: string, label: string, root: string | null = null): Menu {
   const place = placeOf(menu, id);
   if (!place) return menu;
   let top = place;
-  while (top.parentId !== null) {
+  while (top.parentId !== root) {
+    if (top.parentId === null) return menu;
     const holder = placeOf(menu, top.parentId);
     if (!holder) return menu;
     top = holder;
   }
-  const at = place.parentId === null ? top.index : top.index + 1;
-  return moveEntry(insertEntry(menu, null, at, { id: groupId, type: 'group', label, children: [] }), id, groupId, 0);
+  const at = place.parentId === root ? top.index : top.index + 1;
+  return moveEntry(insertEntry(menu, root, at, { id: groupId, type: 'group', label, children: [] }), id, groupId, 0);
 }
 
 /** `menu` with `patch` merged into the entry `id`; a key patched to `undefined` is removed. */
@@ -439,14 +482,20 @@ export function aiChatOffered(menu: Menu, served: Menu, stored: Menu | null | un
  * from 768 px up the first entry shown lands; below 768 px the app root is
  * the app's menu, where the entry is its first row.
  */
-export function asHome(menu: Menu, id: string): Menu {
-  return moveEntry(menu, id, null, 0);
+export function asHome(menu: Menu, id: string, root: string | null = null): Menu {
+  return moveEntry(menu, id, root, 0);
 }
 
-/** Whether the entry `id` is not already the first entry of the top level. */
-export function canBeHome(menu: Menu, id: string): boolean {
+/**
+ * Whether 「Set as home」 has something to do for the entry `id`: it is not
+ * already the first entry of the top level. An app with areas opens on the
+ * first entry of its first area, so there only an entry of that area can be
+ * made the home by a move within its own menu, `root`.
+ */
+export function canBeHome(menu: Menu, id: string, root: string | null = null): boolean {
+  if (root !== null && idOf(menu[0] ?? {}) !== root) return false;
   const place = placeOf(menu, id);
-  return !!place && (place.parentId !== null || place.index > 0);
+  return !!place && (place.parentId !== root || place.index > 0);
 }
 
 /**
@@ -566,7 +615,11 @@ function locate(menu: Menu, keyOf: (entry: MenuEntry) => string | null): Map<str
  * id is the same thing (the same type and target): the editor gives served
  * entries without an id the first free `nav_item_<n>` of what the reader was
  * shown (`withEntryIds`), which a stored entry pruned from the reader can
- * already hold. A stored entry without an id is matched to an unmatched served
+ * already hold. Of several stored entries of one id (two areas may each list
+ * the same entry, objectstack#46246), only the one in the served entry's own
+ * group is taken; the others are matched as entries without an id are, since
+ * the editor gave their served copies an id of its own (`withEntryIds`).
+ * A stored entry without an id is matched to an unmatched served
  * entry by its group, type and target, in order; an id-less entry is served
  * with its stored keys (only an entry with an id is translated), so among
  * such twins the one whose keys are its own is taken first ({@link servedAs},
@@ -600,41 +653,75 @@ function storedKeyer(served: Menu, stored: Menu): StoredKeyer {
   const servedAt = locate(served, idOf);
   const keys = new Map<MenuEntry, string>();
   const matched = new Set<string>();
-  const byId = (entries: Menu) => {
-    for (const entry of entries) {
-      const id = idOf(entry);
-      const copy = id ? servedAt.get(id) : undefined;
-      if (id && copy && !matched.has(id) && sameThing(copy.entry, entry)) {
-        keys.set(entry, id);
-        matched.add(id);
-      }
-      if (isGroup(entry)) byId(childrenOf(entry));
-    }
+  const give = (entry: MenuEntry, key: string) => {
+    keys.set(entry, key);
+    matched.add(key);
   };
-  byId(stored);
-  const unclaimed = [...servedAt.entries()].filter(([id]) => !matched.has(id));
-  const claim = (entry: MenuEntry, parentId: string | null, exact: boolean): string | null => {
-    const at = unclaimed.findIndex(
-      ([, s]) => s.parentId === parentId && sameThing(s.entry, entry) && (!exact || servedAs(entry, s.entry)),
-    );
-    if (at < 0) return null;
-    const [[id]] = unclaimed.splice(at, 1);
-    return id;
+  const flat = (entries: Menu): MenuEntry[] => entries.flatMap((entry) => [entry, ...(isGroup(entry) ? flat(childrenOf(entry)) : [])]);
+  const all = flat(stored);
+  /** The served copy that has the stored entry's own id and opens the same. */
+  const copyOf = (entry: MenuEntry): string | null => {
+    const id = idOf(entry);
+    const copy = id ? servedAt.get(id) : undefined;
+    return id && copy && sameThing(copy.entry, entry) ? id : null;
   };
-  // `undefined`: the group was never shown, so nothing in it can be claimed.
+  /** The served ids that are an entry's own; any other is one the editor gave (`withEntryIds`). */
+  const own = new Set(all.map(copyOf).filter((id): id is string => id !== null));
+  const once = new Set<string>();
+  const repeated = new Set(entryIdsOf(stored).filter((id) => once.has(id) || !once.add(id)));
   // Each level claims its twins carrying their own keys first, in order, and
   // only then the rest, so a twin not shown never takes a shown one's key.
-  const adopt = (entries: Menu, parentId: string | null | undefined) => {
+  const claim = (entries: Menu, parentId: string | null, given: boolean) => {
     for (const exact of [true, false]) {
       for (const entry of entries) {
-        if (keys.has(entry) || idOf(entry) || parentId === undefined) continue;
-        const key = claim(entry, parentId, exact);
-        if (key) keys.set(entry, key);
+        // One with an id of its own was looked for by it; only a repeated id is left to claim.
+        const id = idOf(entry);
+        if (keys.has(entry) || (id && !repeated.has(id))) continue;
+        for (const [key, s] of servedAt) {
+          if (matched.has(key) || (given && own.has(key))) continue;
+          if (s.parentId !== parentId || !sameThing(s.entry, entry) || (exact && !servedAs(entry, s.entry))) continue;
+          give(entry, key);
+          break;
+        }
       }
     }
-    for (const entry of entries) if (isGroup(entry)) adopt(childrenOf(entry), keys.get(entry) ?? undefined);
   };
-  adopt(stored, null);
+  // Group by group from the top: a group's key is known before what it holds
+  // is looked for, so an entry is never taken for the one of its id in a group
+  // of the same id elsewhere. A group never shown holds nothing to match.
+  const inPlace = (entries: Menu, parentId: string | null, given: boolean) => {
+    // Of two entries of one id in one group, the one shown is the one its keys say.
+    for (const exact of [true, false]) {
+      for (const entry of entries) {
+        const id = copyOf(entry);
+        if (!id || keys.has(entry) || matched.has(id)) continue;
+        const copy = servedAt.get(id)!;
+        if (copy.parentId === parentId && (!exact || servedAs(entry, copy.entry))) give(entry, id);
+      }
+    }
+    claim(entries, parentId, given);
+    for (const entry of entries) {
+      const key = keys.get(entry);
+      if (key && isGroup(entry)) inPlace(childrenOf(entry), key, given);
+    }
+  };
+  inPlace(stored, null, true);
+  // A shown entry somebody has moved since is found by its id wherever it is;
+  // of several that could be it none is taken, since the wrong one may be hidden.
+  const elsewhere = new Map<string, MenuEntry[]>();
+  for (const entry of all) {
+    const id = copyOf(entry);
+    if (id && !keys.has(entry) && !matched.has(id)) elsewhere.set(id, [...(elsewhere.get(id) ?? []), entry]);
+  }
+  elsewhere.forEach((found, id) => {
+    if (found.length === 1) give(found[0], id);
+  });
+  inPlace(stored, null, false);
+  // What a group moved into one never shown holds.
+  for (const entry of all) {
+    const key = keys.get(entry);
+    if (key && isGroup(entry)) inPlace(childrenOf(entry), key, false);
+  }
   const keyOf = ((entry: MenuEntry) => keys.get(entry) ?? null) as StoredKeyer;
   keyOf.alias = (copy, key) => {
     if (key) keys.set(copy, key);
@@ -765,12 +852,26 @@ export function withOwnBeforeForeignRuns(menu: Menu, served: Menu, foreign: (id:
  * fresh `nav_item_<n>` that neither menu holds, and `writtenAs`, when given,
  * is told so (the edited id, then the id written), so what is keyed by the
  * entry's id elsewhere (its translation, objectstack#36504) follows it.
+ *
+ * With `areas` (objectstack#46246) the trees are {@link areasMenu}'s, and an
+ * entry put at the end of another area's menu goes to the end of it as
+ * stored, after the entries this reader is not shown. `reserved` holds ids of
+ * the app outside the three trees, which no added entry may take either.
+ *
+ * `named` holds the served ids of entries something is about to be stored by
+ * the id of (a translated name): one stored without an id is given one, and
+ * `writtenAs` told it.
  */
 export function rebaseMenuEdits(
   served: Menu,
   edited: Menu,
   stored: Menu,
   writtenAs?: Map<string, string>,
+  {
+    areas = false,
+    reserved = [],
+    named = new Set(),
+  }: { readonly areas?: boolean; readonly reserved?: Iterable<string>; readonly named?: ReadonlySet<string> } = {},
 ): Menu {
   const keyOf = storedKeyer(served, stored);
   const s = locate(served, idOf);
@@ -800,13 +901,24 @@ export function rebaseMenuEdits(
   });
   const lifted = new Set(placed);
 
+  // The ids a written entry may not take: every id either menu holds.
+  const heldIds = new Set<string>([...reserved, ...locate(stored, idOf).keys(), ...s.keys(), ...e.keys()]);
+  let fresh = 1;
+  const freshId = () => {
+    while (heldIds.has(`nav_item_${fresh}`)) fresh += 1;
+    const id = `nav_item_${fresh}`;
+    heldIds.add(id);
+    return id;
+  };
   // The stored entries a moved one takes along, by key, each with its patch.
   const taken = new Map<string, MenuEntry>();
   const patched = (entry: MenuEntry, key: string | null): MenuEntry => {
     const patch = key ? patches.get(key) : undefined;
-    if (!patch) return entry;
-    const next: Record<string, unknown> = { ...entry, ...patch };
-    for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k];
+    const unnamed = key !== null && named.has(key) && !idOf(entry);
+    if (!patch && !unnamed) return entry;
+    const next: Record<string, unknown> = { ...(unnamed ? { id: freshId() } : {}), ...entry, ...patch };
+    if (unnamed) writtenAs?.set(key, String(next.id));
+    for (const [k, v] of Object.entries(patch ?? {})) if (v === undefined) delete next[k];
     return keyOf.alias(next, key);
   };
   const strip = (entries: Menu): Menu => {
@@ -871,16 +983,8 @@ export function rebaseMenuEdits(
     const group = parentId === null ? edited : siblingsAt(edited, parentId) ?? [];
     return group.map((x) => idOf(x)).filter((x): x is string => !!x);
   };
-  // The ids a written entry may not take: every id either menu holds.
-  const heldIds = new Set<string>([...locate(stored, idOf).keys(), ...s.keys(), ...e.keys()]);
-  let fresh = 1;
-  const freshId = () => {
-    while (heldIds.has(`nav_item_${fresh}`)) fresh += 1;
-    const id = `nav_item_${fresh}`;
-    heldIds.add(id);
-    return id;
-  };
-  const storedIds = new Set(locate(stored, idOf).keys());
+  const isAreaLevel = (parentId: string | null) => parentId !== null && e.get(parentId)?.parentId === null;
+  const storedIds = new Set([...reserved, ...locate(stored, idOf).keys()]);
   for (const id of placed) {
     const now = e.get(id)!;
     let entry: MenuEntry;
@@ -896,8 +1000,10 @@ export function rebaseMenuEdits(
     const parentId = lost ? null : now.parentId;
     const siblings = groupEntries(result, parentId) ?? [];
     const order = editedSiblings(now.parentId);
-    let at = lost ? siblings.length : 0;
-    for (let i = lost ? -1 : order.indexOf(id) - 1; i >= 0; i -= 1) {
+    // The end of an area's own menu, reached from outside it.
+    const toEnd = lost || (areas && isAreaLevel(now.parentId) && s.get(id)?.parentId !== now.parentId && order[order.length - 1] === id);
+    let at = toEnd ? siblings.length : 0;
+    for (let i = toEnd ? -1 : order.indexOf(id) - 1; i >= 0; i -= 1) {
       const before = indexIn(siblings, order[i]);
       if (before >= 0) {
         at = before + 1;

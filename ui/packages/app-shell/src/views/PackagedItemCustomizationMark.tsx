@@ -143,23 +143,8 @@ export async function restoreShippedItem(
   await client.reset(item.type, item.name, scope);
 }
 
-/**
- * The mark, with Restore in its popover. Where the ensure door refuses this
- * caller (`useCustomizeDoorWalled`) the popover states the facts alone, as
- * the list view's Restore is not offered there either.
- */
-export function PackagedItemCustomizationMark({
-  type,
-  name,
-  member,
-  label,
-  customization,
-  client,
-  unsavedEdit = false,
-  disabled = false,
-  className,
-  onRestored,
-}: {
+/** What {@link usePackagedItemRestore} restores, and what it says of it. */
+export interface PackagedItemRestoreInput {
   type: string;
   name: string;
   /** The bundle member on screen (an email template's locale). */
@@ -170,18 +155,33 @@ export function PackagedItemCustomizationMark({
   client: RestoreClient;
   /** The page holds an edit that is not saved: Restore drops it, and says so. */
   unsavedEdit?: boolean;
-  /** A save is on the wire. */
-  disabled?: boolean;
-  /** How the mark sits in the host's row; {@link PAGE_HEADER_MARK} in a page's header. */
-  className?: string;
+  /** What else goes back, where the host shows only a part of the item. */
+  detail?: string;
   /** The shipped item is served again: re-read what the page draws. */
   onRestored?: () => void;
-}): React.ReactElement {
+}
+
+/**
+ * Restore for a host that is not the item's editor: `ask` opens the
+ * confirmation (`dialog`), which sends the deletes. `ask` is absent where the
+ * ensure door refuses this caller (`useCustomizeDoorWalled`).
+ */
+export function usePackagedItemRestore({
+  type,
+  name,
+  member,
+  label,
+  customization,
+  client,
+  unsavedEdit = false,
+  detail,
+  onRestored,
+}: PackagedItemRestoreInput): { ask?: () => void; busy: boolean; baseLabel: string; dialog: React.ReactElement } {
   const locale = useMetadataLocale();
   const walled = useCustomizeDoorWalled();
   const [asking, setAsking] = React.useState<{ draft: PendingDraft } | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const { base, basedOn } = customization;
+  const { base } = customization;
   const baseLabel = useListedPackage(base)?.name ?? base;
 
   // The confirmation says a pending draft goes too, so it is looked for first.
@@ -206,16 +206,11 @@ export function PackagedItemCustomizationMark({
     }
   };
 
-  return (
-    <>
-      <StudioOverrideChip
-        baseLabel={baseLabel}
-        basedOn={basedOn}
-        locale={locale}
-        onRestore={walled ? undefined : () => void ask()}
-        restoreDisabled={busy || disabled}
-        className={className}
-      />
+  return {
+    ...(walled ? {} : { ask: () => void ask() }),
+    busy,
+    baseLabel,
+    dialog: (
       <StudioRestoreOriginalDialog
         open={asking !== null}
         onOpenChange={(open) => {
@@ -225,9 +220,42 @@ export function PackagedItemCustomizationMark({
         baseLabel={baseLabel}
         hasDraft={unsavedEdit || asking?.draft === 'yes'}
         draftUnknown={asking?.draft === 'unknown'}
+        detail={detail}
         locale={locale}
         onConfirm={() => void restore()}
       />
+    ),
+  };
+}
+
+/**
+ * The mark, with Restore in its popover. Where the ensure door refuses this
+ * caller (`useCustomizeDoorWalled`) the popover states the facts alone, as
+ * the list view's Restore is not offered there either.
+ */
+export function PackagedItemCustomizationMark({
+  disabled = false,
+  className,
+  ...item
+}: PackagedItemRestoreInput & {
+  /** A save is on the wire. */
+  disabled?: boolean;
+  /** How the mark sits in the host's row; {@link PAGE_HEADER_MARK} in a page's header. */
+  className?: string;
+}): React.ReactElement {
+  const locale = useMetadataLocale();
+  const { ask, busy, baseLabel, dialog } = usePackagedItemRestore(item);
+  return (
+    <>
+      <StudioOverrideChip
+        baseLabel={baseLabel}
+        basedOn={item.customization.basedOn}
+        locale={locale}
+        onRestore={ask}
+        restoreDisabled={busy || disabled}
+        className={className}
+      />
+      {dialog}
     </>
   );
 }

@@ -114,6 +114,8 @@ export interface AppAreaGridProps {
   label: string;
   id?: string;
   testIdPrefix: string;
+  /** What to say of an area besides its name (objectstack#46246); its tile is drawn lighter. */
+  noteOf?: (areaId: string) => string | undefined;
   /** Tiles after the areas. */
   children?: React.ReactNode;
 }
@@ -122,7 +124,7 @@ export interface AppAreaGridProps {
 export const MENU_GRID_COLUMNS = 5;
 
 /** An app's areas as a grid of icons with their names. */
-export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, testIdPrefix, children }: AppAreaGridProps) {
+export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, testIdPrefix, noteOf, children }: AppAreaGridProps) {
   const areaLabel = useAreaLabel();
   return (
     <div
@@ -137,14 +139,16 @@ export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, t
         const Icon = getIcon(area.icon);
         const current = area.id === activeAreaId;
         const name = areaLabel(area);
+        const note = noteOf?.(area.id);
         const face = (
           <>
-            <Icon className="size-5! shrink-0 [stroke-width:1.7]" aria-hidden />
+            <Icon className={cn('size-5! shrink-0 [stroke-width:1.7]', note && 'opacity-60')} aria-hidden />
             <span className="max-w-full truncate">{name}</span>
+            {note && <span className="sr-only">{note}</span>}
           </>
         );
         const shared = {
-          title: name,
+          title: note ? `${name}: ${note}` : name,
           'aria-current': current ? ('true' as const) : undefined,
           'data-testid': `${testIdPrefix}-area-${area.id}`,
         };
@@ -154,7 +158,7 @@ export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, t
             {...shared}
             data-area-tile=""
             onSelect={() => onPick(area.id)}
-            className={cn(TILE_CLASS, 'h-[60px]', current && CURRENT_TILE_CLASS)}
+            className={cn(TILE_CLASS, 'h-[60px]', note && 'text-muted-foreground', current && CURRENT_TILE_CLASS)}
           >
             {face}
           </DropdownMenuItem>
@@ -167,6 +171,7 @@ export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, t
             className={cn(
               TILE_CLASS,
               'h-[68px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+              note && 'text-muted-foreground',
               current && CURRENT_TILE_CLASS,
             )}
           >

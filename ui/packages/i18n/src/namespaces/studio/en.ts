@@ -3046,6 +3046,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#36748 — a new object joins its package's one app menu.
   'engine.studio.data.appMenu.failed': '“{object}” was created, but it could not be added to the menu of “{app}”: {reason} You can add it in the app’s Design mode.',
   'engine.studio.data.appMenu.failedNoApp': '“{object}” was created, but it could not be added to its app’s menu: {reason} You can add it in the app’s Design mode.',
+  'engine.studio.data.appMenu.severalAreas': '“{object}” was created, but it is in no menu yet: “{app}” has several areas. Add it to one in the app’s Design mode.',
   'engine.studio.data.appMenu.pendingDraft': 'The app has unpublished changes in App Studio.',
   'engine.studio.data.appMenu.unreadable': 'The app’s menu could not be read.',
   'engine.studio.data.fieldCount': '{count} fields',
@@ -4448,6 +4449,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.restore': 'Restore package original',
   'engine.studio.customize.restoreConfirm': 'Restore {package}’s “{item}”?',
   'engine.studio.customize.restoreBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s version is served again.',
+  'engine.studio.customize.restoreAppDetail': 'Not only the menu goes back: so do the app’s name, icon and every other setting changed here, and the menu names translated here.',
   'engine.studio.customize.restoreFlowBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s flow runs again in its place, under the same on/off switch.',
   'engine.studio.customize.restoreDraft': 'Its unpublished draft is discarded first.',
   'engine.studio.customize.restoreDraftUnknown': 'If it has an unpublished draft, that is discarded first.',
