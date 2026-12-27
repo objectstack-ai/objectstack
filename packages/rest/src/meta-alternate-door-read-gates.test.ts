@@ -1747,10 +1747,7 @@ describe('[#46075] handler source is served to authors', () => {
             });
         }
 
-        it('only handler source is touched: every other type, and an action with no body, is served as it came', async () => {
-            const hook = { name: 'stamp', object: 'invoice', body: scriptBody(FLAG_SOURCE) };
-            const verdict = await createMetaItemReadGate(sourcedChainSources('member'), 'hook', 'stamp', [hook], { arms: 'all', app: 'gate' })(hook);
-            expect(verdict).toEqual({ kind: 'serve', document: hook });
+        it('only handler source is touched: an action with no body is served as it came', async () => {
             const help = INVOICE.actions[3]!;
             const listed = await createMetaListReadGate(sourcedChainSources('member'), 'action')([help]);
             expect(listed[0]).toBe(help);

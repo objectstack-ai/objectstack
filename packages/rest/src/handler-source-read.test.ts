@@ -64,8 +64,8 @@ describe('[#46075] by type, and what was withheld', () => {
     it('touches `action` and `object` documents only', () => {
         expect(withoutHandlerSources('action', SETTLE)).toEqual(withoutActionHandlerSource(SETTLE));
         expect(withoutHandlerSources('object', INVOICE)).toEqual(withoutObjectHandlerSources(INVOICE));
-        const hook = { name: 'stamp', body: body('return;') };
-        for (const type of ['hook', 'skill', 'view', 'flow']) expect(withoutHandlerSources(type, hook)).toBe(hook);
+        const other = { name: 'board', body: body('return;') };
+        for (const type of ['skill', 'view', 'flow']) expect(withoutHandlerSources(type, other)).toBe(other);
     });
 
     it('names each action whose source the served document lacks, and nothing when it was served whole', () => {

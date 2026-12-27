@@ -182,12 +182,11 @@ placeholder and widget come from the field
 that overrides it names its own);
 `objectOverride` borrows a field of another object, and `defaultFromRow: true`
 pre-fills from the list row it runs on (`record` / `record_row`).
-A caller who may not read the borrowed field, or a field named in a param,
-`visible`, `disabled`, `patch` or a notice's condition, is not shown the
-action, and a run answers the `404` of an unknown name. If that caller should
-run it, grant the field. Handler code does not count: it runs as the system, so
-gate who may press it with `requiredPermissions`, and return nothing of a field
-some callers may not read.
+A caller who may not read the borrowed field, or any field the declaration
+names outside its labels, messages and handler code, is not shown the action,
+and a run answers the `404` of an unknown name. If that caller should run it,
+grant the field. Handler code runs as the system: gate who may press it with
+`requiredPermissions`, and return nothing of a field some callers may not read.
 
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
 such a field; others are refused it) takes `lookupFilters`, a field's

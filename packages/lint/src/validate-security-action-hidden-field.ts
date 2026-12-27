@@ -5,11 +5,12 @@
  * field, and an action its holders can run names that field.
  *
  * An action is withheld from a caller for what that caller would be served of
- * it: a param, a default value, a `visible` or `disabled` condition, a key of
- * `patch`, the condition of a notice. The source of its handler is not such a
- * position: a handler runs as the system, reads every field of the record, and
- * what it returns to the caller is its author's decision. Two things follow
- * that no door says, so the build says them:
+ * it: any key of the action that names a field the caller may not read, apart
+ * from its labels and messages (a param, a default value, a `visible` or
+ * `disabled` condition, a key of `patch`, a notice's condition, `target` and
+ * the rest). The handler is the exception: a handler runs as the system, reads
+ * every field of the record, and what it returns to the caller is its author's
+ * decision. Two things follow that no door says, so the build says them:
  *
  *  - `security-action-handler-reads-hidden-field` (warning): the handler of a
  *    script action names a field that a set hides, and holders of that set can
@@ -40,6 +41,8 @@
  * lowered by `os build`). The code is not parsed: a name in a comment, in a
  * string, or as a key of another object's record counts. That is the price of
  * a warning that needs no JavaScript parser, and one reason it only warns.
+ * Before `os build` the text read is the function's own; after it, it is the
+ * bundled code in `body.source`, which can hold more names.
  *
  * ── Who can run it ──────────────────────────────────────────────────────────
  *
