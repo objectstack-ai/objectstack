@@ -560,6 +560,13 @@ export interface ListViewProps {
    */
   bulkChangeOwnerOffered?: boolean;
   /**
+   * objectstack#44086 — the built-in bulk Move to Another Company, forwarded to
+   * `ObjectGrid`; grid-only, as {@link onBulkChangeOwner} is.
+   */
+  onBulkMoveCompany?: (records: any[]) => void;
+  /** objectstack#44086 — forwarded to `ObjectGrid`: `false` holds the entry back while the rows stay selectable. */
+  bulkMoveCompanyOffered?: boolean;
+  /**
    * A host-drawn node rendered FIRST in the toolbar row's left group, before
    * the user filters, in a `min-w-0 flex-1` wrapper: it takes the width the
    * right-hand tool cluster leaves (objectui#12440). The console passes its

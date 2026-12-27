@@ -381,6 +381,10 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the tenant column off the written row; a federated row has none, so the event omits it',
   },
+  'engine-realtime-publish.ts#eventOwningCompanyId :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'reads the company off the written row where the object carries one (`carriesOwningCompany`); a federated object carries none, so the event omits it',
+  },
   // [#30237] A recycle-bin entry belongs to the organization of the record it holds.
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
     disposition: 'row-value',

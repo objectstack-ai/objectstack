@@ -71,6 +71,26 @@ describe('applyOwningCompanyOffer', () => {
   });
 });
 
+// objectstack#44090 — a webhook's Company, the one company it is limited to.
+describe('the company a platform object lets a person choose', () => {
+  const webhook = (extra: Record<string, unknown> = {}): any =>
+    ({ name: 'sys_webhook', fields: { record_company_id: { type: 'lookup', reference: 'sys_business_unit', hidden: true }, url: { type: 'text' } }, ...extra });
+
+  it('is shown by the same answer as the company column, and hidden again with it', () => {
+    const schema = webhook();
+    expect(applyOwningCompanyOffer(schema)).toEqual(webhook());
+    setSeveralCompanies(true);
+    expect(hiddenOf(applyOwningCompanyOffer(schema))).toEqual([]);
+    setSeveralCompanies(false);
+    expect(applyOwningCompanyOffer(schema)).toEqual(webhook());
+  });
+
+  it('is that object\'s field alone: another object\'s hidden record_company_id stays hidden', () => {
+    setSeveralCompanies(true);
+    expect(hiddenOf(applyOwningCompanyOffer(webhook({ name: 'deal' })))).toEqual(['record_company_id']);
+  });
+});
+
 it('tells its subscribers only when the answer changes', () => {
   const listener = vi.fn();
   const stop = subscribeSeveralCompanies(listener);

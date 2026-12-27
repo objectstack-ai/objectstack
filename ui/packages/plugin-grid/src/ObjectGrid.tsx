@@ -152,7 +152,7 @@ import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns'
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
 import { useInlineRowActionFold } from './objectGridInlineActionFold';
 import { BULK_SELECT_ALL_MATCHING_CAP } from './bulkSelectAllMatchingCap';
-import { CHANGE_OWNER_BULK_ACTION } from './components/BulkActionBar';
+import { CHANGE_OWNER_BULK_ACTION, MOVE_COMPANY_BULK_ACTION } from './components/BulkActionBar';
 import { useIsListPageGrid, useListSelectionRequest, usePublishListSelectable, usePublishListSelecting } from './listPageScope';
 import { useInfiniteRowLoad } from './objectGridInfiniteLoad';
 export type { RetiredListColumnKey, ObjectGridColumnHolds, ObjectGridColumnDraft, ObjectGridColumn } from './objectGridColumns';
@@ -621,6 +621,13 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * the entry is drawn wherever `onBulkChangeOwner` is wired.
    */
   bulkChangeOwnerOffered?: boolean;
+  /**
+   * objectstack#44086 — the built-in bulk Move to Another Company, wired by the
+   * host, handed the selected rows and held back by {@link bulkMoveCompanyOffered}
+   * exactly as {@link onBulkChangeOwner} is by its own.
+   */
+  onBulkMoveCompany?: (records: any[]) => void;
+  bulkMoveCompanyOffered?: boolean;
   onCellChange?: (rowIndex: number, columnKey: string, newValue: any, row: any) => void;
   onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   onRowSelect?: (selectedRows: any[]) => void;
@@ -1059,6 +1066,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   onBulkDelete,
   onBulkChangeOwner,
   bulkChangeOwnerOffered,
+  onBulkMoveCompany,
+  bulkMoveCompanyOffered,
   onRowSelect,
   onRowClick,
   onNavigate,
@@ -2122,6 +2131,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     (a: unknown) => String(a).toLowerCase() === 'delete',
   );
   const changeOwnerDrawn = !!onBulkChangeOwner && bulkChangeOwnerOffered !== false;
+  const moveCompanyDrawn = !!onBulkMoveCompany && bulkMoveCompanyOffered !== false;
   // [objectstack#36496] The implicit Delete answers to what THIS grid
   // declares (a block's own list, its authored defs), never to the object's
   // selection actions: those are drawn on every grid of the object, and the
@@ -2146,6 +2156,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // host wires it and has not held it back (the host judges the object and
     // the grant).
     ...(changeOwnerDrawn ? [CHANGE_OWNER_BULK_ACTION] : []),
+    // objectstack#44086 — and Move to Another Company, by the same rule.
+    ...(moveCompanyDrawn ? [MOVE_COMPANY_BULK_ACTION] : []),
   ];
   const hasBulkActions = effectiveBulkActions.length > 0 || bulkActionDefs.length > 0;
   /**
@@ -2245,7 +2257,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   } else if (schema.selectable !== undefined) {
     // Legacy support — read only when `selection` is absent.
     selectionMode = schema.selectable;
-  } else if (hasBulkActions || onBulkChangeOwner) {
+  } else if (hasBulkActions || onBulkChangeOwner || onBulkMoveCompany) {
     // Auto-enable multi-select when bulk actions exist — and where the host
     // wires the bulk Change Owner whose grant it reads only once a selection
     // is open (objectstack#35403): without the selection it never gets asked.
@@ -3209,6 +3221,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // objectstack#35403 — the host's dialog takes the rows; the server
         // judges each one and reports every row it did not move.
         onBulkChangeOwner(expanded);
+        resetSelection();
+        return;
+      }
+      if (action === MOVE_COMPANY_BULK_ACTION && onBulkMoveCompany) {
+        onBulkMoveCompany(expanded);
         resetSelection();
         return;
       }

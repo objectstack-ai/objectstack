@@ -147,7 +147,8 @@ export type HiddenHolderOf = (packageId: string) => HiddenHolderKind | undefined
  * item, whose name is a package id: every package is then named.
  *
  * ⛔ Never handed to the refusal of a request that names a package: that one
- * may be answered about it. Nor to a read's.
+ * may be answered about it. Nor to the by-name read's or the list's, which count
+ * the enabled holders alone. The history and the diff ask it, as the rollback does.
  */
 export function hiddenHolderOf(
     engine: unknown, requestType: string, name: string, stored: readonly (string | null | undefined)[] = [],

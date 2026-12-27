@@ -34,6 +34,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "物件",
         help: "其記錄發生變更時傳送此 Webhook 的物件。"
       },
+      record_company_id: {
+        label: "公司",
+        help: "只傳送屬於這家公司的記錄的變更，不包括其下級公司的記錄。留空則傳送所有記錄的變更。不能選擇集團的頂層單元。"
+      },
       triggers: {
         label: "觸發條件",
         help: "哪些記錄變更會傳送此 Webhook。批次選項在一次更新或刪除多筆記錄時觸發，傳送的是變更的記錄筆數，而不是記錄本身。",
@@ -126,6 +130,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "請至少選擇一個觸發條件。啟用中的 Webhook 沒有觸發條件就永遠不會傳送任何內容。若要先不選觸發條件，請關閉「啟用」。"
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "限定了公司的 Webhook 不能使用批次觸發條件：批次變更只說明有多少筆記錄發生變更，不說明這些記錄屬於哪家公司。請移除批次觸發條件，或將「公司」留空。"
       }
     },
     _relatedLists: {

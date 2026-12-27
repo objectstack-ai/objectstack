@@ -342,6 +342,19 @@ describe('wrapDeclarativeHook', () => {
     await expect(wrapped(makeCtx())).rejects.toThrow(/timed out/);
   });
 
+  it('a run that has refused already ends the hook with its refusal at the time-out', async () => {
+    const refusal = Object.assign(new Error('not a unit of this item'), { code: 'NOT_A_UNIT' });
+    const meta: Hook = {
+      name: 'timeout', object: 'a', events: ['beforeInsert'], priority: 100,
+      timeoutMs: 20,
+      handler: (ctx: any) => {
+        ctx[Symbol.for('objectstack.hookRunWait')].refusal = () => refusal;
+        return new Promise<void>(() => {});
+      },
+    };
+    await expect(wrapDeclarativeHook(meta, meta.handler as any)(makeCtx())).rejects.toBe(refusal);
+  });
+
   it('swallows errors when onError=log', async () => {
     const meta: Hook = {
       name: 'onerr', object: 'a', events: ['beforeInsert'], priority: 100,
