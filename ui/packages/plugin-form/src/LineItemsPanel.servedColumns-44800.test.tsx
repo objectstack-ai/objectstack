@@ -190,10 +190,10 @@ describe('record:line_items: a column on a field the reader is not served (objec
  * to replace the parent's stored total when that reader saved any line.
  */
 describe('record:line_items: saving as a reader who is not served the summed column (objectstack#44800)', () => {
-  async function saveOneLine(served: { fields: Record<string, unknown> }, perms: any) {
+  async function saveOneLine(served: { fields: Record<string, unknown> }, perms: any, withheld: string[] = []) {
     const parent = { id: 'O1', order_value: 10 };
     const line: Record<string, unknown> = { id: 'L1', order: 'O1', item: 'Bearing', qty: 12, unit: 'H87', price: 5, amount: 60 };
-    for (const name of ['price', 'amount']) if (!(name in served.fields)) delete line[name];
+    for (const name of ['price', 'amount']) if (!(name in served.fields) || withheld.includes(name)) delete line[name];
     const dataSource = {
       getObjectSchema: vi.fn().mockResolvedValue(served),
       find: vi.fn(async () => ({ data: [{ ...line }] })),
@@ -219,6 +219,29 @@ describe('record:line_items: saving as a reader who is not served the summed col
     const { parent, line } = await saveOneLine(TRIMMED, principal([]));
     expect(line.qty).toBe(7);
     expect(parent.order_value).toBe(10);
+  });
+
+  it('leaves it as it was too for a column a permission set closes (objectstack#45942)', async () => {
+    const closed = { [`${CHILD}.amount`]: { readable: false, editable: false } };
+    const { parent, line } = await saveOneLine(WHOLE, principal(['app.view_prices'], closed));
+    expect(line.qty).toBe(7);
+    expect(parent.order_value).toBe(10);
+  });
+
+  it('leaves it as it was for a reader served the whole definition but not the values (objectstack#45942)', async () => {
+    const guarded = { requiredPermissions: ['app.view_prices'] };
+    const definition = {
+      name: CHILD,
+      fields: {
+        ...OPEN_FIELDS,
+        price: { ...GUARDED_FIELDS.price, ...guarded },
+        amount: { ...GUARDED_FIELDS.amount, expression: 'record.qty * record.price' },
+      },
+    };
+    const { parent, line } = await saveOneLine(definition, principal(['setup.access']), ['price', 'amount']);
+    expect(line.qty).toBe(7);
+    expect(parent.order_value).toBe(10);
+    expect(total()).toBeNull();
   });
 
   it('CONTROL: a reader served the column still writes the sum', async () => {
