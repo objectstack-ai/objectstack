@@ -198,7 +198,7 @@ function slotRefusal(
 }
 
 /**
- * [ADR-0150 D3] {@link slotRefusal} of a rollback naming no package whose
+ * [ADR-0150 D3] {@link slotRefusal} of a request naming no package whose
  * holders include a disabled package or its customization pair: every holder is
  * counted, as before, and only the others (`named`) are named, in the sentence
  * and as `candidates`.
@@ -227,10 +227,11 @@ function hiddenHoldersRefusal(
 }
 
 /**
- * [ADR-0150 D3] `refusal`, the read's own refusal of the name, as a rollback
- * naming no package answers it: restated where it names a holder `hidden` hides.
+ * [ADR-0150 D3] `error`, the by-name read's own refusal of the name, as the
+ * history family answers it to a request naming no package: restated where it
+ * names a holder a disabled package hides.
  */
-function writeRefusalOf(engine: unknown, type: string, name: string, error: unknown): unknown {
+function bareRefusalOf(engine: unknown, type: string, name: string, error: unknown): unknown {
     const refusal = packageScopedRefusalOf(error);
     if (refusal?.reason !== 'ambiguous-in-environment'
         || !refusal.candidates.every((candidate) => candidate.kind === 'package' || candidate.kind === 'environment')) return error;
@@ -266,12 +267,13 @@ function packageSelectorRefusal(type: string): Error {
 /**
  * [ADR-0150 D5] The bare plain read's own judgement of a name: the registry's
  * package-scoped resolver, which counts a holder in code as one. Its refusal
- * (a name two packages hold) is thrown as the read throws it; any other
+ * (a name two packages hold) is thrown as the read throws it, less the id of
+ * a disabled package ({@link bareRefusalOf}); any other
  * answer, or a registry that does not read the type by package, leaves the
  * door to its row slots.
  */
 function refuseWhereBareReadRefuses(
-    host: Pick<ProtocolHost, 'engine'>, type: string, name: string, member: string | undefined, write: boolean,
+    host: Pick<ProtocolHost, 'engine'>, type: string, name: string, member: string | undefined,
 ): void {
     const registry: any = host.engine?.registry;
     if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return;
@@ -279,7 +281,7 @@ function refuseWhereBareReadRefuses(
     try {
         registry.resolveItem(type, name, null, member);
     } catch (error) {
-        if (packageScopedRefusalOf(error) !== undefined) throw write ? writeRefusalOf(host.engine, type, name, error) : error;
+        if (packageScopedRefusalOf(error) !== undefined) throw bareRefusalOf(host.engine, type, name, error);
     }
 }
 
@@ -320,7 +322,7 @@ export async function refuseRollbackBesideOwnItemHolders(
     host: Parameters<typeof ownItemHoldersRefusal>[0], type: string, name: string, member: string | undefined,
 ): Promise<void> {
     const refusal = await ownItemHoldersRefusal(host, type, name, member);
-    if (refusal) throw writeRefusalOf(host.engine, type, name, refusal);
+    if (refusal) throw bareRefusalOf(host.engine, type, name, refusal);
 }
 
 /** The row slot a row {@link historySlotOf} read stands in: its package, or `null` for the package-less row. */
@@ -436,12 +438,6 @@ export async function historySlotOf(
          * the diff.
          */
         read?: boolean;
-        /**
-         * [ADR-0150 D3] The door is the rollback: named bare, its refusal
-         * names no disabled package. Omitted by the history and the diff,
-         * which are reads.
-         */
-        write?: boolean;
     },
 ): Promise<HistorySlot | undefined> {
     const { type, name, member, packageId } = request;
@@ -457,10 +453,10 @@ export async function historySlotOf(
             if (base !== undefined) return historySlotOf(host, { ...request, packageId: base });
             throw slotRefusal(
                 type, name, 'ambiguous-in-environment', null, slots,
-                request.write === true ? hiddenHolderOf(host.engine, type, name, slots) : undefined,
+                hiddenHolderOf(host.engine, type, name, slots),
             );
         }
-        if (REGISTRY_JUDGED_TYPES.has(type)) refuseWhereBareReadRefuses(host, type, name, member, request.write === true);
+        if (REGISTRY_JUDGED_TYPES.has(type)) refuseWhereBareReadRefuses(host, type, name, member);
         if (slots.length === 0) return undefined;
         return { owner: { packageId: slots[0] ?? null, sole: true }, addressed: false, held: true };
     }
