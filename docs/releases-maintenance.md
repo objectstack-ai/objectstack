@@ -341,55 +341,35 @@ already handled by `annotate-shipped` (#23818); neither changes.
 
 ## The docs site
 
-[objectstack.ai/docs](https://objectstack.ai/docs) describes the version npm serves as `latest`.
-There is no second site: text that is not released yet is `content/docs` on GitHub. `docs-deploy.yml`
-builds the site every six hours and on **Actions → Docs Deploy → Run workflow** with `main` selected.
-A new stable release is on the site after the next run, and nobody has to do anything for it. The
-rules live in `apps/docs/scripts/docs-channel.mjs`.
+[objectstack.ai](https://objectstack.ai) is the docs site of the version npm serves as `latest`. The
+whole site, the home page and the redirects included, is built from the tag `@objectstack/spec@VERSION`.
+`docs-deploy.yml` builds it every six hours and on **Actions → Docs Deploy → Run workflow** with `main`
+selected. A new stable release is on the site after the next run, and nobody has to do anything for it.
 
-| Part of the site | Comes from |
-|---|---|
-| `content/docs`, `packages/spec` | the tag `@objectstack/spec@VERSION`, plus the listed corrections |
-| Everything else: the site code, the home page, the redirects | `main` |
-
-The two folders move together, because the reference pages are generated from `packages/spec`. That
-folder is installed with the versions of the tag's own lockfile, everything else with `main`'s.
-
-`main`'s site code (the home page, the navigation, the redirect targets) may link only to pages that
-the latest release has: a link to a page only `main` has passes CI and answers 404 on objectstack.ai
-until the next release.
-
-**To correct a released page before the next release,** merge the correction on `main`, then add the
-file to `CORRECTIONS` in `docs-channel.mjs`, under the release. Until the next release, every run then
-takes the whole file as it is on `main`, later changes included. So do not list a page that also carries
-text about the next release, and remove the entry if such text is about to land. An entry for an older
-release does nothing and can go. A page under `content/docs/references` is generated: correct it through
-its schema source in `packages/spec`, because listing the `.mdx` has no effect.
+**A correction** to a page or to the site code is on the site with the next release from `main`, which
+carries everything pending there. Nothing shorter exists: a release cut beside `main` is refused. Text
+that is not released yet is `content/docs` on GitHub.
 
 **A red run** leaves objectstack.ai as it is, and says why:
 
 - npm did not answer (it is asked twice), or its `latest` is not a stable version. The next run asks again.
-- GitHub did not answer the script's fetch of the tag or of `main`'s history. The next run asks again.
+- GitHub did not answer. The next run asks again.
 - There is no tag for `latest`. The release pushes it.
 - The tag is not in `main`'s history (hardening). A stable release is cut from `main`.
+- The release's own tree does not install or build. The site stays at the release before it; the fix goes
+  to `main` and is on the site with the next release.
 - The secret `VERCEL_TOKEN` is not visible, or the run was started from another branch than `main`.
-- The tree to build is not the release: its number, or a file that is not listed. That is a mistake
-  in `docs-channel.mjs`, so do not list the file to get past it.
-- "Setup workspace" stops with `ERR_PNPM_OUTDATED_LOCKFILE`: an override of `main` does not fit the
-  release's `packages/spec`. The comment on `releaseLockfile` in `docs-channel.mjs` names the cases.
-- The site code of `main` does not build with the text of the release. Fix it on `main`.
 
-It never falls back to `main`'s text.
-
-To build the released docs on your machine, use a fresh worktree at `origin/main`. The block works once
-per worktree, because `tree` replaces files and moves HEAD to the tag:
+To build the same site on your machine:
 
 ```bash
-V=$(npm view @objectstack/spec dist-tags.latest)
-node apps/docs/scripts/docs-channel.mjs tree --release "$V"
-pnpm install --frozen-lockfile
-OS_DOCS_CHANNEL=released pnpm turbo run build --filter=@objectstack/docs --force
-pnpm docs:start        # /docs says "This is version V, the latest release."
+V=$(npm view @objectstack/spec dist-tags.latest) &&
+git fetch origin tag "@objectstack/spec@$V" --no-tags &&
+git worktree add --detach ../docs-released "@objectstack/spec@$V" &&
+cd ../docs-released &&
+pnpm install --frozen-lockfile &&
+OS_DOCS_CHANNEL=released pnpm turbo run build --filter=@objectstack/docs --force &&
+pnpm docs:start
 ```
 
 ## Drift guard
