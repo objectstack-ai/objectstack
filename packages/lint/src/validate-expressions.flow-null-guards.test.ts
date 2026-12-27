@@ -405,8 +405,11 @@ describe('a flow or hook condition over an injected system column is judged by w
       }
     }
     // The same condition on an `afterInsert` hook: the row is stamped by then.
-    const after: Write = { type: 'hook', item: { ...hookOn('crm_account', condition), events: ['afterInsert'] }, collection: 'hooks' };
-    expect(atDoor(after)).toEqual([]);
+    // [#45882] A restored row was stamped when it was first stored.
+    for (const events of [['afterInsert'], ['beforeRestore', 'afterRestore']]) {
+      const after: Write = { type: 'hook', item: { ...hookOn('crm_account', condition), events }, collection: 'hooks' };
+      expect(atDoor(after), events.join(',')).toEqual([]);
+    }
   });
 
   it('⭐ LIT — an ordering over `previous.updated_at` is still refused: `previous` is null on an insert', () => {
@@ -615,7 +618,7 @@ describe('a flow or hook condition over an injected system column is judged by w
     const isNullGuard = (f: { message: string }) => f.message.includes('declares as nullable');
     const ARITHMETIC = "record.updated_at - record.created_at > duration('1h')";
     const PREVIOUS = "previous.created_at > timestamp('2025-01-01T00:00:00Z')";
-    const AFTER_STAMP_EVENTS = [['afterInsert'], ['afterUpdate'], ['afterDelete'], ['beforeUpdate'], ['beforeDelete'], ['afterInsert', 'afterUpdate']];
+    const AFTER_STAMP_EVENTS = [['afterInsert'], ['afterUpdate'], ['afterDelete'], ['beforeUpdate'], ['beforeDelete'], ['beforeRestore'], ['afterRestore'], ['afterInsert', 'afterUpdate']];
     const hookWrites = (condition: string, events: string[]): Write[] => (['crm_account', ['crm_account']] as const).map((object) => ({
       type: 'hook', item: { ...hookOn(object as string | string[], condition), events }, collection: 'hooks',
     }));
