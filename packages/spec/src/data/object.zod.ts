@@ -1384,7 +1384,7 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
     .regex(RELATED_LIST_OBJECT_ENTRY_NAME_PATTERN, {
       message:
         `${RECORD_PAGE_BUILTIN_TABS.map((n) => `'${n}'`).join(', ')} are built-in record-page tabs, drawn by their own ` +
-        'renderers: write one as its bare name (e.g. \'sys_attachment\'), never as { list }. A built-in tab takes no label or columns.',
+        'renderers: write one as its bare name (e.g. \'sys_attachment\'), never as { list }. A built-in tab takes no label, columns or recordLink.',
     })
     .describe('The relationship this entry names: a child object name (e.g. "quote_line"), or object.field when that child has more than one relationship to this object.'),
   label: z.string().min(1).optional()
