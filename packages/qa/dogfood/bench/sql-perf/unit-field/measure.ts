@@ -149,7 +149,9 @@ export class UnitFieldBench {
   }
 
   async http(method: string, path: string, body: unknown) {
-    const res = await fetch(this.base + path, { method, headers: { 'content-type': 'application/json', Origin: this.base.replace('127.0.0.1', 'localhost').replace('/api/v1', ''), ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) }, body: JSON.stringify(body) });
+    const send = () => fetch(this.base + path, { method, headers: { 'content-type': 'application/json', Origin: this.base.replace('127.0.0.1', 'localhost').replace('/api/v1', ''), ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) }, body: JSON.stringify(body) });
+    // The runs by the engine take longer than the server keeps an idle connection, so the first request after one can find it closed.
+    const res = await send().catch((error: { cause?: { code?: string } }) => { if (error.cause?.code !== 'ECONNRESET') throw error; return send(); });
     const text = await res.text();
     if (res.status >= 300) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 400)}`);
     return JSON.parse(text);
