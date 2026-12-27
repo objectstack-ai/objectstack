@@ -9,7 +9,8 @@
 // `requiredPermissions` name a capability in each of its forms. Restore is
 // judged by the object gate for its own verb, and its answer per object is
 // pinned beside the listing's. An entry of a master carries its details' rows,
-// and each row's values are shown by the row's own object.
+// and each row's values are shown by the row's own object: who may read it, and
+// whether its API exposes `get`.
 //
 // The unit layers: `@objectstack/plugin-security`
 // `recycle-bin-doors-required-permissions.test.ts` (the engine with the real
@@ -27,11 +28,12 @@ const CAP = 'rbl_open_gated';
 /** The stored value every seeded row carries; a served row shows it, a refusal never does. */
 const stored = (object: string) => `STORED-${object}`;
 
-const rblObject = (name: string, requiredPermissions?: unknown, fields: Record<string, unknown> = {}) => ObjectSchema.create({
+const rblObject = (name: string, requiredPermissions?: unknown, fields: Record<string, unknown> = {}, enable?: unknown) => ObjectSchema.create({
   name,
   label: name,
   sharingModel: 'public_read_write',
   ...(requiredPermissions ? { requiredPermissions } : {}),
+  ...(enable ? { enable } : {}),
   fields: {
     title: Field.text({ label: 'Title', required: true }),
     note: Field.text({ label: 'Note' }),
@@ -42,8 +44,10 @@ const rblObject = (name: string, requiredPermissions?: unknown, fields: Record<s
 /** Gated in the list form, then on one operation each, then not at all. */
 const OBJECTS = ['rbl_list', 'rbl_read', 'rbl_update', 'rbl_delete', 'rbl_open'] as const;
 type ObjectName = (typeof OBJECTS)[number];
-/** Two details of `rbl_open`: one gated on read, one no caller has a grant on. */
-const DETAILS = ['rbl_detail_gated', 'rbl_detail_ungranted'] as const;
+/** Three details of `rbl_open`: one gated on read, one no caller has a grant on, one every manager may read and whose API is closed. */
+const DETAILS = ['rbl_detail_gated', 'rbl_detail_ungranted', 'rbl_detail_closed'] as const;
+/** The objects the two managing sets grant. */
+const MANAGED = [...OBJECTS, 'rbl_detail_gated', 'rbl_detail_closed'];
 const master = () => ({ master: Field.masterDetail('rbl_open', { label: 'Master' } as never) });
 
 const grantOn = (names: readonly string[], grant: Record<string, boolean>) =>
@@ -62,11 +66,12 @@ const rblStack = defineStack({
     rblObject('rbl_open'),
     rblObject('rbl_detail_gated', { read: [CAP] }, master()),
     rblObject('rbl_detail_ungranted', undefined, master()),
+    rblObject('rbl_detail_closed', undefined, master(), { apiEnabled: false }),
   ],
   capabilities: [{ name: CAP, label: 'Open gated records', description: 'Opens the gated objects.' }],
   permissions: [
-    { name: 'rbl_manager', label: 'Bin manager', objects: grantOn([...OBJECTS, 'rbl_detail_gated'], { manageRecycleBin: true }) },
-    { name: 'rbl_modify_all', label: 'Modify All', objects: grantOn([...OBJECTS, 'rbl_detail_gated'], { viewAllRecords: true, modifyAllRecords: true }) },
+    { name: 'rbl_manager', label: 'Bin manager', objects: grantOn(MANAGED, { manageRecycleBin: true }) },
+    { name: 'rbl_modify_all', label: 'Modify All', objects: grantOn(MANAGED, { viewAllRecords: true, modifyAllRecords: true }) },
     { name: 'rbl_reader', label: 'Reader', objects: grantOn(OBJECTS, {}) },
     { name: 'rbl_capability', label: 'Capability', objects: {}, systemPermissions: [CAP] },
   ],
@@ -185,7 +190,7 @@ describe('the recycle bin\'s listings show an object only to a caller who may re
   }
 
   // After the listings: the cases below write entries of their own.
-  it('a row inside a master\'s entry shows its values only to a caller who may read the row\'s own object', async () => {
+  it('a row inside a master\'s entry shows its values only where the row\'s own object exposes `get`, to a caller who may read it', async () => {
     const id = await create('rbl_open');
     for (const detail of DETAILS) await create(detail, { master: id });
     await ql.delete('rbl_open', { where: { id }, ...SYSTEM });
@@ -205,18 +210,22 @@ describe('the recycle bin\'s listings show an object only to a caller who may re
       readable[caller] = {
         rbl_detail_gated: (await call(caller, 'GET', '/data/rbl_detail_gated')).status,
         rbl_detail_ungranted: (await call(caller, 'GET', '/data/rbl_detail_ungranted')).status,
+        rbl_detail_closed: (await call(caller, 'GET', '/data/rbl_detail_closed')).status,
+        // The caller may read the closed object: its API exposure alone keeps the row's `id`.
+        closed_explained: (await call(caller, 'POST', '/security/explain', { object: 'rbl_detail_closed', operation: 'read' })).json.allowed,
       };
     }
-    const withheld = { rbl_open: stored('rbl_open'), rbl_detail_gated: 'id alone', rbl_detail_ungranted: 'id alone' };
+    const withheld = { rbl_open: stored('rbl_open'), rbl_detail_gated: 'id alone', rbl_detail_ungranted: 'id alone', rbl_detail_closed: 'id alone' };
     expect(shown).toEqual({
       manager: withheld,
       modify_all: withheld,
       manager_with_capability: { ...withheld, rbl_detail_gated: stored('rbl_detail_gated') },
     });
+    const refused = { rbl_detail_gated: 403, rbl_detail_ungranted: 403, rbl_detail_closed: 404, closed_explained: true };
     expect(readable).toEqual({
-      manager: { rbl_detail_gated: 403, rbl_detail_ungranted: 403 },
-      modify_all: { rbl_detail_gated: 403, rbl_detail_ungranted: 403 },
-      manager_with_capability: { rbl_detail_gated: 200, rbl_detail_ungranted: 403 },
+      manager: refused,
+      modify_all: refused,
+      manager_with_capability: { ...refused, rbl_detail_gated: 200 },
     });
   });
 

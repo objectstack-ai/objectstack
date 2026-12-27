@@ -52,20 +52,30 @@
  * empty as `purge`, the two operations the spec derives from the object's
  * `delete` primitive (`API_METHOD_DERIVATION`).
  *
+ * That gate is the entry's own object's. A row of another object inside an
+ * entry follows its own object's exposure, judged as `get`: the row serves a
+ * record the entry names by its id, the read `GET {data}/:object/:id` performs
+ * and the operation an `$expand` target is judged as. An object whose API is
+ * closed, or whose `apiMethods` leave out `get`, serves no value on either
+ * listing. Exposure is a property of the object, not of the caller, so it
+ * holds for every caller, and where no security service is registered. An
+ * object with no metadata passes, as the gate passes it.
+ *
  * ## Object and field-level security on the listing
  *
  * The engine serves the snapshot unmasked (`recycle-bin/list.ts`); this door
  * masks it. An entry of a master carries rows of other objects, so each row is
- * judged by its OWN object: its values are served only to a caller who may
- * read that object (`canReadObject`, or `explain` on a service without it),
- * and then only the fields the caller may QUERY on it (`getQueryableFields`):
- * the fields it may read minus the fields it sees masked, since a stored value
- * is the unmasked one. Anything but a plain yes to the object (a no, no
+ * judged by its OWN object: once that object's API exposes it (above), its
+ * values are served only to a caller who may read that object
+ * (`canReadObject`, or `explain` on a service without it), and then only the
+ * fields the caller may QUERY on it (`getQueryableFields`): the fields it may
+ * read minus the fields it sees masked, since a stored value is the unmasked
+ * one. Anything but a plain yes to the object (a refused exposure, a no, no
  * answer, a throw), or no answer about its fields, and the row keeps its `id`
- * alone. A deployment that
- * registers no security service has no field-level security to apply, and
- * the values are served as the engine answered them. The references the
- * delete cleared are not served: they name rows and fields of other records.
+ * alone. A deployment that registers no security service has no field-level
+ * security to apply, and the values of an exposed object are served as the
+ * engine answered them. The references the delete cleared are not served: they
+ * name rows and fields of other records.
  */
 
 import { z } from 'zod';
@@ -276,11 +286,30 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
     const noBin = (res: any) => sendError(res, 501, 'NOT_IMPLEMENTED', 'The recycle bin is not available on this deployment');
 
     /**
+     * Whether `object`, not the entry's own, exposes `get` on the API, so that
+     * its rows inside an entry may carry values at all. An object with no
+     * metadata passes, as `enforceApiAccess` passes it; a throw is a no.
+     */
+    const exposesRows = async (
+        p: Awaited<ReturnType<RecycleBinRouteHost['resolveProtocol']>>,
+        environmentId: string | undefined,
+        object: string,
+    ): Promise<boolean> => {
+        try {
+            const obj = await this.loadObjectItem(p, environmentId, object);
+            return !obj || !apiAccessDenialFromEnable(obj.enable, object, 'get');
+        } catch {
+            return false;
+        }
+    };
+
+    /**
      * The fields of `object` whose stored values the caller may see: those it
      * may query on, of an object it may read. `null` means no security applies
      * (no security service is registered); `undefined` means the object is not
      * a plain yes for this caller, or no field answer came, and the row keeps
-     * its `id` alone. The service answers yes for the system.
+     * its `id` alone. The service answers yes for the system. The object's API
+     * exposure is a separate question, asked first ({@link exposesRows}).
      */
     const servedFieldsOf = async (
         security: Awaited<ReturnType<RecycleBinRouteHost['resolveSecurityService']>>,
@@ -314,11 +343,15 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
 
     /**
      * The entries as the listings serve them: each snapshot row keeps its
-     * `id`, and only the values the caller may see on the ROW's own object
-     * ({@link servedFieldsOf}, asked once per object per request); the
-     * references the delete cleared are not served.
+     * `id`, and only the values the caller may see on the ROW's own object.
+     * A row of another object than the entry's is first asked for its object's
+     * API exposure ({@link exposesRows}); the entry's own object has passed the
+     * listing's `restore` gate. Then the caller's fields
+     * ({@link servedFieldsOf}). Each question is asked once per object per
+     * request. The references the delete cleared are not served.
      */
     const servedEntries = async (
+        p: Awaited<ReturnType<RecycleBinRouteHost['resolveProtocol']>>,
         environmentId: string | undefined,
         req: any,
         engine: RecycleBinEngine,
@@ -326,13 +359,22 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
         context: unknown,
     ) => {
         const security = await this.resolveSecurityService(environmentId, req);
+        const exposed = new Map<string, boolean>();
         const served = new Map<string, ReadonlySet<string> | null | undefined>();
+        /** Keyed apart: one object may head an entry and be a detail in another. */
+        const fieldsOfRow = async (entryObject: string, object: string) => {
+            if (object !== entryObject) {
+                if (!exposed.has(object)) exposed.set(object, await exposesRows(p, environmentId, object));
+                if (!exposed.get(object)) return undefined;
+            }
+            if (!served.has(object)) served.set(object, await servedFieldsOf(security, engine, object, context));
+            return served.get(object);
+        };
         const entries = [];
         for (const entry of listed) {
             const rows = [];
             for (const row of entry.snapshot?.rows ?? []) {
-                if (!served.has(row.object)) served.set(row.object, await servedFieldsOf(security, engine, row.object, context));
-                const fields = served.get(row.object);
+                const fields = await fieldsOfRow(entry.object, row.object);
                 const values: Record<string, unknown> = {};
                 for (const [name, value] of Object.entries(row.values ?? {})) {
                     if (fields === null || fields?.has(name)) values[name] = value;
@@ -397,7 +439,7 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
                     ...(objectFilter !== undefined ? { object: objectFilter } : {}),
                     admit,
                 });
-                const entries = await servedEntries(environmentId, req, engine, page.entries, context);
+                const entries = await servedEntries(p, environmentId, req, engine, page.entries, context);
                 const counts = page.counts.map(({ object, count }) => ({ object, count }));
                 return sendOk(res, { counts, entries, hasMore: page.hasMore });
             } catch (error) {
@@ -428,7 +470,7 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
                 const engine = await resolveEngine(environmentId, req);
                 if (!engine) return noBin(res);
                 const page = await engine.listRecycleBin(object, { context, ...paging });
-                const entries = await servedEntries(environmentId, req, engine, page.entries, context);
+                const entries = await servedEntries(p, environmentId, req, engine, page.entries, context);
                 return sendOk(res, { object: page.object, entries, hasMore: page.hasMore });
             } catch (error) {
                 return answerThrown(res, error, 'Listing the recycle bin failed');
