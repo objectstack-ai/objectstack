@@ -359,6 +359,8 @@ expect(verdict.valid).toBe(false);
 const run = await stack.flows.run('quote_generation', { recordId: deal.id }, { as: rep });
 expect(run.status).toBe('paused');
 await stack.flows.resume(run, { quoteName: 'Q-1', discount: 10 }, { as: rep });
+// `screenNodeId` names the screen the input answers; on another screen it is
+// refused, 409: `{ as: rep, screenNodeId: run.screen?.nodeId }`.
 
 // A scheduled (or other self-triggered) flow declared `runAs: 'system'`: the
 // trigger route refuses it to every person, the admin included (403

@@ -4247,7 +4247,8 @@ export function registerFederationTools(
         'the same import Studio\'s datasource page performs. The object is saved at once (not as a draft), is ' +
         'read-only unless writable is true (which also needs the datasource to allow writes), and maps the ' +
         'remote types to field types. A navigation becomes a lookup only when its target is already imported, ' +
-        'so import targets first; the result\'s review lists lossy columns and navigations left out. ' +
+        'so import targets first; the result\'s review lists lossy columns, navigations left out, columns whose ' +
+        'digits a field cannot declare, and the digits an import over an existing object narrows. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {

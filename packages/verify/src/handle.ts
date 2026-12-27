@@ -435,8 +435,12 @@ export interface VerifyHandle {
      * Continue a parked run through `POST /automation/:name/runs/:runId/resume`
      * with `input` as the screen submission. The engine's resume gate (what the
      * run is parked on, the screen's field contract) applies unchanged.
+     *
+     * `screenNodeId` names the screen the input answers (`run.screen?.nodeId`):
+     * the engine then refuses it, 409 `RESUME_IN_PROGRESS`, where the run shows
+     * another one. Left out, the input goes to whichever screen the run is on.
      */
-    resume(run: FlowRunRef, input: EngineRow | undefined, opts: AsUser): Promise<FlowRun>;
+    resume(run: FlowRunRef, input: EngineRow | undefined, opts: AsUser & { screenNodeId?: string }): Promise<FlowRun>;
   };
 
   actions: {
@@ -888,7 +892,7 @@ export async function createHandle(kernel: ObjectKernel, origin: string): Promis
           opts.as,
           'POST',
           `/automation/${encodeURIComponent(run.flowName)}/runs/${encodeURIComponent(run.runId)}/resume`,
-          { inputs: input ?? {} },
+          { inputs: input ?? {}, ...(opts.screenNodeId !== undefined ? { screenNodeId: opts.screenNodeId } : {}) },
         )) as AutomationResult;
         return { ...data, flowName: run.flowName };
       },

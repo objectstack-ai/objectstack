@@ -44,7 +44,7 @@ const t: TranslateFn = (key, options) => {
 
 function makeSink() {
   return {
-    warning: vi.fn<(title: string, opts?: { description?: string; duration?: number }) => void>(),
+    warning: vi.fn<(title: string, opts?: { description?: string; descriptionClassName?: string; duration?: number }) => void>(),
     // Present so a mistaken `sink.error(...)` would be observable rather than
     // a TypeError — the assertion below is that it is never reached.
     error: vi.fn(),
@@ -71,6 +71,29 @@ function event(overrides: Partial<MetadataSaveAdvisoryEvent> = {}): MetadataSave
     ...overrides,
   };
 }
+
+describe('emitSaveAdvisories: a save with many findings (objectstack#39770)', () => {
+  const findings = (n: number) => Array.from({ length: n }, (_, i) => ({ ...FINDING, userMessage: `Finding ${i + 1}` }));
+
+  it.each(['save', 'publish'] as const)('writes out the first five and says how many more, the %s title counting them all', (door) => {
+    const sink = makeSink();
+
+    emitSaveAdvisories(event({ door, advisories: findings(50) }), t, sink);
+
+    const [title, opts] = sink.warning.mock.calls[0]!;
+    expect(title).toContain('50 advisory finding(s)');
+    expect(opts!.description).toBe('Finding 1\nFinding 2\nFinding 3\nFinding 4\nFinding 5\n… and 45 more');
+    expect(opts!.descriptionClassName, 'a finding to a line').toBe('whitespace-pre-line');
+  });
+
+  it('writes out five of five, with no line after them', () => {
+    const sink = makeSink();
+
+    emitSaveAdvisories(event({ advisories: findings(5) }), t, sink);
+
+    expect(sink.warning.mock.calls[0]![1]!.description).toBe('Finding 1\nFinding 2\nFinding 3\nFinding 4\nFinding 5');
+  });
+});
 
 describe('emitSaveAdvisories (#4133)', () => {
   it('renders the findings on the WARNING channel, never the error one', () => {

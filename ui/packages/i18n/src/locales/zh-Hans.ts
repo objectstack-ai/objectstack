@@ -2489,6 +2489,7 @@ const zh = {
     publishAdvisoryTitle: '已发布 — 编辑检查提出了 {{count}} 条建议',
     publishAdvisoryTitle_one: '已发布 — 编辑检查提出了 {{count}} 条建议',
     publishAdvisoryTitle_other: '已发布 — 编辑检查提出了 {{count}} 条建议',
+    saveAdvisoryMore: '……另有 {{count}} 条',
     importMappingsUnavailable: "无法加载 {{object}} 的已保存导入映射",
     importMappingsRefused: "服务器拒绝了此请求，因此该列表为空是因为读取失败，而不是因为没有注册任何映射。请重新登录，或联系管理员申请访问权限。",
     importMappingsUnreadable: "该列表为空是因为读取失败，而不是因为没有注册任何映射。请重试；如果反复出现，请反馈此问题。",
