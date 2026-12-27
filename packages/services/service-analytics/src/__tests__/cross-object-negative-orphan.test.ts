@@ -337,7 +337,7 @@ describe('a cross-object leaf never selects an orphan detail row, on the native 
     expect(base.sql).toContain('1 = 1');
   });
 
-  it("an empty `$nin` in a measure's own filter: native leaves the orphan out, the engine refuses it as every related field there", async () => {
+  it("an empty `$nin` in a measure's own filter leaves the orphan out, native and engine alike", async () => {
     const scoped = DatasetSchema.parse({
       ...DATASET,
       name: 'os34384_lines_measure_filter_empty_nin',
@@ -346,11 +346,11 @@ describe('a cross-object leaf never selects an orphan detail row, on the native 
         { name: 'total', aggregate: 'sum', field: 'amount' },
       ],
     });
-    const res = await services.native!.queryDataset(scoped, { measures: ['line_count'] } as never);
-    const [row] = res.rows as Array<Record<string, unknown>>;
-    expect(Number(row?.line_count)).toBe(6);
-    await expect(services.objectql!.queryDataset(scoped, { measures: ['line_count'] } as never))
-      .rejects.toMatchObject({ code: 'INVALID_FIELD', status: 400 });
+    for (const face of ['native', 'objectql'] as const) {
+      const res = await services[face]!.queryDataset(scoped, { measures: ['line_count'] } as never);
+      const [row] = res.rows as Array<Record<string, unknown>>;
+      expect.soft(Number(row?.line_count), face).toBe(6);
+    }
   });
 
   it("an empty `$nin` in the dataset's own filter leaves the orphan out, native and engine alike", async () => {
