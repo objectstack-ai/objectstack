@@ -92,22 +92,30 @@ function valueWithheld(name: string, { objectName, objectSchema, perms }: Served
   return operandsOf(expressionSource(def)).some((operand) => valueWithheld(operand, { objectName, objectSchema, perms }, [...seen, name]));
 }
 
+/** Does the field, or another computed field of the line it reads, reach past the line's own fields? */
+function readsPastLine(name: string, fields: Record<string, FieldDef> | undefined, seen: readonly string[] = []): boolean {
+  const source = seen.includes(name) ? undefined : expressionSource(fields?.[name]);
+  if (source === undefined) return false;
+  return !readsOnlyOwnFields(source) || operandsOf(source).some((operand) => readsPastLine(operand, fields, [...seen, name]));
+}
+
 /**
  * The child field a table's total sums, or `undefined` when the reader may not
  * read it. That sum is 0, which is a wrong statement and not a missing one, so
  * it is neither shown nor written to the parent.
  *
- * `stored` is the lines as they were read. An amount that reaches through a
- * reference can be withheld for a field of the referenced object, whose
- * definition is not here; a stored line without the amount then says so.
+ * `linesAsRead` is the lines as the SERVER answered them, never as a save left
+ * them here: a line this form wrote holds no amount the server computed. An
+ * amount that reaches through a reference can be withheld for a field of the
+ * referenced object, whose definition is not here; a line that came back
+ * without the amount then says so. A reader of an empty amount is sent `null`.
  */
 export function servedAmountField(
   amountField: string | undefined,
   options: ServedColumnsOptions,
-  stored: readonly Record<string, unknown>[] = [],
+  linesAsRead: readonly Record<string, unknown>[] = [],
 ): string | undefined {
   if (!amountField || !readableFieldTest(options)(amountField) || valueWithheld(amountField, options)) return undefined;
-  const source = expressionSource((options.objectSchema?.fields as Record<string, FieldDef> | undefined)?.[amountField]);
-  const reachesOut = source !== undefined && !readsOnlyOwnFields(source);
-  return reachesOut && stored.some((line) => !(amountField in line)) ? undefined : amountField;
+  const fields = options.objectSchema?.fields as Record<string, FieldDef> | undefined;
+  return linesAsRead.some((line) => !(amountField in line)) && readsPastLine(amountField, fields) ? undefined : amountField;
 }

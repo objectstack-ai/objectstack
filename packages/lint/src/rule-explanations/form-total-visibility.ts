@@ -20,6 +20,10 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       'summary over every line after each line write, whoever saves, and sends nobody an amount they may not ' +
       'read. A `sum` needs a stored number, so an amount that is a `formula` field first becomes a `currency` ' +
       'or `number` field with the same `expression`.',
+    'That holds for an amount worked out from the line\'s own fields. A stored amount that reads a linked ' +
+      'record (`record.product.cost`) is emptied when a person who may not read the linked field saves the ' +
+      'line, and the roll-up then counts that line as nothing. Copy the value into a field of the line first, ' +
+      'and let the amount read that field.',
     'Changing an existing number or currency field into a summary keeps the values already stored. Each ' +
       'record\'s total is recomputed when one of its lines next changes in a way that can move it, so to ' +
       'correct a total that is already stale, save a field the amount is computed from again on any one line. A ' +
@@ -32,10 +36,9 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       'the server withholds a computed value from whoever may not read what it is computed from. When no set ' +
       'in the stack may change the lines, `requiredPermissions` alone decides.',
     'Each set is judged on its own: neither the read a holder gains from a second set, nor a second set that ' +
-      'only hides the field, is counted with it. Not judged: a parent ' +
-      'or child object this stack does not define, a total the server already computes (a `summary`, a ' +
-      '`formula`, or a field with an `expression`), and a set that grants no read of a referenced object the ' +
-      'amount reads through.',
+      'only hides the field, is counted with it. Not judged: a parent or child object this stack does not ' +
+      'define, a total the server already computes (a `summary`, a `formula`, or a field with an ' +
+      '`expression`), and a set that grants no read of a referenced object the amount reads through.',
     'This is a warning, not an error: the form works, and is right for everyone who may read the amount. The ' +
       'roll-up answers to the parent field\'s own permissions, so a set that reads the total without the ' +
       'amounts may then get `security-rollup-source-unreadable`; if that is meant, say so on the set with ' +

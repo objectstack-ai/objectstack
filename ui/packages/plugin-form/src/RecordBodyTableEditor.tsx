@@ -333,6 +333,13 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     return () => { cancelled = true; };
   }, [dataSource, parentId, derived, objectName, relationshipField]);
 
+  // Apart from `derived`, which the read above follows: an amount withheld for a
+  // field of a linked record shows only in the lines it answered (objectstack#45942).
+  const amountField = useMemo(
+    () => derived ? servedAmountField(derived.amountField, { objectName, objectSchema: childSchema, perms }, original) : undefined,
+    [derived, objectName, childSchema, perms, original],
+  );
+
   // objectstack#35816 — a new line starts on the child object's static
   // defaults, the values a create form seeds (`schemaDefaultValues`), so a
   // required column with a default is filled instead of flagged empty. A
@@ -508,7 +515,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
             ),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
-            totalField: derived.amountField,
+            totalField: amountField,
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and
             // reorder (objectstack#38521).

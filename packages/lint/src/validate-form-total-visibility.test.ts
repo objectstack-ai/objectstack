@@ -165,6 +165,22 @@ describe('validateFormTotalVisibility · what it reports', () => {
     expect(validateFormTotalVisibility(stack())[0].hint).not.toContain('A formula cannot be summed');
   });
 
+  it('an amount that reads a linked record, itself or through another field, is told to copy the value first', () => {
+    const first = 'reads a linked record';
+    const hidesCost = [set('clerk', { fields: { 'product.cost': { readable: false } } })];
+    const direct = line({ amount: { type: 'currency', expression: cel('record.quantity * record.product.cost') } });
+    const through = line({
+      unit: { type: 'currency', expression: cel('record.product.cost * 2') },
+      amount: { type: 'currency', expression: cel('record.quantity * record.unit') },
+    });
+    for (const lines of [direct, through]) {
+      const [finding] = validateFormTotalVisibility(stack({ objects: [invoice(), lines, product()], permissions: hidesCost }));
+      expect(finding.hint).toContain(first);
+      expect(finding.hint).toContain("type: 'summary'");
+    }
+    expect(validateFormTotalVisibility(stack())[0].hint).not.toContain(first);
+  });
+
   it('sees a field an object extension adds', () => {
     const { price: _price, ...rest } = line().fields as AnyRec;
     const objects = [invoice(), { ...line(), fields: rest }, product()];

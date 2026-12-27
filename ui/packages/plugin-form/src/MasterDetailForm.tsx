@@ -950,6 +950,8 @@ interface MasterDetailLinesProps {
   entries: DetailEntry[];
   /** Row state addressed by ENTRY ID, never by array position (objectui#6371). */
   rowState: Record<string, RowState>;
+  /** Each collection's lines as the server last answered them, by entry id. */
+  linesAsRead: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   /** Whether a collection holds its stored lines; until it does, its grid is not drawn (objectstack#44936). */
   linesStatusOf: (entry: DetailEntry) => LinesStatus;
   /** Reads a collection's lines again after its first read failed. */
@@ -1140,6 +1142,7 @@ function useGridBodySettled(): boolean {
 const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   entries: resolvedEntries,
   rowState,
+  linesAsRead,
   linesStatusOf,
   onRetryLines,
   setRows,
@@ -1185,7 +1188,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       const d = entry.config;
       const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
       const columns = d.columns && servedColumns(d.columns, served);
-      const amountField = servedAmountField(d.amountField, served);
+      const amountField = servedAmountField(d.amountField, served, linesAsRead[entry.id]);
       const childFields = childSchemas[d.childObject]?.fields;
       return {
         ...entry,
@@ -1200,7 +1203,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         fieldAccess: lineFieldAccess(perms, d.childObject, childSchemas[d.childObject]),
       };
     }),
-    [resolvedEntries, childSchemas, perms],
+    [resolvedEntries, childSchemas, perms, linesAsRead],
   );
   // The header's record, whenever it lands (objectui#13062) — no timer bounds
   // it, so a header that answers late still locks a paid invoice's lines.
@@ -1932,6 +1935,12 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const [rowState, setRowState] = useState<Record<string, RowState>>({});
   const rowStateRef = useRef(rowState);
   rowStateRef.current = rowState;
+  // objectstack#45942 — what the server answered, which a save does not touch:
+  // `original` moves on to what the save wrote, and that holds no amount the
+  // server computes.
+  const [linesAsRead, setLinesAsRead] = useState<Record<string, readonly Record<string, unknown>[]>>({});
+  const linesAsReadRef = useRef(linesAsRead);
+  linesAsReadRef.current = linesAsRead;
 
   /**
    * objectstack#44936 — whether a collection holds the stored lines of the
@@ -2286,6 +2295,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         void readLinesOf(entry, 'bus');
         return;
       }
+      setLinesAsRead((prev) => ({ ...prev, [entry.id]: rows }));
       // Keyed by entry id, so a collection's rows land in ITS slot regardless
       // of where it currently sits in the authored array.
       setRowState((prev) => {
@@ -2640,7 +2650,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         // the stored total (objectstack#44800).
         const amountField = servedAmountField(d.amountField, {
           objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current,
-        }, rowStateRef.current[e.id]?.original);
+        }, linesAsReadRef.current[e.id]);
         if (!amountField) return;
         totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
         totalled.set(e.id, { amountField, totalField: d.totalField });
@@ -3053,6 +3063,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       <MasterDetailLines
         entries={linesEntries}
         rowState={rowState}
+        linesAsRead={linesAsRead}
         linesStatusOf={linesStatusOf}
         onRetryLines={retryLines}
         setRows={setRows}
