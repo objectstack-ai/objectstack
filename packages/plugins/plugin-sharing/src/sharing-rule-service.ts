@@ -1273,6 +1273,9 @@ export class SharingRuleService implements ISharingRuleService {
           return rowFromRule(row);
         }
       }
+      // [ADR-0117 D6] Not said: a position rule keeps what it says, and a rule moved to another kind of recipient says nothing.
+      const stored = rowFromRule(row);
+      const within = input.recipientType === 'position' && (input.withinRecordCompany ?? stored.within_record_company) === true;
       const patch: any = {
         id: row.id,
         label: input.label,
@@ -1281,9 +1284,7 @@ export class SharingRuleService implements ISharingRuleService {
         criteria_json: criteriaJson,
         recipient_type: input.recipientType,
         recipient_id: input.recipientId,
-        // Not said: a position rule keeps what it says, and a rule moved to another kind of recipient says nothing.
-        within_record_company: input.recipientType === 'position'
-          && (input.withinRecordCompany ?? rowFromRule(row).within_record_company) === true,
+        ...(within === stored.within_record_company ? {} : { within_record_company: within }),
         access_level: accessLevel,
         active,
         updated_at: now,
@@ -1310,7 +1311,7 @@ export class SharingRuleService implements ISharingRuleService {
       criteria_json: criteriaJson,
       recipient_type: input.recipientType,
       recipient_id: input.recipientId,
-      within_record_company: input.withinRecordCompany === true,
+      ...(input.withinRecordCompany === true ? { within_record_company: true } : {}),
       access_level: accessLevel,
       active,
       managed_by: input.managedBy ?? 'admin',

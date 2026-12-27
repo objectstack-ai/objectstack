@@ -49,7 +49,7 @@ const OBJECTS = [
   {
     name: 'sys_user_position', label: 'User Position', isSystem: true,
     fields: {
-      user_id: text('User'), position: text('Position'), organization_id: text('Organization'),
+      user_id: text('User'), position: text('Position'), organization_id: text('Organization'), business_unit_id: text('Unit'),
       valid_from: { type: 'datetime', label: 'From' }, valid_until: { type: 'datetime', label: 'Until' },
     },
   },

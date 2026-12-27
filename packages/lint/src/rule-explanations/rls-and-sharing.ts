@@ -509,7 +509,7 @@ export const SHARING_RULE_OBJECT_NOT_SHAREABLE_EXPLANATION: RuleExplanation = {
 
 export const SHARING_RULE_OBJECT_WITHOUT_COMPANY_EXPLANATION: RuleExplanation = {
   rule: 'sharing-rule-object-without-company',
-  covers: 'why a rule within the record\'s company needs records that have one',
+  covers: 'why sharing within a company needs records that have one',
   paragraphs: [
     '`sharedWith.withinRecordCompany: true` on a position recipient shares each matched record only with the ' +
       'holders whose post covers the company the record is marked with (`owning_company_id`): a post at that ' +

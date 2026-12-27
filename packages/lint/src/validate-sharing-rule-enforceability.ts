@@ -287,7 +287,7 @@ const RUNTIME_VARIABLE_REMEDY =
   "audience in `sharedWith`; what replaces `current_user` depends on the object's sharingModel";
 
 /*
- * [#22161] The verdict clauses. Every finding of the four ids prints one
+ * [#22161] The verdict clauses. Every finding of this rule's ids prints one
  * verdict sentence; what the seeder, the criteria query and the grant
  * pre-flight do with the rule — and the measurements behind it — is each id's
  * `os explain` entry (`rule-explanations.ts`, the "Row-level security and
