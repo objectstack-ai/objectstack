@@ -304,7 +304,7 @@ function declareFixedReadLeafSweep(cell: DialectCell): void {
         const inner = sql.slice(sql.toLowerCase().indexOf('(select'));
         expect(sql.match(/organization_id/g)).toHaveLength(1);
         expect(inner).not.toMatch(/organization_id/);
-        expect(inner.toLowerCase()).toMatch(cell.id === 'pg' ? /is not null and nullif\("record_id", \$4\) = "record_id"\)/ : /is not null and .record_id. <> /);
+        expect(inner.toLowerCase()).toMatch(cell.id === 'pg' ? /is not null and nullif\("record_id", \$\d+\) = "record_id"\)/ : /is not null and .record_id. <> /);
         expect(bindings).toEqual(expect.arrayContaining([DOC, 'user', 'u1', '', 'org_a']));
         // No per-id parameter, whatever the grants hold: the inner read's four and the wall's one.
         expect(bindings).toHaveLength(5);

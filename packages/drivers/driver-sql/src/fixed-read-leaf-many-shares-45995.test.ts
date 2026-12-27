@@ -31,8 +31,12 @@ const GRANTS = 'sys_record_share';
 const TEXT = 'many_shares_text';
 /** Keyed by another type, whose ids the subquery casts: a table the platform did not make. */
 const TYPED = { many_shares_uuid: 'uuid', many_shares_int: 'integer' } as const;
-/** Grants per person or unit, and records per table. At 64 kB the line is near 2,700 text ids and 4,100 integers. */
-const MANY = 6000;
+/**
+ * Grants per person or unit, and records per table. The planner expects about half
+ * of them (it takes the kind and the recipient for independent), and at 64 kB the
+ * line is near 2,700 text ids and 4,100 integers.
+ */
+const MANY = 12_000;
 
 const PERSON = 'person_many';
 const UNIT = 'unit_many';
@@ -108,11 +112,11 @@ function declareManyShares(cell: DialectCell): void {
       }
       for (const [table, type] of [[TEXT, 'text'], ...Object.entries(TYPED)] as [string, 'text' | 'uuid' | 'integer'][]) {
         await knex.raw(`insert into ${table} (id, owner_id) select ${idSql(type)}, 'someone' from generate_series(1, ${MANY}) i`);
-        for (const [who, kind, source] of [[PERSON, 'user', 'manual'], [UNIT, 'unit_and_subordinates', 'rule']]) {
+        for (const [who, kind] of [[PERSON, 'user'], [UNIT, 'unit_and_subordinates']]) {
           await knex.raw(
             `insert into ${GRANTS} (id, object_name, record_id, recipient_type, recipient_id, access_level, source, organization_id)
-             select ? || i, ?, (${idSql(type)})::text, ?, ?, 'read', ?, 'org_a' from generate_series(1, ${MANY}) i`,
-            [`${table}_${who}_`, table, kind, who, source],
+             select ? || i, ?, (${idSql(type)})::text, ?, ?, 'read', 'rule', 'org_a' from generate_series(1, ${MANY}) i`,
+            [`${table}_${who}_`, table, kind, who],
           );
         }
       }
@@ -126,7 +130,7 @@ function declareManyShares(cell: DialectCell): void {
 
     for (const table of [TEXT, ...Object.keys(TYPED)]) {
       for (const [door, run] of [
-        ['the page', () => driver.find(table, { where: scope(table), limit: 50 })],
+        ['the page', () => driver.find(table, { where: scope(table), orderBy: [{ field: 'id', order: 'asc' }], limit: 50 })],
         ['the count', () => driver.count(table, { where: scope(table) })],
       ] as const) {
         it(`${table}, ${door}: the ids of both subqueries are hashed, and with the guard written as \`<>\` they are not`, async () => {
