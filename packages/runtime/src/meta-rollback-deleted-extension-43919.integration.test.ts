@@ -272,11 +272,13 @@ for (const s of SUBJECTS) for (const [kernel, environmentId] of KERNELS) {
       await expectRestored(p, s, {}, PAIR, 'v1');
     }, 60_000);
 
-    it('its package disabled since: refused naming it; enabled again, the same rollback restores it', async () => {
+    it('its package disabled since: refused with the enable as the remedy and no package id, as the request names none; enabled again, the same rollback restores it', async () => {
       const p = await deleted();
       p.engine.registry.disablePackage(PAIR);
       const answer = await expectRefused(p, s, {}, 'RESOURCE_CONFLICT', 409);
-      expect(answer.message).toContain(PAIR);
+      expect(answer.message).toContain('belongs to a disabled package');
+      expect(answer.message).toContain('PATCH /api/v1/packages/:id/enable');
+      expect(JSON.stringify(answer)).not.toContain(PAIR);
       p.engine.registry.enablePackage(PAIR);
       await expectRestored(p, s, {}, PAIR, 'v1');
     }, 60_000);
