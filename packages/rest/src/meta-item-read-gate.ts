@@ -102,7 +102,7 @@ import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoi
 import { logError, logWarn } from './log.js';
 import { packageAnswerOf } from './package-answer.js';
 import type { PackageAnswerForm } from './package-answer.js';
-import { listUnopenedBookDocs, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
+import { listUnopenedBookDocs, meantForBook, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
 import { resolveNavDatasetAdmission, type NavDatasetAdmissionGate, type NavDatasetReads } from './meta-app-nav-dataset-admission.js';
@@ -192,6 +192,14 @@ export interface MetaReadGateAudienceSources {
      * a refusal's wording must not turn a 403 into a 500.
      */
     resolveMessageTranslator?(): Promise<MetaReadGateMessageTranslator | undefined>;
+    /**
+     * [#45077] The language this request asked for ({@link metaRequestLocale}
+     * over the transport's own request). A refusal is worded in it first: an
+     * anonymous reader of a gated book or doc has no context, or one that
+     * carries no locale, to read the language from. Absent, or `undefined`:
+     * the caller's `locale`, then `en`.
+     */
+    requestLocale?(i18n?: unknown): string | undefined;
 }
 
 /** An `II18nService.t`-compatible lookup, as {@link MetaReadGateAudienceSources.resolveMessageTranslator} answers it. */
@@ -466,8 +474,13 @@ export interface DocsAudience {
      * shape this gate does not know is gated: judged, never skipped.
      */
     readonly allReadable: boolean;
-    /** The book `name` names: a declared book, else the implicit per-package book (§6.4). */
-    bookNamed(name: string): Book & { _packageId?: string };
+    /**
+     * The book `name` names: a declared book, else the implicit per-package book
+     * (§6.4). `among`, when given, is the audience-shaped list the declared book is
+     * picked from (one package's books) — it picks the book and nothing else: the
+     * audience is always judged by every book this view was built over.
+     */
+    bookNamed(name: string, among?: readonly any[]): Book & { _packageId?: string };
     /** Whether the book's OWN audience admits this caller — the gate on the whole tree. */
     admitsBook(book: Book): boolean;
     /**
@@ -875,8 +888,8 @@ export async function resolveDocsAudience(
     return {
         caller,
         allReadable,
-        bookNamed: (name: string) =>
-            books.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
+        bookNamed: (name: string, among: readonly any[] = books) =>
+            among.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
         admitsBook: (book: Book) => audienceAllows(book?.audience, caller),
         docReader,
         readableTree: (book, docs, canRead, tellUnreached, tellUnopened) => {
@@ -898,12 +911,16 @@ export async function resolveDocsAudience(
             // book claims it, places it without claiming (a group keyed
             // `uncategorized`, the implicit per-package book) or catches it as
             // an orphan; so an entry never refuses on fetch.
-            tree.groups = tree.groups
-                .map((g) => ({
-                    ...g,
-                    entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
-                }))
-                .filter((g) => g.entries.some((e) => e.doc || e.href));
+            const narrowed = tree.groups.map((g) => ({
+                ...g,
+                entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
+            }));
+            // Nothing withheld from a signed-in caller: the fast path's answer,
+            // its empty groups included. A gate on some other book says nothing
+            // about this one, so it must not hide that a group matches no doc.
+            const withheld = narrowed.some((g, i) => g.entries.length < tree.groups[i]!.entries.length);
+            if (caller.authenticated && !withheld) return tree;
+            tree.groups = narrowed.filter((g) => g.entries.some((e) => e.doc || e.href));
             return tree;
         },
         readablePages: (book, docs, canRead) => {
@@ -958,33 +975,46 @@ function callerSystemPermissions(ctx: MetaReadGateCaller | undefined): Set<strin
 }
 
 /**
- * [#30126 row 12] The sentence a `403 PERMISSION_DENIED` of this gate carries:
- * the operation catalog's `permission_denied`, rendered in the caller's locale
+ * The sentence a refusal of this gate carries: ONE key of the operation
+ * catalog, in the language the request asked for
+ * ({@link MetaReadGateAudienceSources.requestLocale}), else the caller's
  * (`ExecutionContext.locale`, which the shared assembler resolved from the
- * request's `Accept-Language`, then the `localization` settings) — the one
+ * request's `Accept-Language`, then the `localization` settings), else `en`.
+ *
+ * [#30126 row 12] A `403 PERMISSION_DENIED` renders `permission_denied`, and
+ * [#45077] a `docs-audience` refusal one of the `docs_*_required` keys — the one
  * catalog plugin-security's object and capability refusals render, ⛔ never a
- * second one here. It names nothing, as that key never does
+ * second one here. It names nothing, as those keys never do
  * (`operation-message.ts` states why): the caller already knows which app,
- * dashboard or view they opened, and its API name (`com.objectstack.setup`)
+ * dashboard, view or manual they opened, and its API name (`com.objectstack.setup`)
  * is exactly the vocabulary that must not reach a person. The name stays on
  * the request URL.
  *
  * Resolution is `renderOperationMessage`'s: the deployment's
- * `errors.permission_denied` override where the transport hands a lookup in,
+ * `errors.KEY` override where the transport hands a lookup in,
  * then the built-in catalog for the locale, then `en`.
  */
-async function permissionDeniedMessage(
+async function refusalMessage(
     sources: MetaReadGateAudienceSources,
     ctx: MetaReadGateCaller | undefined,
+    messageKey: 'permission_denied' | DocsRefusalMessageKey,
 ): Promise<string> {
-    const locale = typeof ctx?.locale === 'string' && ctx.locale.length > 0 ? ctx.locale : undefined;
+    // Both ports are guarded: a refusal's wording must not turn a 403 into a 500.
+    let requested: string | undefined;
+    try {
+        requested = sources.requestLocale?.();
+    } catch {
+        requested = undefined;
+    }
+    const locale = requested
+        ?? (typeof ctx?.locale === 'string' && ctx.locale.length > 0 ? ctx.locale : undefined);
     let translate: MetaReadGateMessageTranslator | undefined;
     try {
         translate = await sources.resolveMessageTranslator?.();
     } catch {
         translate = undefined;
     }
-    return renderOperationMessage({ messageKey: 'permission_denied' }, { locale, translate });
+    return renderOperationMessage({ messageKey }, { locale, translate });
 }
 
 /** [#22639] The by-name refusal of a list view or a dashboard the caller may not open — the app arm's whole refusal (#8013). */
@@ -994,7 +1024,7 @@ async function audienceRefusal(
 ): Promise<MetaItemReadRefusal> {
     return {
         reason: 'audience-permission', status: 403, code: 'PERMISSION_DENIED',
-        message: await permissionDeniedMessage(sources, ctx),
+        message: await refusalMessage(sources, ctx, 'permission_denied'),
     };
 }
 
@@ -1797,12 +1827,6 @@ export function docNavEntries(apps: readonly any[]): any[] {
 
 // ── THE gate ──────────────────────────────────────────────────────────────────
 
-const DOCS_SIGN_IN_MESSAGE = 'This documentation requires sign-in';
-const DOCS_PERMISSION_SET_MESSAGE = 'This documentation is limited to holders of a permission set you do not have';
-const DOCS_CAPABILITY_MESSAGE = 'This documentation is limited to holders of a capability you do not have';
-const DOCS_EITHER_MESSAGE =
-    'This documentation is limited to holders of a permission set or a capability you do not have';
-
 /**
  * [#41946] Which kind of gate refused a signed-in caller a book or a doc, so
  * the refusal names the remedy that applies: a `{ permissionSet }` audience is
@@ -1815,10 +1839,34 @@ const DOCS_EITHER_MESSAGE =
  */
 type DocsGateKind = 'permission-set' | 'capability' | 'either';
 
-function docsHolderMessage(kind: DocsGateKind): string {
-    return kind === 'permission-set' ? DOCS_PERMISSION_SET_MESSAGE
-        : kind === 'capability' ? DOCS_CAPABILITY_MESSAGE
-            : DOCS_EITHER_MESSAGE;
+/** [#45077] Each gate kind's sentence, a key of the operation catalog (`operation-message.ts`). */
+const DOCS_HOLDER_MESSAGE_KEYS = {
+    'permission-set': 'docs_permission_set_required',
+    capability: 'docs_capability_required',
+    either: 'docs_permission_set_or_capability_required',
+} as const satisfies Record<DocsGateKind, string>;
+
+type DocsRefusalMessageKey = 'docs_sign_in_required' | (typeof DOCS_HOLDER_MESSAGE_KEYS)[DocsGateKind];
+
+/**
+ * THE ADR-0046 §6.7 refusal of a book, its tree or a doc: `401` to an anonymous
+ * caller, `403` naming the gate's kind otherwise, worded by {@link refusalMessage}.
+ */
+async function docsAudienceRefusal(
+    sources: MetaReadGateAudienceSources,
+    caller: AudienceCaller,
+    kind: DocsGateKind,
+): Promise<Extract<MetaItemReadRefusal, { reason: 'docs-audience' }>> {
+    const ctx = await sources.resolveCaller();
+    return caller.authenticated
+        ? {
+            reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED',
+            message: await refusalMessage(sources, ctx, DOCS_HOLDER_MESSAGE_KEYS[kind]),
+        }
+        : {
+            reason: 'docs-audience', status: 401, code: 'UNAUTHENTICATED',
+            message: await refusalMessage(sources, ctx, 'docs_sign_in_required'),
+        };
 }
 
 /** [#41946] The gate kind of ONE book's own audience — what refused its reader on the book door and the tree. */
@@ -1960,11 +2008,6 @@ export function createMetaItemReadGate(
 ): (document: any) => Promise<MetaItemReadVerdict> {
     const serve = (document: any): MetaItemReadVerdict => ({ kind: 'serve', document });
     const refuse = (refusal: MetaItemReadRefusal): MetaItemReadVerdict => ({ kind: 'refuse', refusal });
-    const docsAudienceRefusal = (caller: AudienceCaller, kind: DocsGateKind): MetaItemReadRefusal => (
-        caller.authenticated
-            ? { reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED', message: docsHolderMessage(kind) }
-            : { reason: 'docs-audience', status: 401, code: 'UNAUTHENTICATED', message: DOCS_SIGN_IN_MESSAGE }
-    );
 
     if (metaType === 'app') {
         type AppGateInputs = {
@@ -2033,7 +2076,7 @@ export function createMetaItemReadGate(
                 if (gated.withheld === 'permission') {
                     return refuse({
                         reason: 'app-permission', status: 403, code: 'PERMISSION_DENIED',
-                        message: await permissionDeniedMessage(sources, gateInputs.ctx),
+                        message: await refusalMessage(sources, gateInputs.ctx, 'permission_denied'),
                     });
                 }
                 // [#18066] The transport's own absence answer, so this arm
@@ -2151,7 +2194,7 @@ export function createMetaItemReadGate(
             const audience = await resolveDocsAudience(sources, [document]);
             return audience.admitsBook(document)
                 ? serve(document)
-                : refuse(docsAudienceRefusal(audience.caller, bookGateKind(document)));
+                : refuse(await docsAudienceRefusal(sources, audience.caller, bookGateKind(document)));
         };
     }
 
@@ -2192,7 +2235,7 @@ export function createMetaItemReadGate(
             // ({@link docIdentityOf}), so a namesake's book never opens it.
             const identity = docIdentityOf(document);
             if (canRead.doc(identity)) return serve(document);
-            return refuse(docsAudienceRefusal(caller, caller.authenticated ? await kindOf(identity) : 'either'));
+            return refuse(await docsAudienceRefusal(sources, caller, caller.authenticated ? await kindOf(identity) : 'either'));
         };
     }
 
@@ -6287,10 +6330,11 @@ export interface MetaBookTreeSources
     extends MetaReadGateAudienceSources, Pick<MetaListTranslationSources, 'resolveI18nService'>,
         Partial<Pick<MetaListTranslationSources, 'resolveProtocol'>> {
     /**
-     * One list read of `type` for the tree, env-wide, scoped to `packageId` when
-     * the request names one (`?package=`, ADR-0048). A THROW propagates: an
-     * unreadable book list is never "no book", nor an unreadable doc list "no
-     * page".
+     * One list read of `type` for the tree: env-wide, or the list of one package
+     * where `packageId` names it (ADR-0048). The answer decides which reads name
+     * the request's package ({@link createMetaBookTreeAnswer}, steps 1 and 2);
+     * the transport passes the argument on. A THROW propagates: an unreadable
+     * book list is never "no book", nor an unreadable doc list "no page".
      */
     listTreeInput(type: 'book' | 'doc', packageId: string | undefined): Promise<unknown>;
     /** This request's locale, as {@link MetaItemAnswerSources.requestLocale} reads it. */
@@ -6328,17 +6372,24 @@ export type MetaBookTreeAnswer =
  * a read and a pure resolution, so the whole handler moved here, unchanged, and
  * each transport supplies only its I/O.
  *
- * ## The steps (unchanged from `RestServer`'s handler)
+ * ## The steps
  *
- *  1. Every book (`?package=` scopes the list), audience-shaped, and THE
- *     {@link DocsAudience} over them — one resolution, the docs reads' own.
+ *  1. Every book of the environment, audience-shaped, and THE
+ *     {@link DocsAudience} over them — one resolution, the docs reads' own,
+ *     with or without `?package=`.
  *  2. The book the name names: a declared book, else the implicit per-package
- *     book (§6.4).
+ *     book (§6.4). `?package=` picks the book, among that package's own books
+ *     (a book name is unique only within a package, ADR-0048), and does nothing
+ *     else: it scopes no other read, so the tree of one book is the same with
+ *     and without it.
  *  3. §6.7 — the book's OWN audience gates the whole tree: anonymous →
  *     `public` only; `{ permissionSet }` → the caller must hold the named set
  *     (fail closed when holdings cannot be resolved, ADR-0049).
- *  4. Every doc (the same package scope), collapsed to the request's locale and
- *     reduced to the header the tree renders.
+ *  4. Every doc of the environment, collapsed to the request's locale and
+ *     reduced to the header the tree renders. Which packages' docs a group takes
+ *     is the group's own rule (`package`, else the book's package), asked by the
+ *     resolver: a list narrowed to the request's package leaves a group that
+ *     names another package empty.
  *  5. [#26690] The book itself in the request's locale — its `label` and each
  *     group's `label` from the bundle's `books` group — through
  *     {@link translateMetaDocument}, the table every `/meta/book` read
@@ -6356,21 +6407,16 @@ export async function createMetaBookTreeAnswer(
 ): Promise<MetaBookTreeAnswer> {
     const { resolveDocLocale } = await import('@objectstack/spec/system');
     const locale = sources.requestLocale();
-    const books = metaItemsArray(await sources.listTreeInput('book', request.packageId));
-    const audience = await resolveDocsAudience(sources, audienceBooksOf(books));
-    const book = audience.bookNamed(request.name);
+    const [books, among] = await Promise.all([
+        sources.listTreeInput('book', undefined).then(audienceBooksOf),
+        request.packageId ? sources.listTreeInput('book', request.packageId).then(audienceBooksOf) : undefined,
+    ]);
+    const audience = await resolveDocsAudience(sources, books);
+    const book = audience.bookNamed(request.name, among);
     if (!audience.admitsBook(book)) {
-        return {
-            ok: false,
-            refusal: audience.caller.authenticated
-                ? {
-                    reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED',
-                    message: docsHolderMessage(bookGateKind(book)),
-                }
-                : { reason: 'docs-audience', status: 401, code: 'UNAUTHENTICATED', message: DOCS_SIGN_IN_MESSAGE },
-        };
+        return { ok: false, refusal: await docsAudienceRefusal(sources, audience.caller, bookGateKind(book)) };
     }
-    const docs = metaItemsArray(await sources.listTreeInput('doc', request.packageId))
+    const docs = metaItemsArray(await sources.listTreeInput('doc', undefined))
         .map((d: any) => (d && typeof d === 'object' ? resolveDocLocale(d, locale) : d))
         .map((d: any) => ({
             name: d.name,
@@ -6393,7 +6439,7 @@ export async function createMetaBookTreeAnswer(
     let unreached: readonly UnreachedBookDoc[] = [];
     let unopened: readonly UnopenedBookDoc[] = [];
     const tree = audience.readableTree(
-        served as typeof book, docs, undefined, (u) => { unreached = u; }, (u) => { unopened = u; });
+        served as typeof book, docs, undefined, (u) => { unreached = meantForBook(u, book, books); }, (u) => { unopened = u; });
     if (unreached.length > 0 || unopened.length > 0) {
         const environmentId = await sources.resolveEnvironmentId?.().catch(() => undefined);
         const named = typeof environmentId === 'string' ? environmentId : undefined;

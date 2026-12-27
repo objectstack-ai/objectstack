@@ -700,6 +700,70 @@ describe('#14970 — a published DataEvent names the RECORD\'s organization', ()
 });
 
 /**
+ * [ADR-0117] `DataEvent.owningCompanyId`: the company the RECORD belongs to,
+ * off the same row `organizationId` is read from. On a delete that is the
+ * pre-image, the only place left that says which company the record was.
+ */
+describe('[ADR-0117] a published DataEvent names the company the record belongs to', () => {
+  const ORG = 'org_group';
+  const sysCtx = { isSystem: true, tenantId: ORG };
+  const text = { type: 'text' as const };
+
+  let engine: ObjectQL;
+  let published: RealtimeEventPayload[];
+
+  /** Create, edit and delete one record of `object`; answer the company each event names, `'absent'` for no key. */
+  const companiesNamed = async (object: string, row: Record<string, unknown>) => {
+    const record = await engine.insert(object, { title: 'a', ...row }, { context: sysCtx } as any);
+    await engine.update(object, { id: record.id, title: 'b' }, { context: sysCtx } as any);
+    await engine.delete(object, { where: { id: record.id }, context: sysCtx } as any);
+    return published.map((event) => {
+      const payload = event.payload as Record<string, unknown>;
+      return [event.type, 'owningCompanyId' in payload ? payload.owningCompanyId : 'absent'];
+    });
+  };
+
+  beforeEach(async () => {
+    published = [];
+    engine = new ObjectQL();
+    const { driver, stores } = makeStubDriver();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'sys_business_unit', label: 'Business Unit', isSystem: true, managedBy: 'platform',
+      fields: { name: text, kind: text, parent_business_unit_id: { type: 'lookup' as const, reference: 'sys_business_unit' } },
+    });
+    engine.registry.registerObject({ name: 'invoice', label: 'Invoice', fields: { title: text } });
+    // No owner, so no company: a column of this name is the author's own fact.
+    engine.registry.registerObject({ name: 'catalog_item', label: 'Catalog item', ownership: 'org', fields: { title: text, owning_company_id: text } });
+    stores.set('sys_business_unit', new Map([['bu_east', { id: 'bu_east', name: 'East', kind: 'company', organization_id: ORG }]]));
+    engine.setRealtimeService({
+      publish: async (event: RealtimeEventPayload) => { published.push(event); },
+      subscribe: async () => 'sub-1',
+      unsubscribe: async () => undefined,
+    } as IRealtimeService);
+  });
+
+  it('on create, on update and on delete', async () => {
+    expect(await companiesNamed('invoice', { owning_company_id: 'bu_east' })).toEqual([
+      ['data.record.created', 'bu_east'], ['data.record.updated', 'bu_east'], ['data.record.deleted', 'bu_east'],
+    ]);
+  });
+
+  it('a record without a company has no key on any of the three', async () => {
+    expect(await companiesNamed('invoice', {})).toEqual([
+      ['data.record.created', 'absent'], ['data.record.updated', 'absent'], ['data.record.deleted', 'absent'],
+    ]);
+  });
+
+  it('a column of that name on an object the platform writes no company on is not one', async () => {
+    expect(await companiesNamed('catalog_item', { owning_company_id: 'A-17' })).toEqual([
+      ['data.record.created', 'absent'], ['data.record.updated', 'absent'], ['data.record.deleted', 'absent'],
+    ]);
+  });
+});
+
+/**
  * #15225 / #15813 — the producer half of `BulkDataEvent.organizationId`: the
  * bulk sibling of the #14970 block above, and the remaining half of the
  * cross-tenant webhook leak (#13566) whose single-record half #14970 closed.

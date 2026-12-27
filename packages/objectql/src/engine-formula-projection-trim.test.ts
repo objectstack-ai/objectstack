@@ -39,6 +39,7 @@ const STORED: Row = {
   organization_id: 'org_1',
   owner_id: 'usr_1',
   owning_business_unit_id: 'bu_1',
+  owning_company_id: 'co_1',
   created_by: 'usr_1',
   updated_by: 'usr_1',
   created_at: '2026-01-01T00:00:00.000Z',
@@ -141,7 +142,7 @@ async function readOne(engine: ObjectQL, verb: Verb, fields?: string[]): Promise
 }
 
 const PROVISIONED = [
-  'organization_id', 'owner_id', 'owning_business_unit_id',
+  'organization_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
   'created_by', 'updated_by', 'created_at', 'updated_at',
 ];
 

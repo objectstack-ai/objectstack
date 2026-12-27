@@ -44,18 +44,24 @@
  * whole source tree. It would also make the pin depend on that app keeping a
  * `paths` block it maintains for its own reasons.
  *
- * So the trap is built here instead, and it is the SAME trap rather than an
- * analogue: a CommonJS module whose relative `require` has no extension, mapped
- * over a specifier every command module imports. It reproduces the card's
- * verbatim signature (asserted below), and it reads nothing outside this
- * package and its own temp directory.
+ * So the trap is built here instead: a CommonJS `.ts` module whose relative
+ * `require` cannot be resolved, mapped over a specifier every command module
+ * imports. It reproduces the card's verbatim signature (asserted below), and it
+ * reads nothing outside this package and its own temp directory.
  *
- * ⚠️ The trap has to be CommonJS with an EXTENSIONLESS relative require, and
- * that is a measured constraint rather than a stylistic choice — the first
- * fixture attempted here mapped the specifier onto an ESM `.ts` source inside
- * this package and stayed green in all six legs, because the failure needs
- * Node's CJS resolver walking a `.ts` file's siblings. A fixture that arms
- * nothing is the exact vacuity the control below exists to refuse.
+ * ⚠️ The trap has to FAIL TO LOAD, and that is a measured constraint rather than
+ * a stylistic choice — the first fixture attempted here mapped the specifier
+ * onto an ESM `.ts` source inside this package and stayed green in all six
+ * legs. A fixture that arms nothing is the exact vacuity the control below
+ * exists to refuse.
+ *
+ * ⚠️ `./registry` names NO file, on any Node (#45455). Until the workspace moved
+ * to Node 24 a `registry.ts` stood beside it, as in the card, and the failure was
+ * Node's CJS resolver not finding a `.ts` sibling. Measured on Node 24.24.0, the
+ * same tsx does resolve that sibling, so the trap loaded and the control failed
+ * on another text (`chalk.bold is not a function`); on Node 22.24.0 it still
+ * does not. Whether a `.ts` sibling resolves is tsx's and Node's business. What
+ * this file pins is that the published entry never reads the caller's `paths`.
  *
  * ## The legs
  *
@@ -72,12 +78,13 @@
  */
 
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { endOfChild } from './helpers/bounded-child.js';
 import { childEnv } from './helpers/serve-process.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -94,7 +101,7 @@ const NEUTRALISER = resolve(HERE, 'fixtures/published-entry-auto-transpile-neutr
  * ## The defect this closes
  *
  * Every leg here boots a real, cold Node process running the published oclif
- * entry and waits for it synchronously. Measured on an idle box, lock held,
+ * entry and waits for it. Measured on an idle box, lock held,
  * with the budget lifted so the numbers are costs and not verdicts:
  *
  *     NODE_ENV=development            3000ms
@@ -103,7 +110,7 @@ const NEUTRALISER = resolve(HERE, 'fixtures/published-entry-auto-transpile-neutr
  *     CONTROL neutralised (dev)       3599ms
  *     CONTROL neutralised (prod)      2467ms
  *
- * The `spawnSync` below already declares this file's real bound — 120s, chosen,
+ * The `spawnSync` this file used then declared its real bound — 120s, chosen,
  * and the same number the other spawning suites in this directory pin. But no
  * leg named a vitest budget, so every one of them was ALSO measured against
  * vitest's 5000ms DEFAULT, which nobody here chose. Against costs of 2.5-3.6s
@@ -118,10 +125,9 @@ const NEUTRALISER = resolve(HERE, 'fixtures/published-entry-auto-transpile-neutr
  * ## ⛔ Why this is not "raise the timeout until it passes"
  *
  * That move hides a real failure, and this one cannot, because it raises no
- * bound at all. The child is still killed by `spawnSync` at exactly the same
- * 120s it was before; what is removed is a SECOND, lower, unchosen bound that
- * was shadowing the chosen one. A leg that genuinely hangs still dies at 120s —
- * and now says so, see `runPublishedEntry`. Nor can a slow leg pass silently:
+ * bound at all. What is removed is a SECOND, lower, unchosen bound that was
+ * shadowing the chosen one. A leg that genuinely hangs is still killed, at
+ * {@link CHILD_LIMIT_MS} — and says so, see `runPublishedEntry`. Nor can a slow leg pass silently:
  * vitest prints each leg's duration, and the numbers above are the record to
  * compare against.
  *
@@ -130,6 +136,9 @@ const NEUTRALISER = resolve(HERE, 'fixtures/published-entry-auto-transpile-neutr
  * red whose casualty list is a function of the runner's load.
  */
 const CHILD_BUDGET_MS = 120_000;
+
+/** When the child is killed: a little earlier, so that its own report is what fails the leg. */
+const CHILD_LIMIT_MS = 110_000;
 
 /**
  * The card's verbatim signature. Asserted as text rather than as an exit code
@@ -149,10 +158,9 @@ let fixtureCwd: string;
 beforeAll(() => {
   fixtureCwd = mkdtempSync(join(tmpdir(), 'os-12271-'));
   mkdirSync(join(fixtureCwd, 'trap'));
-  // The CJS half: an extensionless relative require whose target the CJS
-  // resolver cannot see, because the sibling on disk is a `.ts` file.
+  // The CJS half: a relative require no resolver can satisfy. ⛔ Do not add a
+  // `registry.ts` beside it: Node 24 with tsx loads one (see the header).
   writeFileSync(join(fixtureCwd, 'trap', 'index.ts'), "module.exports = require('./registry');\n");
-  writeFileSync(join(fixtureCwd, 'trap', 'registry.ts'), 'module.exports = {};\n');
   // The `paths` half: a TYPE-resolution directive over a specifier every
   // command module imports. `chalk` is the carrier rather than a workspace
   // package for the cross-package reason in the header — what matters is that
@@ -203,64 +211,53 @@ afterAll(() => {
  * its environment or how long it actually ran. That is why ten nights of this
  * file's red could be read as anything at all.
  *
- * `spawnSync` distinguishes them and always did: a child killed by its own
- * `timeout` comes back with `error.code === 'ETIMEDOUT'` and `signal ===
- * 'SIGTERM'`, where a slow-but-correct child comes back with a status. So the
- * hung case is now raised BY NAME, with the env and the elapsed time in the
- * message, and the slow case stays a pass whose duration vitest prints. ⛔ Do
- * not fold this back into a bare timeout: the two outcomes needing to be told
- * apart is the whole reason this file went unread for seventeen nights.
+ * So a hung child is raised BY NAME, with the env in the message and with what
+ * `endOfChild` saw of it: its output so far, and what its main thread waited
+ * on. The slow case stays a pass whose duration vitest prints. ⛔ Do not fold
+ * this back into a bare timeout: the two outcomes needing to be told apart is
+ * the whole reason this file went unread for seventeen nights.
  */
-function runPublishedEntry(
+async function runPublishedEntry(
   env: Record<string, string | undefined>,
   options: { neutralise?: boolean } = {},
 ) {
-  const startedAt = Date.now();
-  const result = spawnSync(
+  const child = spawn(
     process.execPath,
     [...(options.neutralise ? [`--import=${NEUTRALISER}`] : []), PUBLISHED_ENTRY, 'explain', 'object'],
     {
       cwd: fixtureCwd,
-      encoding: 'utf8',
-      timeout: CHILD_BUDGET_MS,
+      detached: true,
       env: childEnv({ TSX_TSCONFIG_PATH: undefined, OCLIF_COLUMNS: '100000', ...env }),
     },
   );
-  const elapsedMs = Date.now() - startedAt;
-
-  const killedByOwnBound =
-    (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' ||
-    result.signal === 'SIGTERM';
-  if (killedByOwnBound) {
+  const { code, stdout, stderr } = await endOfChild(child, CHILD_LIMIT_MS).catch((cause: Error) => {
     throw new Error(
-      `The published entry did not exit within its own ${CHILD_BUDGET_MS}ms bound and was killed ` +
-        `(signal=${result.signal ?? 'none'}, code=${(result.error as NodeJS.ErrnoException | undefined)?.code ?? 'none'}, ` +
-        `elapsed=${elapsedMs}ms, neutralised=${options.neutralise === true}, env=${JSON.stringify(env)}). ` +
+      `The published entry (neutralised=${options.neutralise === true}, env=${JSON.stringify(env)}): ${cause.message}\n` +
         'This is a HUNG child, not a slow one — a slow child passes and vitest prints its duration. ' +
         'Do not respond by raising a budget: read what the entry is waiting on.',
     );
-  }
+  });
 
-  return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
+  return { status: code, output: `${stdout}${stderr}` };
 }
 
 describe('#12271 - the published entry does not reroute to src/ on an ambient NODE_ENV', () => {
-  it('resolves commands from dist/ under an ambient NODE_ENV=development', () => {
-    const { status, output } = runPublishedEntry({ NODE_ENV: 'development' });
+  it('resolves commands from dist/ under an ambient NODE_ENV=development', async () => {
+    const { status, output } = await runPublishedEntry({ NODE_ENV: 'development' });
     expect(output).not.toContain(CARD_SIGNATURE);
     expect(output).not.toContain(SOURCE_COMMANDS);
     expect(status).toBe(0);
   }, CHILD_BUDGET_MS);
 
-  it('resolves commands from dist/ under an ambient NODE_ENV=test', () => {
-    const { status, output } = runPublishedEntry({ NODE_ENV: 'test' });
+  it('resolves commands from dist/ under an ambient NODE_ENV=test', async () => {
+    const { status, output } = await runPublishedEntry({ NODE_ENV: 'test' });
     expect(output).not.toContain(CARD_SIGNATURE);
     expect(output).not.toContain(SOURCE_COMMANDS);
     expect(status).toBe(0);
   }, CHILD_BUDGET_MS);
 
-  it('NODE_ENV=production stays green, the leg that was never broken', () => {
-    const { status, output } = runPublishedEntry({ NODE_ENV: 'production' });
+  it('NODE_ENV=production stays green, the leg that was never broken', async () => {
+    const { status, output } = await runPublishedEntry({ NODE_ENV: 'production' });
     expect(output).not.toContain(CARD_SIGNATURE);
     expect(status).toBe(0);
   }, CHILD_BUDGET_MS);
@@ -280,8 +277,8 @@ describe('#12271 - the published entry does not reroute to src/ on an ambient NO
    * `patchedDependencies` in `pnpm-workspace.yaml`. A red here with that
    * output is a registration failure. Repair the registration; never this leg.
    */
-  it('CONTROL: neutralising the declaration in the child reproduces the card verbatim', () => {
-    const { status, output } = runPublishedEntry({ NODE_ENV: 'development' }, { neutralise: true });
+  it('CONTROL: neutralising the declaration in the child reproduces the card verbatim', async () => {
+    const { status, output } = await runPublishedEntry({ NODE_ENV: 'development' }, { neutralise: true });
     expect(output).toContain(CARD_SIGNATURE);
     expect(output).toContain(SOURCE_COMMANDS);
     expect(status).not.toBe(0);
@@ -293,8 +290,8 @@ describe('#12271 - the published entry does not reroute to src/ on an ambient NO
    * this pins that the variable really is the variable - `isProd()` and nothing
    * else in the fixture is what makes the difference.
    */
-  it('CONTROL: neutralised under NODE_ENV=production, the same fixture is green', () => {
-    const { status, output } = runPublishedEntry({ NODE_ENV: 'production' }, { neutralise: true });
+  it('CONTROL: neutralised under NODE_ENV=production, the same fixture is green', async () => {
+    const { status, output } = await runPublishedEntry({ NODE_ENV: 'production' }, { neutralise: true });
     expect(output).not.toContain(CARD_SIGNATURE);
     expect(status).toBe(0);
   }, CHILD_BUDGET_MS);

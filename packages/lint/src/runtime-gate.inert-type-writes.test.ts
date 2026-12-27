@@ -915,10 +915,12 @@ describe('#19542 — group C: wired, dispatched, and silent by ledger (email_tem
         sourceFormat: 'json',
         targetObject: 'acme_invoice',
         mode: 'upsert',
+        upsertKey: ['status'],
         fieldMapping: [{ source: 'state', target: 'status', transform: 'none' }],
         connectorSource: { connector: 'crm_api', action: 'request' },
       },
-      context: CONTEXT,
+      // A pull's target is `synced`: `validateSourcedMapping` judges that (#32062).
+      context: { ...CONTEXT, objects: CONTEXT.objects.map((o) => (o.name === 'acme_invoice' ? { ...o, managedBy: 'synced' } : o)) },
     });
 
     expect(result.rulesRun).toContain('lintLivenessProperties');

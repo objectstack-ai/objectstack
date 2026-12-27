@@ -299,8 +299,8 @@
       it being asked; any difference costs a request, never a wrong answer.
 
       It also asks the auth client's boot reads (objectstack#41808), header for
-      header as its bearer fetch sends them (the Bearer alone): the
-      organization list; the member row, only with a stored active
+      header as its bearer fetch sends them (the Bearer and the language, no
+      tenant): the organization list; the member row, only with a stored active
       organization, and dropped unless the session names that one; and, on
       the shell's routes, the auth config.
 
@@ -400,10 +400,10 @@
         ask('/api/v1/i18n/translations/' + lang);
         ask('/api/v1/i18n/locales');
         // The auth client's boot reads (objectstack#41808), as its bearer fetch
-        // sends them: the Bearer, no language, no tenant. The member row is
+        // sends them: the Bearer and the language, no tenant. The member row is
         // asked only for the organization the session names (checked below).
         const AUTH = '/api/v1/auth';
-        const authHeaders = { Accept: 'application/json', Authorization: headers.Authorization };
+        const authHeaders = { Accept: 'application/json', Authorization: headers.Authorization, 'Accept-Language': lang };
         ask(AUTH + '/organization/list', authHeaders);
         const memberRead = org ? ask(AUTH + '/organization/get-active-member', authHeaders) : null;
         if (shell) ask(AUTH + '/config', authHeaders);

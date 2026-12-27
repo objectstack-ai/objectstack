@@ -7,6 +7,7 @@ import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
+import { bundledBodyProblems, bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
 import { legacyTelemetrySiblingPath, provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
 import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
@@ -137,6 +138,7 @@ import { graftAuthoredRuntimeMembers, isAppPluginLike, type RuntimeGraftResult }
 import {
   shouldAutoRegisterObjectQL,
   shouldAutoRegisterStorageDriver,
+  odataDriverNames,
   stackDeclaresMetadata,
   bundleDeclaresTranslations,
   resolveStackCollection,
@@ -172,6 +174,7 @@ import {
   printHeader,
   printKV,
   printSuccess,
+  printWarning,
   printError,
   printStep,
   printInfo,
@@ -2877,14 +2880,11 @@ export default class Serve extends Command {
       // intended for production where the config has been compiled to dist/.
       // --artifact-fallback: skip config loading entirely; the default-host
       // helper will synthesize a stack from the artifact JSON below.
-      const { mod } = useArtifactFallback
-        ? { mod: { default: {} as any } }
+      const { mod, logicExports } = useArtifactFallback
+        ? { mod: { default: {} as any }, logicExports: undefined }
         : flags.prebuilt
-          ? { mod: await import(absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath) }
+          ? { mod: await import(absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath), logicExports: undefined }
           : await bundleConfigModule(absolutePath);
-      // The bundler's service child would otherwise outlive this process and
-      // be found in `os start`'s process group after `start` exits (#34337).
-      if (!useArtifactFallback && !flags.prebuilt) await stopConfigBundler();
 
       let config = mod.default || mod;
 
@@ -2904,6 +2904,32 @@ export default class Serve extends Command {
           merged[key] = (mod as any)[key];
         }
         config = merged;
+      }
+
+      if (logicExports) {
+        // A `handler` that names a function of `logic/` runs as the `body` that
+        // `os build` writes for it, from a config as from an artifact. A
+        // function that cannot be bundled refuses the boot, as it refuses the
+        // build: running it in this process instead would be another program.
+        const { config: withBodies, bundling } = await bundleHandlers(config, absolutePath, logicExports);
+        // The bundler's service child would otherwise outlive this process and
+        // be found in `os start`'s process group after `start` exits (#34337).
+        await stopConfigBundler();
+        const problems = [...bundling.refusals.map((r) => r.message), ...bundledBodyProblems(bundling.bundled)];
+        if (problems.length > 0) {
+          throw new Error(`${problems.length} \`handler\` function problem(s):\n${problems.map((p) => `  • ${p}`).join('\n')}`);
+        }
+        for (const w of bundling.warnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
+        config = withBodies;
+      } else {
+        // A `--prebuilt` config has no `logic/` files left to bundle from. A
+        // hook of this form would run in this process, outside the sandbox and
+        // without its list, and an action or a job would do nothing.
+        const unbundled = unbundledHandlers(config);
+        if (unbundled.length > 0) {
+          throw new Error('`--prebuilt` cannot run `handler` functions that only a build turns into scripts: '
+            + `${unbundled.join(', ')}. Run \`os build\` and start what it wrote with \`os start\`.`);
+        }
       }
 
       // Package docs (ADR-0046): flat `src/docs/*.md` are collected into the
@@ -6094,40 +6120,37 @@ export default class Serve extends Command {
       // skipped. Every other boot keeps the standing production policy
       // untouched (schema is never auto-altered under NODE_ENV=production).
       //
-      // Registered as a plugin whose `kernel:ready` hook runs the gate: Phase 3
-      // is after every plugin's start() — so ObjectQL's schema sync has already
-      // created tables and added columns — and before Phase 4 opens the HTTP
-      // socket. A throw from a boot-path hook propagates and fails the boot, so
-      // "refuse to boot" is literal: the port never binds.
+      // The gate is a plugin on `kernel:ready`: Phase 3 is after every plugin's
+      // start() — so ObjectQL's schema sync has already created tables and added
+      // columns — and before Phase 4 opens the HTTP socket. A throw from a
+      // boot-path hook propagates and fails the boot, so "refuse to boot" is
+      // literal: the port never binds.
+      //
+      // [#45343] The apps installed on the deployment register on `kernel:ready`
+      // too, behind the sync that reports the drift. What nothing declares yet is
+      // reported, and judged by the gate, once they are there. The report comes
+      // first, so a refusal is the last thing printed, as before.
+      const installDoor = plugins.find((p) => Serve.providesCapability([p], Serve.INSTALL_LOCAL_IDENTITIES));
+      const { createServedDriftReportPlugin } = await import('../utils/served-drift-report.js');
+      await kernel.use(createServedDriftReportPlugin(installDoor) as any);
       if (pinnedArtifact) {
-        const artifactDisplay = pinnedArtifact.display;
-        await kernel.use({
-          name: 'com.objectstack.cli.artifact-boot-migration-gate',
-          version: '1.0.0',
-          init: async (ctx: any) => {
-            ctx.hook('kernel:ready', async () => {
-              const { findSqlDriverForKernel } = await import('../utils/schema-migrate.js');
-              const { runArtifactBootMigrationGate } = await import('../utils/artifact-boot-migration.js');
-              const verdict = await runArtifactBootMigrationGate({
-                driver: findSqlDriverForKernel(kernel),
-                artifactDisplay,
-                info: (m) => printDiagnostic(chalk.dim(m)),
-                warn: (m) => console.warn(chalk.yellow(m)),
-              });
-              if (!verdict.ok) {
-                // Restore stdout before the refusal so the boot-quiet window
-                // cannot swallow the one message that explains the exit.
-                restoreOutput();
-                console.error('\n' + verdict.refusal);
-                throw new Error(
-                  `Refusing to boot: ${verdict.destructive.length} destructive schema change(s) `
-                  + `required by the artifact named by OS_ARTIFACT_URL. `
-                  + `Run 'os migrate apply --allow-destructive' deliberately, then restart.`,
-                );
-              }
-            });
+        const { createArtifactBootMigrationGatePlugin } = await import('../utils/artifact-boot-migration.js');
+        await kernel.use(createArtifactBootMigrationGatePlugin({
+          driver: async () => {
+            const { findSqlDriverForKernel } = await import('../utils/schema-migrate.js');
+            return findSqlDriverForKernel(kernel);
           },
-        } as any);
+          artifactDisplay: pinnedArtifact.display,
+          installDoor,
+          info: (m) => printDiagnostic(chalk.dim(m)),
+          warn: (m) => console.warn(chalk.yellow(m)),
+          onRefusal: (refusal) => {
+            // Restore stdout before the refusal so the boot-quiet window
+            // cannot swallow the one message that explains the exit.
+            restoreOutput();
+            console.error('\n' + refusal);
+          },
+        }) as any);
         trackPlugin('ArtifactBootMigrationGate');
       }
 
@@ -6220,7 +6243,10 @@ export default class Serve extends Command {
           init: async (ctx: any) => {
             const services: Map<string, any> = ctx.getServices();
             const engine = services.get('objectql');
-            const hasDriver = [...services.keys()].some((name) => name.startsWith('driver.'))
+            // An OData service's driver is not storage: it holds no platform table.
+            const odata = odataDriverNames(plugins);
+            const hasDriver = [...services.keys()]
+              .some((name) => name.startsWith('driver.') && !odata.has(name.slice('driver.'.length)))
               || (typeof engine?.getDefaultDriverName === 'function'
                 && engine.getDefaultDriverName() !== undefined);
             if (hasDriver) return;

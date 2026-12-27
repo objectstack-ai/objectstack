@@ -22,13 +22,15 @@
  * and read back as `true`.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { MetadataManager } from '@objectstack/metadata';
+import { SecurityPlugin } from '@objectstack/plugin-security';
 import { RestServer } from './rest-server';
+import { templateText } from './import-template.js';
 import { loadExcelJs } from './xlsx-module.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 import { resolveNamedMapping } from './import-mapping.js';
@@ -1241,6 +1243,113 @@ describe('import route — a declared part of a compound field (#20149)', () => 
     expect((await engine.findOne('contact', { where: { id: 'c3' } })).mailing_address ?? null).toBeNull();
   });
 
+  it('[#44370] assembles them with no saved mapping too: a renamed column, a column headed by the part, or JSON rows', async () => {
+    const partHeaders = csv.replace('ID,Name,Street,City,State,Zip,Country',
+      'id,full_name,mailing_address,mailing_address.street,mailing_address.city,mailing_address.state,mailing_address.postalCode,mailing_address.country')
+      .replace('Ada,', 'Ada,,').replace('Bea,', 'Bea,,').replace('Cy,', 'Cy,,');
+    const rename = {
+      ID: 'id', Name: 'full_name', Street: 'mailing_address.street', City: 'mailing_address.city',
+      State: 'mailing_address.state', Zip: 'mailing_address.postalCode', Country: 'mailing_address.country',
+    };
+    for (const body of [
+      { mapping: rename },
+      { csv: partHeaders },
+      { format: 'json', csv: undefined, rows: [
+        { id: 'c1', full_name: 'Ada', 'mailing_address.street': '1 Main St', 'mailing_address.city': 'Springfield', 'mailing_address.state': 'IL', 'mailing_address.postalCode': '62701', 'mailing_address.country': 'USA' },
+        { id: 'c2', full_name: 'Bea', 'mailing_address.street': '2 Side St', 'mailing_address.city': 'Shelbyville' },
+        { id: 'c3', full_name: 'Cy', 'mailing_address.street': '' },
+      ] },
+    ]) {
+      const dry = await importContact({ ...body, dryRun: true });
+      expect(dry._json).toMatchObject({ dryRun: true, total: 3, ok: 3, errors: 0, created: 3 });
+      const commit = await importContact(body);
+      expect(commit._json).toMatchObject({ dryRun: false, total: 3, ok: 3, errors: 0, created: 3 });
+      const stored = async (id: string) => (await engine.findOne('contact', { where: { id } })).mailing_address ?? null;
+      expect(await stored('c1')).toEqual({
+        street: '1 Main St', city: 'Springfield', state: 'IL', postalCode: '62701', country: 'USA',
+      });
+      expect(await stored('c2')).toEqual({ street: '2 Side St', city: 'Shelbyville' });
+      expect(await stored('c3')).toBeNull();
+      for (const id of ['c1', 'c2', 'c3']) await engine.delete('contact', { where: { id } });
+    }
+  });
+
+  it('[#44370] the headings the import template gives for an address import as they stand, beside its blank column', async () => {
+    for (const locale of ['en', 'zh-CN']) {
+      const sentence = templateText(locale).address('mailing_address');
+      const columns = [...sentence.matchAll(/mailing_address\.(\w+)[^\w]+(?:for example |例如 )([^)]+)\)/g)].map(([, part, cell]) => [part, cell]);
+      expect(columns).toHaveLength(5);
+      const res = await importContact({
+        csv: [
+          ['id', 'full_name', 'mailing_address', ...columns.map(([part]) => `mailing_address.${part}`)],
+          [locale, 'Ada', '', ...columns.map(([, cell]) => cell)],
+        ].map((line) => line.join(',')).join('\n'),
+      });
+      expect(res._json).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+      expect((await engine.findOne('contact', { where: { id: locale } })).mailing_address).toEqual(Object.fromEntries(columns));
+    }
+  });
+
+  it('[#44370] a part is no match key: refused before any row, with a saved mapping and without one', async () => {
+    engine.registry.registerItem('mapping', {
+      name: 'contact_by_street', targetObject: 'contact', sourceFormat: 'csv', mode: 'upsert', upsertKey: ['mailing_address.street'],
+      fieldMapping: [{ source: 'ID', target: 'id' }, { source: 'Street', target: 'mailing_address.street' }],
+    } as any, 'name');
+    const byStreet = { writeMode: 'upsert', matchFields: ['mailing_address.street'] };
+    for (const [body, keyedBy] of [
+      [{ mapping: { ID: 'id', Name: 'full_name', Street: 'mailing_address.street' }, ...byStreet }, 'matchFields'],
+      [{ mapping: { ID: 'id', Name: 'full_name' }, ...byStreet, matchFields: [['id'], ['mailing_address.street']] }, 'matchFields'],
+      [{ mappingName: 'contact_address_feed', ...byStreet }, 'matchFields'],
+      [{ mappingName: 'contact_by_street' }, 'Mapping "contact_by_street" upsertKey'],
+    ] as const) {
+      for (const dryRun of [true, false]) {
+        const res = await importContact({ ...body, dryRun });
+        expect(res._status).toBe(400);
+        expect(res._json).toMatchObject({ code: 'INVALID_REQUEST' });
+        expect(res._json.error).toContain(`${keyedBy} names "mailing_address.street", a part of the field "mailing_address"`);
+      }
+    }
+    expect(await engine.find('contact', { where: {} })).toHaveLength(0);
+    // CONTROL: the same mapping, inserting, or matched by a field of its own.
+    expect((await importContact({ mappingName: 'contact_by_street', writeMode: 'insert', dryRun: true }))._json).toMatchObject({ created: 3, errors: 0 });
+    expect((await importContact({ mappingName: 'contact_by_street', matchFields: ['id'] }))._json).toMatchObject({ created: 3, errors: 0 });
+    expect((await importContact({ mappingName: 'contact_by_street', matchFields: ['id'] }))._json).toMatchObject({ updated: 3, errors: 0 });
+  });
+
+  it('[#44370] refuses parts of one field with a different applyOn; with the same one the address is create-only', async () => {
+    const entries = (cityApplyOn: string) => [
+      { sourceField: 'ID', targetField: 'id' }, { sourceField: 'Name', targetField: 'full_name' },
+      { sourceField: 'Street', targetField: 'mailing_address.street', applyOn: 'create' },
+      { sourceField: 'City', targetField: 'mailing_address.city', applyOn: cityApplyOn },
+    ];
+    const upsert = (cityApplyOn: string, row: string) => importContact({
+      csv: `ID,Name,Street,City\n${row}`, mapping: entries(cityApplyOn), writeMode: 'upsert', matchFields: ['id'],
+    });
+    const mixed = await upsert('always', 'c1,Ada,1 Main St,Springfield');
+    expect(mixed._status).toBe(400);
+    expect(mixed._json).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(mixed._json.error).toContain('both write the field "mailing_address"');
+    // The whole field's own entry counts too, although its column is blank.
+    const whole = await importContact({
+      csv: 'ID,Name,Address,Street\nc1,Ada,,1 Main St', writeMode: 'upsert', matchFields: ['id'],
+      mapping: [
+        { sourceField: 'ID', targetField: 'id' }, { sourceField: 'Name', targetField: 'full_name' },
+        { sourceField: 'Address', targetField: 'mailing_address', applyOn: 'create' },
+        { sourceField: 'Street', targetField: 'mailing_address.street' },
+      ],
+    });
+    expect(whole._status).toBe(400);
+    expect(whole._json).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(whole._json.error).toContain('"mailing_address.street" and "mailing_address" with a different applyOn');
+    expect(await engine.find('contact', { where: {} })).toHaveLength(0);
+
+    expect((await upsert('create', 'c1,Ada,1 Main St,Springfield'))._json).toMatchObject({ ok: 1, created: 1 });
+    expect((await upsert('create', 'c1,Ada B,9 New St,Paris'))._json).toMatchObject({ ok: 1, updated: 1 });
+    expect(await engine.findOne('contact', { where: { id: 'c1' } })).toMatchObject({
+      full_name: 'Ada B', mailing_address: { street: '1 Main St', city: 'Springfield' },
+    });
+  });
+
   it('refuses an unknown part and a dotted path on a field with no parts — dry run and commit alike, parts named', async () => {
     for (const [mappingName, located] of [
       ['contact_bad_part', `fieldMapping[1].target "mailing_address.stret" (the address field "mailing_address" declares the parts ${PARTS})`],
@@ -1641,5 +1750,193 @@ describe('import route — a scoped lookup miss whose value exists under another
     expect(missing).toMatchObject({ row: 3, ok: false, field: 'task', code: 'reference_not_found' });
     expect(missing.errors[0]).not.toHaveProperty('scope');
     expect(await engine.findOne('xp_timesheet', { where: { id: 's1' } })).toMatchObject({ task: 't1' });
+  });
+});
+
+/**
+ * [#44912] A price list: one price for everybody beside the prices of single
+ * customers. `blankKeyFields` lets the row without a customer be found again.
+ */
+describe('import route — a key field a row may leave blank (blankKeyFields)', () => {
+  const PRICE = {
+    name: 'price', label: 'Price', systemFields: false,
+    fields: {
+      id: { name: 'id', type: 'text' as const, primaryKey: true },
+      item: { name: 'item', type: 'text' as const, label: 'Item' },
+      customer: { name: 'customer', type: 'lookup' as const, label: 'Customer', reference: 'user' },
+      region: { name: 'region', type: 'text' as const, label: 'Region' },
+      channel: { name: 'channel', type: 'text' as const, label: 'Channel', defaultValue: 'web' },
+      valid_from: { name: 'valid_from', type: 'date' as const, label: 'Valid from' },
+      amount: { name: 'amount', type: 'number' as const, label: 'Amount' },
+    },
+  };
+  let engine: any;
+  let route: any;
+
+  beforeEach(async () => {
+    ({ engine, route } = await boot());
+    engine.registry.registerObject(PRICE as any);
+    await engine.syncSchemas();
+  });
+
+  const saveMapping = (over: Record<string, unknown> = {}) => engine.registry.registerItem('mapping', {
+    name: 'price_list', targetObject: 'price', sourceFormat: 'csv', mode: 'upsert',
+    upsertKey: ['item', 'customer', 'valid_from'], blankKeyFields: ['customer'],
+    fieldMapping: [
+      { source: 'Item', target: 'item' }, { source: 'Customer', target: 'customer' }, { source: 'Region', target: 'region' },
+      { source: 'Channel', target: 'channel' }, { source: 'From', target: 'valid_from' }, { source: 'Amount', target: 'amount' },
+    ],
+    ...over,
+  } as any, 'name');
+  const importPrices = async (rows: string[], body: Record<string, unknown> = {}, header = 'Item,Customer,Region,From,Amount') => {
+    const res = makeRes();
+    await route.handler({
+      params: { object: 'price' },
+      body: { format: 'csv', csv: [header, ...rows].join('\n'), mappingName: 'price_list', ...body },
+    } as any, res);
+    return res;
+  };
+  /** The audit columns and the owner, written by the two plugins that write them on a server. */
+  const stampAsTheServerDoes = async () => {
+    const everything = { name: 'member_default', label: 'Member', objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } } };
+    const services: Record<string, unknown> = {
+      manifest: { register: vi.fn() }, objectql: engine,
+      metadata: { get: async (type: string, name: string) => (type === 'permission' ? everything : engine.getSchema(name)) ?? null, list: async () => [everything] },
+    };
+    const ctx = {
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }, registerService: vi.fn(),
+      getService: (name: string) => {
+        if (!(name in services)) throw new Error(`service not registered: ${name}`);
+        return services[name];
+      },
+    };
+    (new ObjectQLPlugin(engine) as any).registerAuditHooks(ctx);
+    const security = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
+    await security.init(ctx as never);
+    await security.start(ctx as never);
+  };
+  const stored = async () => (await engine.find('price', { where: {} }))
+    .map((r: any) => [r.customer ?? null, r.region ?? null, r.amount]).sort((a: any[], b: any[]) => a[2] - b[2]);
+
+  it('importing a list twice changes both prices, and leaves another customer\'s alone', async () => {
+    saveMapping();
+    await engine.insert('price', { id: 'other', item: 'A', customer: 'u2', valid_from: '2026-01-01', amount: 50 });
+    expect((await importPrices(['A,,,2026-01-01,10', 'A,张三,,2026-01-01,9']))._json).toMatchObject({ created: 2, updated: 0, errors: 0 });
+    const again = ['A,,,2026-01-01,12', 'A,张三,,2026-01-01,11'];
+    expect((await importPrices(again, { dryRun: true }))._json).toMatchObject({ created: 0, updated: 2, errors: 0 });
+    expect((await importPrices(again))._json).toMatchObject({ created: 0, updated: 2, errors: 0 });
+    expect(await stored()).toEqual([['u1', null, 11], [null, null, 12], ['u2', null, 50]]);
+    // An update-only import finds the general price too, where it skipped it.
+    expect((await importPrices(['A,,,2026-01-01,13'], { writeMode: 'update', skipBlankMatchKey: true }))._json).toMatchObject({ updated: 1, skipped: 0 });
+  });
+
+  it('CONTROL: without the key such a row is created again, and with ordered key sets it is refused, as before', async () => {
+    saveMapping({ blankKeyFields: undefined });
+    for (const amount of [10, 12]) {
+      expect((await importPrices([`A,,,2026-01-01,${amount}`]))._json).toMatchObject({ created: 1, updated: 0 });
+    }
+    saveMapping();
+    const sets = await importPrices(['A,,,2026-01-01,1'], { matchFields: [['item', 'customer', 'valid_from']] });
+    expect(sets._json.results).toMatchObject([{ action: 'failed', code: 'BLANK_MATCH_KEY' }]);
+  });
+
+  it('a key set the request names keeps the list, and drops the names it does not carry', async () => {
+    // "channel", which the object fills and the file does not have, would refuse the import if it stayed on the list.
+    saveMapping({ upsertKey: ['item', 'customer', 'channel'], blankKeyFields: ['customer', 'channel'] });
+    expect((await importPrices(['A,,,2026-01-01,10']))._status).toBe(400);
+    for (const [amount, counts] of [[10, { created: 1 }], [12, { updated: 1 }]] as const) {
+      expect((await importPrices([`A,,,2026-01-01,${amount}`], { matchFields: ['item', 'customer'] }))._json).toMatchObject({ errors: 0, ...counts });
+    }
+    // A row blank in every key field has no key, whatever the list names.
+    expect((await importPrices([',,,2026-01-01,1'], { matchFields: ['customer'], skipBlankMatchKey: true }))._json).toMatchObject({ skipped: 1 });
+  });
+
+  it('an empty text is empty, nullValues make a blank, and two such records are ambiguous', async () => {
+    saveMapping({ upsertKey: ['item', 'region'], blankKeyFields: ['region'] });
+    await engine.insert('price', { id: 'e', item: 'A', region: '', amount: 1 });
+    expect((await importPrices(['A,,n/a,2026-01-01,2'], { nullValues: ['n/a'] }))._json.results).toMatchObject([{ action: 'updated', id: 'e' }]);
+    await engine.insert('price', { id: 'n', item: 'A', region: null, amount: 3 });
+    expect((await importPrices(['A,,,2026-01-01,4']))._json.results).toMatchObject([{ action: 'failed', code: 'AMBIGUOUS_MATCH' }]);
+  });
+
+  it('a customer the file misspells is a failed row, never the price for everybody', async () => {
+    saveMapping();
+    await engine.insert('price', { id: 'general', item: 'A', valid_from: '2026-01-01', amount: 10 });
+    for (const dryRun of [true, false]) {
+      const res = await importPrices(['A,张三三,,2026-01-01,1'], { dryRun });
+      expect(res._json).toMatchObject({ created: 0, updated: 0, errors: 1 });
+      expect(res._json.results).toMatchObject([{ action: 'failed', field: 'customer', code: 'reference_not_found' }]);
+    }
+    expect(await stored()).toEqual([[null, null, 10]]);
+  });
+
+  it('two rows of one file that leave it blank and agree in the rest share a key', async () => {
+    saveMapping();
+    const res = await importPrices(['A,,,2026-01-01,10', 'A,,,2026-01-01,11', 'A,张三,,2026-01-01,9']);
+    expect(res._json.results.map((r: any) => r.code ?? r.action)).toEqual(['DUPLICATE_MATCH_KEY', 'DUPLICATE_MATCH_KEY', 'created']);
+  });
+
+  it('refuses a field the object fills itself, and a file without the column, before any row', async () => {
+    for (const dryRun of [true, false]) {
+      saveMapping({ upsertKey: ['item', 'channel'], blankKeyFields: ['channel'] });
+      const filled = await importPrices(['A,web,10'], { dryRun }, 'Item,Channel,Amount');
+      expect(filled._status).toBe(400);
+      expect(filled._json).toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(filled._json.error).toContain('the object fills "channel" (by its default) when a record is created without it');
+      saveMapping();
+      const absent = await importPrices(['A,张三,2026-01-01,10'], { dryRun }, 'Item,Client,From,Amount');
+      expect(absent._status).toBe(400);
+      expect(absent._json.error).toContain('no row has a column for "customer" (read from "Customer")');
+    }
+    expect(await stored()).toEqual([]);
+    // The template's mark on a required column, and a JSON null, are the column.
+    expect((await importPrices(['A,,2026-01-01,10'], {}, 'Item,Customer *,From,Amount'))._json).toMatchObject({ created: 1 });
+    saveMapping({ sourceFormat: 'json' });
+    const json = { format: 'json', csv: undefined, rows: [{ Item: 'A', Customer: null, From: '2026-01-01', Amount: 11 }] };
+    expect((await importPrices([], json))._json).toMatchObject({ updated: 1, errors: 0 });
+  });
+
+  it('refuses exactly the fields the engine fills on a create', async () => {
+    const lines = (fn: string) => ({ type: 'summary', summaryOperations: { object: 'tier_line', function: fn, ...(fn === 'count' ? {} : { field: 'qty' }) } });
+    const options = [{ label: 'Low', value: 'low' }, { label: 'High', value: 'high', default: true }];
+    engine.registry.registerObject({
+      name: 'tier', label: 'Tier',
+      fields: {
+        id: { name: 'id', type: 'text', primaryKey: true }, code: { type: 'text' },
+        tenant_id: { type: 'text' }, preset: { type: 'text', defaultValue: 'x' }, marked: { type: 'select', options }, no: { type: 'autonumber', autonumberFormat: 'T-{0000}' },
+        line_count: lines('count'), line_sum: lines('sum'),
+        // CONTROL: these are blank on the record a create makes.
+        line_min: lines('min'), empty_text: { type: 'text', defaultValue: '' }, plain: { type: 'text' },
+        unmarked: { type: 'select', options: [{ label: 'Low', value: 'low' }] },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'tier_line', label: 'Tier Line', systemFields: false,
+      fields: {
+        id: { name: 'id', type: 'text', primaryKey: true }, qty: { type: 'number' },
+        tier: { type: 'master_detail', reference: 'tier' },
+      },
+    } as any);
+    await engine.syncSchemas();
+    await stampAsTheServerDoes();
+    const { id } = await engine.insert('tier', { code: 'A' }, { context: { userId: 'u1', tenantId: 'org_default', positions: [], permissions: [], posture: 'MEMBER' } });
+    const created = await engine.findOne('tier', { where: { id }, context: { isSystem: true } });
+    const stamped = ['id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'tenant_id'];
+    const fields = [...stamped, 'preset', 'marked', 'no', 'line_count', 'line_sum', 'line_min', 'empty_text', 'plain', 'unmarked', 'queue', 'owning_business_unit_id'];
+    const refused: string[] = [];
+    for (const field of fields) {
+      engine.registry.registerItem('mapping', {
+        name: 'tiers', targetObject: 'tier', sourceFormat: 'csv', mode: 'upsert', upsertKey: ['code', field], blankKeyFields: [field],
+        fieldMapping: [{ source: 'Code', target: 'code' }, { source: 'Field', target: field }],
+      } as any, 'name');
+      const res = makeRes();
+      await route.handler({ params: { object: 'tier' }, body: { format: 'csv', csv: 'Code,Field\nB,', mappingName: 'tiers', dryRun: true } } as any, res);
+      if (res._status === 400) {
+        expect(res._json.error).toContain(`the object fills "${field}" (`);
+        refused.push(field);
+      }
+    }
+    expect(refused).toEqual([...stamped, 'preset', 'marked', 'no', 'line_count', 'line_sum']);
+    expect(refused).toEqual(fields.filter((field) => (created[field] ?? '') !== ''));
   });
 });

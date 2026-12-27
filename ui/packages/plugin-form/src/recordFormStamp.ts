@@ -39,6 +39,11 @@
  *   record is never its own parent, so its picker does not list it
  *   (`withoutEditedRecord`). The records below it are still listed. Only the
  *   choice is narrowed; whether a parent may be saved is the server's answer.
+ * - A unit code field a quantity of the object points at says so on the face
+ *   the widget reads (`withObjectUnitCode`, objectstack#45200), so the text
+ *   widget draws the unit picker. The object's fields are asked, not the
+ *   drawn ones: a read-only quantity names its unit field too, and the form
+ *   does not draw it. A standalone `form` node still reads its own fields.
  * - The hosts this reaches are every record-form layout: `ObjectForm`'s
  *   simple and sectioned arms, `TabbedForm`, `WizardForm`, `ModalForm` and
  *   `DrawerForm`, and the forms drawn through `ObjectForm` (`MasterDetailForm`'s
@@ -48,6 +53,7 @@
  *   written by hand on its field fills nothing: the pairs are an object fact,
  *   run where the object is read.
  */
+import { withObjectUnitCode } from '@object-ui/core';
 import { RECORD_BEING_EDITED_KEY, withLookupAutofillTargets, withRecordBeingEdited } from '@object-ui/fields';
 import type { Field as SpecField } from '@objectstack/spec/data';
 
@@ -110,9 +116,12 @@ export function stampRecordFormFields<T extends Record<string, any>>(
       const stamped = restamp(face, objectFields, labels);
       return pointsAtOwnObject && ownId !== undefined ? withoutEditedRecord(stamped, ownId) : stamped;
     };
-    const outer = stamp(f);
+    // The widget reads the metadata under `field`, or the field itself without it.
+    const asUnitCode = (face: Def): Def =>
+      typeof f.name === 'string' ? withObjectUnitCode(face, f.name, objectFields) : face;
+    const outer = isDef(f.field) ? stamp(f) : asUnitCode(stamp(f));
     const inner = outer.field;
-    const field = isDef(inner) ? stamp(inner) : inner;
+    const field = isDef(inner) ? asUnitCode(stamp(inner)) : inner;
     if (outer === f && field === inner) return f;
     return (field === inner ? outer : { ...outer, field }) as T;
   });

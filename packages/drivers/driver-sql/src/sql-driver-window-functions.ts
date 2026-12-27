@@ -32,6 +32,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import type { SqlWindowFunctionQuery } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
@@ -89,6 +90,8 @@ export class WindowFunctionsFacet {
 
     if (query.where) {
       this.applyFilters(builder, query.where, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(builder, query.where);
     }
 
     if (query.windowFunctions && Array.isArray(query.windowFunctions)) {

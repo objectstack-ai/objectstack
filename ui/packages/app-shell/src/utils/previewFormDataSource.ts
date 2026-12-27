@@ -132,8 +132,8 @@ function withoutNames(data: unknown, names: readonly string[] | undefined): unkn
 
 /**
  * A proxy over `adapter` whose `getObjectSchema(name)` answers
- * {@link readDraftPreviewObjectSchema}, and whose `create` / `update` leave the
- * draft-only fields that answer named out of the record they send. Every
+ * {@link readDraftPreviewObjectSchema}, and whose `create` / `update` /
+ * `updateRecords` leave the draft-only fields that answer named out of what they send. Every
  * other member is the adapter's own, bound to it.
  */
 export function createPreviewFormDataSource<T extends SchemaReader>(
@@ -153,6 +153,9 @@ export function createPreviewFormDataSource<T extends SchemaReader>(
     update: (resource, id, data, ...rest) =>
       (adapter as unknown as { update: (...a: unknown[]) => unknown })
         .update(resource, id, withoutNames(data, draftOnly.get(resource as string)), ...rest),
+    updateRecords: (resource, records, ...rest) =>
+      (adapter as unknown as { updateRecords: (...a: unknown[]) => unknown }).updateRecords(resource, (records as Array<{ data: unknown }>)
+        .map((record) => ({ ...record, data: withoutNames(record.data, draftOnly.get(resource as string)) })), ...rest),
   };
   // Bound once per member, so a reader that keys an effect on a method's
   // identity sees the same function on every access.
@@ -160,7 +163,7 @@ export function createPreviewFormDataSource<T extends SchemaReader>(
   return new Proxy(adapter, {
     get(target, prop) {
       if (prop === 'getObjectSchema') return getObjectSchema;
-      if ((prop === 'create' || prop === 'update') && typeof Reflect.get(target, prop, target) === 'function') {
+      if ((prop === 'create' || prop === 'update' || prop === 'updateRecords') && typeof Reflect.get(target, prop, target) === 'function') {
         return writes[prop];
       }
       const value = Reflect.get(target, prop, target);

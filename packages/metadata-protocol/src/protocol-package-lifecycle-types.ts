@@ -7,6 +7,8 @@
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
 // are new. `protocol.ts` re-exports what it exported.
 
+import type { RuntimeAuthoringIssue } from '@objectstack/spec/api';
+
 /**
  * Result of projecting a published metadata body into its data-plane
  * representation. `success:false` with an `error` is the surfaced-not-thrown
@@ -255,6 +257,8 @@ export interface DeletePackageRequest {
     actor?: string;
     /** Remove the metadata but PRESERVE each object's physical table. */
     keepData?: boolean;
+    /** The locales the door states for the user sentences of {@link DeletePackageResponse.advisories} (see `SaveMetaItemRequestSchema.userTextLocales`). */
+    userTextLocales?: readonly (string | undefined)[];
 }
 
 /**
@@ -280,4 +284,10 @@ export interface DeletePackageResponse {
      */
     failed: Array<{ type: string; name: string; error: string; code?: string; userMessage?: string }>;
     cleanups: UninstallCleanupOutcome[];
+    /**
+     * [ADR-0153 D3] What the uninstall leaves for a person to know: one
+     * `sync-records-left-shared` for each pull job of the package whose records
+     * another package's job still writes. Omitted, never `[]`, when there is none.
+     */
+    advisories?: RuntimeAuthoringIssue[];
 }

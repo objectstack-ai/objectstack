@@ -29,7 +29,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "السجل",
-        help: "المفتاح الأساسي للسجل المُشارَك ضمن object_name"
+        help: "معرّف السجل المُشارَك. الكائن الذي ينتمي إليه مذكور في «الكائن»."
       },
       recipient_type: {
         label: "نوع المستلِم",
@@ -38,12 +38,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           user: "المستخدم",
           group: "المجموعة",
           position: "المنصب",
-          unit_and_subordinates: "وحدة الأعمال والوحدات التابعة لها"
+          unit_and_subordinates: "وحدة الأعمال والوحدات التابعة لها",
+          business_unit: "وحدة الأعمال"
         }
       },
       recipient_id: {
         label: "المستلِم",
-        help: "معرّف المستخدم أو المجموعة أو المنصب الذي يحصل على الوصول"
+        help: "معرّف المستخدم أو المجموعة أو المنصب أو وحدة الأعمال التي تحصل على الوصول"
       },
       access_level: {
         label: "مستوى الوصول",
@@ -176,8 +177,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "التطبيق",
+        help: "التطبيق الذي تتبع له القاعدة التي جاءت مع تطبيق. تملؤه المنصة؛ ويكون فارغًا للقواعد المنشأة هنا."
       },
       customized: {
         label: "مخصَّصة",
@@ -223,7 +224,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "السجل",
-        help: "المفتاح الأساسي للسجل المُشارَك ضمن object_name"
+        help: "معرّف السجل المُشارَك. الكائن الذي ينتمي إليه مذكور في «الكائن»."
       },
       permission: {
         label: "الإذن",
@@ -340,8 +341,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "اسم قائمة الانتظار التي ينتمي إليها هذا العضو."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "تطبيق قائمة الانتظار",
+        help: "التطبيق الذي تأتي منه قائمة الانتظار. تملؤه المنصة؛ ويكون فارغًا لقوائم الانتظار المنشأة هنا."
       },
       recipient_type: {
         label: "نوع العضو",
@@ -468,21 +469,56 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "المنح بأثر رجعي لقاعدة المشاركة",
+    pluralLabel: "عمليات المنح بأثر رجعي لقواعد المشاركة",
+    description: "إصدار كل قاعدة مشاركة مُعلنة اكتمل منح وصولها بأثر رجعي.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "قاعدة المشاركة",
+        help: "اسم قاعدة المشاركة المُعلنة."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "الإصدار",
+        help: "تجزئة الإعلان الذي اكتمل المنح بأثر رجعي له."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "تاريخ الإكمال",
+        help: "وقت اكتمال المنح بأثر رجعي لهذا الإصدار."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "إعادة احتساب قاعدة المشاركة",
+    pluralLabel: "عمليات إعادة احتساب قواعد المشاركة",
+    description: "يوضح ما إذا كانت كل قاعدة مشاركة ما زالت بحاجة إلى إعادة احتساب كاملة، وإلى أين وصلت العملية المتوقفة.",
+    fields: {
+      rule: {
+        label: "قاعدة المشاركة",
+        help: "معرّف قاعدة المشاركة المخزّنة، أو اسم القاعدة المعلنة."
+      },
+      owed: {
+        label: "بانتظار إعادة الاحتساب",
+        help: "ما إذا كانت إعادة الاحتساب الكاملة للقاعدة جارية أو متوقفة أو بانتظار التشغيل."
+      },
+      pass: {
+        label: "عملية الاحتساب",
+        help: "العملية التي يمكنها تسجيل موضعها هنا. تحل محلها كل عملية جديدة وكل كتابة تستدعي عملية."
+      },
+      version: {
+        label: "الإصدار",
+        help: "تجزئة القاعدة التي تم بلوغ هذا الموضع من أجلها. لا يُستخدم موضع تم بلوغه لإصدار آخر."
+      },
+      settled_through: {
+        label: "تمت المعالجة حتى",
+        help: "معرّف آخر سجل عالجت العملية صلاحيات الوصول إليه. يكون فارغًا عند البدء من أول سجل."
+      },
+      records_changed: {
+        label: "السجلات المتغيرة",
+        help: "السجلات التي تغيّرت أثناء العملية حتى هذا الموضع."
+      },
+      finished_at: {
+        label: "وقت الاكتمال",
+        help: "وقت اكتمال آخر إعادة احتساب كاملة للقاعدة."
       }
     }
   }

@@ -87,6 +87,9 @@ const OBJECTS = [
   // A field that cannot show `pending`: an approval not judged at its opening,
   // where an earlier step's outcome stays on the field while a later step waits.
   doc('doc_no_pending', { defaultValue: 'draft' }, ['approved'], STATUSES.filter((v) => v !== 'pending')),
+  // A field that holds a list of statuses, with a list as its default.
+  doc('doc_list_closing', { multiple: true, defaultValue: ['draft'] }, ['approved']),
+  doc('doc_list', { multiple: true, defaultValue: ['draft'] }, undefined, STATUSES.filter((v) => v !== 'pending')),
   // N17: an empty put-back on each kind of required field, no default.
   doc('doc_req_editable', { required: true }, ['approved']),
   doc('doc_req_readonly', { required: true, readonly: true }, ['approved']),
@@ -353,6 +356,21 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
       const { id, request } = await submit('doc_main', { atSubmit: 'approved' });
       await abandon(request);
       expect(await statusOf('doc_main', id)).toBe('draft');
+    });
+
+    it.each(['doc_list_closing', 'doc_list'])('%s: a list, written to each record as its own copy', async (object) => {
+      let edited: string | undefined;
+      engine.registerHook('beforeUpdate', async (ctx: any) => {
+        if (ctx.input.id === edited) ctx.input.data.approval_status.push('returned');
+      }, { object });
+      const first = await submit(object, { atSubmit: ['rejected'], snapshot: {} });
+      const second = await submit(object, { atSubmit: ['rejected'], snapshot: {} });
+      edited = first.id;
+      await abandon(first.request);
+      await abandon(second.request);
+      expect(await statusOf(object, first.id)).toEqual(['draft', 'returned']);
+      expect(await statusOf(object, second.id)).toEqual(['draft']);
+      expect((engine.registry.getObject(object) as any).fields.approval_status.defaultValue).toEqual(['draft']);
     });
 
     it('closed: passed over for empty, both passes logged', async () => {

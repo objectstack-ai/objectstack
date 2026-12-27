@@ -121,7 +121,7 @@ describe('ChatbotEnhanced — a lapsed pending action reads Expired (objectstack
 
     const strip = await screen.findByTestId('tool-decision');
     await waitFor(() => expect(strip).toHaveAttribute('data-state', 'success'));
-    expect(strip).toHaveTextContent('Rejected');
+    expect(strip).toHaveTextContent('已拒绝');
     expect(strip).not.toHaveTextContent(ZH_EXPIRED);
   });
 

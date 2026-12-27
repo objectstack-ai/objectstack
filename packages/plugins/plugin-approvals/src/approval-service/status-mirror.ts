@@ -7,7 +7,7 @@
 // the judgement of an approval leaves. A leaf module: it imports nothing from
 // `../approval-service.ts`, which imports what it reads from here.
 
-import { ABANDONED_SNAPSHOT_KEY } from '../lifecycle-hooks.js';
+import { ABANDONED_SNAPSHOT_KEY, FLOW_STOPPED_SNAPSHOT_KEY } from '../lifecycle-hooks.js';
 
 /** [#24577] What `ApprovalService.mirroredStatusValue` answers when a transition writes nothing. */
 export const STATUS_NOT_MIRRORED = Symbol('status-not-mirrored');
@@ -80,6 +80,10 @@ export const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
  * read by the hold as well (`lifecycle-hooks.ts`), which owns its spelling.
  */
 export const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
+/** The flow after an approval was stopped (`stopped-approval.ts`): the outcome stands, so the approval is not abandoned. */
+export const FLOW_STOPPED_KEY = FLOW_STOPPED_SNAPSHOT_KEY;
+/** When an outcome was written that had waited for a newer approval. Without it the outcome was written as it was decided. */
+export const OUTCOME_WRITTEN_KEY = '__outcomeWritten';
 
 /** The snapshot key a decision leaves whose outcome was held back from the record: it is not written there yet. */
 export const OUTCOME_HELD_KEY = '__outcomeHeld';

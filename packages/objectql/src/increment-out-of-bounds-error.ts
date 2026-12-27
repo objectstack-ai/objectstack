@@ -44,26 +44,16 @@ export class IncrementOutOfBoundsError extends Error {
   }
 }
 
-/** Where an object's database cannot run the change: `NOT_IMPLEMENTED`, 501, before anything runs. */
+/** The object's driver cannot run the change: `NOT_IMPLEMENTED`, 501, before anything runs. */
 export class IncrementUnsupportedError extends Error {
   readonly code = 'NOT_IMPLEMENTED' as const;
   readonly status = 501;
   readonly httpStatus = 501;
 
-  constructor(
-    public readonly object: string,
-    /** The driver lacks the capability, or no transaction can be opened on the object's datasource. */
-    public readonly reason: 'driver' | 'datasource',
-    driverName?: string,
-  ) {
+  constructor(public readonly object: string, driverName?: string) {
     super(
-      reason === 'driver'
-        ? `update('${object}') cannot take 'increment': the driver of '${object}'${driverName ? ` (${driverName})` : ''} ` +
-          'does not declare supports.atomicIncrement and supports.lockRows. Nothing was written. Keep the object on ' +
-          'PostgreSQL, MySQL or SQLite.'
-        : `update('${object}') cannot take 'increment' here: it needs a transaction, and the engine opens one only on ` +
-          'the default datasource, where its driver has transactions. Nothing was written. Keep the object on such a ' +
-          'datasource, or pass an open transaction of its own datasource.',
+      `update('${object}') cannot take 'increment': the driver of '${object}'${driverName ? ` (${driverName})` : ''} ` +
+      'does not declare supports.atomicIncrement. Nothing was written. Keep the object on PostgreSQL, MySQL, SQLite or Turso.',
     );
     this.name = 'IncrementUnsupportedError';
   }

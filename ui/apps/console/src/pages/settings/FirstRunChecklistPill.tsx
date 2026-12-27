@@ -88,7 +88,7 @@ export function FirstRunChecklistPill({ where }: { where: SidebarFooterSlotPlace
           <button
             type="button"
             className={cn(
-              'flex w-full min-w-0 items-center gap-2 rounded-md border border-sidebar-border bg-background/60 px-2 py-1.5 text-left text-sm',
+              'flex w-full min-w-0 items-center gap-2 rounded-md border border-sidebar-border bg-background/60 px-2 py-1.5 text-start text-sm',
               'transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
               'group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0',
@@ -199,7 +199,7 @@ export function FirstRunChecklistMenuItem() {
   if (!entry?.standsAside || !openLookBack) return null;
   return (
     <DropdownMenuItem onSelect={openLookBack} className="cursor-pointer" data-testid="first-run-checklist-menu-item">
-      <ListChecks className="mr-2 h-4 w-4" aria-hidden />
+      <ListChecks className="me-2 h-4 w-4" aria-hidden />
       {t('console.firstRunChecklist.accountMenuItem')}
     </DropdownMenuItem>
   );

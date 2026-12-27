@@ -13,6 +13,9 @@
  * server decides every write regardless, and its refusal is what the page
  * shows. The gate on reading the page at all is the access directory's, which
  * mounts this page.
+ *
+ * Its words are the lazy `setup-access` i18n namespace's, so the page body
+ * waits for them behind {@link SetupAccessFrame}.
  */
 
 import * as React from 'react';
@@ -21,6 +24,7 @@ import { Alert, AlertDescription } from '@object-ui/components';
 import { Info } from 'lucide-react';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { usePositionsCopy } from './positionsCopy.js';
+import { SetupAccessFrame } from './setupAccessWords.js';
 import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
 import { useSetupPositions } from './useSetupPositions.js';
 import { PositionsListPage } from './PositionsListPage.js';
@@ -28,6 +32,14 @@ import { NEW_POSITION_SEGMENT } from './positionsModel.js';
 import { PositionPage } from './PositionPage.js';
 
 export function SetupPositionsPage(): React.ReactElement {
+  return (
+    <SetupAccessFrame>
+      <SetupPositionsBody />
+    </SetupAccessFrame>
+  );
+}
+
+function SetupPositionsBody(): React.ReactElement {
   const canWrite = useCanAuthorMetadata();
   const data = useSetupPositions({ canWrite });
   const { c } = usePositionsCopy();

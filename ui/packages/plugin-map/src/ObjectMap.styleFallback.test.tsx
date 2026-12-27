@@ -52,7 +52,7 @@ describe('ObjectMap — style/load-failure fallback', () => {
       data: { provider: 'value', items: mockData },
     };
     render(<ObjectMap schema={schema} />);
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     expect(capturedProps.mapStyle).toBe('https://tiles.example.com/style.json');
   });
 
@@ -63,7 +63,7 @@ describe('ObjectMap — style/load-failure fallback', () => {
       data: { provider: 'value', items: mockData },
     };
     render(<ObjectMap schema={schema} />);
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     expect(capturedProps.mapStyle).toBe('https://demotiles.maplibre.org/style.json');
   });
 
@@ -74,7 +74,7 @@ describe('ObjectMap — style/load-failure fallback', () => {
       data: { provider: 'value', items: mockData },
     };
     render(<ObjectMap schema={schema} />);
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByTestId('simulate-map-error'));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Map failed to load/);

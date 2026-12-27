@@ -29,7 +29,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, act, cleanup, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { ConsoleToaster } from './ConsoleToaster.js';
@@ -204,6 +204,36 @@ describe('ConsoleToaster clears an open right-edge drawer (objectui#11685)', () 
   });
 });
 
+/** In a right-to-left page the drawer opens from the left, so the toaster clears it on that side. */
+describe('objectstack#45420: in a right-to-left page the drawer to clear stands on the left', () => {
+  const LEFT_SHEET = 'position: fixed; top: 0px; left: 0px; bottom: 0px;';
+  const left = () => region().style.getPropertyValue('--offset-left');
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('dir');
+  });
+
+  it('moves into the strip right of the drawer, from the top-left corner', async () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    setViewportWidth(1440);
+    await renderWithToast();
+    mountDialog({ layout: LEFT_SHEET, width: 864 });
+    await waitFor(() => expect(left()).toBe('888px'));
+    expect(region().getAttribute('data-x-position')).toBe('left');
+    expect(region().getAttribute('data-y-position')).toBe('top');
+  });
+
+  it('drops below its header when the strip beside it is too narrow', async () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    setViewportWidth(1024);
+    await renderWithToast();
+    mountDialog({ layout: LEFT_SHEET, width: 720 });
+    await waitFor(() => expect(offsets().top).toBe(`${HEADER_HEIGHT + 24}px`));
+    expect(left()).toBe('24px');
+    expect(region().getAttribute('data-x-position')).toBe('left');
+  });
+});
+
 /**
  * objectstack#42236 — on a phone (sonner's layout below 600px) the toaster
  * sits bottom-centre, above the phone's bottom bar, so a refusal no longer
@@ -255,5 +285,40 @@ describe('objectstack#42236 — on a phone the toaster sits above the bottom bar
     expect(toaster.getAttribute('data-x-position')).toBe('center');
     expect(toaster.getAttribute('data-y-position')).toBe('top');
     expect(offsets(toaster)).toEqual(DEFAULTS);
+  });
+});
+
+describe('ConsoleToaster measures an open drawer when it changes, not on every frame (objectstack#44856)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('asks for no further frame once a drawer that stays as it is has been measured', () => {
+    // A ResizeObserver reports each element it starts to observe, as browsers do.
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly report: () => void) {}
+      observe() { this.report(); }
+      unobserve() {}
+      disconnect() {}
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    setViewportWidth(1440);
+    mountDialog({ layout: RIGHT_SHEET, width: 864 });
+    render(
+      <ThemeProvider>
+        <ConsoleToaster />
+      </ThemeProvider>,
+    );
+    let drawn = 0;
+    act(() => {
+      while (frames.length > 0 && drawn < 50) {
+        drawn += 1;
+        frames.shift()!(0);
+      }
+    });
+    expect(drawn).toBeGreaterThan(0);
+    expect(frames).toHaveLength(0);
   });
 });

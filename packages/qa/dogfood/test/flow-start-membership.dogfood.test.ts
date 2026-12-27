@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0093 D8.1, as amended] Who starts a flow by name, and who gets an
- * organization's notices, is a member of an organization: over HTTP and MCP,
+ * Who starts a flow by name is a member of an organization (maintainer ruling,
+ * 2026-12-23), and who gets an organization's notices is a member of it
+ * ([ADR-0093 D8.1, as amended]): over HTTP and MCP,
  * each person with their own session, under `single` and `isolated`.
  *
  *  - every door that starts a flow by name (the trigger routes, the action door
@@ -338,14 +339,15 @@ describe.each(['single', 'isolated'] as const)('who starts a flow or gets its no
   });
 
   it('a paused run that names no organization is not continued by a person removed from every organization', async () => {
-    for (const [who, expected] of [['none', 403], ['other', 200]] as const) {
+    for (const [who, expected] of [['none', [404, 403]], ['other', [200, 200]]] as const) {
       const started = await automation.execute(ASK, { userId: ids[who] });
       const run = String(started.runId);
       expect(await automation.suspendedRunOrganization(run), 'the run names no organization').toEqual({ organizationId: null });
+      // Whom the run is not served, both doors answer as for an unknown id.
       const screen = await http(tokens[who], 'GET', `/automation/${ASK}/runs/${run}/screen`);
       const resumed = await http(tokens[who], 'POST', `/automation/${ASK}/runs/${run}/resume`, { inputs: { comment: 'go' } });
-      expect([screen.status, resumed.status], `${who}: ${resumed.text}`).toEqual([expected, expected]);
-      expect((await automation.getRun(run))?.status, who).toBe(expected === 403 ? 'paused' : 'completed');
+      expect([screen.status, resumed.status], `${who}: ${resumed.text}`).toEqual(expected);
+      expect((await automation.getRun(run))?.status, who).toBe(who === 'none' ? 'paused' : 'completed');
     }
   });
 

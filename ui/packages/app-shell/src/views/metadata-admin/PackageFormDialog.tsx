@@ -70,7 +70,7 @@ import { isStudioCatalogueLoaded } from '@object-ui/i18n/namespaces/studio';
 import { SchemaForm, type SchemaFormIssue } from './SchemaForm.js';
 import type { FormFieldSpec, FormViewSpec } from './form-spec.js';
 import { getPackageSchema, getPackageForm } from './package-schema.js';
-import { PackageDependenciesEditor, type DependencyMap } from './PackageDependenciesEditor.js';
+import { PackageDependenciesEditor, hasEmptyRange, type DependencyMap, type InstalledPackages } from './PackageDependenciesEditor.js';
 import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { NewAppStep } from '../studio-design/newAppDoor.js';
@@ -311,6 +311,18 @@ function dependenciesChanged(loaded: unknown, now: unknown): boolean {
   return keys.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
 }
 
+/**
+ * The `dependencies` row the edit dialog opens with: the manifest's own, plus
+ * the one a caller asks to declare. A package already declared keeps its row
+ * and range; a stored value that is no plain map is left to the editor.
+ */
+function withDependency(declared: unknown, dependency: PackageDependencyPrefill): unknown {
+  if (declared === undefined || declared === null) return { [dependency.id]: dependency.range };
+  if (typeof declared !== 'object' || Array.isArray(declared)) return declared;
+  if (Object.prototype.hasOwnProperty.call(declared, dependency.id)) return declared;
+  return { ...declared, [dependency.id]: dependency.range };
+}
+
 /** Which filled-in create fields the author has edited (objectui#12512). */
 type Touched = { id: boolean; namespace: boolean; version: boolean };
 const UNTOUCHED: Touched = { id: false, namespace: false, version: false };
@@ -319,6 +331,12 @@ export type PackageFormMode = 'create' | 'edit' | 'view';
 
 /** A package manifest as a loose record (spec `ManifestSchema` shape). */
 export type ManifestRecord = Record<string, unknown>;
+
+/** One dependency the edit dialog fills in for the author: the package and the version range on it. */
+export interface PackageDependencyPrefill {
+  id: string;
+  range: string;
+}
 
 export interface PackageSaveResult {
   id: string;
@@ -371,7 +389,7 @@ function readEnvelopeUserMessage(payload: unknown): string {
  * property at a time so the carrier is legible from both ends: the catch cannot
  * recover either field from the message, and objectui#8051 turns on that.
  */
-export type ApiJsonError = Error & { status: number; userMessage: string };
+export type ApiJsonError = Error & { status: number; userMessage: string; code?: string };
 
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authFetch(path, {
@@ -410,6 +428,11 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
     // the screen. Empty string when unmarked, which is the overwhelmingly
     // common case and everything the two package doors emit today.
     err.userMessage = readEnvelopeUserMessage(payload);
+    // objectstack#44947 — the envelope's `code` rides too, so a caller can
+    // tell refusals that share a status apart (`422 NAMESPACE_CONFLICT` is a
+    // taken name; another `422` is not), as `packageActions.tsx`'s `request`
+    // already lets its callers do.
+    if (typeof payload?.error?.code === 'string') err.code = payload.error.code;
     throw err;
   }
   return (payload?.data ?? payload) as T;
@@ -430,6 +453,8 @@ export function PackageFormDialog({
   manifest,
   onSaved,
   newApp,
+  dependency,
+  installed,
 }: {
   mode: PackageFormMode;
   open: boolean;
@@ -444,6 +469,14 @@ export function PackageFormDialog({
    * package.
    */
   newApp?: NewAppStep;
+  /**
+   * Edit mode only: a dependency to fill in as the dialog opens
+   * (objectstack#44767). It is part of the draft, so Save writes it; a package
+   * the manifest already declares gets no second row.
+   */
+  dependency?: PackageDependencyPrefill;
+  /** The listed packages, when the caller has read them ({@link PackageDependenciesEditor}). */
+  installed?: InstalledPackages;
 }) {
   const locale = useMetadataLocale();
   const schema = React.useMemo(() => getPackageSchema(), []);
@@ -490,6 +523,10 @@ export function PackageFormDialog({
   const [alsoApp, setAlsoApp] = React.useState(true);
   const offersApp = mode === 'create' && newApp !== undefined;
 
+  // The filled-in dependency, by value: a caller's fresh object is no change.
+  const dependencyId = dependency?.id;
+  const dependencyRange = dependency?.range ?? '';
+
   React.useEffect(() => {
     if (!open) return;
     if (createMode) {
@@ -502,14 +539,26 @@ export function PackageFormDialog({
       // don't pin a datasource on create.
       setForm({ draft: { version: '0.1.0', type: 'app' }, touched: UNTOUCHED });
     } else {
-      setForm({ draft: { ...(manifest ?? {}) }, touched: UNTOUCHED });
+      const seeded = { ...(manifest ?? {}) };
+      if (mode === 'edit' && dependencyId) {
+        seeded.dependencies = withDependency(seeded.dependencies, { id: dependencyId, range: dependencyRange });
+      }
+      setForm({ draft: seeded, touched: UNTOUCHED });
     }
     setError(null);
     setBusy(false);
     setDependenciesValid(true);
     setAdvancedOpen(false);
     setAlsoApp(true);
-  }, [open, createMode, manifest]);
+  }, [open, createMode, mode, manifest, dependencyId, dependencyRange]);
+
+  // A caller that fills in a dependency opened the dialog for that row: show it, with Save below it.
+  const dependenciesRef = React.useCallback(
+    (el: HTMLElement | null) => {
+      if (el && dependencyId) el.scrollIntoView?.({ block: 'start' });
+    },
+    [dependencyId],
+  );
 
   const handleDependenciesChange = React.useCallback((dependencies: DependencyMap, valid: boolean) => {
     setDependenciesValid(valid);
@@ -609,7 +658,8 @@ export function PackageFormDialog({
   // Namespace is required on create (framework#2694): every object name is
   // prefixed with it. On edit it's immutable and not resubmitted.
   const nsOk = !createMode || NAMESPACE_RE.test(String(draft.namespace ?? '').trim());
-  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && !busy;
+  const rangesOk = !hasEmptyRange(draft.dependencies);
+  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && rangesOk && !busy;
 
   // objectui#12512 — every field that keeps Create disabled says why under its
   // row. The spec form already does for the name and the version, and the id
@@ -826,13 +876,15 @@ export function PackageFormDialog({
   // help line falls back to the spec's `.describe()` as the form's would.
   const dependenciesRow = findFormField(form, 'dependencies');
   const dependenciesEditor = dependenciesRow ? (
-    <section className="rounded-md border border-border/40 bg-card/30 p-4">
+    <section ref={dependenciesRef} className="rounded-md border border-border/40 bg-card/30 p-4">
       <PackageDependenciesEditor
         label={dependenciesRow.label ?? dependenciesRow.field}
         help={dependenciesRow.helpText ?? ManifestSchema.shape.dependencies.description}
         value={draft.dependencies}
         onChange={handleDependenciesChange}
         readOnly={readOnly}
+        packageId={createMode ? undefined : String(manifest?.id ?? '')}
+        installed={installed}
         locale={locale}
       />
     </section>
@@ -926,7 +978,7 @@ export function PackageFormDialog({
                 data-testid="package-form-advanced"
               >
                 <CollapsibleTrigger
-                  className="group flex w-full items-center justify-between gap-2 p-4 text-left"
+                  className="group flex w-full items-center justify-between gap-2 p-4 text-start"
                   data-testid="package-form-advanced-toggle"
                 >
                   <span>
@@ -956,7 +1008,7 @@ export function PackageFormDialog({
                   >
                     <Label htmlFor={idInputId} className="text-sm font-medium">
                       {t('engine.packages.create.id', locale)}
-                      <span className="ml-0.5 text-destructive" aria-hidden="true">
+                      <span className="ms-0.5 text-destructive" aria-hidden="true">
                         *
                       </span>
                     </Label>

@@ -13,8 +13,9 @@ import { TeamGraphService, managerIsProvablyOutsideOrg, readMembershipToCompleti
 const CHILD_UNIT_PAGE_ROWS = 1000;
 
 /**
- * Rows per page of the reads behind {@link BusinessUnitGraphService.reachesUser}:
- * one person's memberships, and the units above them.
+ * Rows per page of the reads behind {@link BusinessUnitGraphService.unitsOfUser}
+ * and {@link BusinessUnitGraphService.reachesUser}: one person's memberships, and
+ * the units above them.
  */
 const PERSON_CHECK_PAGE_ROWS = 1000;
 
@@ -274,6 +275,32 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
   }
 
   /**
+   * The units one person is in, all at once:
+   *
+   *  - `direct`: every active unit in which a membership of theirs is in force
+   *    now;
+   *  - `reach`: `direct`, and every active unit above one of those, climbing
+   *    only through active units.
+   *
+   * It is the two expansions read from the person's side: `direct` holds
+   * exactly the units whose {@link expandUnitMembers} names the person, and
+   * `reach` those whose {@link expandUsers} does. {@link reachesUser} is the
+   * same climb asked about one unit.
+   *
+   * It answers for this instance's organization screen. The reads are one of
+   * the memberships and one per level climbed, whatever the size of the units.
+   * Nothing is cached, and a failed or incomplete read refuses, so a caller
+   * never holds a set that is short.
+   */
+  async unitsOfUser(userId: string): Promise<{ direct: string[]; reach: string[] }> {
+    if (!userId) return { direct: [], reach: [] };
+    const subject = `the business units of user '${userId}'`;
+    const levels: string[][] = [];
+    for await (const level of this.climbFrom(await this.unitsNamedFor(userId, subject), subject)) levels.push(level);
+    return { direct: [...(levels[0] ?? [])], reach: levels.flat() };
+  }
+
+  /**
    * Is `userId` among the people `businessUnitId` reaches at the given width?
    * The person-scoped twin of {@link expandUnitMembers} (`unit`) and
    * {@link expandUsers} (`subtree`): the answer is `(await expansion).includes(userId)`,
@@ -281,15 +308,27 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
    * whole member list downwards. So a pass over a few people costs those
    * people's rows and the units above them, whatever the size of the unit.
    *
-   * The two walks agree by construction: the descent enters a child that is
-   * active and in scope, so the climb leaves a unit only when the unit is; the
-   * unit asked about is judged by {@link seedIsUsable} in both. Uncached, and a
-   * failed read refuses, for the reasons `PositionGraphService.holdsPosition`
-   * gives.
+   * One climb serves this and {@link unitsOfUser}; this one stops at the unit
+   * it was asked about. Uncached, and a failed read refuses, for the reasons
+   * `PositionGraphService.holdsPosition` gives.
    */
   async reachesUser(businessUnitId: string, userId: string, width: 'unit' | 'subtree'): Promise<boolean> {
     if (!businessUnitId || !userId) return false;
     const subject = `whether user '${userId}' is in business unit '${businessUnitId}'${width === 'subtree' ? ' or a unit under it' : ''}`;
+    const named = await this.unitsNamedFor(userId, subject);
+    if (width === 'unit' && !named.includes(businessUnitId)) return false;
+    for await (const level of this.climbFrom(named, subject)) {
+      if (level.includes(businessUnitId)) return true;
+      if (width === 'unit') return false;
+    }
+    return false;
+  }
+
+  /**
+   * The unit ids `userId`'s memberships in force now name, whether or not such
+   * a unit exists or is active: {@link climbFrom} judges the units.
+   */
+  private async unitsNamedFor(userId: string, subject: string): Promise<string[]> {
     const rows = await readMembershipToCompletion(this.engine, {
       object: 'sys_business_unit_member',
       where: this.memberScope({ user_id: userId }),
@@ -299,15 +338,26 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
       kind: 'check',
     });
     const nowMs = Date.now();
-    let level = [...new Set((rows ?? [])
+    return [...new Set((rows ?? [])
       .filter((r) => String(r?.user_id ?? '') === userId && isUnitMembershipActive(r, nowMs))
       .map((r) => String(r?.business_unit_id ?? ''))
       .filter(Boolean))];
-    if (width === 'unit') return level.includes(businessUnitId) && this.seedIsUsable(businessUnitId);
+  }
 
-    const seen = new Set<string>(level);
+  /**
+   * The one climb: the active, in-scope units among `named`, then those among
+   * their parents, and so on, a level at a time and each unit once.
+   *
+   * It agrees with the descent by construction. {@link descendants} enters a
+   * child that is active and in scope, so the climb leaves a unit only when the
+   * unit is; and a unit is yielded on the test {@link seedIsUsable} makes of
+   * the unit an expansion starts from. The set of ids already asked about ends
+   * the climb on a parent link that loops.
+   */
+  private async *climbFrom(named: readonly string[], subject: string): AsyncGenerator<string[]> {
+    const seen = new Set<string>(named);
+    let level = [...seen];
     while (level.length > 0) {
-      if (level.includes(businessUnitId)) return this.seedIsUsable(businessUnitId);
       const units = await readMembershipToCompletion(this.engine, {
         object: 'sys_business_unit',
         where: this.orgScope({ id: { $in: level }, active: { $ne: false } }),
@@ -315,16 +365,16 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
         subject,
         pageRows: PERSON_CHECK_PAGE_ROWS,
         kind: 'check',
-      });
-      const above = new Set<string>();
-      for (const unit of units ?? []) {
+      }) ?? [];
+      yield units.map((unit) => String(unit?.id ?? '')).filter(Boolean);
+      level = [];
+      for (const unit of units) {
         const parent = String(unit?.parent_business_unit_id ?? '');
-        if (parent && !seen.has(parent)) above.add(parent);
+        if (!parent || seen.has(parent)) continue;
+        seen.add(parent);
+        level.push(parent);
       }
-      level = [...above];
-      for (const id of level) seen.add(id);
     }
-    return false;
   }
 
   /**

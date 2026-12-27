@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { createOpenRowEdits, InlineEditProvider, OpenRowEditsContext, useInlineEdit } from '@object-ui/react';
 import { NavigationOverlay, Popover, PopoverTrigger, PopoverContent } from '@object-ui/components';
 import { InlineEditSaveBar } from '../InlineEditSaveBar';
 
@@ -124,6 +124,51 @@ describe('InlineEditSaveBar — callback (drawer) mode', () => {
     await waitFor(() => expect(onFieldSave).toHaveBeenCalledTimes(2));
     expect(onFieldSave).toHaveBeenCalledWith('status', 'active');
     expect(onFieldSave).toHaveBeenCalledWith('budget', 100);
+  });
+});
+
+describe('InlineEditSaveBar — the sentence the server marked for the person (objectstack#45163)', () => {
+  const DEVELOPER = 'Field write denied: not permitted to edit [status] on proj';
+  const MARKED = '您无权编辑“状态”，请撤销这些修改后重试，或联系管理员。';
+  const denied = (carried: object = {}) =>
+    Object.assign(new Error(DEVELOPER), { httpStatus: 403, code: 'PERMISSION_DENIED', details: { error: DEVELOPER } }, carried);
+
+  /** One changed field, refused by `err`: what the bar says. */
+  async function refusedSave(err: unknown, mode: 'record' | 'field') {
+    const write = vi.fn().mockRejectedValue(err);
+    render(
+      <InlineEditProvider canEdit>
+        <Harness />
+        {mode === 'record'
+          ? <InlineEditSaveBar dataSource={{ update: write }} objectName="proj" recordId="p1" data={{ updated_at: 'v1' }} />
+          : <InlineEditSaveBar onFieldSave={write} />}
+      </InlineEditProvider>,
+    );
+    fireEvent.click(screen.getByText('edit-enter'));
+    fireEvent.click(screen.getByText('edit-status'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(write).toHaveBeenCalledTimes(1);
+    return alert.textContent;
+  }
+
+  it.each([
+    ['on the error', { userMessage: MARKED }],
+    ['in the body the client keeps', { details: { error: DEVELOPER, userMessage: MARKED } }],
+  ])('a refused save reads it word for word, %s', async (_where, carried) => {
+    expect(await refusedSave(denied(carried), 'record')).toBe(MARKED);
+  });
+
+  it('a drawer that saves field by field reads it after the field it was saving', async () => {
+    expect(await refusedSave(denied({ userMessage: MARKED }), 'field')).toBe(`status: ${MARKED}`);
+  });
+
+  it('CONTROL: a refusal without the marking reads as before', async () => {
+    expect(await refusedSave(denied(), 'record')).toBe(DEVELOPER);
+  });
+
+  it('CONTROL: a refusal without the marking reads as before in a drawer', async () => {
+    expect(await refusedSave(denied(), 'field')).toBe(`status: ${DEVELOPER}`);
   });
 });
 
@@ -245,6 +290,40 @@ describe('InlineEditSaveBar — Cancel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('InlineEditSaveBar — the page is not read again under the session (objectstack#44608)', () => {
+  const mount = (props: Partial<React.ComponentProps<typeof InlineEditSaveBar>>) => {
+    const edits = createOpenRowEdits({ ofRecordPage: true });
+    render(
+      <OpenRowEditsContext.Provider value={edits}>
+        <InlineEditProvider canEdit>
+          <Harness />
+          <InlineEditSaveBar dataSource={{ update: vi.fn() }} objectName="proj" recordId="p1" data={{ updated_at: 'v1' }} {...props} />
+        </InlineEditProvider>
+      </OpenRowEditsContext.Provider>,
+    );
+    return edits;
+  };
+
+  it('names the record from Edit until the save has settled', async () => {
+    let land = () => {};
+    const edits = mount({ dataSource: { update: () => new Promise<void>((done) => { land = done; }) } });
+    expect(edits.has('p1')).toBe(false);
+    stageTwoFields();
+    expect(edits.has('p1')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled());
+    expect(edits.has('p1')).toBe(true);
+    land();
+    await waitFor(() => expect(edits.has()).toBe(false));
+  });
+
+  it('CONTROL: a drawer that saves through its host holds nothing: its notice says the record changed', () => {
+    const edits = mount({ onFieldSave: vi.fn() });
+    stageTwoFields();
+    expect(edits.has()).toBe(false);
   });
 });
 

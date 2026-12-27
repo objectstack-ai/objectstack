@@ -289,7 +289,7 @@ describe('#7559 — the revert reads the history row under the key the writer st
         const commits = await protocol.listCommits({ packageId: PKG });
         const target = commits.find((c) => c.id === p2.commitId)!;
         expect(target.items).toEqual([
-            { type: 'view', name: 'cases', existedBefore: true, prevVersion: 2 },
+            { type: 'view', name: 'cases', existedBefore: true, prevVersion: 2, writtenVersion: 4 },
         ]);
 
         // …and #6215's `package_id` scoping is NOT what is in play here:
@@ -336,7 +336,7 @@ describe('#7559 — the revert reads the history row under the key the writer st
             created_at: '2026-08-11T00:00:00.000Z',
         });
 
-        const res = await protocol.revertCommit({ commitId: 'cmt_bogus' });
+        const res = await protocol.revertCommit({ commitId: 'cmt_bogus', laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.failedCount).toBe(1);

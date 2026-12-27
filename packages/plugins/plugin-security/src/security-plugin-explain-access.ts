@@ -75,11 +75,13 @@ import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectst
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
+import type { UnitShareAnswer, UnitShareRow } from './explain-unit-shares.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
-import { declaresAllRecords, externalGrantPatch, grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
+import {
+  declaresAllRecords, externalGrantHolder, externalGrantPatch, grantRowPolicySpeaks, type GrantHolder,
+} from './external-owd-grant-stamp.js';
 import { delegatedSharingReadFilter } from './security-plugin-read-filter.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
-import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { resolveModifyAllRecordAccess } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
@@ -118,6 +120,7 @@ export interface ExplainAccessHost {
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   foldFieldRequiredPermissions: SecurityPlugin['foldFieldRequiredPermissions'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   readRowById: SecurityPlugin['readRowById'];
   resolveHopWithheldFields: SecurityPlugin['resolveHopWithheldFields'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -175,7 +178,7 @@ export async function mayDescribeAnotherUser(
 }
 
 /** The members of the security plugin the explain answer reads. */
-type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
  * The `security/explain` answer for a caller: the body both explain doors
@@ -416,15 +419,17 @@ async function explainForCallerSettledOnce(
       : false;
     return { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
   };
-  // Step 2.6's other stamp on a by-id write: on an object without an owner, what
-  // `holder` holds that opens a record to an external member. `depths` are the
-  // write's own depths ({@link declaresAllRecords}).
+  // Step 2.6's other stamp on a by-id write, on EVERY object: whether a grant's
+  // row rule speaks for an external member, so the object's own model stands.
+  // Whose grants answer is step 2.6's own choice (`externalGrantHolder`), and
+  // `depths` are the write's own depths ({@link declaresAllRecords}).
   const rowRuleStamp = async (
-    o: string, c: any, op: 'update' | 'delete', holder: any, depths: ReadonlyArray<RecordDepth | undefined>,
+    o: string, c: any, op: 'update' | 'delete', depths: ReadonlyArray<RecordDepth | undefined>, delegator?: GrantHolder,
   ): Promise<Record<string, unknown>> => {
+    if (!isExternalAudienceContext(c)) return {};
     const meta = await this.getObjectSecurityMeta(o);
-    if (!isExternalAudienceContext(c) || !meta.unownedBusinessObject) return {};
-    const sets = await this.resolvePermissionSetsForContext(holder);
+    const own: GrantHolder = { sets: await this.resolvePermissionSetsForContext(c), context: c };
+    const { sets, context: holder } = externalGrantHolder(meta, own, delegator);
     return externalGrantPatch(
       c, o, 'write', (rlsOp) => this.collectRLSPolicies(sets, o, rlsOp, (holder?.positions ?? []) as string[], holder), op,
       declaresAllRecords(meta, this.permissionEvaluator, 'write', o, sets, depths),
@@ -433,7 +438,7 @@ async function explainForCallerSettledOnce(
   const withWriteScope = async (o: string, c: any, op: 'update' | 'delete'): Promise<any> => {
     if (actsOnBehalfOf(c)) return c;
     const depth = await this.resolveWriteScopeForSharing(o, c);
-    return { ...c, __writeScope: depth, ...(await rowRuleStamp(o, c, op, c, [depth])) };
+    return { ...c, __writeScope: depth, ...(await rowRuleStamp(o, c, op, [depth])) };
   };
   /**
    * [#24646 / ADR-0090 D10] The two contexts the by-id write path hands
@@ -470,7 +475,7 @@ async function explainForCallerSettledOnce(
       ...c,
       __writeScope: agentDepth,
       __delegatorWriteScope: delegatorDepth,
-      ...(await rowRuleStamp(o, c, op, del.context, [agentDepth, delegatorDepth])),
+      ...(await rowRuleStamp(o, c, op, [agentDepth, delegatorDepth], { sets: delegatorSets, context: del.context })),
     };
     return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorDepth } };
   };
@@ -511,6 +516,11 @@ async function explainForCallerSettledOnce(
     ]);
     return { filter: await delegatedSharingReadFilter.call(this, o, { sets, context: c }, { sets: delegatorSets, context: del.context }) };
   };
+
+  // [ADR-0170 D4] One reader for the whole explanation, a batch included: it
+  // reads the explained person's units once, and is dropped with it. The name
+  // is `UNIT_GRANTS_SERVICE` in plugin-sharing, which registers it.
+  let unitGrants: { read(request: { object: string; userId?: string; rows: readonly UnitShareRow[]; askedBy: unknown }): Promise<Array<UnitShareAnswer | null>> } | undefined;
 
   /**
    * [#29112] The engine's deps for one explanation: of the record `rid`, or
@@ -590,7 +600,7 @@ async function explainForCallerSettledOnce(
       // the pending approver's read — asked through the same judgment the
       // read door, `canReadObject` and `getReadFilter` ask.
       pendingApproverReadScope: (o, engineOp, c, delSets) =>
-        pendingApproverReadAdmission(this.resolveKernelService, o, engineOp, c, delSets as any),
+        this.pendingApproverUngrantedRead(o, engineOp, c, delSets as any),
       // ── record-grained deps (only consulted when recordId is present) ──
       computeLayeredRlsFilter: async (sets, o, engineOp, c) =>
         this.computeLayeredRlsFilter(
@@ -681,6 +691,13 @@ async function explainForCallerSettledOnce(
         // manager — the exact behaviour this binding had before the gate.
         ? { listRecordShares: (o: string, rid: string) => sharing.listShares(o, rid, { isSystem: true }) }
         : {}),
+      // [ADR-0170 D4] …and what a row among them that names a business unit
+      // gives the explained person, from the service that enforces it. The
+      // units' names are read as the person asking may read them.
+      unitShares: async (o, rows, c) => {
+        unitGrants ??= this.resolveKernelService?.('unitGrants')?.forOperation();
+        return await unitGrants?.read({ object: o, userId: c?.userId, rows, askedBy: callerContext }) ?? [];
+      },
       // [ADR-0155 ② ruled R2] Whether share grants count on the object at all:
       // the sharing service's own verdict, asked of it, never restated here.
       ...(sharing && typeof sharing.shareGrantsInertReason === 'function'

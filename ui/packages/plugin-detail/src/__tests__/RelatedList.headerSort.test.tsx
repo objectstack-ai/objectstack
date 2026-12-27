@@ -217,6 +217,68 @@ describe('RelatedList — the embedded table sorts the collection, not the windo
   });
 });
 
+describe('RelatedList — a single-choice column sorts in the order of its options (objectstack#43735)', () => {
+  // Neither the codes nor the labels are in alphabetical order.
+  const options = [
+    { label: 'Can wait', value: 'low' },
+    { label: 'Urgent', value: 'medium' },
+    { label: 'Burning', value: 'high' },
+  ];
+  const held = [
+    { id: 'c1', name: 'One', priority: 'medium' },
+    { id: 'c2', name: 'Two', priority: null },
+    { id: 'c3', name: 'Three', priority: 'low' },
+    { id: 'c4', name: 'Four', priority: 'retired' },
+    { id: 'c5', name: 'Five', priority: 'high' },
+  ];
+  const renderHeld = (type: string) =>
+    render(
+      <RelatedList
+        title="Contacts"
+        type="table"
+        api="contact"
+        objectName="contact"
+        columns={[
+          { accessorKey: 'name', header: 'Name' },
+          { accessorKey: 'priority', header: 'Priority' },
+        ]}
+        data={held}
+        dataSource={{
+          ...makeWindowedDS(),
+          getObjectSchema: vi.fn(async () => ({
+            name: 'contact',
+            fields: { name: { type: 'text' }, priority: { type, options } },
+          })),
+        } as any}
+      />,
+    );
+  const names = () => h.schema.data.map((r: any) => r.name);
+  const sortBy = async (order: 'asc' | 'desc') => {
+    await waitFor(() => expect(typeof h.schema?.onSortChange).toBe('function'));
+    await React.act(async () => {
+      h.schema.onSortChange([{ field: 'priority', order }]);
+    });
+  };
+
+  it('follows the options, then unlisted codes, then blanks', async () => {
+    renderHeld('select');
+    await sortBy('asc');
+    await waitFor(() => expect(names()).toEqual(['Three', 'One', 'Five', 'Four', 'Two']));
+  });
+
+  it('reverses the options alone: unlisted codes and blanks stay last', async () => {
+    renderHeld('select');
+    await sortBy('desc');
+    await waitFor(() => expect(names()).toEqual(['Five', 'One', 'Three', 'Four', 'Two']));
+  });
+
+  it('leaves a text column with options in the order of its values', async () => {
+    renderHeld('text');
+    await sortBy('asc');
+    await waitFor(() => expect(names().filter((n: string) => n !== 'Two')).toEqual(['Five', 'Three', 'One', 'Four']));
+  });
+});
+
 describe('RelatedList — one sort control per card', () => {
   it('renders no sort-button row for a table list, even with sortable on', async () => {
     // The headers carry the sort. A button row above them would be a second

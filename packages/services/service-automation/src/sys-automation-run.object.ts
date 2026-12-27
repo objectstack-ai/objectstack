@@ -24,7 +24,9 @@ import { F } from '@objectstack/spec';
  * rows are live resumable state and are never pruned. While a run that a
  * `subflow` node called is being resumed, a `running` row marks it (id =
  * `adv_`-prefixed, `correlation` = `advancing:<runId>`): no run of its own,
- * written and removed by the resume (./called-run-mark.ts). `correlation` ties back
+ * written and removed by the resume (./called-run-mark.ts). The same row marks
+ * a run that is still on its way to its pause after a run it started has parked
+ * (./parent-run-mark.ts). `correlation` ties back
  * to the pausing node's external state (e.g. `sys_approval_request.id`,
  * mirrored by `sys_approval_request.flow_run_id`).
  *

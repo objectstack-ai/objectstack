@@ -234,7 +234,8 @@ describe('objectui#4243 part 1 — the sort picker no longer reuses `filterableF
     // spec retired the key (objectstack#24640, ruling C) and no per-view
     // whitelist replaces it, so the filter panel offers every readable field
     // whatever the stored view still carries — no wider than the sort picker's
-    // base set, which part 1 above already widened.
+    // base set, which part 1 above already widened. `Total Amount` is a formula,
+    // which the server refuses to filter by (objectstack#43834).
     await renderList({ sort: DECLARED_SORT, filterableFields: ['status'] });
     await openFilterPanel();
 
@@ -245,7 +246,7 @@ describe('objectui#4243 part 1 — the sort picker no longer reuses `filterableF
     const fieldTrigger = within(fp).getByText('Name').closest('button');
     expect(fieldTrigger).not.toBeNull();
 
-    expect(await optionsOf(fieldTrigger as HTMLElement)).toEqual(['Name', 'Plan Start Date', 'Status', 'Owner', 'Total Amount']);
+    expect(await optionsOf(fieldTrigger as HTMLElement)).toEqual(['Name', 'Plan Start Date', 'Status', 'Owner']);
   });
 });
 

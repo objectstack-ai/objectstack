@@ -24,6 +24,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The dispatcher imports it on demand; loaded here so no case pays for it under its clock.
+import '@objectstack/metadata';
 import { HttpDispatcher } from './http-dispatcher.js';
 
 const flowAction = {
@@ -457,10 +459,11 @@ describe('REST /actions — script dispatch is unchanged (#3915 regression guard
         const res = await dispatcher.handleActions('/crm_lead/handler_only', 'POST', {}, ctxFor());
 
         expect(res.response.status).toBe(404);
-        expect(res.response.body.error.message).toMatch(/has no declaration/i);
+        expect(res.response.body.error.message).toMatch(/^There is no action 'handler_only' on 'crm_lead' that you can run\./);
+        // [ADR-0106 D1] A declared action the caller is not shown gets these words too.
+        expect(res.response.body.error.message).not.toMatch(/has no declaration/i);
+        // [ADR-0110 D3] Still prescriptive: it names the declaration to add.
         expect(res.response.body.error.message).toMatch(/defineAction\(\{ name: 'handler_only'/);
-        // The way out is the boot inventory, not a flag.
-        expect(res.response.body.error.message).toMatch(/\[action-governance\]/);
         expect(executeAction).not.toHaveBeenCalled();
     });
 

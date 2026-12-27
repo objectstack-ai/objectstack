@@ -57,6 +57,7 @@
  * missing/!deployed endpoint degrades to no widget rather than a broken one.
  */
 import * as React from 'react';
+import { readServerCopy, type ServerCopy } from '@object-ui/i18n';
 import { AI_CREDIT_SOURCES, type AiCreditSource } from './aiCreditSources.js';
 import { createAiUsageStore, type AiUsageSnapshot } from './aiUsageStore.js';
 
@@ -106,13 +107,8 @@ export interface AiUsageBreakdown {
   dataChat: number | null;
 }
 
-/** One sentence or label in each of the four languages the cloud endpoint writes. */
-export interface AiUsageCopy {
-  en: string;
-  zh: string;
-  ja: string;
-  es: string;
-}
+/** One sentence or label of this answer, in the languages the server wrote it in. */
+export type AiUsageCopy = ServerCopy;
 
 /**
  * The organization's AI credit balance (cloud#5832), in credits. Never a token
@@ -241,15 +237,6 @@ function isBreakdown(v: unknown): v is AiUsageBreakdown {
   return isFractionOrNull(b.build) && isFractionOrNull(b.dataChat);
 }
 
-/** The copy, taken to exactly its four languages; null when `v` is not one. */
-function readCopy(v: unknown): AiUsageCopy | null {
-  if (!v || typeof v !== 'object') return null;
-  const n = v as Record<string, unknown>;
-  if (typeof n.en !== 'string' || typeof n.zh !== 'string' || typeof n.ja !== 'string' || typeof n.es !== 'string')
-    return null;
-  return { en: n.en, zh: n.zh, ja: n.ja, es: n.es };
-}
-
 function isHttpUrl(v: unknown): v is string {
   if (typeof v !== 'string') return false;
   try {
@@ -264,12 +251,12 @@ function isHttpUrl(v: unknown): v is string {
 function readBanner(v: unknown): AiStoppedNotice | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const { audience, messages: rawMessages, action } = v as Record<string, unknown>;
-  const messages = readCopy(rawMessages);
+  const messages = readServerCopy(rawMessages);
   if ((audience !== 'admin' && audience !== 'member') || !messages) return undefined;
   if (action === undefined) return { audience, messages };
   if (!action || typeof action !== 'object') return undefined;
   const { kind, labels: rawLabels, url } = action as Record<string, unknown>;
-  const labels = readCopy(rawLabels);
+  const labels = readServerCopy(rawLabels);
   if ((kind !== 'topUp' && kind !== 'upgrade') || !labels) return undefined;
   if (url === undefined) return { audience, messages, action: { kind, labels } };
   // It becomes a link's target, so only an http(s) address is one.
@@ -349,11 +336,11 @@ function readCredits(v: unknown): AiUsageCredits | undefined {
   const out: AiUsageCredits = { balance, includedRemaining, purchasedRemaining, usedThisMonth, nextGrantAt };
   if (c.notice !== undefined) {
     const n = c.notice as Record<string, unknown> | null;
-    const messages = n && typeof n === 'object' ? readCopy(n.messages) : null;
+    const messages = n && typeof n === 'object' ? readServerCopy(n.messages) : null;
     if (!messages) return undefined;
     if (n!.actionLabels === undefined) out.notice = { messages };
     else {
-      const actionLabels = readCopy(n!.actionLabels);
+      const actionLabels = readServerCopy(n!.actionLabels);
       if (!actionLabels) return undefined;
       out.notice = { messages, actionLabels };
     }

@@ -100,8 +100,28 @@ export interface DelegableAdminScope {
   manageAssignments: boolean;
   /** Permission-set names the delegate may hand out. */
   assignablePermissionSets: string[];
-  /** Resolved subtree — root plus descendants when `includeSubtree`. */
+  /**
+   * Resolved subtree — root plus descendants when `includeSubtree` — of the
+   * units the scope gives in: a switched-off unit, and one reached only through
+   * it, is left out. Empty when the root is switched off or its name is not one
+   * unit of the organization.
+   */
   businessUnitIds: string[];
+}
+
+/**
+ * [ADR-0090 D12] Assignments the caller may take away, one entry of
+ * {@link DelegableScope.removableAssignments}: a `sys_user_position` row whose
+ * position is in `positions` and whose unit is in `businessUnitIds`.
+ */
+export interface DelegableRemoval {
+  /**
+   * The units the removed row may name, switched-off ones included. `null`: every
+   * assignment of the active organization, one that names no unit included.
+   */
+  businessUnitIds: string[] | null;
+  /** The positions the removed row may assign. */
+  positions: string[];
 }
 
 /** Return shape of {@link ISecurityService.describeDelegableScope}. */
@@ -114,10 +134,33 @@ export interface DelegableScope {
   isTenantAdmin: boolean;
   /** Every held `adminScope`, resolved. Empty for a tenant admin (nothing narrows them). */
   scopes: DelegableAdminScope[];
-  /** Union of subtrees where the caller may PLACE people (`manageAssignments`). */
+  /**
+   * Units where the caller may PLACE people. For a delegate, the union of the
+   * `businessUnitIds` of the scopes that carry `manageAssignments`, so a
+   * switched-off unit, and one reached only through it, is left out; where a
+   * removal is still admitted is {@link removableAssignments}. For a
+   * tenant or organization administrator, every unit of the organization.
+   */
   placeableBusinessUnitIds: string[];
   /** Positions the caller may assign — every set they distribute is allowlisted. */
   assignablePositions: string[];
+  /**
+   * Which `sys_user_position` rows the caller may take away: those that match
+   * one entry on both its unit and its position. One entry for each held scope
+   * that carries `manageAssignments`, since the write gate asks one scope to
+   * cover both (a scope that resolves no unit, or passes no position, has
+   * none); and one, naming no unit, for an administrator of the whole
+   * organization. A removal is judged on every recorded unit of the subtree, so
+   * this may name units and positions the lists above leave out. It is the
+   * delegated-administration gate's answer alone, and no more than that gate
+   * admits: the caller's object permission and record access are judged on the
+   * write besides.
+   *
+   * Absent where the runtime does not say, which is not "nothing": a consumer
+   * then has the lists above alone. A tenant admin is unconstrained whatever
+   * this lists ({@link isTenantAdmin}).
+   */
+  removableAssignments?: DelegableRemoval[];
 }
 
 /**
@@ -298,6 +341,8 @@ export interface PositionObjectAccessEntry {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** Delete of a record the holder owns, by its id. `true` wherever `allowDelete` is, which covers it. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /**
@@ -474,6 +519,8 @@ export interface ObjectAccessVerbs {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** As {@link PositionObjectAccessEntry.allowDeleteOwn}. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /** As {@link PositionObjectAccessEntry.readScope}: `null` reads "the object's default record visibility decides". */
@@ -1637,6 +1684,29 @@ export interface ISecurityService {
    * {@link getReadFilter}'s, and it is still mandatory. Nothing here may be used
    * to widen — `true` is "not refused at this layer", never "unrestricted".
    *
+   * **Which question to ask.** A `true` may come from a read the platform admits
+   * for particular records only, where no grant holds: a pending approver reads
+   * the record under review and its details, a delegated administrator the
+   * business units their scope covers. {@link getReadFilter} carries that
+   * confinement, so:
+   *
+   *   - a caller that applies `getReadFilter`, or reads the rows as the caller
+   *     through the engine middleware, asks as written: `canReadObject(o, ctx)`;
+   *   - a caller that serves the object's DEFINITION asks as written too: whoever
+   *     may read one record of it needs its definition, and no record is served;
+   *   - a caller that applies NO row scope to what it then serves (a count over
+   *     every row, a title or a value held elsewhere, a verdict about which of the
+   *     object's fields to serve) passes
+   *     `{ byGrant: true }`: may this principal read the object by a grant? A
+   *     read admitted for particular records only is `false` there. Whoever
+   *     holds the grant gets the same answer either way, a grant that row-level
+   *     rules narrow included.
+   *
+   * **What a caller may rely on.** `byGrant` can only turn a `true` into a
+   * `false`. An implementation that predates it ignores it and answers the first
+   * question, so it is a narrowing a caller asks for, ⛔ never proof that the
+   * principal reads every row: whoever serves rows still asks `getReadFilter`.
+   *
    * **Fails CLOSED.** This is an access-narrowing answer: implementations return
    * `false` (and callers must treat a throw as `false`) rather than degrading to
    * "allowed". A system context bypasses and returns `true`. A caller that
@@ -1654,10 +1724,12 @@ export interface ISecurityService {
    * for an absent method is NOT "admit": the caller composes the same verdict
    * from {@link explain}, which is NOT optional and whose `allowed` is the same
    * bottom line ("would the middleware allow this operation?") computed by the
-   * same enforcement walk. Declaring it optional is what keeps a partial
+   * same enforcement walk. `explain` answers the first question above and has no
+   * `byGrant`: a caller that asks that one ⛔ never reads an `explain` yes as a
+   * yes to it. Declaring it optional is what keeps a partial
    * implementation legal without making its absence a hole.
    */
-  canReadObject?(object: string, context?: SecurityContext): Promise<boolean>;
+  canReadObject?(object: string, context?: SecurityContext, question?: { readonly byGrant?: boolean }): Promise<boolean>;
 
   /**
    * Whether `context` may CREATE (`'insert'`) or UPDATE (`'update'`) records
@@ -1679,11 +1751,12 @@ export interface ISecurityService {
    * With `data` (the caller's raw payload, one row or an array) it also asks
    * the field-level write gate over the keys that payload names and, when the
    * context names a user, the ADR-0123 D2 organization wall; without `data`
-   * neither is asked. A bare day in a field permission's `when` is judged in
-   * the time zone `context` carries, and in UTC when it carries none, where
-   * the write itself reads the organization's zone: on such a condition the
-   * two can differ, either way, unless the caller hands a `context` that
-   * carries its zone.
+   * neither is asked. A bare day in a field permission's `when` is the day the
+   * write itself reads: in the time zone `context` carries, else in the
+   * organization's zone, or the deployment's default when `context` names no
+   * organization or its organization set none, by the step that completes the
+   * write's own context (ADR-0053 D-D1 item 16). A context that names no user
+   * stays on UTC, as its write does.
    *
    * It is handed no stored row, so it says nothing about which records the
    * caller may change: row-level and post-image rules, controlled-by-parent,
@@ -2075,7 +2148,8 @@ export interface ISecurityService {
    * offering the whole tree and letting the user discover the boundary by
    * being refused. Computed by the same helpers the write gate enforces with,
    * so an option this reports is one the gate accepts — it NARROWS, it does
-   * not decide.
+   * not decide. What the caller may take away is reported beside it
+   * ({@link DelegableScope.removableAssignments}), by the same helpers.
    *
    * Strictly self-scoped: there is no target-user parameter, so it discloses
    * nothing beyond the authority the caller already holds. Fail-closed —

@@ -27,6 +27,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/spec/api';
 import { HttpDispatcher } from '@objectstack/runtime';
 import { SchemaRegistry, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { META_ITEM_SUBRESOURCE_SEGMENTS as SERVER_META_ITEM_SUBRESOURCE_SEGMENTS, ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -350,7 +352,7 @@ function automationDoor(holders: Record<string, string[]>, namespaces: Record<st
     const holderTable = new Map(Object.entries(holders));
     const holdersOf = (type: string, name: string) => holderTable.get(`${type}:${name}`) ?? [];
     const registry = {
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
         packageScopedHoldersOf: holdersOf,
         getPackageScopedItem: (type: string, name: string, packageId: string) =>
             (holdersOf(type, name).includes(packageId) ? { name, _packageId: packageId } : undefined),

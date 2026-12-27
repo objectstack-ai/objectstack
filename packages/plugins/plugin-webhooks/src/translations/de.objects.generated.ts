@@ -34,6 +34,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Objekt",
         help: "Das Objekt, dessen Datensatzänderungen diesen Webhook senden."
       },
+      record_company_id: {
+        label: "Unternehmen",
+        help: "Nur die Änderungen von Datensätzen senden, die zu diesem Unternehmen gehören, nicht zu den Unternehmen darunter. Leer lassen, um die Änderungen aller Datensätze zu senden. Die oberste Einheit einer Gruppe kann nicht gewählt werden."
+      },
       triggers: {
         label: "Auslöser",
         help: "Welche Datensatzänderungen diesen Webhook senden. Die Massenoptionen lösen aus, wenn viele Datensätze auf einmal aktualisiert oder gelöscht werden, und senden die Anzahl der geänderten Datensätze statt der Datensätze selbst.",
@@ -125,7 +129,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "Wählen Sie mindestens einen Auslöser. Ein aktiver Webhook ohne Auslöser sendet nie etwas. Um ihn ohne Auslöser zu behalten, schalten Sie „Aktiv“ aus."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "Ein auf ein Unternehmen beschränkter Webhook kann die Massenauslöser nicht verwenden: Eine Massenänderung sagt, wie viele Datensätze sich geändert haben, nicht, zu welchem Unternehmen sie gehören. Entfernen Sie die Massenauslöser oder lassen Sie „Unternehmen“ leer."
       }
     },
     _relatedLists: {

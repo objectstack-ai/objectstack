@@ -220,3 +220,7 @@ pnpm --dir ui run test                                            # 全量(CI �
 ### Local dev and per-agent stacks
 
 Starting the Console against a backend (ports :5180 / :3000, `DEV_PROXY_TARGET`, which build `/_console` serves), the app-name / localStorage / better-auth gotchas, and the per-agent isolated stack (backend `--fresh` on its own port, Console with `--strictPort`, Live E2E, desktop preview) with its port and PID discipline: `.claude/skills/objectui-contributor/guides/console-development.md` § Local dev and per-agent stacks.
+
+### Registry change: regenerate the committed manifest
+
+A component-registry change has a second half: run `node scripts/gen-sdui-manifest-node.mjs` from the repository root (no arguments, never an npm install) and commit what it writes. Full procedure: `docs/releases-maintenance.md`; what CI does with it: `docs/agents/build-and-test.md` § The SDUI manifest in CI (both at the repository root).

@@ -635,8 +635,9 @@ export interface MetadataStats {
  * duplicate-id case cannot double-count either.
  *
  * A stack whose top level carries its collections — every stack the platform
- * emits today — is returned by IDENTITY from the seam, so this function's
- * answer for it is byte-identical to the pre-#17527 one.
+ * emits today — is folded nowhere by the seam, so this function's answer for
+ * it is byte-identical to the pre-#17527 one: the one thing the seam still
+ * does there is state a view container's `object`, which moves no count.
  */
 export function collectMetadataStats(config: any): MetadataStats {
   // The stack as DECLARED, whichever shape it arrived in. ⛔ Never re-read
@@ -2120,6 +2121,8 @@ export interface AuthoringAdvisory {
   rule: string;
   path: string;
   hint?: string;
+  /** `info` asks nothing of the author and prints under `ℹ`; anything else is a warning. */
+  severity?: 'error' | 'warning' | 'info';
 }
 
 /**
@@ -2250,6 +2253,10 @@ export const AUTHORING_ADVISORY_PRINT_LIMIT = 50;
  * — a complete-output path that exists today, rather than a new flag.
  *
  * Rendering for a set at or under the limit is byte-for-byte what it was.
+ *
+ * An `info` finding prints under `ℹ`, the sign `os validate` gives it: it asks
+ * nothing of the author, so it is not a warning. The withheld rows of a list
+ * that holds one are counted as findings for the same reason.
  */
 export function printAuthoringAdvisories(
   advisories: readonly AuthoringAdvisory[],
@@ -2259,7 +2266,9 @@ export function printAuthoringAdvisories(
   if (advisories.length === 0) return;
 
   for (const f of advisories.slice(0, limit)) {
-    printWarning(`${f.where}: ${f.message}`);
+    const verdict = `${f.where}: ${f.message}`;
+    if (f.severity === 'info') printInfo(verdict);
+    else printWarning(verdict);
     for (const line of authoringFindingDetailLines(f)) console.log(chalk.dim(`    ${line}`));
   }
 
@@ -2271,7 +2280,9 @@ export function printAuthoringAdvisories(
   printTruncationNotice({
     total: advisories.length,
     shown: Math.min(advisories.length, limit),
-    noun: 'author-time warning(s)',
+    noun: advisories.some((f) => f.severity === 'info')
+      ? 'author-time finding(s)'
+      : 'author-time warning(s)',
     remedy,
   });
 }

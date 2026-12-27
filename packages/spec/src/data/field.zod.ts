@@ -21,6 +21,7 @@ import { FilterConditionSchema } from './filter.zod';
 import { fieldKeyGuidanceAsStrictOptions, fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { DEFAULT_AUTONUMBER_FORMAT } from './autonumber-format';
 import { refuseSuggestFromOnUnwritableField, SuggestFromSchema } from './field-suggest-from';
+import { BaseQuantitySchema } from './base-quantity';
 import { findRepeatedOptionValue, repeatedOptionValueMessage } from './option-values-distinct';
 // #7127 — the `defaultValue` authoring gate: shape discrimination (literal /
 // runtime token / CEL envelope), the per-token × per-type table, and the
@@ -195,6 +196,17 @@ function multiDeclarableRemedyTypeList(): readonly string[] {
  */
 const MULTILINE_EDITOR_FIELD_TYPES: ReadonlySet<string> = new Set([
   'textarea', 'markdown', 'html', 'richtext',
+] as const satisfies readonly FieldType[]);
+
+/**
+ * Field types whose empty value may carry a word of its own (`nullLabel`): the
+ * numeric types and the two computed types that draw through their faces. An
+ * empty amount can mean something (no limit, not agreed yet), and these are
+ * the faces that read the key. Admitting another type means teaching its
+ * read-only faces first.
+ */
+const NULL_LABEL_FIELD_TYPES: ReadonlySet<string> = new Set([
+  'number', 'currency', 'percent', 'formula', 'summary',
 ] as const satisfies readonly FieldType[]);
 
 /**
@@ -586,6 +598,15 @@ const homeAmountPointerRequired = (key: string, names: string): (() => string) =
   `\`homeAmount\` needs \`${key}\`, the name of ${names} on this object: the engine has no default for it. `
   + 'Name the field, or delete `homeAmount` if the amount needs no stored home-currency projection.';
 
+/** The spelling of `homeAmount.rateFrom`: two field machine names and one dot. */
+const HOME_AMOUNT_RATE_FROM_PATH = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
+
+/** The message any other spelling of `homeAmount.rateFrom` meets. */
+const HOME_AMOUNT_RATE_FROM_SHAPE =
+  '`homeAmount.rateFrom` is `LOOKUP.AMOUNT`: a `lookup` field of this object, one dot, and the amount on the record it '
+  + 'names whose stored exchange rate this amount takes over (e.g. `rateFrom: \'reverses.amount\'`). It names one hop. '
+  + 'Delete `rateFrom` if every record converts at the rate of its own `rateDate`.';
+
 /**
  * [ADR-0144 D5] `homeAmount` — a `record`-mode amount's stored home-currency
  * projection, declared by three pointers into the same object. At write the
@@ -597,6 +618,15 @@ const homeAmountPointerRequired = (key: string, names: string): (() => string) =
  * no injected column, no fixed name, and no `created_at` as the document
  * date. The names `rateDate` / `rateField` are this card's spelling (ADR-0144
  * Open item 1); the ADR corrects the drafted optional `rateField?` to required.
+ *
+ * `rateFrom` is the one optional pointer, for a record that reverses or
+ * corrects another: while its lookup is filled, the amount takes the rate the
+ * named record stored instead of its own document date's, so the two stored
+ * home amounts cancel. It adds a source of the rate, never a value: the engine
+ * still writes both fields. Its spelling is judged here; what the first segment
+ * names is the object's to judge, and the second the stack's and the engine
+ * registry's (`homeAmountRateFromLookupError` and
+ * `homeAmountRateFromAmountError`, record-currency-path.ts).
  *
  * This shape sees only names. What each one names — a `dynamic`-mode stored
  * `currency` field, a `date` / `datetime` field, a `number` field, the home
@@ -615,6 +645,7 @@ const HomeAmountSchema = strictObject({
     homeField: 'field', target: 'field', amountField: 'field',
     date: 'rateDate', dateField: 'rateDate', documentDate: 'rateDate',
     rate: 'rateField', exchangeRate: 'rateField', rateUsed: 'rateField',
+    rateSource: 'rateFrom', rateOf: 'rateFrom', copyRateFrom: 'rateFrom', inheritRateFrom: 'rateFrom', rateFromField: 'rateFrom',
   },
 }, {
   field: z.string({ error: homeAmountPointerRequired('field', 'the `dynamic`-mode `currency` field that stores the home amount') }).min(1, homeAmountEmptyPointer('field', 'the `dynamic`-mode `currency` field that stores the home amount'))
@@ -623,6 +654,8 @@ const HomeAmountSchema = strictObject({
     .describe('The field on the same object holding the record\'s document date, whose value picks the exchange rate: a `date` or `datetime` field. Required, with no default — the engine never guesses the date (not `created_at`).'),
   rateField: z.string({ error: homeAmountPointerRequired('rateField', 'the `number` field that stores the rate used') }).min(1, homeAmountEmptyPointer('rateField', 'the `number` field that stores the rate used'))
     .describe('The field on the same object that stores the exchange rate the conversion used: a `number` field declaring `readonly: true` — only the engine writes it. Required: the home amount is stored with the rate used. Conventionally `AMOUNT_rate`.'),
+  rateFrom: z.string({ error: HOME_AMOUNT_RATE_FROM_SHAPE }).regex(HOME_AMOUNT_RATE_FROM_PATH, HOME_AMOUNT_RATE_FROM_SHAPE).optional()
+    .describe('Optional, for a record that reverses or corrects another: `LOOKUP.AMOUNT`, a single-value `lookup` field of this object declaring `deleteBehavior: \'restrict\'`, one dot, and the `record`-mode amount with its own `homeAmount` on the object it references. While the lookup is filled, the amount converts at the rate that record\'s amount stored (`rateDate` is not read, and no exchange rate has to exist), so the two home amounts cancel; while it is empty, at the rate of `rateDate`.'),
 });
 
 /** `fixed` ⇒ an authored `defaultCurrency`; `dynamic` reads none, so it needs none. */
@@ -744,7 +777,7 @@ export const CurrencyConfigSchema = lazySchema(() => strictObject({
   // Optional; `refuseRecordModeKeyMismatch` below refuses it outside `record`,
   // and the object's `superRefine` (`refuseDishonestHomeAmount`,
   // object.zod.ts) checks what its three pointers name.
-  homeAmount: HomeAmountSchema.optional().describe('`record` mode only, optional: where the engine stores this amount converted into the organization\'s home currency (the `localization.currency` setting) at write, at the rate of the record\'s document date, and the rate it used. `field` names a `dynamic`-mode `currency` field, `rateDate` a `date` / `datetime` field and `rateField` a `number` field, all on the same object; all three are required, and the home and rate fields declare `readonly: true` because only the engine writes them. Consolidated totals aggregate the home field. Refused under `dynamic` and `fixed`.'),
+  homeAmount: HomeAmountSchema.optional().describe('`record` mode only, optional: where the engine stores this amount converted into the organization\'s home currency (the `localization.currency` setting) at write, at the rate of the record\'s document date, and the rate it used. `field` names a `dynamic`-mode `currency` field, `rateDate` a `date` / `datetime` field and `rateField` a `number` field, all on the same object; these three are required, and the home and rate fields declare `readonly: true` because only the engine writes them. Optional `rateFrom` lets a record that reverses or corrects another take over that record\'s stored rate. Consolidated totals aggregate the home field. Refused under `dynamic` and `fixed`.'),
   // #19992 — no `.overwrite()` here any more: the #7918 ISO 4217 contradiction
   // check and the #11423 default-materializing `.overwrite()` both existed only
   // for the removed `precision` key (see CURRENCY_CONFIG_DECIMAL_PLACES_GUIDANCE
@@ -766,6 +799,16 @@ export const CurrencyConfigSchema = lazySchema(() => strictObject({
  * import is type-only, erased at runtime).
  */
 export { AddressSchema };
+
+/** One member of a field's `requiredParts`: a part of {@link AddressSchema} that the address form has an input for. */
+const addressRequiredPartSchema = () => AddressSchema.keyof().exclude(['countryCode', 'formatted'], {
+  error: (iss) => {
+    const offered = "Write one of `street`, `city`, `state`, `postalCode`, `country`.";
+    return iss.input === 'countryCode' || iss.input === 'formatted'
+      ? `\`${iss.input}\` cannot be a required part: the address form has no input for it, so nobody could save the form. ${offered}`
+      : `${JSON.stringify(iss.input)} is not a part of an address that can be required. ${offered}`;
+  },
+});
 
 /**
  * Field Schema - Best Practice Enterprise Pattern
@@ -1015,6 +1058,9 @@ const UNIT_OFF_MODE =
   '`unit` is read only under `unitMode: \'fixed\'`, where it is the field\'s one standard unit: under '
   + '`\'record\'` each record names its own unit in the field `unitField` names, and a `\'code\'` field holds the '
   + 'code itself. Delete `unit`, or use `unitMode: \'fixed\'`.';
+const BASE_QUANTITY_OFF_MODE =
+  '`baseQuantity` is read only under `unitMode: \'record\'`: only a quantity whose records each name their own unit '
+  + 'is converted at write. Set `unitMode: \'record\'` with its `unitField`, or delete `baseQuantity`.';
 
 /**
  * [ADR-0158 U4, L3] A `fixed` quantity: one standard unit for every record,
@@ -1027,6 +1073,7 @@ const FixedUnitConfigSchema = strictObject({
   aliases: { mode: 'unitMode', defaultUnit: 'unit', unitCode: 'unit', code: 'unit', uom: 'unit' },
   guidance: {
     unitField: UNIT_FIELD_OFF_MODE,
+    baseQuantity: BASE_QUANTITY_OFF_MODE,
     unitDimension:
       '`unitDimension` is not read under `unitMode: \'fixed\'`: the standard unit table already gives `unit` its '
       + 'dimension (`KGM` is a mass). Delete `unitDimension`.',
@@ -1055,6 +1102,9 @@ const RecordUnitConfigSchema = strictObject({
     .describe('The name of the `text` field on the same object that holds each record\'s unit code, in exact uppercase (conventionally `unit_code`; the name is a convention, never a contract). One segment: a unit cannot follow a parent through `master_detail` yet. Required under `record`.'),
   unitDimension: unitDimensionSchema().optional()
     .describe('Optional restriction: the dimension every record\'s unit must have (`mass`, `length`, `area`, `volume`, `time`, `count` or `package`). A write naming a unit of another dimension is refused. Absent: any dimension.'),
+  // [ADR-0158 U7 R2] Declared in `base-quantity.ts`; what its pointers name is the object's to judge.
+  baseQuantity: BaseQuantitySchema.optional()
+    .describe('Optional: store this quantity converted into its base unit when it is written (1.5 boxes of 200 pieces as 300 pieces), together with the factor used. Names fields of the same object: `field` for the result, `factorUsedField` for the factor, and `factorField` where the app supplies its own factor.'),
 });
 
 /**
@@ -1077,6 +1127,7 @@ const CodeUnitConfigSchema = strictObject({
   aliases: { mode: 'unitMode', dimension: 'unitDimension' },
   guidance: {
     unit: UNIT_OFF_MODE,
+    baseQuantity: BASE_QUANTITY_OFF_MODE,
     unitField:
       '`unitField` is not read under `unitMode: \'code\'`: this field holds the unit code itself and points at '
       + 'nothing. Delete `unitField`.',
@@ -1113,7 +1164,8 @@ function unitModeMessage(input: unknown): string {
  *
  * - `fixed` (on `number`): `unit`, a standard code (U1), checked at build.
  * - `record` (on `number`): `unitField`, the sibling `text` field holding each
- *   record's code, and an optional `unitDimension`.
+ *   record's code, an optional `unitDimension`, and an optional `baseQuantity`
+ *   (U7 R2: the quantity converted into its base unit at write).
  * - `code` (on `text`): this field holds a unit code itself (Open item 8), with
  *   an optional `unitDimension`.
  *
@@ -1504,7 +1556,7 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
 
 /**
  * [#34009] A `lookupFilters` comparand that reads the RECORD BEING EDITED —
- * the form's own record — instead of a literal:
+ * the form's own record, or the line of a line grid — instead of a literal:
  *
  * ```ts
  * // a quote's Price Book picker: only books valid on the quote's date,
@@ -1546,10 +1598,23 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   left out by the picker, as a list under a scalar comparison is, and a hop
  *   THROUGH a multi-valued lookup reads no one row under either. The
  *   reference is the whole value: never a member of an `in` / `notIn` list.
- * - **Where it resolves.** Two hosts, each holding ONE record:
+ * - **Where it resolves.** Three hosts, each holding ONE record:
  *   - a record form, whatever its layout (the auto layout, authored or
  *     field-group sections, a modal, drawer, tabbed or wizard form, a
  *     master-detail header form) — the record being edited;
+ *   - a line grid that edits child records in place (a master-detail entry
+ *     form's lines, a record page's body table in its edit state,
+ *     `record:line_items`), in the cell of a lookup field of the child object
+ *     — the record being edited is the LINE, the cells not saved yet
+ *     included. A path through the line's relationship to its parent reads
+ *     the parent as the user has it, changes not saved yet included, on a
+ *     saved line and on one started with Add (#45389); any other hop reads
+ *     the STORED row. A `record:line_items` whose parent is not the page's
+ *     record does not hold that parent: a saved line reads it as stored, and
+ *     a line started with Add leaves the entry out. A line started with Add
+ *     holds its cells and the child object's static defaults. A copy of a
+ *     line holds what its source held, except in a column the user may not
+ *     edit;
  *   - an action's parameter dialog opened on one record — from a record
  *     page's header or from a list row — where a param's own `lookupFilters`
  *     (`ActionParamSchema.lookupFilters`) read the row the dialog was opened
@@ -1567,9 +1632,9 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   edit on a record page, a record page's related list, and a picker with no
  *   single record (a bulk action over selected rows, an action dispatched
  *   with no record). A field's own `lookupFilters` resolve in a record form
- *   only: an action param that borrows the field keeps them, and its dialog
- *   leaves their `{ $record }` entries out, since the row it holds is not a
- *   record being edited.
+ *   and in a line grid only: an action param that borrows the field keeps
+ *   them, and its dialog leaves their `{ $record }` entries out, since the row
+ *   it holds is not a record being edited.
  * - **An empty value.** When the referenced value is empty (null, unset, an
  *   empty string, an empty list, or a hop whose lookup is unset) or cannot be read (the
  *   hop's row or field does not come back, no object is named for the hop,
@@ -1721,7 +1786,8 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     + 'host\'s one record — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
     + 'with eq, ne, gt, lt, gte or lte when the path names one value, or with notIn when it names a list (the whole '
     + 'list is sent; an empty one leaves the entry out). In a record form, whatever its layout, the picker sends the referenced '
-    + 'value of the record being edited in place of the reference; in an action\'s parameter dialog opened on one '
+    + 'value of the record being edited in place of the reference, and in a line grid the value of the line being '
+    + 'edited; in an action\'s parameter dialog opened on one '
     + 'record, a param\'s own entries read the row the dialog was opened on, as served (a path may also name '
     + '`<block>.<leaf>` of the object\'s `attachedOnRead` block); every other picker host leaves the entry out. A '
     + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
@@ -1981,6 +2047,33 @@ export const FieldSchema = lazySchema(() => {
   required: z.boolean().default(false).describe('Write-time contract (ADR-0113): an insert must provide a non-null value, and an update may not null it out. With the field\'s own `visibleWhen` it is required WHEN SHOWN: a write whose record the predicate hides does not need it, a write that reveals the field empty is refused, and a predicate the server cannot evaluate counts as shown. On a multi-value lookup (`multiple: true`) required means NON-EMPTY array — an emptied required set fails validation loudly; `[]` does not satisfy it. NOT a column constraint — the physical NOT NULL is a separate explicit opt-in (`storage.notNull`), so tightening this on a deployed object is safe: existing null rows stay readable, and editable as long as the write does not touch this field.'),
 
   /**
+   * The parts an `address` value must have filled in (`address` fields only).
+   *
+   * Judged on the value a write carries, beside `required` and by the same
+   * error code. An address with no filled part is `required`'s question alone:
+   * an optional address may stay empty. Once any part is filled, every part
+   * listed here must be filled too, on an optional address as on a required
+   * one. One rule for create, update, import and the public form
+   * (`missingRequiredParts`, `@objectstack/core`); an update that leaves the
+   * address out is not judged, so a stored row that already lacks a part stays
+   * editable (ADR-0113).
+   *
+   * The members are `AddressSchema`'s parts, less `countryCode` and
+   * `formatted`: the address form has no input for those two, so requiring one
+   * would leave a form nobody could save. Refused on every other type, and an
+   * empty or repeating list is refused, by this schema's superRefine.
+   */
+  requiredParts: z.array(addressRequiredPartSchema()).min(1, {
+    error: '`requiredParts` lists no part, so it requires nothing: name at least one part of the address, or drop the key.',
+  }).optional().describe(
+    'Parts of the address that must be filled in (`address` fields only): any of `street`, `city`, `state`, '
+    + '`postalCode`, `country`. An address with no filled part is still allowed unless the field is `required`; once '
+    + 'any part is filled, or when the field is required, every listed part must be filled. A create, an update that '
+    + 'sends the address, an import or a public form submission that leaves one blank is refused with the field code '
+    + '`required`, naming the part. An update that leaves the address out is not judged. Refused on any other type.'
+  ),
+
+  /**
    * Physical storage constraints (ADR-0113). Deliberately separate from the
    * write contract above: `required` governs what a WRITE must provide;
    * `storage` governs what the COLUMN enforces. All four combinations are
@@ -2233,6 +2326,28 @@ export const FieldSchema = lazySchema(() => {
    * carry the key to that renderer.
    */
   percentDisplay: z.enum(['bar', 'plain']).optional().describe('How a `percent` field, or a `formula` whose `returnType` is `percent`, is displayed read-only (list cells, record page). Absent = the renderer default, a progress bar beside the percentage; `bar` = pin the progress bar; `plain` = the percentage as text alone, with no bar, for a rate or a probability rather than progress. Display only: the stored value, its validation and its decimal places (`scale`) are unchanged.'),
+
+  /**
+   * The word shown where this field's value is `null`, in place of the dash: a
+   * credit limit nobody set reads "Unlimited". It follows
+   * `DatasetDimensionSchema.nullLabel` and `GroupingFieldSchema.nullLabel`,
+   * the display name of the null bucket, one level down: here it names the
+   * null VALUE of a field on one record.
+   *
+   * Plain text, as `label` and `placeholder` are on a field; the reader's
+   * language comes from the field's translation entry
+   * (`objects.<object>.fields.<field>.nullLabel`), served on this key.
+   *
+   * Display only: the value stays `null` in the API, in filters, sorts,
+   * reports and exports. Only `null` draws it. A value the answer does not
+   * carry at all (a create form, a row read without the column) keeps the
+   * dash, because nobody has said it is empty.
+   *
+   * A formula that cannot be computed also reads `null` (a fault in the
+   * expression, or a related record this reader may not read), and no reader
+   * can tell the two apart, so the describe tells the author.
+   */
+  nullLabel: z.string().optional().describe('Word shown where the value is `null`, instead of a dash — e.g. `Unlimited` on a limit nobody set. Valid only on `number`, `currency`, `percent`, `formula` and `summary` fields; drawn in list cells, on the record page and in read-only form fields. Translated by the field\'s translation entry (`nullLabel`). Display only: the value stays `null` in the API, filters, sorting, reports and exports. A formula that cannot be computed also reads `null` (a fault in the expression, or a related record the reader may not read) and shows this word too, so declare it on a formula only where `null` means nothing else.'),
 
   /**
    * Media Constraints (ADR-0104 D3 wave 2)
@@ -2750,8 +2865,15 @@ export const FieldSchema = lazySchema(() => {
     + 'Each entry compares a column of the CANDIDATE record (`field`, on the referenced object) with `value`. A value may '
     + 'read the record being edited as { $record: "field" } or { $record: "lookup_field.field" } (at most one lookup '
     + 'hop). In a record form, whatever its layout, the picker sends that value in its place and re-queries whenever a '
-    + 'referenced field changes; every other picker host leaves every { $record } entry out: inline edit on a record '
-    + 'page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
+    + 'referenced field changes. A line grid that edits child records in place (a master-detail entry form\'s lines, a '
+    + 'record page\'s body table in its edit state, `record:line_items`) does the same in a lookup cell: '
+    + 'the record it reads is the line being edited, unsaved cell values included. A path through the line\'s '
+    + 'relationship to its parent reads the parent as the user has it, unsaved changes included, on a saved line and on '
+    + 'one started with Add; any other hop reads the stored row. A `record:line_items` whose parent is not the page\'s '
+    + 'record reads that parent as stored on a saved line, and leaves the entry out on one started with Add. A line '
+    + 'started with Add holds its cells and the child object\'s static defaults. A copy of a line holds what its '
+    + 'source held, except in a column the user may not edit. Every other picker host leaves every '
+    + '{ $record } entry out: inline edit on a record page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
     + '`lookupFilters`, never the ones it borrows from this field), and a picker with no single record being edited (a '
     + 'bulk action over selected rows). The referenced fields '
     + 'are implied: do not list them in `dependsOn`, which also scopes the candidate query by equality '
@@ -2949,7 +3071,7 @@ export const FieldSchema = lazySchema(() => {
   // `record` pointer names is `ObjectSchema`'s. Read at write by the engine's
   // unit membership check (`@objectstack/objectql`, U5): the key ships with
   // its reader (U8).
-  unitConfig: UnitConfigSchema.optional().describe('Which unit a quantity is in, or that a text field holds a unit code (units of measure). On a `number` field: `{ unitMode: \'fixed\', unit }`, one standard UN/ECE Recommendation 20 code checked at build (e.g. `KGM`, `MTR`, `H87`), or `{ unitMode: \'record\', unitField, unitDimension? }`, where each record names its own unit in the sibling `text` field `unitField` names. On a `text` field that holds a unit code with no quantity pointing at it: `{ unitMode: \'code\', unitDimension? }`. The quantity stays a bare number; a record stores the unit CODE in exact uppercase, never an id. At write, a code must be a standard code or one of the organization\'s own non-retired units (`sys_unit`), of the restricted dimension when one is declared, and a quantity beside a blank code is refused. Refused on every other field type, `formula` and `summary` included. Absent: the number has no unit.'),
+  unitConfig: UnitConfigSchema.optional().describe('Which unit a quantity is in, or that a text field holds a unit code (units of measure). On a `number` field: `{ unitMode: \'fixed\', unit }`, one standard UN/ECE Recommendation 20 code checked at build (e.g. `KGM`, `MTR`, `H87`), or `{ unitMode: \'record\', unitField, unitDimension?, baseQuantity? }`, where each record names its own unit in the sibling `text` field `unitField` names and `baseQuantity` also stores the quantity in its base unit. On a `text` field that holds a unit code with no quantity pointing at it: `{ unitMode: \'code\', unitDimension? }`. The quantity stays a bare number; a record stores the unit CODE in exact uppercase, never an id. At write, a code must be a standard code or one of the organization\'s own non-retired units (`sys_unit`), of the restricted dimension when one is declared, and a quantity beside a blank code is refused. Refused on every other field type, `formula` and `summary` included. Absent: the number has no unit.'),
 
   // Vector field — flat dimensionality (the live authoring path).
   // The renderer reads this flat sibling (read point recorded in
@@ -3174,8 +3296,11 @@ export const FieldSchema = lazySchema(() => {
    * `requiredWhen` field is not refused: its gate is a predicate the parse
    * cannot judge, and the write door still refuses a create born inside it.
    * `liveness/field.json` carries its row.
+   *
+   * `.meta({ default: true })`, not `.default(true)`: the served schema says the
+   * switch is on while unset, and a parse writes nothing.
    */
-  showOnCreate: z.boolean().optional().describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
+  showOnCreate: z.boolean().optional().meta({ default: true }).describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
 
   /**
    * [#7728] "The declared value is never returned on the generic data path."
@@ -3648,6 +3773,25 @@ export const FieldSchema = lazySchema(() => {
         'show, or drop the key.',
     });
   }
+  // `requiredParts` names parts of an address, and only an `address` value has
+  // parts. On any other type the list would parse and require nothing.
+  if (field.requiredParts !== undefined && field.type !== 'address') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requiredParts'],
+      message:
+        `\`requiredParts\` is only valid on \`type: 'address'\` (this field is \`${field.type}\`): it lists the ` +
+        'parts of an address that must be filled in. To require a value in this field use `required`, or drop the key.',
+    });
+  }
+  field.requiredParts?.forEach((part, at, parts) => {
+    if (parts.indexOf(part) === at) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requiredParts', at],
+      message: `\`requiredParts\` lists \`${part}\` twice. List each part once.`,
+    });
+  });
   // [#22870] `mailAssociation` marks a field as holding a correspondent's
   // address, matched against the participant addresses of inbound mail — and
   // only an `email` column stores an address to match. On any other type the
@@ -4123,6 +4267,22 @@ export const FieldSchema = lazySchema(() => {
         `and this field is \`${field.type}\`: its widget renders no rows-sized ` +
         'editor surface, so the declaration would parse and change nothing. ' +
         'Drop the key, or use a multiline editor type.',
+    });
+  }
+
+  // `nullLabel` is authorable only where a read-only face draws it
+  // (NULL_LABEL_FIELD_TYPES): on any other type it would parse and show
+  // nothing, the declared-but-inert shape ADR-0078 keeps out. No schema
+  // default, so `undefined` always means "not authored".
+  if (field.nullLabel !== undefined && !NULL_LABEL_FIELD_TYPES.has(field.type)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['nullLabel'],
+      message:
+        '`nullLabel` is only valid on '
+        + `${[...NULL_LABEL_FIELD_TYPES].map((t) => `'${t}'`).join(', ')} fields, and this field is `
+        + `\`${field.type}\`: no screen would show the word, so an empty value would still read as a dash. `
+        + 'Delete the key. For a choice field, declare an option that carries the word and make it the default.',
     });
   }
 

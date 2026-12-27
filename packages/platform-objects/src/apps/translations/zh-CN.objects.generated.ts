@@ -132,7 +132,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "身份来源",
-        help: "该身份的创建方式——idp_provisioned（联合 SSO 即时开通或 SCIM 目录同步开通）、env_native（本地注册、本地密码或应用最终用户），或 idp_pending（在托管环境中添加，正在等待通过托管组织的身份提供商首次登录）。系统维护，请勿编辑。",
+        help: "该身份的创建方式：「IdP 开通」（联合 SSO 即时开通或 SCIM 目录同步开通）、「本地账号」（本地注册、本地密码或应用最终用户），或「待 SSO 首次登录」（在托管环境中添加，正在等待通过托管组织的身份提供商首次登录）。系统维护，请勿编辑。",
         options: {
           idp_provisioned: "IdP 开通",
           env_native: "本地账号",
@@ -191,11 +191,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -830,11 +830,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -861,7 +861,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出组织",
-        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。",
+        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。你在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "你已退出该组织"
       }
     },
@@ -950,11 +950,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -982,7 +982,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成员",
-        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。",
+        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。其在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "成员已移除"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "类型",
-        help: "仅用于分类和报表，不会改变该单元在组织中的位置和覆盖范围。",
+        help: "新记录归属于类型为「公司」的业务单元，通常是负责人往上最近的一个；下面还有公司的顶层单元不会被使用。类型为「公司」的单元，表单上还可以填写公司资料：公司全称、税号、注册地址、银行账号和徽标。其他类型用于分类和报表。类型不会改变该单元在组织中的位置和覆盖范围。",
         options: {
           company: "公司",
           division: "事业部",
@@ -1304,6 +1304,30 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "该单元所在的省和市，例如：浙江省绍兴市。AI 助手据此回答因地点而异的制度，例如省内、省外不同的差旅补贴。留空则使用上级单元的所在地。每次对话开始时读取一次，修改后从下一次对话起生效。"
+      },
+      legal_name: {
+        label: "公司全称",
+        help: "公司的登记全称，合同和发票上按此打印。"
+      },
+      tax_id: {
+        label: "税号",
+        help: "公司的税号，发票上按此打印。"
+      },
+      registered_address: {
+        label: "注册地址",
+        help: "公司的注册地址，按打印时的样子填写。"
+      },
+      bank_name: {
+        label: "开户银行",
+        help: "公司收款账户的开户银行和支行。"
+      },
+      bank_account: {
+        label: "银行账号",
+        help: "客户付款的收款账号。默认所有内部成员都能看到，只有管理员能修改。"
+      },
+      logo: {
+        label: "徽标",
+        help: "打印在公司单据上的徽标。"
       },
       parent_business_unit_id: {
         label: "上级业务单元",
@@ -1323,7 +1347,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。"
+        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。在该单元任职的人仍保留其岗位带来的权限；如需收回，请在该岗位分配上设置“失效时间”，或移除该分配。"
       },
       effective_from: {
         label: "生效时间",
@@ -1398,7 +1422,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任职",
-        help: "当用户属于多个业务单元时，用于标记报表上的主业务单元。"
+        help: "此人的主业务单元，每人在一个组织内最多一个。此人在该组织加入的第一个业务单元就是主业务单元。主业务单元的任职结束后，下一个加入的业务单元成为主业务单元。在这里打开后，此人在该组织其他业务单元的这一项会自动关闭。"
       },
       effective_from: {
         label: "生效时间",
@@ -3519,6 +3543,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "大小（字节）"
       },
+      version_number: {
+        label: "版本",
+        help: "当前文件是第几个版本。上传第二个版本之前为空。"
+      },
       uploaded_by: {
         label: "上传人"
       },
@@ -3848,11 +3876,30 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失败次数"
       },
+      failures_in_a_row: {
+        label: "连续失败次数",
+        help: "自上次成功以来失败的运行次数。带重试的运行只算一次。"
+      },
+      failing_since: {
+        label: "开始失败时间",
+        help: "上次成功之后第一次失败运行的开始时间。任务正常时为空。"
+      },
+      failure_notice_at: {
+        label: "最近失败通知时间",
+        help: "最近一次告诉管理员该任务一直失败的时间"
+      },
       created_at: {
         label: "创建时间"
       },
       updated_at: {
         label: "更新时间"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新运行",
+        confirmText: "现在重新运行 {{ record.name }} 吗？它最近一次执行（{{ record.last_run_at | datetime }}）没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
+        successMessage: "{{ result.job }} 已启动，新的执行就在此列表中。"
       }
     }
   },
@@ -3903,6 +3950,22 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "创建时间"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "暂无任务执行记录",
+          message: "还没有后台任务运行过。"
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新运行",
+        confirmText: "现在重新运行 {{ record.job_name }} 吗？它在 {{ record.started_at | datetime }} 的那次执行没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
+        successMessage: "{{ result.job }} 已启动，新的执行就在此列表中。"
       }
     }
   },
@@ -4030,6 +4093,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "错误数"
       },
+      document_counts: {
+        label: "单据与明细",
+        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。中途中断的导入可能不填。上面的各项计数是文件的行数"
+      },
       write_mode: {
         label: "写入模式",
         options: {
@@ -4049,6 +4116,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失败原因"
+      },
+      error_code: {
+        label: "失败代码",
+        help: "失败原因旁的代码，导入被中断时设置（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "行结果（样本）",
@@ -4984,6 +5055,37 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "保存回执",
+    pluralLabel: "保存回执",
+    description: "一次保存是否已存入，每次保存一行：用同一个键再次发送的保存由它作答，不会重复存入。键中的用户是写入授权所依据的用户：API 密钥的所有者，或智能体所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "带调用方的键时：组织、用户与该键的哈希值；否则为随机 ID。"
+      },
+      state: {
+        label: "状态",
+        help: "该次保存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "内容指纹",
+        help: "所发送内容的哈希值。同一个键配上不同内容会被拒绝。"
+      },
+      result: {
+        label: "结果",
+        help: "该次保存写入的记录，按对象、ID 和操作以 JSON 列出，不含字段值。"
+      },
+      created_at: {
+        label: "创建时间",
+        help: "该行写入的时间。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "汇率",
     pluralLabel: "汇率",
@@ -5269,6 +5371,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "知识源",
         help: "调用方使用的知识源名称:包内知识源为 NAMESPACE-NAME,否则为裸名称。"
+      },
+      source_label: {
+        label: "知识源名称",
+        help: "知识源自身的标签,按作者所写保存。知识源以新标签注册时会重新写入。"
       },
       package_id: {
         label: "包",

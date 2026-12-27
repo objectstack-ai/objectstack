@@ -171,9 +171,15 @@ export type BlockPropField = (
   | ({ name: string; label: string; kind: 'filter-rules' } & ObjectSource)
 ) & { at?: 'dataSource' };
 
+/** Wording of an option that takes the property away. It names no value of the
+ *  field, so it is one shared key, not a key of the field's own. */
+export const CLEARED_OPTION_LABEL = 'engine.inspector.pageBlock.option.colorVariant.default';
+
 /** Shared alignment options. The keys name the field (`align`), so reusing this
  *  const on a field called anything else turns the key-derivation pin red. */
 const ALIGN_OPTS = [
+  // Takes the written side away, so the text starts on the side its reader reads from.
+  { value: '', label: CLEARED_OPTION_LABEL },
   { value: 'left', label: 'engine.inspector.pageBlock.option.align.left' },
   { value: 'center', label: 'engine.inspector.pageBlock.option.align.center' },
   { value: 'right', label: 'engine.inspector.pageBlock.option.align.right' },
@@ -547,6 +553,15 @@ export const BLOCK_CONFIG: Record<string, BlockPropField[]> = {
     { name: 'objectName', label: 'engine.inspector.pageBlock.field.record:related_list.objectName', kind: 'object-picker' },
     { name: 'relationshipField', label: 'engine.inspector.pageBlock.field.record:related_list.relationshipField', kind: 'field-picker', objectFrom: 'self', objectProp: 'objectName' },
     { name: 'title', label: 'engine.inspector.pageBlock.field.record:related_list.title', kind: 'text' },
+    {
+      name: 'variant', label: 'engine.inspector.pageBlock.field.record:related_list.variant', kind: 'select',
+      options: [
+        // Takes the key away: the list draws its own card when it is absent.
+        { value: '', label: CLEARED_OPTION_LABEL },
+        { value: 'card', label: 'engine.inspector.pageBlock.option.variant.card' },
+        { value: 'bare', label: 'engine.inspector.pageBlock.option.variant.bare' },
+      ],
+    },
     // The string arm of the `columns` union. A list that arrives in the
     // `ListColumn` arm (a saved view's decoration) is shown as JSON instead,
     // never flattened (the `field-list` case in PageBlockInspector).

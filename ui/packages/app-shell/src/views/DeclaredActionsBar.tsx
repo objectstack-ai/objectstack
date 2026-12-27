@@ -59,8 +59,9 @@ import {
   toPredicateInput,
   usePredicateRecordContext,
   useActionTextLocalizer,
+  useRecordActionHold,
 } from '@object-ui/react';
-import { asksBeforeRunning, isActionSwitchedOff, type ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, isActionSwitchedOff, statedActionRecord, type ActionDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -668,7 +669,10 @@ const DeclaredActionButton: React.FC<{
       if (staticParams.length > 0 || outputParams.length > 0) {
         dispatch.actionParams = [...staticParams, ...outputParams];
       }
-      await execute(dispatch);
+      // The bar's runtime names the object and no record: the page a modal
+      // opens is told the bar's (objectstack#45410).
+      const stated = statedActionRecord(dispatch, objectName, record);
+      await (stated ? execute(dispatch, stated) : execute(dispatch));
     } finally {
       setLoading(false);
     }
@@ -700,13 +704,17 @@ const DeclaredActionButton: React.FC<{
   // a fact about the record, so only it earns the "not available" reason. A
   // button greyed out while its own action runs already says why — the spinner.
   const disabledByPredicate = hasDeclaredVisibilityGate(action.disabled) ? isDisabledPred : false;
+  // objectstack#44855 — on a record page it waits while the page holds unsaved
+  // changes or a save is under way. No page around it (the inbox), no hold.
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = disabledByPredicate || heldReason !== undefined || loading;
   // The action's declared `disabledReason` (objectstack#26619), localized
   // above, else the generic reason (objectui#11811).
   const disabledReason = disabledByPredicate
     ? (declaredReason.trim() !== ''
       ? declaredReason
       : String(t('actions.notAvailableForRecord', { defaultValue: 'Not available for this record' })))
-    : undefined;
+    : heldReason;
 
   // objectstack#43809 — the lever as the header draws it, for the ⌘K palette:
   // the same label, icon, verdict, reason and click as the control below.
@@ -720,7 +728,7 @@ const DeclaredActionButton: React.FC<{
           label,
           icon: isOverride ? 'shield-alert' : iconName,
           destructive: !isOverride && action.variant === 'danger',
-          disabled: disabledByPredicate || loading,
+          disabled: isDisabled,
           disabledReason,
           run: () => { void handleClick(); },
         }]
@@ -770,7 +778,7 @@ const DeclaredActionButton: React.FC<{
       || ((routeVerb === 'approve' || routeVerb === 'reject') && decisionOutputDefs(recordData).length > 0);
     return (
       <DropdownMenuItem
-        disabled={disabledByPredicate || loading}
+        disabled={isDisabled}
         aria-labelledby={disabledReason ? labelId : undefined}
         aria-describedby={disabledReason ? reasonId : undefined}
         onSelect={(event) => {
@@ -808,7 +816,7 @@ const DeclaredActionButton: React.FC<{
       type="button"
       size="sm"
       variant={variant as any}
-      disabled={disabledByPredicate || loading}
+      disabled={isDisabled}
       aria-describedby={disabledReason ? reasonId : undefined}
       aria-pressed={pressed}
       onClick={handleClick}
@@ -833,18 +841,18 @@ const DeclaredActionButton: React.FC<{
       data-override-decision={isOverride ? 'true' : undefined}
       data-header-tone={headerTone}
     >
-      {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* An override replaces the declared icon: the declared one describes the
           ordinary decision (a check for approve), which is precisely the
           resemblance objectui#5178 is about. */}
       {!loading && isOverride
-        ? <ShieldAlert className={cn('h-4 w-4', label && 'mr-2')} />
+        ? <ShieldAlert className={cn('h-4 w-4', label && 'me-2')} />
         : null}
       {/* `getIcon` returns a (memoised) component — instantiate it via
           createElement so it is not a component "created during render" in JSX
           position (react-hooks/static-components), mirroring ObjectDataPage. */}
       {!loading && !isOverride && iconName
-        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'mr-2') })
+        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'me-2') })
         : null}
       {label}
     </Button>
@@ -1260,7 +1268,8 @@ const DeclaredActionsToolbar: React.FC<
         ))}
         {headerOthers.map(foldedLever)}
         {(headerOthersDrawn || hasRecordItems) && (
-          <DropdownMenu>
+          // The header's one `⋯`: open here when the reader opened the record's.
+          <DropdownMenu {...headerParts.moreMenu}>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
@@ -1310,7 +1319,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ml-auto sm:w-auto"
+            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ms-auto sm:w-auto"
           >
             {decisionLeads.map((action) => (
               <DeclaredActionButton
@@ -1401,7 +1410,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="ml-auto flex flex-row flex-wrap items-center gap-2"
+            className="ms-auto flex flex-row flex-wrap items-center gap-2"
           >
             {inline.map((action) => (
               <DeclaredActionButton

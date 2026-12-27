@@ -120,7 +120,7 @@ function ConnectedJumpBar() {
       type="button"
       onClick={scrollToRail}
       data-testid="connected-jump"
-      className="flex w-full items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-left text-sm @4xl:hidden"
+      className="flex w-full items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-start text-sm @4xl:hidden"
     >
       <span className="flex items-center gap-1.5">
         {t('connectAgent.access.title')}

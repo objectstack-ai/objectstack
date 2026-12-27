@@ -121,7 +121,12 @@ const BASE_DELAY_MS = 500;
  */
 export type StudioEntryState =
   | { status: 'pending' }
-  | { status: 'loaded'; systemPermissions: string[] | undefined }
+  | {
+      status: 'loaded';
+      systemPermissions: string[] | undefined;
+      /** [objectstack#44083] The same answer's has-several-companies boolean; decides no entry. */
+      hasSeveralCompanies?: boolean;
+    }
   | { status: 'failed'; error: Error; retry: () => void };
 
 /**
@@ -196,6 +201,7 @@ export function useStudioEntry(options?: {
           setState({
             status: 'loaded',
             systemPermissions: Array.isArray(reported) ? reported : undefined,
+            hasSeveralCompanies: json?.authenticated === true ? json.hasSeveralCompanies : undefined,
           });
           return;
         } catch (e) {

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ShieldBan, ShieldCheck, ShieldAlert, ShieldOff, ShieldQuestion } from 'lucide-react';
 import {
   AlertDialog,
@@ -40,11 +40,11 @@ import {
  *    in its place, and Dismiss;
  *  - accepted (`confirmed` by a deployment decision) — Revoke, which is the
  *    dismiss call on an accepted row;
- *  - accepted but NOT in force — an accept that answered `200` with
- *    `bindingCreated: false`: recorded, but the `everyone` definition did not
- *    change. The list does not carry this, so it lasts until the panel
- *    re-reads; after that the row reads as accepted, which claims the
- *    decision only, never that the set is in force;
+ *  - accepted but NOT in force — the row says `in_force: false`: the decision
+ *    stands, but the `everyone` definition does not give the set, most often
+ *    since an app upgrade (objectstack#45238). The line says why, and Revoke
+ *    stays. A server that does not say reads as accepted, except right after
+ *    an accept it answered with `bindingCreated: false`;
  *  - dismissed or revoked — the server records both as `dismissed` — offers
  *    Reconsider, which re-opens the row: it is `pending` again, with Accept
  *    and Dismiss, and grants nothing until it is accepted.
@@ -80,8 +80,10 @@ export interface SuggestedBindingsStrings {
   guestUnsupported: string;
   /** State line of an accepted row. Claims the decision, not that the set is in force. */
   acceptedState: (s: SuggestedBinding) => string;
-  /** State line (and warning toast) of an accept answered `bindingCreated: false`. */
+  /** State line of an accepted row that is not in force, and the warning toast of such an accept. */
   notInForceState: (s: SuggestedBinding) => string;
+  /** Under that state line: why. */
+  notInForceReason: (s: SuggestedBinding) => ReactNode;
   /** State line of a dismissed — or revoked — row. */
   dismissedState: (s: SuggestedBinding) => string;
   revoke: string;
@@ -111,11 +113,11 @@ export interface SuggestedGrantConfirmStrings {
 type RowState = 'pending' | 'guest' | 'accepted' | 'notInForce' | 'dismissed';
 
 /** The state a row is drawn in, or `null` for one this surface does not decide. */
-function rowState(s: SuggestedBinding, notInForce: ReadonlySet<string>): RowState | null {
+function rowState(s: SuggestedBinding): RowState | null {
   if (s.status === 'pending') return s.anchor === 'guest' ? 'guest' : 'pending';
   if (s.status === 'dismissed') return 'dismissed';
   if (s.status === 'confirmed' && s.deployment_decision === true) {
-    return notInForce.has(s.id) ? 'notInForce' : 'accepted';
+    return s.in_force === false ? 'notInForce' : 'accepted';
   }
   return null;
 }
@@ -139,8 +141,6 @@ export function SuggestedBindingsPanel({
   // after the dialog closes so its words stay put while it animates out.
   const [asking, setAsking] = useState<SuggestedBinding | null>(null);
   const [askOpen, setAskOpen] = useState(false);
-  // Accepts answered `bindingCreated: false` in this session, by row id.
-  const [notInForce, setNotInForce] = useState<ReadonlySet<string>>(() => new Set());
 
   // Keyed on the `packageId` primitive, never on a memoised function's
   // identity (AGENTS.md #10).
@@ -167,14 +167,9 @@ export function SuggestedBindingsPanel({
       let resolved: SuggestedBinding;
       if (action === 'confirm') {
         const { suggestion, bindingCreated } = await confirmSuggestedBinding(s.id);
-        resolved = suggestion;
-        setNotInForce((ids) => {
-          const next = new Set(ids);
-          if (bindingCreated) next.delete(suggestion.id);
-          else next.add(suggestion.id);
-          return next;
-        });
-        if (bindingCreated) toast.success(strings.confirmedToast(s));
+        const inForce = suggestion.in_force ?? bindingCreated;
+        resolved = { ...suggestion, in_force: inForce };
+        if (inForce) toast.success(strings.confirmedToast(s));
         else toast.warning(strings.notInForceState(s));
       } else if (action === 'reopen') {
         resolved = await reopenSuggestedBinding(s.id);
@@ -196,7 +191,7 @@ export function SuggestedBindingsPanel({
   };
 
   const drawn = rows
-    .map((s) => ({ s, state: rowState(s, notInForce) }))
+    .map((s) => ({ s, state: rowState(s) }))
     .filter((r): r is { s: SuggestedBinding; state: RowState } => r.state !== null);
   if (drawn.length === 0) return null;
   const awaitsDecision = drawn.some((r) => r.state === 'pending' || r.state === 'guest');
@@ -232,6 +227,11 @@ export function SuggestedBindingsPanel({
                     : state === 'notInForce'
                       ? strings.notInForceState(s)
                       : strings.dismissedState(s)}
+                </p>
+              )}
+              {state === 'notInForce' && (
+                <p className="text-xs text-muted-foreground" data-testid="suggested-binding-not-in-force-reason">
+                  {strings.notInForceReason(s)}
                 </p>
               )}
               {state === 'guest' && (

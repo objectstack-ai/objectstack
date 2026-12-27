@@ -23,9 +23,7 @@ import * as React from 'react';
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
   Input,
@@ -47,7 +45,7 @@ import {
   objectColorOrDefault,
   cn,
 } from '@object-ui/components';
-import { OBJECT_COLORS, resolveFieldHistory } from '@objectstack/spec/browser-safe';
+import { OBJECT_COLORS, REFERENCE_VALUE_TYPES, resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import { isRelatedListsRemainder, type ObjectColor } from '@objectstack/spec/data';
 import type { RegistryComponentMeta } from '@object-ui/core';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
@@ -55,9 +53,10 @@ import { AlertTriangle, ChevronDown, ChevronsUpDown, ChevronUp, Eye, EyeOff, Plu
 import { iconNames } from 'lucide-react/dynamic.mjs';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { ChoicePrompt } from './ChoicePrompt.js';
 import { useMetadataLocale, t, tFormat } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
-import { fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
+import { defaultOnOptions, fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
 import { isKnownViewType, viewTypeLabel } from './viewTypeLabels.js';
 import type { FormFieldSpec, FormViewSpec, VisibilityPredicate } from './form-spec.js';
 import { positionsReached, type CapabilityAudience } from '../capabilityAudience.js';
@@ -607,6 +606,7 @@ function RefObjectWidget({
   const locale = useMetadataLocale();
   const objectsState = context?.objectNames ?? NOT_ASKED;
   const v = value == null ? '' : String(value);
+  const fallbackId = React.useId();
   // The object list FAILED to load — not the same fact as "there are no
   // objects", which is what the empty branch below says out loud (objectui#5170).
   // The freeform input is kept, and enabled, so a failed catalog does not also
@@ -655,49 +655,32 @@ function RefObjectWidget({
   // The platform's own objects (served `isSystem`) come last, under their own
   // heading; every other object keeps the name order above them.
   const systemNames = context?.objectSystemNames;
-  const own = systemNames ? names.filter((n) => !systemNames.has(n)) : names;
-  const system = systemNames ? names.filter((n) => systemNames.has(n)) : [];
-  const objectOption = (n: string) => {
-    const label = context?.objectLabels?.get(n);
-    return (
-      <SelectItem key={n} value={n} data-object-name={n}>
-        {label ? (
-          // Label first, the name after it as secondary monospace text:
-          // the face `ObjectPicker` draws for an option, kept on one line
-          // because the selected item's text also fills the one-line
-          // trigger. The explicit space keeps the accessible name two
-          // words, not one run-on word.
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate">{label}</span>{' '}
-            <span data-object-name-line="" className="truncate font-mono text-[11px] text-muted-foreground">
-              {n}
-            </span>
-          </span>
-        ) : (
-          n
-        )}
-      </SelectItem>
-    );
-  };
+  const systemGroup = t('engine.inspector.objectPicker.groupSystem', locale);
+  const isSystem = (n: string) => systemNames?.has(n) === true;
+  const { id: triggerId = fallbackId, ...triggerAria } = controlNaming({ id, ariaLabelledBy, required });
   return (
-    <Select
+    <InspectorComboField
+      id={triggerId}
+      triggerAria={triggerAria}
       value={v}
-      onValueChange={(next) => onChange(next || undefined)}
+      onCommit={(next) => onChange(next || undefined)}
+      options={[...names.filter((n) => !isSystem(n)), ...names.filter(isSystem)].map((n) => ({
+        value: n,
+        label: context?.objectLabels?.get(n) ?? n,
+        ...(isSystem(n) ? { group: systemGroup } : {}),
+      }))}
+      keepGroupOrder
+      valueOnTrigger
+      allowCustom={false}
+      // The way back to no object, offered once there is one to clear.
+      emptyLabel={v && !required ? t('engine.form.none', locale) : undefined}
       disabled={readOnly}
-    >
-      <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
-        <SelectValue placeholder={t('engine.form.selectObject', locale)} />
-      </SelectTrigger>
-      <SelectContent>
-        {own.map(objectOption)}
-        {system.length > 0 && (
-          <SelectGroup data-object-group="system">
-            <SelectLabel>{t('engine.inspector.objectPicker.groupSystem', locale)}</SelectLabel>
-            {system.map(objectOption)}
-          </SelectGroup>
-        )}
-      </SelectContent>
-    </Select>
+      mono
+      className="h-10 px-3"
+      placeholder={t('engine.form.selectObject', locale)}
+      searchPlaceholder={t('engine.studio.data.searchObjects', locale)}
+      emptyText={t('engine.inspector.objectPicker.noMatchObjectsOnly', locale)}
+    />
   );
 }
 
@@ -880,7 +863,7 @@ function RefDatasetWidget({ id, ariaLabelledBy, required, value, onChange, readO
   return (
     <Select value={current} onValueChange={(next) => onChange(next || undefined)} disabled={readOnly}>
       <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
-        <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+        <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
       </SelectTrigger>
       <SelectContent>
         {!offered && (
@@ -1839,7 +1822,7 @@ function MasterDetailWidget({
               {cols.map((c) => (
                 <th
                   key={c}
-                  className="px-2 py-1.5 text-left text-xs font-medium text-muted-foreground"
+                  className="px-2 py-1.5 text-start text-xs font-medium text-muted-foreground"
                 >
                   {/* objectui#8218 — a bare `?? c` printed the raw JSON Schema
                       key ("actionUrl", "actionType") as if it were a column
@@ -1857,7 +1840,7 @@ function MasterDetailWidget({
                       the PR body. */}
                   {(itemProps[c]?.title as string) ?? humanizeKey(c)}
                   {required.has(c) && (
-                    <span className="text-destructive ml-0.5">*</span>
+                    <span className="text-destructive ms-0.5">*</span>
                   )}
                 </th>
               ))}
@@ -1889,7 +1872,7 @@ function MasterDetailWidget({
                   </td>
                 ))}
                 {!readOnly && (
-                  <td className="p-1 text-right">
+                  <td className="p-1 text-end">
                     <Button
                       type="button"
                       variant="ghost"
@@ -1912,7 +1895,7 @@ function MasterDetailWidget({
           would never send (a package-owned list, a read-only package). */}
       {!readOnly && (
         <Button type="button" variant="outline" size="sm" onClick={addRow}>
-          <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addRow', locale)}
+          <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addRow', locale)}
         </Button>
       )}
     </div>
@@ -2042,10 +2025,15 @@ function StringTagsWidget({
   value,
   onChange,
   readOnly,
+  schema,
 }: WidgetProps) {
   const locale = useMetadataLocale();
-  const tags = Array.isArray(value) ? (value as string[]) : [];
+  const tags = Array.isArray(value) ? (value as unknown[]) : [];
   const [draft, setDraft] = React.useState('');
+  // A list of numbers (a connector's retried status codes) takes numbers; text
+  // that is no number is written as typed, so the refusal can name it.
+  const numeric = ['number', 'integer'].includes((schema as { items?: { type?: string } } | undefined)?.items?.type ?? '');
+  const entry = (raw: string): unknown => (numeric && Number.isFinite(Number(raw)) ? Number(raw) : raw);
 
   function add(raw: string) {
     const parts = raw
@@ -2054,7 +2042,7 @@ function StringTagsWidget({
       .filter(Boolean);
     if (parts.length === 0) return;
     const next = [...tags];
-    for (const p of parts) if (!next.includes(p)) next.push(p);
+    for (const p of parts.map(entry)) if (!next.includes(p)) next.push(p);
     onChange(next);
     setDraft('');
   }
@@ -2072,11 +2060,11 @@ function StringTagsWidget({
             key={i}
             className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs"
           >
-            <span className="font-mono">{t}</span>
+            <span className="font-mono">{String(t)}</span>
             {!readOnly && (
               <button
                 type="button"
-                aria-label={tFormat('engine.form.removeNamed', locale, { name: t })}
+                aria-label={tFormat('engine.form.removeNamed', locale, { name: String(t) })}
                 onClick={() => remove(i)}
                 className="text-muted-foreground hover:text-destructive"
               >
@@ -2489,7 +2477,7 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
         {!inCatalog && current && (
           <SelectItem value={current}>
             <span className="font-mono">{current}</span>
-            <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
+            <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
           </SelectItem>
         )}
         {storedNotOffered && stored && (
@@ -2585,7 +2573,7 @@ function ViewRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly
     >
       <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
         <SelectValue
-          placeholder={views.length ? t('engine.form.selectEllipsis', locale) : t('engine.form.noObjectBound', locale)}
+          placeholder={views.length ? <ChoicePrompt locale={locale} /> : t('engine.form.noObjectBound', locale)}
         />
       </SelectTrigger>
       <SelectContent>
@@ -2598,7 +2586,7 @@ function ViewRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly
               <span>{suffixMatch?.label || current}</span>
               <code className="text-xs text-muted-foreground">{suffixMatch ? `\u2192 ${suffixMatch.name}` : current}</code>
               {!resolves && (
-                <span className="ml-1 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
+                <span className="ms-1 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
               )}
             </span>
           </SelectItem>
@@ -2697,9 +2685,9 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
             >
               <span className="flex-1 truncate">
                 {labelFor(name)}
-                <code className="ml-2 text-xs text-muted-foreground">{name}</code>
+                <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{name}</code>
                 {typeRefused(name) && (
-                  <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+                  <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
                 )}
               </span>
               {copilotAdded?.has(name) && (
@@ -2863,7 +2851,7 @@ export function IconPickerWidget({ id, ariaLabelledBy, required, value, onChange
         aria-describedby={inCatalog ? undefined : warningId}
         disabled={readOnly}
         onClick={() => !readOnly && setOpen(true)}
-        className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-left disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-start disabled:cursor-not-allowed disabled:opacity-60"
       >
         {tiles ? (
           <ObjectIconTile icon={inCatalog ? current : undefined} color={color} size="sm" />
@@ -2871,7 +2859,7 @@ export function IconPickerWidget({ id, ariaLabelledBy, required, value, onChange
           <LazyIcon name={inCatalog ? current : undefined} className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
         <span className={'flex-1 truncate ' + (current ? 'font-mono' : 'text-muted-foreground')}>
-          {current || t('engine.form.selectEllipsis', locale)}
+          {current || <ChoicePrompt locale={locale} />}
         </span>
         <ChevronsUpDown aria-hidden className="h-3.5 w-3.5 shrink-0 opacity-50" />
       </button>
@@ -2940,7 +2928,7 @@ export function IconPickerWidget({ id, ariaLabelledBy, required, value, onChange
           <div
             id={id ? `${id}-listbox` : undefined}
             role="listbox"
-            className="grid max-h-[52vh] grid-cols-6 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-8"
+            className="grid max-h-[52vh] grid-cols-6 gap-1.5 overflow-y-auto pe-1 sm:grid-cols-8"
           >
             {current && (
               <button
@@ -3179,7 +3167,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
                 <div key={f.field} className="flex items-center gap-2 rounded border border-input bg-background px-2 py-1 text-sm">
                   <span className="flex-1 truncate">
                     {labelFor(f.field)}
-                    <code className="ml-2 text-xs text-muted-foreground">{f.field}</code>
+                    <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{f.field}</code>
                   </span>
                   <label className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Switch
@@ -3187,7 +3175,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
                       disabled={readOnly}
                       onCheckedChange={(c) => patchFields(fields.map((x, j) => (j === i ? { ...x, showCount: c } : x)))}
                     />
-                    count
+                    {t('engine.form.showCount', locale)}
                   </label>
                   {!readOnly && (
                     <button
@@ -3264,7 +3252,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
               </div>
 
               {/* Per-tab filter — unified runtime FilterBuilder (popover). */}
-              <div className="pl-1" data-testid={`tab-${ti}-filter`}>
+              <div className="ps-1" data-testid={`tab-${ti}-filter`}>
                 <FilterBuilderField
                   value={tab.filter as FilterElementLite[] | undefined}
                   onChange={(f) => patchTab(ti, { filter: f as any })}
@@ -3279,7 +3267,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
           {!readOnly && (
             <button type="button" data-testid="filter-mode-add-tab" onClick={addTab}
               className="inline-flex items-center text-xs font-medium text-primary hover:underline">
-              <Plus className="h-3.5 w-3.5 mr-1" /> Add tab
+              <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addTab', locale)}
             </button>
           )}
 
@@ -3290,7 +3278,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
               data-testid="filter-mode-show-all"
               onCheckedChange={setShowAllRecords}
             />
-            Show “All records” tab
+            {t('engine.form.showAllRecordsTab', locale)}
           </label>
 
           {loadError ? (
@@ -3355,7 +3343,7 @@ function ActionMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy 
             <div key={name} className="flex items-center gap-1 rounded border border-input bg-background px-2 py-1 text-sm">
               <span className="flex-1 truncate">
                 {labelFor(name)}
-                <code className="ml-2 text-xs text-muted-foreground">{name}</code>
+                <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{name}</code>
               </span>
               {!readOnly && (
                 <>
@@ -3558,11 +3546,13 @@ export function FilterBuilderField({ value, onChange, fields, readOnly, id, aria
         <Button {...controlNaming({ id, ariaLabelledBy })} variant="outline" size="sm" disabled={readOnly || notEditable}
           title={notEditable ? tr('console.objectView.filterOrGroupNotEditable') : undefined}
           className="h-8 w-full justify-between text-xs font-normal" data-testid="filter-builder-trigger">
-          <span className="truncate text-left">{summary || <span className="text-muted-foreground">{t('engine.inspector.dataset.addFilter', locale)}</span>}</span>
+          <span className="truncate text-start">{summary || <span className="text-muted-foreground">{t('engine.inspector.dataset.addFilter', locale)}</span>}</span>
           <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[440px] max-w-[90vw] p-3">
+      {/* Wide enough that "Greater than or equal" reads in full, as the
+          branch condition's box is (objectstack#45340). */}
+      <PopoverContent align="start" className="w-[680px] max-w-[90vw] p-3">
         {loadError ? (
           <PickerLoadFailure message={loadError} testId="filter-builder-load-failed" />
         ) : fields.length === 0 ? (
@@ -3983,7 +3973,7 @@ function DynamicConfigWidget({ value, onChange, readOnly, fieldSpec, formData, c
             <div key={key} className="space-y-1">
               <Label className="text-xs">{label}{isReq ? ' *' : ''}</Label>
               <Select value={cur != null ? String(cur) : ''} onValueChange={(v) => setKey(key, v)} disabled={readOnly}>
-                <SelectTrigger className="h-8" aria-label={label}><SelectValue placeholder={t('engine.form.selectEllipsis', locale)} /></SelectTrigger>
+                <SelectTrigger className="h-8" aria-label={label}><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
                 <SelectContent>
                   {((p as any).enum as unknown[]).map((o) => <SelectItem key={String(o)} value={String(o)}>{String(o)}</SelectItem>)}
                 </SelectContent>
@@ -4074,6 +4064,38 @@ function FieldHistoryWidget({ value, onChange, readOnly, formData, id, ariaLabel
   );
 }
 
+/**
+ * `caller-check`: an action param's `checkAsCaller` (#42877), a boolean whose
+ * absence means on. Default removes the key, Off writes `false`; the choices
+ * are `fieldHistoryChoice.ts`'s, shared with the action inspector.
+ *
+ * A param not typed as a reference can only have the setting removed: the list
+ * holds Default alone, and the face still says what is stored.
+ */
+function CallerCheckWidget({ value, onChange, readOnly, formData, id, ariaLabelledBy, required }: WidgetProps) {
+  const locale = useMetadataLocale();
+  const type = formData?.type;
+  const removeOnly = !(typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type));
+  const choice = fieldHistoryChoiceOf(value);
+  const options = defaultOnOptions(value, locale);
+  return (
+    <Select
+      value={choice}
+      onValueChange={(next) => onChange(fieldHistoryValueOf(next))}
+      disabled={readOnly}
+    >
+      <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })} data-testid="caller-check-choice" className="h-8 text-sm">
+        <SelectValue>{options.find((o) => o.value === choice)?.label}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {options.filter((o) => !removeOnly || o.value === 'default').map((o) => (
+          <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // `satisfies` (not a `Record<string, …>` annotation) so the KEY SET survives as
 // a literal union — that union is what makes `WIDGET_LABELLING` below exhaustive
 // BY CONSTRUCTION: adding a widget here without deciding how the host's label
@@ -4106,6 +4128,7 @@ export const WIDGETS = {
   'secret': SecretWidget,
   'dynamic-config': DynamicConfigWidget,
   'field-history': FieldHistoryWidget,
+  'caller-check': CallerCheckWidget,
   'knowledge-retrieval-mode': KnowledgeRetrievalModeWidget,
   'tool-binding': ToolBindingWidget,
   'tool-parameters': ToolParametersWidget,
@@ -4225,6 +4248,7 @@ export const WIDGET_LABELLING: Record<RegisteredWidgetKey, WidgetLabelling> = {
   'secret': 'control',
   'dynamic-config': 'group',
   'field-history': 'control',
+  'caller-check': 'control',
   'knowledge-retrieval-mode': 'control',
   // objectstack#40519 — both are composites (pickers, mapping rows, add
   // controls), named by IDREF on their `role="group"` container.

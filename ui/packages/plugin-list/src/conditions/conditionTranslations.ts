@@ -69,6 +69,7 @@ export const LIST_CONDITION_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'listConditions.operators.after': 'after',
   // The operators only the advanced panel writes, in the panel's own words:
   // one key per operator, so a chip and the panel row it came from never differ.
+  'filterBuilder.compareWithValue': 'Compare with a value',
   'filterBuilder.operators.not_equals': 'Does not equal',
   'filterBuilder.operators.greater_than': 'Greater than',
   'filterBuilder.operators.less_than': 'Less than',
@@ -76,6 +77,11 @@ export const LIST_CONDITION_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'filterBuilder.operators.is_not_null': 'Is not null',
   'filterBuilder.operators.icontains': 'Contains (ignore case)',
   'filterBuilder.operators.ends_with': 'Ends with',
+  'listConditions.related.leavesOutEmpty': 'Records with no {{lookup}} are left out.',
+  'listConditions.related.onlyEmpty': 'Show only records with no {{lookup}}',
+  'listConditions.related.gone': 'Field not available',
+  'listConditions.related.goneValue': 'not applied',
+  'listConditions.related.goneHint': 'This field is not available, so the list leaves this condition out. You can remove it.',
   'listConditions.sort.advanced': 'All sort levels',
   'listConditions.sort.direction': 'Direction',
   'listConditions.sort.ascending': 'Ascending',

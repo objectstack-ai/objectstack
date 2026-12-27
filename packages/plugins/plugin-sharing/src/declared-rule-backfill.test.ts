@@ -209,11 +209,14 @@ describe('declared-rule backfill: once per rule version, across every organizati
       // Counted, not timed: the reads of the rule's object and of its grants
       // each grow with pages of rows, and neither with the number of
       // organizations. Per page: the sweep, the fresh read of those records
-      // and the re-check of the ones written to (three reads at most).
+      // and the re-check of the ones written to (three reads at most). The
+      // pass wrote grants, so a second run of both halves confirms them: per
+      // page of grants the records under them, per page of records the sweep
+      // and the fresh read.
       expect(sweeps(finds).length).toBeGreaterThan(0);
-      expect(sweeps(finds).length).toBeLessThanOrEqual(3 * pages);
+      expect(sweeps(finds).length).toBeLessThanOrEqual((3 + 3) * pages);
       expect(finds.filter((f) => f.object === 'sys_record_share' && f.query.includes(RULE) && f.query.includes('"id"')).length)
-        .toBeLessThanOrEqual(3 * pages + 1);
+        .toBeLessThanOrEqual((3 * pages + 1) * 2);
       expect(await markers(ql)).toHaveLength(1);
     });
   }, 120_000);

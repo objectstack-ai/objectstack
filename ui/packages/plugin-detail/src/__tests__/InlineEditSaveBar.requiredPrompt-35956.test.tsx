@@ -65,10 +65,10 @@ function Harness() {
   );
 }
 
-function renderBar(update: ReturnType<typeof vi.fn>, extra: Partial<React.ComponentProps<typeof InlineEditSaveBar>> = {}) {
+function renderBar(update: ReturnType<typeof vi.fn>, extra: Partial<React.ComponentProps<typeof InlineEditSaveBar>> = {}, objectSchema: unknown = OBJECT_SCHEMA) {
   const refresh = vi.fn().mockResolvedValue(undefined);
   const tree = (data: typeof DATA) => (
-    <RecordContextProvider objectName="deal" recordId="d1" data={data} objectSchema={OBJECT_SCHEMA} dataSource={{ update } as never}>
+    <RecordContextProvider objectName="deal" recordId="d1" data={data} objectSchema={objectSchema as never} dataSource={{ update } as never}>
       <InlineEditProvider canEdit>
         <Harness />
         <InlineEditSaveBar
@@ -338,5 +338,18 @@ describe('the drawer\'s per-field callback mode asks for the fields a change mak
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('a unit field the draft makes required (objectstack#44586)', () => {
+  it('is asked for with the unit picker when a quantity points at it', async () => {
+    renderBar(vi.fn().mockResolvedValue({}), {}, {
+      ...OBJECT_SCHEMA,
+      fields: { ...OBJECT_SCHEMA.fields, win_amount: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'win_reason' } } },
+    });
+    stageWon();
+    const dialog = await screen.findByTestId('required-fields-dialog');
+    expect(dialog.querySelector('[data-required-fields-field="win_reason"] button[role="combobox"]')).not.toBeNull();
+    expect(winReasonInput(dialog)).toBeNull();
   });
 });

@@ -783,7 +783,7 @@ function inheritedNavItemLabel(
 }
 
 // ---------------------------------------------------------------------------
-// Default evaluators (always-visible, always-permitted)
+// Default evaluators — the one definition; a wrapper passes `undefined` through
 // ---------------------------------------------------------------------------
 
 const defaultVisibility: VisibilityEvaluator = (expr, entry) => {
@@ -804,7 +804,7 @@ const defaultCapability: CapabilityChecker = () => true;
 
 /** Guard callbacks for {@link hasVisibleNavigationItems}. */
 export interface NavigationVisibilityOptions {
-  /** Evaluator for item `visible` expressions. Defaults to always-visible. */
+  /** Evaluator for item `visible` expressions. The default hides a literal `false` and an entry with an API `dataSource`. */
   evaluateVisibility?: VisibilityEvaluator;
   /** Checker for item `requiredPermissions`. Defaults to always-permitted. */
   checkPermission?: PermissionChecker;
@@ -1360,7 +1360,9 @@ export function resolveHref(
  *
  * Ranking, most→least specific:
  *   record deep-link > filters slice > named view > exact non-object href
- *   ≈ exact bare object > object sub-route (weak claim) > boundary prefix.
+ *   with its query > exact non-object href ≈ exact bare object > object
+ *   sub-route (weak claim) > exact non-object path without its query >
+ *   boundary prefix.
  *
  * A bare object item weak-claims ALL of its object's sub-routes (`/record`,
  * `/new`, `/view/*`, `/data`) so the user keeps orientation even when no
@@ -1369,8 +1371,10 @@ export function resolveHref(
 const MATCH_RECORD = 50;
 const MATCH_FILTERS = 40;
 const MATCH_VIEW = 30;
+const MATCH_EXACT_QUERY = 26;
 const MATCH_EXACT = 25;
 const MATCH_OBJECT_SUBROUTE = 10;
+const MATCH_OTHER_QUERY = 7;
 const MATCH_PREFIX = 5;
 
 /** Collect `filter[<field>]=<value>` search params into a map. */
@@ -1394,6 +1398,7 @@ function stripViewQualifier(objectName: string, view: string): string {
 function itemMatchScore(
   item: NavigationItem,
   pathname: string,
+  search: URLSearchParams,
   filterParams: Map<string, string>,
   basePath: string,
   ctx: NavTemplateContext | undefined,
@@ -1447,16 +1452,26 @@ function itemMatchScore(
     return segs.length === 0 ? MATCH_EXACT : MATCH_OBJECT_SUBROUTE;
   }
 
-  // Non-object types match against their canonical href (metadata component
-  // hrefs may carry a query string — compare pathnames only).
-  const hrefPath = href.split('?')[0];
-  if (pathname === hrefPath) return MATCH_EXACT;
+  // Non-object types match against their canonical href. When it carries a
+  // query, the entry whose query the page carries wins (objectstack#46233). One
+  // whose query the page lacks still claims its path when nothing else does:
+  // a page may drop or change a param, as Setup's Positions does with `scope`.
+  const [hrefPath, hrefQuery] = href.split('?');
+  if (pathname === hrefPath) {
+    const want = [...new URLSearchParams((hrefQuery ?? '').split('#')[0])];
+    if (want.length === 0) return MATCH_EXACT;
+    return want.every(([key, value]) => search.getAll(key).includes(value)) ? MATCH_EXACT_QUERY : MATCH_OTHER_QUERY;
+  }
 
   // Directory/index components (e.g. `metadata:directory`) link to a parent
   // route that also hosts more-specific child items (`metadata:resource`
   // pointing at `/metadata/:type`) — the index never claims sub-routes.
   const ref = (item as any).componentRef as string | undefined;
   if (ref && ref.split(':')[1] === 'directory') return 0;
+
+  // The app's own root is the address above every page of the app, so an entry
+  // that opens it is marked there alone (objectstack#46233).
+  if (hrefPath === basePath) return 0;
 
   return pathname.startsWith(`${hrefPath}/`) ? MATCH_PREFIX : 0;
 }
@@ -1475,6 +1490,7 @@ export function resolveActiveNavItem(
   basePath: string,
   templateContext?: NavTemplateContext,
 ): NavigationItem | null {
+  const searchParams = new URLSearchParams(search);
   const filterParams = parseFilterParams(search);
   let best: NavigationItem | null = null;
   let bestScore = 0;
@@ -1485,7 +1501,7 @@ export function resolveActiveNavItem(
         visit(node.children);
         continue;
       }
-      const score = itemMatchScore(node, pathname, filterParams, basePath, templateContext);
+      const score = itemMatchScore(node, pathname, searchParams, filterParams, basePath, templateContext);
       if (score > bestScore) {
         best = node;
         bestScore = score;
@@ -1976,7 +1992,7 @@ export function NavigationGroupSection({
                 variant="secondary"
                 aria-hidden="true"
                 className={cn(
-                  'ml-auto px-1.5 py-0 text-[10px] font-medium tabular-nums',
+                  'ms-auto px-1.5 py-0 text-[10px] font-medium tabular-nums',
                   HIDDEN_ICON_LABEL_NO_POINTER,
                   HIDDEN_ICON_LABEL_NOT_FOCUSABLE,
                 )}
@@ -1985,7 +2001,7 @@ export function NavigationGroupSection({
               </Badge>
             )}
             <ChevronRight
-              className={cn(open ? 'ml-auto' : 'ml-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
+              className={cn(open ? 'ms-auto' : 'ms-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
             />
           </CollapsibleTrigger>
         </SidebarGroupLabel>
@@ -2207,7 +2223,7 @@ function NavigationItemRow({
           <NeutralIconTile glyph={Icon} size={isMobile ? 'md' : 'sm'} className="-mx-0.5" />
           <span>{actionLabel}</span>
           {item.badge != null && (
-            <Badge variant={item.badgeVariant ?? 'default'} className="ml-auto text-[10px] px-1.5 py-0">
+            <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
               {item.badge}
             </Badge>
           )}
@@ -2269,7 +2285,7 @@ function NavigationItemRow({
       )}
       <span>{itemLabel}</span>
       {item.badge != null && (
-        <Badge variant={item.badgeVariant ?? 'default'} className="ml-auto text-[10px] px-1.5 py-0">
+        <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
           {item.badge}
         </Badge>
       )}
@@ -2545,7 +2561,7 @@ export function NavigationRenderer({
             {favoritesTitle}
             <ChevronRight
               aria-hidden="true"
-              className={cn('ml-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
+              className={cn('ms-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
             />
           </button>
         </SidebarGroupLabel>

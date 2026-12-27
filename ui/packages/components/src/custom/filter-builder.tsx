@@ -11,16 +11,21 @@
 import * as React from "react"
 import { X, Plus, Trash2, Search, Loader2, ChevronDown } from "lucide-react"
 import {
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  crossFieldComparisonVerdict,
   normalizeFilterOperator,
   DATE_RANGE_PRESETS,
   STRUCTURED_JSON_TYPES,
   expandEmptyOperator,
   isMultiValueField,
+  isViewFilterFieldReference,
+  referenceTargetOf,
 } from "@objectstack/spec/browser-safe"
 import type { ViewFilterRule } from "@objectstack/spec/ui"
 import type { DateRangePreset } from "@objectstack/spec/data"
+import { filterValueScopeOf } from "@object-ui/core"
 import { SchemaRendererContext, useSettledSchema } from "@object-ui/react"
 import {
   FILTER_DATE_LIKE_TYPES,
@@ -52,6 +57,7 @@ import { createSafeTranslation, useDisplayLocale, useLocalization } from "@objec
 
 import { cn } from "../lib/utils"
 import { CurrencyCodePicker } from "./currency-code-picker"
+import { isFilterCredentialType } from "./filterCredentialTypes"
 import {
   currencyCompanionId,
   currencyCompanionOf,
@@ -532,6 +538,8 @@ export type FilterValueArity = "scalar" | "list" | "pair"
  */
 const LIST_VALUE_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_LIST_VALUE_OPERATORS)
 const PAIR_VALUE_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_PAIR_VALUE_OPERATORS)
+/** The operators that compare a field with another field of the record (objectstack#45477). */
+const FIELD_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_FIELD_COMPARISON_OPERATORS)
 
 /**
  * Which value shape `operator` takes, whichever spelling it arrives in.
@@ -972,6 +980,8 @@ export function retypeFilterValue(
       // it as a value: the text family spelled `undefined` as the string
       // `"undefined"`, and the number family threw on `.trim()`.
       if (isValueUnset(scalar)) return scalar
+      // Another field of the record is no value of any family (objectstack#45477).
+      if (isViewFilterFieldReference(scalar)) return scalar
       return convertScalarToFamily(scalar, family) ?? ""
     }
   }
@@ -1230,6 +1240,7 @@ const useSafeFilterTranslation = createSafeTranslation(
     'filterBuilder.rangeStart': 'From',
     'filterBuilder.rangeEnd': 'To',
     'filterBuilder.currency': 'Currency',
+    'filterBuilder.compareWithValue': 'Compare with a value',
     // The relative date choices on a date row, read from the dashboard filter
     // bar's and the date picker's keys rather than declared again.
     'dashboard.filters.custom': 'Custom…',
@@ -1435,8 +1446,9 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
 }
 
 /**
- * The operators a field stored as a JSON column takes in a filter, or
- * `undefined` for every other field (whose operators follow its type bucket).
+ * The operators a field takes in a filter when its storage narrows them (a
+ * field stored as a JSON column, a password or secret field), or `undefined`
+ * for every other field (whose operators follow its type bucket).
  *
  * The server refuses the equality, membership-list, ordering and text-match
  * operators on such a field with `400 INVALID_FILTER` — the set
@@ -1453,6 +1465,13 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
  *     — `is_empty` / `is_not_empty` only: the server's membership test is
  *     array-only, so a member picked for an object value matches nothing.
  *
+ * A CREDENTIAL field (`password`, `secret`, see {@link isFilterCredentialType})
+ * takes the same two: the server withholds its value and answers a condition
+ * that compares it with `400 INVALID_FIELD` (objectstack#45129). It accepts the
+ * null checks too, and "is empty" covers them, so they are not offered. The
+ * offer is one for every host, also where nothing refuses a comparison (a
+ * sharing rule's criteria, a flow's guard).
+ *
  * Decided from the same two field facts the server's faces read (the
  * engine's `declaredJsonStoredFields`: `STRUCTURED_JSON_TYPES` or
  * `isMultiValueField`), through the spec's own sets — never a local type list.
@@ -1467,17 +1486,17 @@ export function jsonColumnFilterOperators(
 ): readonly FilterBuilderOperator[] | undefined {
   const type = field?.type || "text"
   if (isMultiValueField({ type, multiple: field?.multiple === true })) return MULTI_VALUE_FIELD_OPERATORS
-  if (STRUCTURED_JSON_TYPES.has(type)) return STRUCTURED_JSON_FIELD_OPERATORS
+  if (STRUCTURED_JSON_TYPES.has(type) || isFilterCredentialType(type)) return EMPTY_CHECK_OPERATORS
   return undefined
 }
 
 const MULTI_VALUE_FIELD_OPERATORS: readonly FilterBuilderOperator[] = ["contains", "not_contains", "is_empty", "is_not_empty"]
-const STRUCTURED_JSON_FIELD_OPERATORS: readonly FilterBuilderOperator[] = ["is_empty", "is_not_empty"]
+const EMPTY_CHECK_OPERATORS: readonly FilterBuilderOperator[] = ["is_empty", "is_not_empty"]
 
 /**
- * The operators a fresh choice on this FIELD is offered: the JSON-column set
- * when the field is stored as one ({@link jsonColumnFilterOperators}),
- * otherwise its type bucket ({@link operatorsForFieldType}).
+ * The operators a fresh choice on this FIELD is offered: the narrowed set of
+ * a JSON column or a credential ({@link jsonColumnFilterOperators}), otherwise
+ * its type bucket ({@link operatorsForFieldType}).
  *
  * @internal exported for tests
  */
@@ -1531,6 +1550,27 @@ function offeredOperatorsForRow(
   return defaultOperators.filter(
     (op) => op.value === held || offered.some((o) => o.value === op.value),
   )
+}
+
+/**
+ * May `field` keep the second field a row compares with (objectstack#45477),
+ * once the row's operator is `operator`? Only a pair the query engine compares,
+ * by the spec's own table, and never a field with itself. A second field that
+ * `fields` does not list is not judged, so it is not kept.
+ */
+function keepsComparedField(
+  field: { value: string; type?: string; multiple?: boolean } | undefined,
+  compared: string,
+  operator: string,
+  fields: ReadonlyArray<{ value: string; type?: string; multiple?: boolean }>,
+): boolean {
+  const second = fields.find((f) => f.value === compared)
+  if (!field?.type || !second?.type || field.value === compared) return false
+  if (!FIELD_COMPARISON_OPERATORS.has(normalizeFilterBuilderOperator(operator))) return false
+  return crossFieldComparisonVerdict(
+    { type: field.type, multiple: field.multiple },
+    { type: second.type, multiple: second.multiple },
+  ).verdict === "comparable"
 }
 
 /**
@@ -1654,7 +1694,8 @@ function toFilterListEntry(value: string | number | boolean): FilterListEntry {
  */
 function normalizeToArray(value: FilterBuilderRow["value"]): FilterListEntry[] {
   if (Array.isArray(value)) return value
-  if (!isValueUnset(value)) return [toFilterListEntry(value)]
+  // A list holds values, never another field of the record (objectstack#45477).
+  if (!isValueUnset(value) && !isViewFilterFieldReference(value)) return [toFilterListEntry(value)]
   return []
 }
 
@@ -1839,7 +1880,12 @@ function FilterBuilder({
   // What the row's operator dropdown mounts — see `offeredOperatorsForRow`.
   const getOperatorsForRow = (condition: FilterBuilderRow) => {
     const field = fields.find((f) => f.value === condition.field)
-    return offeredOperatorsForRow(field, extraOperators, condition.operator)
+    const offered = offeredOperatorsForRow(field, extraOperators, condition.operator)
+    if (!isViewFilterFieldReference(condition.value)) return offered
+    // A comparison with another field takes only the operators that compare two
+    // fields: any other would lose the second one (objectstack#45477).
+    const held = normalizeFilterBuilderOperator(condition.operator)
+    return offered.filter((op) => op.value === held || FIELD_COMPARISON_OPERATORS.has(op.value))
   }
 
   /**
@@ -1921,6 +1967,15 @@ function FilterBuilder({
         // different operator (objectui#9306).
         const reconciled = reconcileOperatorForField(c.operator, offered)
         const nextOperator = isFilterBuilderOperator(reconciled) ? reconciled : c.operator
+        if (isViewFilterFieldReference(c.value)) {
+          const kept = keepsComparedField(nextFieldDef, c.value.$field, nextOperator, fields)
+          return {
+            ...c,
+            field: nextField,
+            operator: nextOperator,
+            value: kept ? c.value : reshapeFilterValue("", nextOperator),
+          }
+        }
         const reshaped =
           nextOperator === c.operator ? c.value : reshapeFilterValue(c.value, nextOperator)
         const retyped = retypeFilterValue(reshaped, nextType, nextOperator)
@@ -1972,8 +2027,8 @@ function FilterBuilder({
     //
     // A RETIRED spelling never reaches the remote person picker, and is told so
     // out loud. Before the ruling an `owner` column rode this branch through
-    // its own `type === "owner"` conjunct — the picker even defaulted its
-    // `referenceTo` to "users" for it (see {@link LookupValuePicker}) — so the
+    // its own `type === "owner"` conjunct — the picker even supplied a target
+    // object for it, as it does for `user` (see {@link LookupValuePicker}) — so the
     // one word this renderer refuses to render still got the richest control
     // the filter row has.
     //
@@ -2288,6 +2343,11 @@ function FilterBuilder({
 
     // For boolean fields
     if (field?.type === "boolean") {
+      const shown = displayScalarValue(condition.value)
+      // A stored value that is no boolean keeps an item of its own, as it was
+      // written, for the reason the option Select above mounts one: the
+      // trigger shows whatever the row holds.
+      const isOutsideBoolean = shown !== "" && shown !== "true" && shown !== "false"
       return (
         <Select
           // The reported repro (objectui#4873). `String(false || "")` is `""`,
@@ -2298,15 +2358,20 @@ function FilterBuilder({
           // placeholder) and "picked False" stay two distinguishable states,
           // which is the part a shorter rewrite would have moved rather than
           // fixed.
-          value={displayScalarValue(condition.value)}
-          onValueChange={(value) =>
-            updateCondition(condition.id, { value: value === "true" })
-          }
+          value={shown}
+          onValueChange={(value) => {
+            if (value === "true" || value === "false") updateCondition(condition.id, { value: value === "true" })
+          }}
         >
           <SelectTrigger className="h-9 text-sm max-sm:h-11">
             <SelectValue placeholder={t('filterBuilder.selectValue')} />
           </SelectTrigger>
           <SelectContent>
+            {isOutsideBoolean && (
+              <SelectItem value={shown} data-testid={`filter-value-outside-options-${condition.field}`}>
+                {shown}
+              </SelectItem>
+            )}
             <SelectItem value="true">{t('filterBuilder.trueLabel')}</SelectItem>
             <SelectItem value="false">{t('filterBuilder.falseLabel')}</SelectItem>
           </SelectContent>
@@ -2389,6 +2454,33 @@ function FilterBuilder({
    * {@link valueCellClass}.
    */
   const renderValueInput = (condition: FilterBuilderRow, span: string) => {
+    // Another field of the record is shown by its label: no value control can
+    // hold it. Taking it out leaves the row an empty value (objectstack#45477).
+    if (isViewFilterFieldReference(condition.value)) {
+      const name = condition.value.$field
+      const toValue = t('filterBuilder.compareWithValue')
+      return (
+        <div className={span}>
+          <div
+            className="flex h-9 items-center justify-between gap-1 rounded-md border border-input bg-muted/40 ps-3 pe-1 text-sm max-sm:h-11"
+            data-testid={`filter-compared-field-${condition.field}`}
+          >
+            <span className="truncate">{fields.find((f) => f.value === name)?.label ?? name}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0 max-sm:h-9 max-sm:w-9"
+              title={toValue}
+              aria-label={toValue}
+              onClick={() => updateCondition(condition.id, { value: reshapeFilterValue("", condition.operator) })}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )
+    }
     const field = fields.find((f) => f.value === condition.field)
     const kind = relativeDateKind(field?.type, condition.operator)
     const pair = filterValueArity(condition.operator) === "pair"
@@ -2480,7 +2572,7 @@ function FilterBuilder({
             onClick={clearAllConditions}
             className="h-7 text-xs text-muted-foreground hover:text-destructive max-sm:h-11"
           >
-            <Trash2 className="h-3 w-3 mr-1" />
+            <Trash2 className="h-3 w-3 me-1" />
             {t('filterBuilder.clearAll')}
           </Button>
         )}
@@ -2538,7 +2630,9 @@ function FilterBuilder({
                     if (isFilterBuilderOperator(value)) changeOperator(condition.id, value)
                   }}
                 >
-                  <SelectTrigger className="h-9 text-sm max-sm:h-11">
+                  {/* On a phone a long operator wraps, so "Greater than or equal"
+                      is not cut down to "Greater than" (objectstack#45035). */}
+                  <SelectTrigger className="h-9 text-sm max-sm:h-auto max-sm:min-h-11 max-sm:py-0.5 max-sm:text-start max-sm:leading-tight max-sm:[&>span]:line-clamp-2 max-sm:[&>svg]:shrink-0">
                     <SelectValue placeholder={t('filterBuilder.operator')} />
                   </SelectTrigger>
                   <SelectContent>
@@ -2780,7 +2874,7 @@ const VALUE_LIST_TAG_CLASS =
  * reaches another value or the draft input.
  */
 const VALUE_LIST_REMOVE_CLASS =
-  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ml-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+  "ms-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ms-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:start-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
 
 /**
  * The draft input: 44 px high below `sm`, with 16 px text, which keeps iOS
@@ -2927,14 +3021,15 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
   const ctx = React.useContext(SchemaRendererContext)
   const dataSource: any = ctx?.dataSource ?? null
 
-  // Default `referenceTo` for the `user` field type when not explicitly set.
-  //
-  // `owner` was a second spelling here until objectui#4914. It is unreachable
-  // now — the gate in `renderValueInput` refuses a retired spelling before this
-  // component is ever chosen — so the member is removed rather than left as a
-  // list that disagrees with the gate about what is live.
-  const referenceTo =
-    field.referenceTo || (field.type === "user" ? "users" : undefined)
+  // The object to search is the spec's own answer (`referenceTargetOf`), the one
+  // the server's `expand` and the form's person picker read: the target a lookup
+  // names, and `sys_user` for a `user` field, whose type fixes it, so the
+  // definition may leave it out (objectstack#44863). A caller that states no
+  // `type` states a plain lookup.
+  const referenceTo = referenceTargetOf({
+    type: field.type ?? "lookup",
+    reference: field.referenceTo,
+  })
   // The lookup's own `displayField` when it declares one; otherwise the target
   // object's declared `nameField` names each option (objectstack#35053), read
   // from the target's definition: one schema read per picker, which the
@@ -2994,6 +3089,9 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
       try {
         const params: any = { $top: 50 }
         if (search && search.trim()) params.$search = search.trim()
+        // objectstack#44083 — a company column offers companies, not departments.
+        const scope = filterValueScopeOf(field.value, referenceTo)
+        if (scope) params.$filter = scope
         const result = await dataSource.find(referenceTo, params)
         const records: any[] = result?.data ?? result ?? []
         setOptionRecords(records)
@@ -3012,7 +3110,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
         setLoading(false)
       }
     },
-    [dataSource, referenceTo, hasDataSource, idField],
+    [dataSource, referenceTo, hasDataSource, idField, field.value],
   )
 
   // Resolve labels for already-selected ids that we haven't seen yet

@@ -250,3 +250,49 @@ describe('objectui#4462 — the dashboard print action stops claiming a PDF expo
     expect(dashboardView).not.toMatch(/headless|navigator\.webdriver/i);
   });
 });
+
+describe('objectstack#44975 — a printed detail field prints its whole value', () => {
+  // The one-line value cells of `@object-ui/fields` cut with Tailwind's
+  // `truncate` utility (no wrap, hidden overflow, an ellipsis) and keep the
+  // whole text in a hover `title`, which paper does not have. The rendered
+  // half was measured on the PDFs of a print page; this pins the rule.
+  const selector = '[data-detail-field] .truncate';
+  const at = block.indexOf(`${selector} {`);
+  const body = at === -1 ? '' : block.slice(block.indexOf('{', at) + 1, block.indexOf('}', at));
+
+  it('undoes each half of `truncate` inside a detail field row', () => {
+    expect(body).toMatch(/white-space:\s*normal\s*!important;/);
+    expect(body).toMatch(/overflow:\s*visible\s*!important;/);
+    expect(body).toMatch(/text-overflow:\s*clip;/);
+  });
+
+  it('breaks a value that has no space in it, such as a URL', () => {
+    expect(body).toMatch(/overflow-wrap:\s*anywhere;/);
+  });
+
+  it('is scoped to the detail field row and to paper', () => {
+    // A data table's cells keep the breaks their own sheet gives them, and on
+    // screen the value stays one line with its hover `title`.
+    expect(block.match(/\.truncate\b/g)).toHaveLength(1);
+    expect(css.replace(block, '')).not.toContain('.truncate');
+  });
+});
+
+describe("objectstack#45170 — an action's answer prints alone, with its headings on every sheet", () => {
+  // Rendered half measured on Chromium PDFs: 1,060 rows on 27 sheets, headings on each.
+  it('hides everything else in the body while the paper is there', () => {
+    expect(block).toMatch(
+      /body:has\(> \[data-action-result-paper\]\) > :not\(\[data-action-result-paper\]\)\s*\{\s*display:\s*none\s*!important;\s*\}/,
+    );
+    expect(block).toMatch(/\[data-action-result-paper\]\s*\{\s*display:\s*block\s*!important;/);
+  });
+
+  it('repeats the header row and keeps a row whole', () => {
+    expect(block).toMatch(/\[data-action-result-paper\] thead\s*\{\s*display:\s*table-header-group;\s*\}/);
+    expect(block).toMatch(/\[data-action-result-paper\] tr\s*\{\s*break-inside:\s*avoid;\s*\}/);
+  });
+
+  it('shows the paper on paper only', () => {
+    expect(css.replace(block, '')).not.toContain('data-action-result-paper');
+  });
+});

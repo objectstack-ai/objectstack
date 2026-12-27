@@ -56,6 +56,8 @@ async function rig(mode: 'once' | 'per line', objects: unknown[] = [ORDER, LINE]
   // The stamp `ObjectQLPlugin` makes on every update: whoever the write runs as.
   engine.registerHook('beforeUpdate', async (ctx: any) => { ctx.input.data.updated_by = ctx.session?.userId ?? null; }, { object: 'b_order' });
   if (mode === 'per line') engine.deferSummaryRecompute = undefined;
+  // Every line by itself, so that its own recompute is what the two modes differ in.
+  engine.rowsSavedTogether = undefined;
 
   const noop = () => {};
   const http = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
@@ -213,6 +215,23 @@ describe('[#44239] POST /batch: everything else answers as with a recompute per 
       const answer = await (new ObjectStackProtocolImplementation(r.engine) as any).updateManyData({
         object: 'b_line', ...SYSTEM,
         records: [{ id: first, data: { amount: 10, reason: 'r' } }, { id: second, data: patch ?? { order: big } }],
+      });
+      return answer.results.map((row: any) => row.errors?.map((e: any) => e.code));
+    }, [ORDER, { ...LINE, fields: { ...LINE.fields, reason } }]);
+  });
+
+  it.each([
+    ['an edit of another field is stored', 'parent.total > 5', [undefined, undefined]],
+    ['unless that edit is what makes the row show it', 'parent.total > 5 && record.amount > 1', [undefined, ['VALIDATION_FAILED']]],
+  ])('`updateManyData` on a row whose field was already empty under the same parent: %s', async (_name, visibleWhen, answers) => {
+    const reason = { type: 'text', required: true, visibleWhen };
+    await sameEitherWay(answers, async (r) => {
+      const { id } = await r.engine.insert('b_order', { name: 'o' }, SYSTEM);
+      const ids: string[] = [];
+      for (const amount of [1, 1]) ids.push((await r.engine.insert('b_line', { order: id, amount }, SYSTEM)).id);
+      const answer = await (new ObjectStackProtocolImplementation(r.engine) as any).updateManyData({
+        object: 'b_line', ...SYSTEM,
+        records: [{ id: ids[0], data: { amount: 10, reason: 'r' } }, { id: ids[1], data: { amount: 2 } }],
       });
       return answer.results.map((row: any) => row.errors?.map((e: any) => e.code));
     }, [ORDER, { ...LINE, fields: { ...LINE.fields, reason } }]);

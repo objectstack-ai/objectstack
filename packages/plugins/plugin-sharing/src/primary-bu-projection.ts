@@ -30,8 +30,9 @@
  * membership is usable single-tenant too).
  */
 
-import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
+import { isUnitMembershipActive, storedHookRow, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
+import { bindBusinessUnitMemberWriteRules } from './business-unit-member-write-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -51,6 +52,7 @@ interface MinimalEngine {
   unregisterHooksByPackage(packageId: string): number;
   find(object: string, query?: any, options?: any): Promise<any[]>;
   update(object: string, data: any, options?: any): Promise<any>;
+  getSchema?(object: string): any;
 }
 
 /**
@@ -61,13 +63,14 @@ interface MinimalEngine {
 const PERSON_PRIMARY_ROWS = 1000;
 
 /**
- * The unit of the first of the person's `is_primary` memberships that is within
- * its dates now, or `null` when they have none.
+ * The unit of the person's `is_primary` membership that is within its dates now,
+ * the one with the lowest id when several are, or `null` when they have none.
  */
 async function primaryUnitOf(engine: Pick<MinimalEngine, 'find'>, userId: string): Promise<string | null> {
   const rows = await engine.find('sys_business_unit_member', {
     where: { user_id: userId, is_primary: true },
     fields: ['business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],
+    orderBy: [{ field: 'id', order: 'asc' }],
     limit: PERSON_PRIMARY_ROWS,
     context: SYSTEM_CTX,
   });
@@ -93,7 +96,10 @@ export async function reprojectPrimaryBu(engine: Pick<MinimalEngine, 'find' | 'u
 }
 
 /** Recompute one user's primary_business_unit_id from their `is_primary` member
- * row (null when they have none within its dates). Idempotent. */
+ * row within its dates (null when they have none). Idempotent. Rows stored
+ * before the write rules (`business-unit-member-write-rules.ts`) can still hold
+ * several for one user: of those within their dates the lowest id is taken, the
+ * one {@link backfillPrimaryBu} takes too. */
 async function recompute(engine: MinimalEngine, userId: string, logger?: OptionalSharingLogger): Promise<void> {
   if (!userId) return;
   let buId: string | null = null;
@@ -110,12 +116,14 @@ async function recompute(engine: MinimalEngine, userId: string, logger?: Optiona
   }
 }
 
-/** Affected user_ids reachable from a member-write hook context. */
+/** Affected user_ids reachable from a member-write hook context: the row and
+ * its pre-image as stored, whatever an app's hook made of the two. */
 function collectUserIds(ctx: any): string[] {
   const ids = new Set<string>();
   const add = (v: unknown) => { if (v != null && v !== '') ids.add(String(v)); };
-  add(ctx?.result?.user_id);
-  add(ctx?.previous?.user_id);
+  const { result, previous } = storedHookRow(ctx) as { result: any; previous: any };
+  add(result?.user_id);
+  add(previous?.user_id);
   // `input.data` is the ONE key a write hook's payload arrives under — measured
   // and pinned by objectql's `hook-input-shape-contract.test.ts` ("insert carries
   // `data` — never `doc`", #5273). An `input.doc` alias limb sat below this read
@@ -132,9 +140,13 @@ function collectUserIds(ctx: any): string[] {
  * sharing-rule hooks, these run for **system-context writes too** — the
  * projection must stay correct regardless of who mutates membership (seeds,
  * HRIS sync, admin UI).
+ *
+ * The membership write rules are bound here with them: they are what keeps the
+ * flag this projection reads on one membership per person.
  */
 export function bindPrimaryBuHooks(engine: MinimalEngine, logger?: OptionalSharingLogger): void {
   if (typeof engine.registerHook !== 'function') return;
+  bindBusinessUnitMemberWriteRules(engine);
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(PRIMARY_BU_HOOK_PACKAGE);
   }
@@ -197,9 +209,12 @@ const SCAN_NOT_APPLIED = 'so the boot backfill of sys_user.primary_business_unit
  */
 async function readPrimaryMemberships(engine: MinimalEngine, logger?: OptionalSharingLogger): Promise<any[] | null> {
   const rows: any[] = [];
+  const fields = ['id', 'user_id', 'business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS];
+  // Injected, so a lean composition may register the object without it.
+  if (engine.getSchema?.('sys_business_unit_member')?.fields?.organization_id) fields.push('organization_id');
   const walk = keysetWalk<Record<string, unknown>>(
     (page) => engine.find('sys_business_unit_member', {
-      ...page, fields: ['id', 'user_id', 'business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS], context: SYSTEM_CTX,
+      ...page, fields, context: SYSTEM_CTX,
     }),
     { where: { is_primary: true }, pageSize: BACKFILL_PAGE_ROWS },
   );
@@ -238,14 +253,19 @@ export async function backfillPrimaryBu(
 ): Promise<{ updated: number; refused: number }> {
   const rows = await readPrimaryMemberships(engine, logger);
   if (rows === null) return { updated: 0, refused: 0 };
-  // One unit per person: the last membership within its dates, `null` when none is.
+  // One unit per person: the membership with the lowest id within its dates,
+  // `null` when none is. The walk reads in id order, so that is the first.
   const nowMs = Date.now();
   const units = new Map<string, string | null>();
+  const perOrganization = new Set<string>();
+  const several = new Set<string>();
   for (const m of rows) {
     if (!m?.user_id) continue;
     const userId = String(m.user_id);
-    if (isUnitMembershipActive(m, nowMs)) units.set(userId, m.business_unit_id ?? null);
-    else if (!units.has(userId)) units.set(userId, null);
+    const key = JSON.stringify([userId, m.organization_id ?? null]);
+    if (perOrganization.has(key)) several.add(userId);
+    perOrganization.add(key);
+    if (!units.get(userId)) units.set(userId, isUnitMembershipActive(m, nowMs) ? m.business_unit_id ?? null : null);
   }
   let updated = 0;
   // [#12981] Refused row writes are COUNTED, never swallowed. `catch { }` alone
@@ -263,6 +283,15 @@ export async function backfillPrimaryBu(
     } catch {
       refused++;
     }
+  }
+  if (several.size > 0) {
+    logger?.warn?.(
+      `[primary-bu] ${several.size} user(s) have more than one primary business unit in one organization, stored `
+        + 'before a person was held to one. Nothing was changed: each keeps the one with the lowest membership id, '
+        + 'among those within their dates, as sys_user.primary_business_unit_id. Turn on Primary Assignment on the '
+        + 'right membership of each; that turns it off on the others.',
+      { users: several.size, sample: [...several].slice(0, 20) },
+    );
   }
   // Before the counts, so an operator reads WHY the count is short in the same
   // place they read the count.

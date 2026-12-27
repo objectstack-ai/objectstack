@@ -388,6 +388,9 @@ describe('#9157 — the population, re-derived from the code rather than from th
             // [#28337] The layered view's door refusal for a name several
             // packages hold — the door hands it the type the request named.
             'packagelessLayeredReadRefusal',
+            // [#44842] The one read ahead of many by-name reads: it fills the
+            // entries those reads look up, so it folds each item's type as they do.
+            'primeItemRows',
             'publishMetaItem',
             // [ADR-0150 D3, #32310] The caller arm's resolution — the dataset
             // doors hand it the type the request named.

@@ -35,12 +35,14 @@ import {
 import { fromDateTimeInputValue, toDateTimeInputValue, zonelessDateTimeAsUtc } from '@object-ui/core';
 import { getBadgeColorClasses, getBadgeHexAppearance } from '@object-ui/fields';
 import { ChevronLeft } from 'lucide-react';
-import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe';
+import { DATE_RANGE_PRESET_MACRO_WINDOWS, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { DateRangePreset } from '@objectstack/spec/data';
 import {
+  comparedFieldLabel,
   isValuelessOperator,
+  leavesOutEmptyLookup,
   quickFilterFamily,
-  quickFilterOperators,
+  quickOperatorsForRow,
   seedValueFor,
   type ConditionField,
 } from './conditionModel';
@@ -55,10 +57,12 @@ type QuickDateWindow = (typeof QUICK_DATE_WINDOWS)[number];
  * the buttons around the panel on a phone (objectstack#43935).
  */
 const INPUT_CLASS = 'h-8 text-sm max-sm:h-11';
-const CHOICE_CLASS = 'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent max-sm:h-11';
+const CHOICE_CLASS = 'flex h-8 items-center rounded-sm px-2 text-start text-sm hover:bg-accent max-sm:h-11';
 
 export interface FilterValuePanelProps {
   field: ConditionField;
+  /** The list's fields, for the label of a second field the row compares with. */
+  fields?: ReadonlyArray<ConditionField>;
   row: FilterBuilderRow;
   onChange: (row: FilterBuilderRow) => void;
   /** Shown as a back arrow beside the field name: return to the field list. */
@@ -87,14 +91,21 @@ function useDebounced(callback: (value: string) => void, delay: number) {
   );
 }
 
-export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filter-values' }: FilterValuePanelProps) {
+export function FilterValuePanel({ field, fields = [], row, onChange, onBack, testId = 'filter-values' }: FilterValuePanelProps) {
   const { t } = useListConditionTranslation();
   const family = quickFilterFamily(field);
-  const offered = quickFilterOperators(field);
-  // A row whose operator the field no longer offers (a saved `equals` on a
-  // multi-value field) still shows it, so the reader can see and change it.
-  const operators = offered.includes(row.operator) ? offered : [row.operator, ...offered];
+  const operators = quickOperatorsForRow(field, row);
   const operatorLabel = (op: string) => quickOperatorLabel(op, t);
+
+  // Nothing to edit in a condition no field answers for: it can only be removed.
+  if (field.related?.gone) {
+    return (
+      <div className="flex w-72 max-w-full flex-col gap-1 p-3" role="status" data-testid={testId} data-field={field.value}>
+        <p className="text-sm font-medium">{field.label}</p>
+        <p className="text-xs text-muted-foreground">{t('listConditions.related.goneHint')}</p>
+      </div>
+    );
+  }
 
   const setOperator = (operator: string) =>
     onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: seedValueFor(operator, row.value) });
@@ -119,7 +130,7 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
         <span className="truncate text-sm font-medium">{field.label}</span>
         <Select value={row.operator} onValueChange={setOperator}>
           <SelectTrigger
-            className="ml-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
+            className="ms-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
             aria-label={t('listConditions.filter.operator')}
             data-testid={`${testId}-operator`}
           >
@@ -136,7 +147,39 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
       </div>
       {!isValuelessOperator(row.operator) && (
         <div className="p-1.5">
-          <ValueBody family={family} field={field} row={row} setValue={setValue} testId={testId} />
+          {isViewFilterFieldReference(row.value) ? (
+            // Another field of the record is shown, or given up for a value: no control here can pick one (objectstack#45477).
+            <div className="space-y-1 px-2 py-1" data-testid={`${testId}-compared-field`}>
+              <p className="text-sm">{comparedFieldLabel(field, row.value.$field, fields)}</p>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs max-sm:min-h-11"
+                onClick={() => setValue(seedValueFor(row.operator, undefined))}
+                data-testid={`${testId}-compare-with-value`}
+              >
+                {t('filterBuilder.compareWithValue')}
+              </Button>
+            </div>
+          ) : (
+            <ValueBody family={family} field={field} row={row} setValue={setValue} testId={testId} />
+          )}
+        </div>
+      )}
+      {field.related && leavesOutEmptyLookup(row.operator) && (
+        <div className="space-y-1.5 border-t px-2 py-2 text-xs text-muted-foreground" data-testid={`${testId}-no-related`}>
+          <p>{t('listConditions.related.leavesOutEmpty', { lookup: field.related.lookupLabel })}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-auto min-h-7 w-full whitespace-normal px-2 py-1 text-xs max-sm:min-h-11"
+            onClick={() => onChange({ ...row, field: field.related!.lookup, operator: 'is_empty', value: undefined })}
+            data-testid={`${testId}-only-no-related`}
+          >
+            {t('listConditions.related.onlyEmpty', { lookup: field.related.lookupLabel })}
+          </Button>
         </div>
       )}
     </div>
@@ -181,7 +224,8 @@ function ValueBody({
 
 function asList(value: FilterBuilderRow['value']): Array<string | number> {
   if (Array.isArray(value)) return value;
-  if (value === undefined || value === null || value === '') return [];
+  // Another field of the record is no value to pick (objectstack#45477).
+  if (value === undefined || value === null || value === '' || isViewFilterFieldReference(value)) return [];
   return [typeof value === 'boolean' ? String(value) : value];
 }
 

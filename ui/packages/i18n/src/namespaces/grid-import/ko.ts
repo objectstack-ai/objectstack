@@ -2,8 +2,8 @@
  * 한국어 (ko) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ko.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -64,6 +64,14 @@ const ko = {
       validateHint: "가져오기 전에 모든 행을 서버에서 검사합니다.",
       validatePassed: "{{ok}}행 모두 유효합니다.",
       validateFailed: "유효 {{ok}}행, 오류 {{errors}}행.",
+      validateAppMayFill: "다음 빈 필드는 저장할 때 앱이 채울 수 있습니다: {{fields}}. 계속 비어 있는 행은 가져오지 않습니다.",
+      documentTemplate: "템플릿 다운로드: {{name}}",
+      documentRowsNote: "파일의 각 행은 명세({{lines}}) 1건입니다. 같은 “{{object}}”에 속한 행은 함께 가져오며, 한 행이라도 잘못되면 전체를 가져오지 않습니다.",
+      documentReplaceNote: "파일의 “{{object}}”이(가) 이미 저장되어 있으면 파일의 명세가 저장된 명세를 모두 대체합니다. 파일에 명세가 없으면 저장된 명세를 유지합니다.",
+      documentOutcome: "가져오기 결과 예상:",
+      documentsRefused: "가져오지 않음 {{number}}건",
+      linesDeleted: "{{number}}건 삭제",
+      documentWithRows: "{{document}}({{from}}~{{to}}행)",
       errorRowPrefix: "{{row}}행: ",
       referenceNotFound: "\"{{value}}\"과(와) 일치하는 레코드가 없습니다",
       referenceAmbiguous: "\"{{value}}\"이(가) 여러 레코드와 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",
@@ -101,11 +109,14 @@ const ko = {
       errorCount_other: "오류 {{count}}건",
       undoImport: "가져오기 되돌리기",
       undoing: "되돌리는 중…",
+      undoingProgress: "되돌리는 중 {{processed}}/{{total}}…",
+      undoInterrupted: "{{total}}개 행 중 {{processed}}개에서 되돌리기가 중단되었습니다. 다시 되돌리면 남은 행부터 계속합니다.",
       undoConfirm: "이 가져오기를 되돌릴까요? 생성된 레코드는 삭제되고 업데이트된 레코드는 이전 값으로 복원됩니다.",
       reverted: "되돌림",
       undoPartial: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
       undoPartial_one: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
       undoPartial_other: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
+      undoUnrecorded: "가져오기를 가능한 범위에서 되돌렸습니다. 파일의 {{from}}~{{to}}행을 쓰는 중에 가져오기가 중단되어, 이 행의 레코드에는 가져온 값이 남아 있을 수 있습니다. 확인해 주세요.",
       jobStatus: {
         pending: "대기 중",
         running: "실행 중",
@@ -185,11 +196,14 @@ const ko = {
       rowsCorrected_one: "{{count}}개 행 수정됨",
       rowsCorrected_other: "{{count}}개 행 수정됨",
       clickToFix: "— 강조 표시된 셀을 클릭하여 인라인 편집.",
+      cellForRow: '{{row}}행의 {{field}}',
       showingRows: "{{total}}개 중 {{shown}}개 행 표시",
       importing: "가져오는 중… {{progress}}%",
       importComplete: "가져오기 완료",
       importPartial: "가져오기가 완료되었지만 오류가 있습니다",
       importFailed: "가져오기에 실패했습니다",
+      importInterrupted: '가져오기가 완료되기 전에 중단되었습니다. {{total}}개 행 중 최소 {{processed}}개를 처리했습니다. 이미 저장된 행은 그대로 남으며, 그 이후의 행은 가져오지 못했을 수 있습니다.',
+      importInterruptedUndo: '이 가져오기는 되돌릴 수 있습니다. 이 대화 상자를 다시 열고 "기록"에서 "가져오기 되돌리기"를 선택하세요.',
       imported: "{{count}}개 가져옴",
       skippedCount: "{{count}}개 건너뜀",
       moreErrors: "…{{count}}개 오류 더",
@@ -206,6 +220,53 @@ const ko = {
       requiredMark: "*",
       required: "필수",
       invalidType: "잘못된 {{type}}",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "가져온 사용자의 로그인 설정",
+      policy: {
+        auto: "자동(권장)",
+        invite: "초대 보내기",
+        temporary: "임시 비밀번호",
+        none: "비밀번호 없음(ID만)",
+      },
+      policyHint: {
+        auto: "연락 가능한 사용자에게는 초대(이메일 또는 SMS)를 보내고, 연락할 수 없는 사용자에게는 일회용 비밀번호를 발급해 결과 화면에 한 번만 표시합니다. 이메일/SMS 서비스 유무와 관계없이 동작합니다.",
+        invite: "생성된 모든 사용자에게 비밀번호 설정 이메일(전화번호만 있는 행에는 초대 SMS)을 보냅니다. 이메일/SMS 서비스 구성이 필요하며, 연락할 수 없는 행은 실패합니다.",
+        temporary: "이메일/SMS가 없는 시스템용: 생성된 모든 사용자에게 일회용 비밀번호를 발급해 결과 화면에 한 번만 표시합니다. 첫 로그인 시 변경해야 합니다.",
+        none: "사용자는 먼저 전화 OTP, 매직 링크 또는 비밀번호 재설정 링크로 로그인한 뒤 직접 비밀번호를 설정합니다.",
+      },
+      passwordsNote: "임시 비밀번호 — 한 번만 표시되며 저장되지 않습니다. 지금 저장하세요. 각 사용자는 첫 로그인 시 변경해야 합니다.",
+      passwordsMore: "이후 항목은 생략되었습니다 — 다운로드를 이용하세요.",
+      positionsHint: "직위: 직위 머신 이름 열을 매핑할 수 있습니다(여러 개는 \";\"로 구분). 각 직위는 Setup과 같은 규칙으로 할당됩니다. 존재하지 않거나 할당 권한이 없는 직위는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
+      businessUnitHint: "사업부: 각 사용자의 사업부 코드 또는 이름 열을 매핑할 수 있습니다. 사용자는 그 사업부에 소속되고, 행의 직위도 그곳에서 할당됩니다. 존재하지 않거나 여러 사업부가 일치하면 해당 행에 표시되고 사업부와 직위는 할당되지 않으며, 사용자는 그대로 생성됩니다.",
+      managerHint: "관리자: 각 사용자의 관리자를 나타내는 열을 매핑할 수 있습니다(이메일 주소, 전화번호 로그인이 켜져 있으면 전화번호). 관리자는 모든 행을 가져온 뒤 연결되므로 파일 뒤쪽에 있는 관리자도 인정됩니다. 찾을 수 없거나 연결할 수 없는 관리자는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
+      passwordsDownload: "CSV 다운로드",
+      deliveryTitle: "생성된 각 사용자의 로그인 방법",
+      delivery: {
+        email: "이메일 초대",
+        sms: "SMS 초대",
+        temporary: "일회용 비밀번호",
+      },
+      notSavedTitle: "가져왔지만 행의 일부가 저장되지 않았습니다",
+      notSaved: {
+        fields: "필드",
+        businessUnit: "사업부",
+        positions: "직위",
+        manager: "관리자",
+        notAllowed: "변경 권한이 없습니다",
+        duplicate: "이미 사용 중인 값입니다",
+        notFound: "찾을 수 없습니다",
+        ambiguous: "여러 사업부가 일치합니다",
+        switchedOff: "사업부가 비활성화되어 있습니다",
+        membershipEnded: "사용자가 이전에 속해 있었지만 그 소속이 종료되었습니다. 다시 배정하려면 '유효 종료일'을 변경하세요",
+        unitNotAssigned: "사업부가 할당되지 않았습니다",
+        heldElsewhere: "이미 다른 사업부에서 할당되어 있습니다",
+        heldWithoutUnit: "이미 할당되어 있지만 사업부가 없습니다",
+        unreadable: "셀을 읽을 수 없습니다",
+      },
+      ignoredTitle: "저장되지 않은 열과 값이 있는 행 수",
     },
   },
 };

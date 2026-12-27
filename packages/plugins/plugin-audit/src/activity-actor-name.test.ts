@@ -297,6 +297,34 @@ describe('[#22510] the name costs one read per user, not one per row', () => {
     expect(readsOf('sys_user') - before).toBe(1);
   });
 
+  it('[#45454] a write inside a transaction waits for no name read of another caller, and takes one that has answered', async () => {
+    const { engine, driver, storeFor, readsOf } = await boot();
+    const find = driver.find;
+    // The first name read, made outside any transaction, waits for a connection.
+    let connect!: () => void;
+    const connected = new Promise<void>((resolve) => { connect = resolve; });
+    let asked!: () => void;
+    const asking = new Promise<void>((resolve) => { asked = resolve; });
+    driver.find = async (object: string, ast: any, options: any) => {
+      if (object === 'sys_user' && !options?.transaction) { asked(); await connected; }
+      return find.call(driver, object, ast);
+    };
+    const outside = engine.insert('biz_task', { id: 'outside', title: 'a' }, as(ADA) as any);
+    await asking;
+
+    await engine.transaction(async () => {
+      await engine.insert('biz_task', { id: 'inside', title: 'b' }, as(ADA) as any);
+      await engine.insert('biz_task', { id: 'inside too', title: 'c' }, as(ADA) as any);
+    });
+    expect(['inside', 'inside too'].map((id) => activityFor(storeFor, id)[0].actor_name)).toEqual(['Ada Lovelace', 'Ada Lovelace']);
+    // One read for the transaction's two rows.
+    expect(readsOf('sys_user')).toBe(1);
+
+    connect();
+    await outside;
+    expect(activityFor(storeFor, 'outside')[0].actor_name).toBe('Ada Lovelace');
+  });
+
   it('an object with `enable.activities: false` writes no activity row and reads no user', async () => {
     const { engine, storeFor, readsOf } = await boot();
     const before = readsOf('sys_user');

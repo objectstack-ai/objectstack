@@ -53,7 +53,7 @@ export function PreviewDraftEmptyState({ appName, error, onRetry }: PreviewDraft
   // this control has always had.
   const retry = (
     <Button variant="outline" onClick={onRetry} data-testid="preview-draft-retry">
-      <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+      <RefreshCw className="me-1.5 h-3.5 w-3.5" />
       {t('preview.empty.retry', { defaultValue: 'Retry' })}
     </Button>
   );

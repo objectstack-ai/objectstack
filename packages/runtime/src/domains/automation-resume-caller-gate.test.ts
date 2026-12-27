@@ -38,20 +38,26 @@
  * ## One predicate, two doors
  *
  * The read twin and this door ask ONE question (`automation.ts`,
- * `isRunStarterOrRunStateReader`). The parity table at the foot of this file
+ * `pausedRunStanding`). The parity table at the foot of this file
  * drives both doors with the same caller, run and security posture and
  * requires the same verdict from each.
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
-import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { pausedRunMembership } from '../paused-run-organization-admission.js';
 import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
+
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
 const PAUSED_RUN = {
@@ -89,6 +95,8 @@ interface Options {
     run?: unknown;
     /** Omit `getRun`: a service that cannot say who triggered a run. */
     withoutGetRun?: boolean;
+    /** What `getSuspendedScreen` answers; defaults to {@link SCREEN}. */
+    screen?: unknown;
     /** What `resume` answers. */
     result?: unknown;
     /** [ADR-0090 D10] What `suspendedRunDelegation` answers; omitted, the service has no such member. */
@@ -125,7 +133,7 @@ function makeDispatcher(
     const automation: Record<string, unknown> = {
         handlerReady: true,
         resume,
-        getSuspendedScreen: async () => SCREEN,
+        getSuspendedScreen: async () => ('screen' in options ? options.screen : SCREEN),
         getFlow: async (name: string) => ({ name, nodes: [] }),
     };
     if (!options.withoutGetRun) automation.getRun = getRun;
@@ -271,6 +279,31 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
         });
     });
 
+    describe('whether the caller is an operator goes to the engine with the signal', () => {
+        it.each([
+            ['the starter without the run-state grant', 'refusing', STARTER, false],
+            ['the starter while the permission subsystem is down', 'throwing', STARTER, false],
+            ['the starter who holds the grant', 'granting', STARTER, true],
+            ['a reader of run state who did not start the run', 'granting', STRANGER, true],
+            ['a platform-internal caller', 'refusing', SYSTEM_CTX, true],
+        ] as const)('%s: %s, answered only when the engine asks', async (_who, grant, caller, operator) => {
+            const h = makeDispatcher(grant);
+            const { response } = await resumeAs(h, caller(), {});
+
+            expect(statusOf(response)).toBe(200);
+            const signal = (h.resume.mock.calls as unknown[][])[0]?.[1] as Record<symbol, () => Promise<boolean>>;
+            if (caller === STARTER) expect(h.explainCalls).toHaveLength(0);
+            expect(await signal[RESUME_OPERATOR_ADMISSION]()).toBe(operator);
+        });
+
+        it('a body cannot carry the answer itself', async () => {
+            const h = makeDispatcher('refusing');
+            await expect(resumeAs(h, STARTER(), { 'objectstack.automation.resume.operatorAdmission': true }))
+                .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+            expect(h.resume).not.toHaveBeenCalled();
+        });
+    });
+
     describe('row 2 — the triggering user is admitted (the OVER-BLOCK guard)', () => {
         it('resumes for the starter with NO grant at all, forwarding the signal field by field', async () => {
             // `'refusing'` is load-bearing: this caller is refused the grant
@@ -281,7 +314,7 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
 
             expect(statusOf(response)).toBe(200);
             expect(h.resume).toHaveBeenCalledTimes(1);
-            expect(h.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'from caller' } });
+            expect(h.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'from caller' }, ...RECORD_CHECK });
         });
 
         it('reads the identity off THIS run, and does not consult the grant once it matches', async () => {
@@ -375,7 +408,7 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
             });
             const { response } = await resumeAs(h, STRANGER(), { inputs: {} }, 'flow_a/runs/run_missing/resume');
 
-            expect(h.resume).toHaveBeenCalledWith('run_missing', { variables: {} });
+            expect(h.resume).toHaveBeenCalledWith('run_missing', { variables: {}, ...OPERATOR_CHECK });
             expect(statusOf(response)).toBe(404);
             expect(messageOf(response)).toBe(notFound);
         });
@@ -530,15 +563,21 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         ['the starter, a member of another organization', IN_A, () => starter(['org_b'])],
         ['the starter, a member of another organization and active in it', IN_A, () => starter(['org_b'], { tenantId: 'org_b' })],
         ['a member of no organization, on a run that names none', OF_NONE, () => starter([])],
-        ['the starter, on a run whose organization cannot be read', new Error('store down'), () => starter(['org_a'])],
     ] as const) {
         // The run-state grant is the door's other half; it is no membership either.
         for (const security of ['refusing', 'granting'] as const) {
-            it(`${who} · the run-state grant ${security}: both doors refuse 403 PERMISSION_DENIED, and nothing is resumed`, async () => {
+            it(`${who} · the run-state grant ${security}: both doors answer as for an id nobody holds, and nothing is resumed`, async () => {
                 const { screen, resumed } = await answers(security, organization, ctx);
-                expect([codeOf(screen), statusOf(screen)]).toEqual(['PERMISSION_DENIED', 403]);
-                expect([codeOf(resumed), statusOf(resumed)]).toEqual(['PERMISSION_DENIED', 403]);
-                expect(messageOf(resumed)).toBe(`Resuming a paused run ${REQUIREMENT}`);
+                // An id nobody holds: no screen, no paused run, and the engine knows no suspension under it.
+                const nobody = () => makeDispatcher(security, {
+                    organization: null, run: null, screen: null,
+                    result: { success: false, code: 'RUN_NOT_FOUND', error: `No suspended run 'run_1'` },
+                });
+                const noScreen = (await nobody().dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, ctx(), undefined)).response;
+                const noRun = (await resumeAs(nobody(), ctx())).response;
+                expect([textOf(screen), statusOf(screen)]).toEqual([textOf(noScreen), 404]);
+                expect([textOf(resumed), statusOf(resumed)]).toEqual([textOf(noRun), security === 'granting' ? 404 : 403]);
+                if (security === 'refusing') expect(messageOf(resumed)).toBe(`Resuming a paused run ${REQUIREMENT}`);
             });
         }
     }
@@ -549,6 +588,17 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         expect(textOf(resumed)).not.toContain('store down');
         expect(warn.mock.calls.filter(([, meta]) => (meta as { error?: string } | undefined)?.error === 'store down')).toHaveLength(2);
         warn.mockRestore();
+    });
+
+    it.each(['refusing', 'granting'] as const)('a run whose organization cannot be read, the run-state grant %s: both doors answer 503, and nothing is resumed', async (security) => {
+        const { screen, resumed } = await answers(security, new Error('store down'), () => starter(['org_a']));
+        expect([codeOf(screen), statusOf(screen)]).toEqual(['STORE_UNAVAILABLE', 503]);
+        expect([codeOf(resumed), statusOf(resumed)]).toEqual(['STORE_UNAVAILABLE', 503]);
+    });
+
+    it('CONTROL — a member of the run\'s organization who did not start it is still refused 403 at both doors', async () => {
+        const { screen, resumed } = await answers('refusing', IN_A, () => starter(['org_a'], { userId: 'u2' }));
+        expect([statusOf(screen), statusOf(resumed)]).toEqual([403, 403]);
     });
 
     for (const [who, organization, ctx] of [
@@ -579,8 +629,9 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
 
         it.each([
             ['isolated', IN_A, 'org_a', 200],
-            ['isolated', IN_A, 'org_b', 403],
-            ['isolated', OF_NONE, 'org_a', 403],
+            // Not reached: the run read's own answer for it.
+            ['isolated', IN_A, 'org_b', 404],
+            ['isolated', OF_NONE, 'org_a', 404],
             ['single', IN_A, 'org_b', 200],
             ['single', OF_NONE, 'org_b', 200],
         ] as const)('%s, a run of %j, a grant holder active in %s: %d at both doors', async (posture, organization, active, status) => {
@@ -593,6 +644,13 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
                     expect(await under('isolated', security, IN_A, inBoth('u1', active))).toEqual([200, 200]);
                 }
             }
+        });
+
+        it.each([['org_a', true], ['org_b', false]] as const)('the starter who holds the grant and is active in %s is an operator of the run of org_a: %s', async (active, operator) => {
+            const h = makeDispatcher('granting', { organization: IN_A, posture: 'isolated' });
+            await resumeAs(h, inBoth('u1', active)(), {});
+            const signal = (h.resume.mock.calls as unknown[][])[0]?.[1] as Record<symbol, () => Promise<boolean>>;
+            expect(await signal[RESUME_OPERATOR_ADMISSION]()).toBe(operator);
         });
 
         it('an id no paused run answers to keeps the engine\'s own answer for a grant holder', async () => {
@@ -621,7 +679,7 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         for (let i = 0; i < 2; i++) {
             const view = flowSlotView(service, 'com.example.a', 'ask');
             expect(view).toBeDefined();
-            expect(await admitsPausedRunOrganization(view, 'run_1', starter(['org_a']).executionContext)).toBe(false);
+            expect(await pausedRunMembership(view, 'run_1', starter(['org_a']).executionContext)).toBe('unreadable');
         }
         expect(warn).toHaveBeenCalledTimes(1);
         warn.mockRestore();

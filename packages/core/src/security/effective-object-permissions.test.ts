@@ -208,9 +208,10 @@ describe('[#20083] plain wildcard coverage', () => {
     // Seeded all-false, then folded: the super-user entry shape, not the wildcard's own key
     // order — [#20134] with `allowTransfer`, which `modifyAllRecords` grants, appended by the
     // per-set fold (the wildcard's own `allowTransfer: false` grants nothing and is not copied),
-    // and [#30237 PR 4] the two recycle-bin keys, which `modifyAllRecords` implies (Q5 = A).
+    // and [#30237 PR 4] the two recycle-bin keys, which `modifyAllRecords` implies (Q5 = A),
+    // and [ADR-0148 D2] `allowDeleteOwn`, which the delete it implies holds.
     expect(Object.keys(map.crm_account)).toEqual([
-      'allowCreate', 'allowRead', 'allowEdit', 'allowDelete', 'allowTransfer',
+      'allowCreate', 'allowRead', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowTransfer',
       'allowRestoreOwnDeleted', 'manageRecycleBin', 'apiOperations',
     ]);
     expect(map.crm_account.allowTransfer).toBe(true);

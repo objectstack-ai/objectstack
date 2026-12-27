@@ -70,6 +70,10 @@ const PLAIN = {
   fields: { ...MEMO.fields, approval_status: { ...MEMO.fields.approval_status, options: MEMO.fields.approval_status.options.filter((o) => o.value !== 'recalled') } },
 };
 
+/** A weight and a tare in the unit of the record. */
+const inUnit = (name: string) => ({ name, type: 'number' as const, unitConfig: { unitMode: 'record' as const, unitField: 'unit' } });
+const LOAD = { ...MEMO, name: 'crm_load', label: 'Load', fields: { ...MEMO.fields, weight: inUnit('weight'), tare: inUnit('tare'), unit: { name: 'unit', type: 'text' as const } } };
+
 const edge = (source: string, target: string, label?: string, type?: string) =>
   ({ id: `${source}_${target}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
 const step = (id: string, approvalStatusField?: string, restorePriorValues = true) => ({
@@ -146,7 +150,7 @@ beforeAll(async () => {
   });
   await driver.connect();
   ql.registerDriver(driver, true);
-  for (const def of [MEMO, INVOICE, PLAIN, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+  for (const def of [MEMO, INVOICE, PLAIN, LOAD, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
     ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   }
   for (const { def, owner } of DIRECTORY) ql.registry.registerObject(def as any, owner);
@@ -203,10 +207,13 @@ const requestsOn = async (id: string) =>
 type Ends = 'approve' | 'reject' | 'recall' | 'sendBack';
 
 /** Save `values` on the record and start `name` off that save; the id of the request it opens. */
-async function submit(object: string, id: string, values: Record<string, unknown>, name = 'one_step'): Promise<string> {
+async function submit(object: string, id: string, values: Record<string, unknown>, name = 'one_step', since?: Record<string, unknown>): Promise<string> {
   const previous = await recordOf(object, id);
   await ql.update(object, { id, ...values }, { context: SYS });
-  await automation.execute(name, { object, record: await recordOf(object, id), previous, userId: 'owner', event: 'update' } as any);
+  const saved = await recordOf(object, id);
+  // What lands after the save and before the request opens.
+  if (since) await ql.update(object, { id, ...since }, { context: SYS });
+  await automation.execute(name, { object, record: saved, previous, userId: 'owner', event: 'update' } as any);
   const request = (await requestsOn(id)).find((r) => r.status === 'pending');
   // A later request opens at a later instant.
   await new Promise((r) => setTimeout(r, 3));
@@ -486,6 +493,12 @@ class Sequence {
     return this.approvals.some((n) => n !== a && !n.noDecision && n.opened.at(-1)! > a.opened.at(-1)!);
   }
 
+  /** A newer approval was decided on the record and closed it: `a` opens no further request. */
+  private taken(a: Running): boolean {
+    return this.closes && ['approved', 'rejected'].includes(this.status)
+      && this.approvals.some((n) => n !== a && n.state === 'ended' && !n.due && !n.noDecision && n.opened[0] > a.opened[0]);
+  }
+
   /** The outcomes that are due, on a record that reads `now`; what it reads then. A door judges the newest first, and not the one it closed again. */
   private land(now: Values, but?: Running): Values {
     return this.approvals.filter((a) => a !== but).sort((x, y) => y.opened.at(-1)! - x.opened.at(-1)!).reduce((out, a) => this.landOne(a, out) ?? out, now);
@@ -608,10 +621,15 @@ class Sequence {
       await save({ stage: `s${(this.value += 100)}` });
     } else if (what === 'resubmit' || what === 'editAndResubmit') {
       if (what === 'editAndResubmit') await save(this.values());
-      await svc.resubmit(a!.request, { actorId: 'owner' } as any, as('owner'));
-      for (const c of this.changes) c.notSubmitted.delete(a!);
-      this.closeWindow(a!, await this.held());
-      await opened(a!);
+      const taken = this.taken(a!);
+      const refusal = await svc.resubmit(a!.request, { actorId: 'owner' } as any, as('owner')).then(() => undefined, (err) => err);
+      if (refusal && !taken) throw refusal;
+      expect(refusal === undefined, `${this.log.join(' | ')} | ${what}: refused`).toBe(!taken);
+      if (!taken) {
+        for (const c of this.changes) c.notSubmitted.delete(a!);
+        this.closeWindow(a!, await this.held());
+        await opened(a!);
+      }
     } else if (what === 'continue') {
       await automation.resume(a!.run, {} as any);
       await opened(a!);
@@ -785,6 +803,156 @@ describe('two approvals on one record', () => {
     await act(third, 'reject');
 
     expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 900 });
+  });
+
+  it('what a revise window changed goes back to what an approval that keeps its changes left, not to before it', async () => {
+    const id = await record();
+    const first = await submit('crm_memo', id, { note: 'new' }, 'two_wait');
+    await act(first, 'approve');
+    await act(await submit('crm_memo', id, { amount: 900 }, 'one_step_keep'), 'recall');
+    await automation.resume((await requestsOn(id))[0].flow_run_id, {} as any);
+    const second = (await requestsOn(id)).find((r) => r.status === 'pending');
+    await act(second.id, 'sendBack');
+    await ql.update('crm_memo', { id, amount: 1000 }, { context: SYS });
+    await act(second.id, 'recall');
+    expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 900, note: 'old' });
+  });
+
+  describe('a number and its unit (#46056)', () => {
+    const load = async (): Promise<string> => {
+      const id = `crm_load_${++records}`;
+      await ql.insert('crm_load', { id, name: id, weight: 500, tare: 20, unit: 'GRM', stage: 's0', organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
+      return id;
+    };
+    const write = (id: string, values: Record<string, unknown>) => ql.update('crm_load', { id, ...values }, { context: SYS });
+    const pending = async (id: string) => (await requestsOn(id)).find((r) => r.status === 'pending').id;
+    const IN_KILOGRAM = { weight: 0.6, tare: 0.03, unit: 'KGM' };
+
+    it('goes back to what somebody else had set in that unit, where the other approval converted it', async () => {
+      const id = await load();
+      await act(await submit('crm_load', id, { weight: 600 }, 'two_wait'), 'approve');
+      const [first] = await requestsOn(id);
+      await write(id, { tare: 30 });
+      const second = await submit('crm_load', id, IN_KILOGRAM);
+      await svc.abandonAtRefusedStep({ runId: first.flow_run_id, nodeId: 'second', object: 'crm_load', recordId: id, runStatus: 'failed' });
+
+      await act(second, 'reject');
+
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 30, unit: 'GRM' });
+    });
+
+    it.each(['in its revise window', 'between its steps'])('keeps what an approval that keeps its changes had set in that unit, where it was converted %s', async (when) => {
+      const id = await load();
+      await act(await submit('crm_load', id, { weight: 600 }, 'two_wait'), 'approve');
+      await act(await submit('crm_load', id, { tare: 30 }, 'one_step_keep'), 'recall');
+      if (when === 'between its steps') await write(id, IN_KILOGRAM);
+      await automation.resume((await requestsOn(id))[0].flow_run_id, {} as any);
+      const second = await pending(id);
+      if (when === 'in its revise window') {
+        await act(second, 'sendBack');
+        await write(id, IN_KILOGRAM);
+      }
+
+      await act(second, 'recall');
+
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 30, unit: 'GRM' });
+    });
+
+    it('stays where an approval that keeps its changes converted it', async () => {
+      const id = await load();
+      await act(await submit('crm_load', id, { weight: 600 }, 'two_wait'), 'approve');
+      await act(await submit('crm_load', id, IN_KILOGRAM, 'one_step_keep'), 'recall');
+      await automation.resume((await requestsOn(id))[0].flow_run_id, {} as any);
+
+      await act(await pending(id), 'reject');
+
+      expect(await recordOf('crm_load', id)).toMatchObject(IN_KILOGRAM);
+    });
+
+    /** The first approval waits between its steps, `meanwhile` happens, the record is converted, and the second step is rejected. */
+    const rejectedAfter = async (meanwhile: (id: string) => Promise<unknown>, converted: Record<string, unknown> | undefined = IN_KILOGRAM) => {
+      const id = await load();
+      await act(await submit('crm_load', id, { weight: 600 }, 'two_wait'), 'approve');
+      const [first] = await requestsOn(id);
+      await meanwhile(id);
+      if (converted) await write(id, converted);
+      await automation.resume(first.flow_run_id, {} as any);
+      await act(await pending(id), 'reject');
+      return recordOf('crm_load', id);
+    };
+
+    it.each<[what: string, save: Record<string, unknown>, how: Ends]>([
+      ['recalled, changed something else', { stage: 's1' }, 'recall'],
+      ['rejected, changed something else', { stage: 's1' }, 'reject'],
+      ['recalled, changed it again', { tare: 30 }, 'recall'],
+    ])('goes back to what somebody else had set, read by an approval that was put back since: %s', async (_what, save, how) => {
+      expect(await rejectedAfter(async (id) => {
+        await write(id, { tare: 25 });
+        await act(await submit('crm_load', id, save), how);
+      })).toMatchObject({ weight: 500, tare: 25, unit: 'GRM', stage: 's0' });
+    });
+
+    // An older request does not say which of its values a send-back read: `prior_values_from_send_back` is not in its readings.
+    it.each<[what: string, before: (id: string) => Promise<unknown>]>([
+      ['approved in kilogram', async (id) => {
+        await write(id, { weight: 0.4, tare: 0.01, unit: 'KGM' });
+        await act(await submit('crm_load', id, { weight: 0.5 }), 'approve');
+        await write(id, { weight: 500, tare: 20, unit: 'GRM' });
+      }],
+      ['converted it and was put back', async (id) => { await act(await submit('crm_load', id, IN_KILOGRAM), 'recall'); }],
+    ])('puts an older request back as held, whatever unit an approval before it read: one that %s', async (_what, before) => {
+      const id = await load();
+      await before(id);
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 20, unit: 'GRM' });
+      const request = await submit('crm_load', id, { weight: 600 });
+      await act(request, 'sendBack');
+      const [stored] = await ql.find('sys_approval_request', { where: { id: request }, fields: ['id', 'prior_values_json'], context: SYS }) as any[];
+      const { prior_values_from_send_back: _names, ...rest } = JSON.parse(stored.prior_values_json);
+      await ql.update('sys_approval_request', { id: request, prior_values_json: JSON.stringify(rest) }, { context: SYS });
+      await write(id, { tare: 25 });
+
+      await act(request, 'recall');
+
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 20, unit: 'GRM' });
+    });
+
+    it('goes back to what an approval that keeps its changes had saved, where the record was converted before its request opened', async () => {
+      expect(await rejectedAfter(async (id) => {
+        await act(await submit('crm_load', id, { tare: 30 }, 'one_step_keep', IN_KILOGRAM), 'recall');
+      }, undefined)).toMatchObject({ weight: 500, tare: 30, unit: 'GRM' });
+    });
+
+    it.each<[what: string, last: 'older' | 'newer']>([
+      ['the older one ended last', 'older'], ['the newer one ended last', 'newer'],
+    ])('does not take what an approval had set from the readings of one that stood beside it: %s', async (_what, last) => {
+      expect(await rejectedAfter(async (id) => {
+        const older = await submit('crm_load', id, { tare: 30 });
+        await act(older, 'sendBack');
+        const newer = await submit('crm_load', id, { stage: 's1' });
+        if (last === 'older') await act(newer, 'recall');
+        else await act(newer, 'sendBack');
+        await act(older, 'recall');
+        if (last === 'newer') {
+          await svc.resubmit(newer, { actorId: 'owner' } as any, as('owner'));
+          await new Promise((r) => setTimeout(r, 3));
+          await act(await pending(id), 'recall');
+        }
+        expect(await recordOf('crm_load', id)).toMatchObject({ weight: 600, tare: 20, stage: 's0' });
+      })).toMatchObject({ weight: 500, tare: 20, unit: 'GRM' });
+    });
+
+    it('does not take what another approval had set and put back', async () => {
+      const id = await load();
+      await act(await submit('crm_load', id, { weight: 600 }, 'two_wait'), 'approve');
+      await act(await submit('crm_load', id, { tare: 30 }), 'recall');
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 600, tare: 20 });
+      await write(id, { weight: 0.6, tare: 0.02, unit: 'KGM' });
+      await automation.resume((await requestsOn(id))[0].flow_run_id, {} as any);
+
+      await act(await pending(id), 'reject');
+
+      expect(await recordOf('crm_load', id)).toMatchObject({ weight: 500, tare: 20, unit: 'GRM' });
+    });
   });
 
   it('a change submitted again after the other one was approved goes back to the approved value', async () => {

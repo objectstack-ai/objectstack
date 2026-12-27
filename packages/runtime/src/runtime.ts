@@ -69,10 +69,18 @@ export interface RuntimeConfig {
  * ```ts
  * import { createRestApiPlugin } from '@objectstack/rest';
  * runtime.use(createRestApiPlugin());
+ * await runtime.start();
  * ```
  */
 export class Runtime {
     readonly kernel: ObjectKernel;
+
+    /**
+     * What `ObjectKernel.use()` answered for each plugin handed to it here.
+     * It is async: a plugin is registered only once its promise settles, so
+     * `start()` waits for all of them (#45883).
+     */
+    private readonly registrations: Promise<unknown>[] = [];
     
     constructor(config: RuntimeConfig = {}) {
         this.kernel = new ObjectKernel(config.kernel);
@@ -87,11 +95,11 @@ export class Runtime {
         // `ctx.getService<IClusterService>('cluster')`.
         if (config.cluster !== false) {
             const opts = this.normalizeClusterOptions(config.cluster);
-            this.kernel.use(new ClusterServicePlugin(opts));
+            this.use(new ClusterServicePlugin(opts));
             // Bridge metadata cache invalidation across nodes. Late-binds
             // via kernel:ready so it picks up a metadata service whether
             // it's registered by a plugin or directly.
-            this.kernel.use(new MetadataClusterBridgePlugin());
+            this.use(new MetadataClusterBridgePlugin());
         }
 
         // ── DELIBERATELY OUTSIDE the `cluster !== false` branch above ───────
@@ -125,7 +133,7 @@ export class Runtime {
         // Pinned BY NAME, not by count, in `runtime.test.ts` — see
         // "cluster:false skips the CLUSTER plugins": dropping this line reds
         // that test with the bridge's plugin id in the failure message.
-        this.kernel.use(new AuthzClusterBridgePlugin());
+        this.use(new AuthzClusterBridgePlugin());
     }
 
     private normalizeClusterOptions(
@@ -146,19 +154,37 @@ export class Runtime {
     }
     
     /**
-     * Register a plugin
+     * Register a plugin. Needs no `await` and chains: `start()` waits for the
+     * registration, and rejects with its error when the kernel refuses the
+     * plugin.
+     *
+     * A host that boots with `getKernel().bootstrap()` instead of `start()`
+     * registers with `await getKernel().use(plugin)`: nothing waits for this
+     * method there.
      */
     use(plugin: Plugin) {
-        this.kernel.use(plugin);
+        // Kept as it is, with no `catch`: once `start()` has booted, nobody
+        // reads the list again, and a plugin refused that late must surface as
+        // an unhandled rejection rather than vanish.
+        this.registrations.push(this.kernel.use(plugin));
         return this;
     }
     
     /**
      * Start the runtime
-     * 1. Initializes all plugins (init phase)
-     * 2. Starts all plugins (start phase)
+     * 1. Waits for every plugin handed to `use()` to be registered
+     * 2. Initializes all plugins (init phase)
+     * 3. Starts all plugins (start phase)
      */
     async start() {
+        // Again while the list grew: a plugin added during the wait belongs to
+        // this boot too.
+        let awaited: number;
+        do {
+            awaited = this.registrations.length;
+            await Promise.all(this.registrations);
+        } while (awaited !== this.registrations.length);
+
         await this.kernel.bootstrap();
         return this;
     }

@@ -47,6 +47,11 @@ const ROWS = [
   { id: 't3', name: 'Launch' },
 ];
 const RESTRICT = 'Cannot delete: referenced by 2 time entries';
+/** What the server answers for a record an approval locks: the whole message, and the words for the user. */
+const LOCKED = {
+  message: 'RECORD_LOCKED: Announcement「Beta 2」正在审批中，已被锁定，审批完成前无法编辑',
+  userMessage: 'Announcement「Beta 2」正在审批中，已被锁定，审批完成前无法编辑',
+};
 
 async function runDeclaredDelete(dataSource: any) {
   render(
@@ -106,5 +111,28 @@ describe('a view-declared bulk delete names each refused record and its reason (
     expect(within(inspector).getByTestId('bulk-error-record-t1')).toHaveTextContent('Kickoff');
     expect(within(inspector).getByTestId('bulk-error-row-t1')).toHaveTextContent(RESTRICT);
     expect(within(inspector).queryByTestId('bulk-error-row-t2')).toBeNull();
+  });
+
+  it.each([
+    ['batch path', {
+      bulkDelete: async () => ({
+        succeeded: 1,
+        errors: [{ id: 't2', error: LOCKED.message, userMessage: LOCKED.userMessage }, { id: 't3', error: RESTRICT }],
+      }),
+      delete: vi.fn(),
+    }],
+    ['row by row', {
+      delete: async (_object: string, id: string) => {
+        if (id === 't2') throw Object.assign(new Error(LOCKED.message), { userMessage: LOCKED.userMessage });
+        if (id === 't3') throw new Error(RESTRICT);
+        return true;
+      },
+    }],
+  ])('%s: a refusal shows the words the server marked for the user; one without them shows its message (objectstack#45450)', async (_path, dataSource) => {
+    const inspector = await runDeclaredDelete(dataSource);
+    const locked = within(inspector).getByTestId('bulk-error-row-t2');
+    expect(locked).toHaveTextContent(LOCKED.userMessage);
+    expect(locked).not.toHaveTextContent('RECORD_LOCKED');
+    expect(within(inspector).getByTestId('bulk-error-row-t3')).toHaveTextContent(RESTRICT);
   });
 });

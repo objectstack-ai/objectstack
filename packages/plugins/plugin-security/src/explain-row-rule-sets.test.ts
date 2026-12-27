@@ -10,13 +10,16 @@
  * engine for a set-authored rule.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ExplainDecisionSchema, PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator';
 import { explainAccess, type ExplainEngineDeps } from './explain-engine';
 import { RLSCompiler } from './rls-compiler';
 import { rowRuleSetNames } from './explain-row-rule-sets';
 import type { RowRuleCollector } from './explain-row-rule-sets';
+import type { SuperuserSkipPosture } from './superuser-row-rule-skip';
+import { SecurityPlugin } from './security-plugin';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const OBJ = 'showcase_task';
@@ -46,6 +49,18 @@ const ADMIN = PermissionSetSchema.parse({
 const compiler = new RLSCompiler();
 const collector: RowRuleCollector = (sets, object, op, context) =>
   compiler.getApplicablePolicies(object, op, sets.flatMap((s) => s.rowLevelSecurity ?? []), context?.positions ?? []);
+
+/** The three postures on which the doors skip row rules for a superuser (ADR-0066 ①). */
+const SKIPPING_POSTURES: SuperuserSkipPosture[] = [
+  { isPrivate: true },
+  { isPrivate: false, tenancyDisabled: true },
+  { isPrivate: false, isBetterAuthManaged: true },
+];
+const metaOf = (posture: SuperuserSkipPosture): ExplainEngineDeps['getObjectSecurityMeta'] => async () => ({
+  ...posture,
+  requiredPermissions: { all: [], read: [], create: [], update: [], delete: [] },
+  fieldRequiredPermissions: {},
+});
 
 const CTX = { userId: 'u1', positions: ['contributor'], permissions: [] };
 
@@ -122,7 +137,34 @@ describe('[#42596] the rls layer names the sets whose row rules narrow the read'
   });
 
   it('a View All bypass names none: the rule does not narrow that caller', async () => {
-    const rls = await rlsOf(deps([ADMIN, CONTRIBUTOR]));
+    // True only on an object whose posture lets the read door skip the rules.
+    for (const posture of SKIPPING_POSTURES) {
+      for (const operation of ['read', 'export'] as const) {
+        const rls = await rlsOf(deps([ADMIN, CONTRIBUTOR], { getObjectSecurityMeta: metaOf(posture) }), operation);
+        expect(rls.verdict, JSON.stringify(posture)).toBe('narrows');
+        expect(rls.contributors, `${operation} ${JSON.stringify(posture)}`).toEqual([]);
+      }
+    }
+  });
+
+  it('[#44927] on every other object the rule stays beside View All, so its set is named', async () => {
+    for (const operation of ['read', 'export'] as const) {
+      const decision = await explainAccess(deps([ADMIN, CONTRIBUTOR]), { object: OBJ, operation, context: CTX });
+      ExplainDecisionSchema.parse(decision);
+      expect(decision.layers.find((l) => l.layer === 'vama_bypass')!.verdict).toBe('widens');
+      const rls = decision.layers.find((l) => l.layer === 'rls')!;
+      expect(rls.verdict).toBe('narrows');
+      expect(rls.contributors).toEqual([{ kind: 'permission_set', name: 'showcase_contributor', via: expect.any(String) }]);
+    }
+  });
+
+  it('[#44927] a posture that permits the skip names the set of a caller without View All', async () => {
+    const rls = await rlsOf(deps([MEMBER, CONTRIBUTOR], { getObjectSecurityMeta: metaOf({ isPrivate: true }) }));
+    expect((rls.contributors ?? []).map((c) => c.name)).toEqual(['showcase_contributor']);
+  });
+
+  it('[#44927] a write question still names none beside Modify All', async () => {
+    const rls = await rlsOf(deps([ADMIN, CONTRIBUTOR]), 'update');
     expect(rls.contributors).toEqual([]);
   });
 
@@ -152,4 +194,69 @@ describe('[#42596] rowRuleSetNames', () => {
     expect(rowRuleSetNames([twin, CONTRIBUTOR, CONTRIBUTOR], [rule])).toEqual(['showcase_contributor']);
     expect(rowRuleSetNames([CONTRIBUTOR], [])).toEqual([]);
   });
+});
+
+/**
+ * [#44927] The same question asked of a real plugin, both faces: the row filter
+ * the read door composes for the caller, and the set its explanation names. A
+ * set is named exactly where its rule is in the filter. The posture is
+ * `isolated`, so the organization wall keeps the filter present, and the layer
+ * `narrows`, where the rule is skipped.
+ */
+describe('[#44927] the plugin names the set exactly where its read door keeps the rule', () => {
+  const FIELDS = { organization_id: { type: 'text' }, name: { type: 'text' }, assignee: { type: 'text' } };
+  /** View All with none of the platform-operator capabilities: the showcase's auditor. */
+  const AUDITOR = PermissionSetSchema.parse({ name: 'showcase_auditor', objects: { [OBJ]: { allowRead: true, allowExport: true, viewAllRecords: true } } });
+
+  async function boot(extra: Record<string, unknown>) {
+    const schema = { ...SCHEMA, fields: FIELDS, ...extra };
+    const services: Record<string, unknown> = {
+      manifest: { register: vi.fn() },
+      objectql: { registerMiddleware: vi.fn(), getSchema: () => schema, findOne: vi.fn(async (object: string, query?: any) => { assertEngineFindOnePredicate(object, query); return null; }), find: vi.fn(async () => []) },
+      metadata: { get: async () => schema, list: async () => [MEMBER, AUDITOR, CONTRIBUTOR] },
+      'org-scoping': { name: 'com.objectstack.org-scoping' },
+    };
+    const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
+    const ctx = {
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      registerService: vi.fn(),
+      getService: (name: string) => {
+        if (!(name in services)) throw new Error(`service not registered: ${name}`);
+        return services[name];
+      },
+    };
+    await plugin.init(ctx as any);
+    await plugin.start(ctx as any);
+    return plugin;
+  }
+
+  const KINDS: Array<[string, Record<string, unknown>, boolean]> = [
+    ['an ordinary object', {}, false],
+    ['a private object', { access: { default: 'private' } }, true],
+    ['an object with tenancy off', { tenancy: { enabled: false } }, true],
+    ['an object the sign-in library manages', { managedBy: 'better-auth' }, true],
+  ];
+  const HOLDERS: Array<[string, string[], boolean]> = [
+    ['a View All holder', ['showcase_auditor', 'showcase_contributor'], true],
+    ['a caller without View All', ['showcase_contributor'], false],
+  ];
+
+  for (const [kind, extra, permits] of KINDS) {
+    for (const [holder, permissions, viewAll] of HOLDERS) {
+      const skipped = permits && viewAll;
+      it(`${kind}, ${holder}: the door ${skipped ? 'skips' : 'keeps'} the rule, and the answer names ${skipped ? 'none' : 'its set'}`, async () => {
+        const plugin = await boot(extra);
+        const context = { userId: 'u1', tenantId: 'org-1', email: 'm@example.com', positions: [], permissions, posture: 'MEMBER' };
+        const filter = await (plugin as any).getReadFilter(OBJ, context);
+        const walled = !('tenancy' in extra);
+        const parts = [...(walled ? [{ organization_id: 'org-1' }] : []), ...(skipped ? [] : [{ assignee: 'm@example.com' }])];
+        expect(filter ?? null).toEqual(parts.length > 1 ? { $and: parts } : parts[0] ?? null);
+        for (const operation of ['read', 'export'] as const) {
+          const decision = await (plugin as any).explainAccessForCaller({ object: OBJ, operation }, context);
+          const rls = decision.layers.find((l: { layer: string }) => l.layer === 'rls');
+          expect(rls.contributors.map((c: { name: string }) => c.name)).toEqual(skipped ? [] : ['showcase_contributor']);
+        }
+      });
+    }
+  }
 });

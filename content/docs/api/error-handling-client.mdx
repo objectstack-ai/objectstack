@@ -31,12 +31,12 @@ interface ErrorResponse {
     retryStrategy?: string;
     retryAfterSeconds?: number; // Wait before retrying (a starting environment's 503)
     // One entry per offending value. Named `fields` on the wire AND in the spec
-    // contract since ADR-0114 D4; the old `fieldErrors` is tombstoned.
+    // contract; the old `fieldErrors` is tombstoned.
     fields?: Array<{
       field: string;     // Field path (supports dot notation)
       // Which CONSTRAINT the value violated — a lowercase `FieldErrorCode`
       // (`required`, `max_length`, `invalid_email`, …), NOT a top-level code.
-      // The two vocabularies are separate on purpose: see ADR-0114.
+      // The two vocabularies are separate on purpose.
       code: FieldErrorCode;
       message: string;   // Detail message
       value?: unknown;   // The invalid value that was provided

@@ -5,7 +5,7 @@ description: Declare that an app depends on another installed app in manifest.de
 ---
 
 An installable app may depend on another installed app and reference its
-objects ([ADR-0141](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0141-inter-app-dependency-declared-checked-before-install.md)).
+objects.
 Nothing new is authored for it: the declaration is the `dependencies` key every
 manifest already has, and installing the app checks it once.
 
@@ -173,7 +173,7 @@ A namespace is otherwise one package's: a package using a namespace another
 installed package holds is refused at install with `NAMESPACE_CONFLICT`. Two
 relations make packages co-owners of one namespace instead:
 
-- **the same artifact** delivers them ([ADR-0130](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0130-release-artifact-as-co-ownership-boundary.md)); or
+- **the same artifact** delivers them; or
 - **a declared dependency**: your package declares an installed app that uses the
   same namespace — or another installed package that declares that same app
   uses it too (two modules of one app).

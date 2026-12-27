@@ -84,7 +84,8 @@
  *   not match its layer (ADR-0089 D3, §Context). The check is **bidirectional**:
  *   - **runtime** view/page surfaces (`*.view.ts` / `*.page.ts`) bind
  *     `record` + `current_user` (pages also expose `page.<var>`), so a `data.`-rooted
- *     predicate here is a wrong-layer paste that silently never matches; and
+ *     predicate here is a wrong-layer paste that silently never matches (but see
+ *     §`data` under an `api` data source); and
  *   - **metadata-editing** forms — the row under edit — bind `data`, so a
  *     `record.`-rooted predicate there is the same bug in the other direction.
  *   That surface is reached two ways: a `*.metadata-form.ts` module, and a form view
@@ -526,6 +527,15 @@
  * `data.x` on a schema-bound form, which is the fix, not a side effect).
  * `runtime-gate.test.ts` pins that error/advisory boundary as a property.
  *
+ * ## `data` under an `api` data source (#45680)
+ *
+ * On a page element whose `dataSource` is `{ provider: 'api', … }`, and on every
+ * element nested in it, `data` is the value that binding selects
+ * (`PageComponentSchema.visibleWhen`; the console publishes it to the element's
+ * subtree). There `data.` is the documented root, so the runtime half of
+ * `visibility-root-mislayered` stands down, for exactly that subtree. An element
+ * beside it, and one under an OBJECT data source, keeps the advisory.
+ *
  * ## A `page.NAME` the page does not declare (#28725)
  *
  * `page` is a declared root on a page component (`VIEW_PAGE_EXTRA_ROOTS`), so
@@ -696,12 +706,47 @@ function predicateSource(v: unknown): string | undefined {
   return undefined;
 }
 
-/** Does the predicate reference `<root>.<x>` as a leading binding root? */
-function usesRoot(source: string, root: string): boolean {
+/**
+ * Does the predicate read a member THROUGH `root`? Asked of the canonical AST,
+ * which has no brackets left in it, so `(data).x`, `data['x']` and
+ * `data.exists(…)` are the one read they are to the engine, and a `data.x`
+ * inside a string literal is none.
+ *
+ * `ast` is `null` for a source the front end refused. The text answers there:
+ * such a predicate has its own `error`, and the root is still worth naming
+ * beside it.
+ */
+function usesRoot(source: string, ast: unknown, root: string): boolean {
+  if (ast) return readsThroughRoot(ast, root);
   // `<root>` as a leading identifier followed by a property access. The leading
   // `(^|[^.\w$])` guard excludes a nested access like `foo.data` (a field named
   // `data`) or `my_record.x` (an identifier that merely ends in `record`).
   return new RegExp(`(^|[^.\\w$])${root}\\.\\w`).test(source);
+}
+
+/**
+ * The AST half of {@link usesRoot}. A comprehension that binds `root` as its
+ * own loop variable (`record.lines.exists(data, data.qty > 1)`) is judged by
+ * its receiver alone: inside the body the name is the variable's.
+ */
+function readsThroughRoot(node: unknown, root: string): boolean {
+  if (Array.isArray(node)) return node.some((child) => readsThroughRoot(child, root));
+  if (!isNode(node)) return false;
+  const args = node.args;
+  if (Array.isArray(args)) {
+    if (node.op === 'rcall' && typeof args[0] === 'string' && COMPREHENSION_MACROS.has(args[0])) {
+      const bound = Array.isArray(args[2]) ? args[2][0] : undefined;
+      if (isNode(bound) && bound.op === 'id' && bound.args === root) {
+        return isRootId(args[1], root) || readsThroughRoot(args[1], root);
+      }
+    }
+    if (isRootId(receiverOf(node.op, args), root)) return true;
+  }
+  return readsThroughRoot(args, root);
+}
+
+function isRootId(node: unknown, root: string): boolean {
+  return isNode(node) && node.op === 'id' && node.args === root;
 }
 
 // ── `visibility-predicate-syntax` (#6253) /
@@ -1038,16 +1083,22 @@ function namespaceRoots(node: unknown, out: Set<string>): void {
   if (!isNode(node)) return;
   const args = node.args;
   if (Array.isArray(args)) {
-    // `.` / `.?` / `[]` hold the receiver first; `rcall` (a receiver-style call
-    // such as `record.tags.all(t, …)`) holds the method NAME first and the
-    // receiver second.
-    const receiver = node.op === 'rcall' ? args[1] : args[0];
-    if ((node.op === '.' || node.op === '.?' || node.op === '[]' || node.op === 'rcall')
-      && isNode(receiver) && receiver.op === 'id' && typeof receiver.args === 'string') {
+    const receiver = receiverOf(node.op, args);
+    if (isNode(receiver) && receiver.op === 'id' && typeof receiver.args === 'string') {
       out.add(receiver.args);
     }
   }
   namespaceRoots(args, out);
+}
+
+/**
+ * What a member read or a receiver-style call is made on, or `undefined` for
+ * any other node. `.` / `.?` / `[]` hold the receiver first; `rcall` (such as
+ * `record.tags.all(t, …)`) holds the method NAME first and the receiver second.
+ */
+function receiverOf(op: string | undefined, args: readonly unknown[]): unknown {
+  if (op === 'rcall') return args[1];
+  return op === '.' || op === '.?' || op === '[]' ? args[0] : undefined;
 }
 
 /**
@@ -1354,8 +1405,8 @@ const MISLAYER_BY_LAYER: Record<
       'this runtime view/page surface it never matches and the element always renders',
     hint:
       'Runtime record surfaces bind `record` + `current_user` (pages also ' +
-      "expose `page.<var>`). Use e.g. `record.status == 'open'` instead of " +
-      "`data.status == 'open'`.",
+      "expose `page.<var>`, and `data` on and inside an element with an `api` data source). " +
+      "Use e.g. `record.status == 'open'` instead of `data.status == 'open'`.",
   },
   metadata: {
     forbiddenRoot: 'record',
@@ -1428,6 +1479,7 @@ function checkElement(
   findings: VisibilityFinding[],
   literalRhs = false,
   pageVariables?: ReadonlySet<string>,
+  bindsApiData = false,
 ): void {
   // (1) mis-layered binding root — check the effective predicate (canonical wins)
   // against the root expected for this layer.
@@ -1436,8 +1488,13 @@ function checkElement(
   // see `CANONICAL`).
   const raw = el[CANONICAL];
   const source = predicateSource(raw);
+  const refusal = source ? celRefusal(source) : null;
+  const ast = source && !refusal ? parseCelToAst(source) : null;
   const rule = MISLAYER_BY_LAYER[layer];
-  if (source && usesRoot(source, rule.forbiddenRoot)) {
+  // [#45680] `data` is bound here when an `api` data source binds it — see the
+  // module note, §`data` under an `api` data source.
+  const bound = bindsApiData && rule.forbiddenRoot === 'data';
+  if (source && !bound && usesRoot(source, ast, rule.forbiddenRoot)) {
     findings.push({
       severity: 'warning',
       rule: VISIBILITY_ROOT_MISLAYERED,
@@ -1460,7 +1517,6 @@ function checkElement(
   // predicate that is flawless CEL and merely over a `DEFAULT_LIMITS` bound gets
   // a SIZE finding under its own id; only a genuine dialect/syntax fault keeps
   // the wording (and the id) #6253 shipped.
-  const refusal = source ? celRefusal(source) : null;
   if (source && refusal?.kind === 'bounds') {
     findings.push(overBudgetFinding(refusal, where, path, ELEMENT_SURFACE, CANONICAL_ROOT_BY_LAYER[layer]));
   }
@@ -1536,7 +1592,6 @@ function checkElement(
   // bare-identifier finding on the unwrapped `status` beside it. And (3)
   // cannot fire on the same call: the engine phrases this refusal outside the
   // call template `firstUnknownFunctionCall` reads.
-  const ast = source && !refusal ? parseCelToAst(source) : null;
   const refusedHas = ast && source ? firstRefusedHasArgument(ast, source) : null;
   if (source && refusedHas) {
     findings.push({
@@ -1638,6 +1693,12 @@ function checkElement(
       });
     }
   }
+}
+
+/** [#45680] Does this page element declare the API binding, `dataSource: { provider: 'api', … }`? */
+function hasApiDataSource(component: AnyRec): boolean {
+  const dataSource = component.dataSource;
+  return !!dataSource && typeof dataSource === 'object' && (dataSource as AnyRec).provider === 'api';
 }
 
 /** A section field entry is either a bare field name or `{ field, visibleWhen, … }`. */
@@ -1773,11 +1834,18 @@ export function validateVisibilityPredicates(
     const pageSubject: VisibilitySubject = { surface: 'page', name: pageName ?? pagePath };
     // #28725 — what `page.NAME` can resolve to on this page.
     const pageVariables = declaredPageVariables(page);
-    for (const walked of walkPageComponents(page, pagePath)) {
-      // No per-site derivation here: a page component declares no data source of
-      // its own, so nothing in the metadata states a layer for it and
-      // `opts.layer` is the only answer available (#7815).
-      checkElement(walked.component, where, pageSubject, walked.path, declaredLayer, findings, false, pageVariables);
+    // [#45680] The path prefix under which every element nested in an element
+    // with an `api` data source lies. The walk yields a container before what is
+    // in it, so the prefix is there when the nested element comes.
+    const apiSubtrees: string[] = [];
+    for (const { component, path } of walkPageComponents(page, pagePath)) {
+      const ownApiData = hasApiDataSource(component);
+      if (ownApiData) apiSubtrees.push(`${path}.properties.`);
+      const bindsApiData = ownApiData || apiSubtrees.some((prefix) => path.startsWith(prefix));
+      // No per-site layer here: a component's data source does not make the page
+      // a metadata-editing form, so `opts.layer` is the only answer available
+      // (#7815).
+      checkElement(component, where, pageSubject, path, declaredLayer, findings, false, pageVariables, bindsApiData);
     }
   }
 

@@ -133,6 +133,17 @@ delegate) and `ConsoleNotificationBanners` (the banners, guarded by
 banners instead of throwing). See the
 [notifications guide](https://objectstack.ai/docs/build-without-code).
 
+## Screen watermark
+
+`ConnectedShell` mounts `<ScreenWatermark />`, so every signed-in route carries
+it and the sign-in page, public forms and shared links do not. It draws what the
+server puts on the session (`session.screenWatermark`, `{ name?, account }`) with
+the browser's date and time, and nothing when the key is absent. Whether the key
+is there is the server's decision (`IScreenWatermarkService` in
+`@objectstack/spec/contracts`); the open edition registers no such service. The
+layer takes no clicks, stays off paper and lies over dialogs and fullscreen
+views. It helps trace a picture of the screen; it is no access control.
+
 ## Read-rate report (environment admin)
 
 `ConsoleShell` also mounts `<ReadRateBanner />`, beside the impersonation
@@ -460,11 +471,12 @@ breadcrumb on a dashboard or page route (objectui#12526).
 
 ### ConsolePageHeader
 
-The console's page header: an icon chip, the title, a secondary line beside the
-title from the `sm` breakpoint up, and actions on the right, in one row. Object
-lists and dashboards draw it, and a console page outside this package imports it
-to draw the same header. Below `sm` it draws the icon, the title and the actions;
-the secondary line is hidden there.
+The console's page header: an icon, the title and actions on the right, in one
+row. Object lists and dashboards draw it, and a console page outside this package
+imports it to draw the same header. The secondary line is read behind an info
+icon beside the title from 768px up. On a phone, below 768px, it is a line under
+that row, which wraps; one longer than four lines folds, with a button that opens
+it. Opened, it takes at most 40% of the screen's height and scrolls in it.
 
 Its props are the exported `ConsolePageHeaderProps`: `title` (required),
 `subtitle`, `icon` (a rendered element, sized by the chip), `iconTile` (an
@@ -509,14 +521,19 @@ param renders through the shared form field-widget renderer from
 field type — `select`, `lookup`, `date`, `file`, `image`, `richtext`, `color`,
 … — gets its real widget instead of a text-input fallback (ADR-0059). The pure
 `paramToField()` adapter owns the param → field translation, and a drift test
-pins param support ⊇ form support. `required` validation and `visible` CEL
+pins param support ⊇ form support. A param that borrows a field keeps the
+field's limits and formatting (`min`, `max`, `scale`, `currencyConfig`, …), and
+a value outside `min` / `max` / `minLength` / `maxLength` is marked on Confirm
+with the record form's message. `required` validation and `visible` CEL
 gating are applied by the dialog; file/image uploads use the ambient
 `UploadProvider`, lookup/user pickers the surrounding `SchemaRendererContext`.
 
 A param that declares the spec's `carryOver` (with the `defaultFromRow: true`
-the spec requires beside it) is **shown, never collected**: it renders as a
-collapsed read-only summary with no field widget at all, and its row value is
-submitted verbatim — `serializeParamValues` leaves it untouched even on an
+the spec requires beside it) is **shown, never collected**. It reads as a
+read-only field: the label, the value and a lock, with no control to edit it. A
+lookup shows the record's name; when the reader may not read the record, or its
+read fails, it says so without printing the id. JSON and text over 120
+characters are folded under the label. The row value is submitted verbatim — `serializeParamValues` leaves it untouched even on an
 upload field (objectui#6246). The permission-set Clone action declares it on
 its JSON permission facets, so a clone cannot be hand-edited into granting more
 than its base.
@@ -633,7 +650,7 @@ and value: its menu entry is drawn in the destructive colour and its
 asks. `danger` is the one value taken — every row action is a menu entry, so
 the button styles (`primary`, `secondary`, `ghost`, `link`) would draw nothing
 different. A key an action does not read, or a value it
-cannot use, draws the error panel naming it:
+cannot use, draws the error panel, its developer's line naming the key:
 
 ```json
 {
@@ -760,7 +777,11 @@ colour the letters by the name, on the launcher tiles' palette. Avatars are
 round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
 corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
-binding's error panel, never the empty state:
+binding's error panel, never the empty state. That panel tells the person using
+the page only that the data could not be read, in the page's language; the line
+naming the key is a `console.warn`, and design and preview surfaces
+(`PreviewModeProvider`) also draw it. The same holds for every `row-table`
+refusal above:
 
 ```json
 {
@@ -861,6 +882,23 @@ and nothing behind it is read.
   picked files ride the same handoff, and the drawer's composer sends them with
   the thread's first message, the question or a chip's.
 
+### Workbench people directory
+
+`workbench:people` (`src/console/workbench/WorkbenchPeoplePage.tsx`) is the page
+the workbench's People menu entry mounts: a search field and a department filter
+over a table of colleagues, and a card beside it for the person picked.
+
+- **Server-side.** Search, sort and paging are the server's; the page holds only
+  the rows it has shown. `peopleDirectory.ts` (React-free and unit-tested) builds
+  every read and is the one place that says who is listed and which `sys_user`
+  fields are asked for.
+- **Who is listed.** Not a disabled account, an AI service account or an external
+  member (`sys_member.role`). The page reads the memberships it needs before it
+  lists anyone, and says it could not load when that read is refused.
+- **Address.** `?q=`, `?unit=` and `?person=` hold the search, the department and
+  the open card. *Assign a task* opens the record form over the page with
+  `?form=new&formObject=sys_task&formLink=assignee_id:<id>` (`urlParams.ts`).
+
 ### App → Studio reverse bridge
 
 Inside a running app, workspace admins get an "Edit app" button in the top bar
@@ -890,6 +928,14 @@ behind a pencil, or "View in Studio" behind an eye for a read-only package.
 Beside it, "Design mode" turns on the shell's design mode, which edits the
 app's layout (its menu, header pins and page arrangement) in place; the mode's
 bar carries the same name.
+
+A list's shared view is changed under the mode too (`useSharedViewStaging`):
+"Update view" and the view settings stage it, and the bar's "Save" publishes it
+for everyone. A view of a read-only package is written into that package's
+customization, as a dashboard and a report are (`openItemInPlace`). What is
+stored is the view as its author wrote it with the parts the edit changed
+(`sharedViewBody`), never the translated view on screen: a view whose stored
+body cannot be read is not changed, and its settings say so.
 
 The way back is the 「‹ Back to app」 link at the left end of Studio's top bar
 (`StudioBackToApp`), followed by the app's name and the "Studio" mark. Entered
@@ -1281,6 +1327,9 @@ Config keys come in three editable shapes so authors never hand-write JSON:
   stored as the CEL value envelope `{ dialect: 'cel', source }`, and a malformed
   envelope shows the spec's `AssignmentValueSchema` refusal inline
   (objectui#7588, `flow-value-envelope.ts`).
+  On a record node the key is picked from the target object's fields, by label;
+  a **Filter** also lists the record's own `id`, as **Record ID**
+  (objectstack#45137).
 - **String arrays** — a script's **Recipients** / **Output variables** — use a
   single-column **string-list editor** (`stringList` kind).
 - **Arrays of objects** — a `screen` node's **Fields** (a list of

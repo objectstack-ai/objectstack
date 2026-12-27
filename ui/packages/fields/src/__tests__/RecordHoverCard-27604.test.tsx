@@ -361,3 +361,60 @@ describe('the card names the target object by its tile (objectstack#35985)', () 
     expect(card()!.querySelector('[data-object-icon-tile]')).toHaveAttribute('data-object-icon-tile', 'gray');
   });
 });
+
+/*
+ * objectstack#44599 (ADR-0158 R1 display) — the card draws a unit by its name,
+ * as the lists do: one that declares `unitMode: 'code'`, one that is a unit
+ * only because a quantity points at it, and the quantity itself.
+ */
+describe('a hover card draws a unit by its name (objectstack#44599)', () => {
+  const LINE = {
+    name: 'delivery_line',
+    label: 'Delivery line',
+    nameField: 'name',
+    fields: {
+      name: { type: 'text', label: 'Item' },
+      unit: { type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+      weight: { type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+      weight_unit: { type: 'text', label: 'Weight unit' },
+    },
+    highlightFields: ['unit', 'weight', 'weight_unit'],
+  };
+  const LINES: Record<string, Record<string, unknown>> = {
+    'line-a': { id: 'line-a', name: 'Tea', unit: 'BOX', weight: 15, weight_unit: 'KGM', organization_id: 'org_a' },
+    'line-b': { id: 'line-b', name: 'Tea B', unit: 'BOX', weight: 8, weight_unit: 'BOX', organization_id: { id: 'org_b', name: 'B' } },
+    'line-c': { id: 'line-c', name: 'Foreign', unit: 'CRATE', weight: 2, weight_unit: 'NOPE', organization_id: 'org_a' },
+  };
+  const UNITS = [
+    { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+    { code: 'CRATE', label: 'Crate B', retired: false, organization_id: 'org_b' },
+  ];
+
+  it.each([
+    ["the organization's own unit and a standard one", 'line-a', ['Box of 12', '15 kilogram', 'kilogram']],
+    ['the same code in another organization, expanded', 'line-b', ['Box of 24', '8 Box of 24', 'Box of 24']],
+    ['a code only another organization names, and an unknown one', 'line-c', ['CRATE', '2 NOPE', 'NOPE']],
+  ])('%s', async (_case, id, expected) => {
+    const source = makeSource({
+      find: vi.fn(async (object: string) => ({ data: object === 'sys_unit' ? UNITS : [] })),
+      findOne: vi.fn(async (_object: string, recordId: string) => LINES[recordId]),
+      getObjectSchema: vi.fn(async () => LINE),
+    });
+    renderRefs([{ objectName: 'delivery_line', id, name: String(LINES[id].name) }], source);
+    await waitFor(() => expect(linkOf(id)).toBeInTheDocument());
+    await openCardOver(id);
+    // The units are in, so a code that stays a code was decided, not still loading.
+    await waitFor(() => expect(source.find).toHaveBeenCalledWith('sys_unit', expect.anything()));
+    await act(async () => {
+      await Promise.all(vi.mocked(source.find).mock.results.map((read) => read.value));
+    });
+    await waitFor(() =>
+      expect(
+        ['unit', 'weight', 'weight_unit'].map((field) =>
+          (card()!.querySelector(`[data-record-hover-card-field="${field}"]`)?.textContent ?? '').replace(/\u00a0/g, ' '),
+        ),
+      ).toEqual(expected),
+    );
+  });
+});

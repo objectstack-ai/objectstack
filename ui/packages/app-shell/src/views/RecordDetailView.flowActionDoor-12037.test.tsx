@@ -28,6 +28,8 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// Paid during collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { render, screen, waitFor, act, cleanup, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -216,7 +218,7 @@ describe('objectui#12037 — record-page flow clicks on a declared action use th
     expect(url).toBe(`/api/v1/actions/${CHILD}/escalate_task`);
     expect(body).toEqual({ recordId: CHILD_ROW, params: {} });
     expect(result).toEqual({ success: false, error: GATE_MESSAGE });
-    expect((toast as any).error).toHaveBeenCalledWith(GATE_MESSAGE);
+    expect((toast as any).error).toHaveBeenCalledWith(GATE_MESSAGE, { duration: Infinity });
   });
 
   it("a related list's toolbar action (no row) does not borrow the parent page's id for the child", async () => {
@@ -262,7 +264,7 @@ describe('objectui#12037 — a record-page flow start that names no declared act
     expect(url).toBe('/api/v1/automation/nightly_sync/trigger');
     expect(body).toEqual({ recordId: RECORD_ID, objectName: PARENT, params: {} });
     expect(result).toEqual({ success: false, error: ELEVATED_MESSAGE });
-    expect((toast as any).error).toHaveBeenCalledWith(ELEVATED_MESSAGE);
+    expect((toast as any).error).toHaveBeenCalledWith(ELEVATED_MESSAGE, { duration: Infinity });
   });
 
   it("an undeclared child toolbar flow keeps the trigger route and sends no parent id", async () => {

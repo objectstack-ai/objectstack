@@ -16,6 +16,8 @@ import {
 import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
+import type { HandlerRemark } from '../utils/bundle-handlers.js';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 // [#18677] The per-package half of the author-time rule run, shared with
@@ -39,6 +41,7 @@ import { judgeSeedRowRefusals, seedRowPairsNotJudged } from '@objectstack/lint';
 import {
   printHeader,
   printKV,
+  printInfo,
   printSuccess,
   printError,
   printStep,
@@ -80,7 +83,7 @@ import type { PermissionSetNameCollisionDiagnostic } from '@objectstack/plugin-s
 // [#20331] The boot registrar's divergent view-container `name` refusal, walked
 // over the parsed stack the way the load path registers it. The verdict is
 // `@objectstack/objectql`'s; see the module header.
-import { findViewContainerNameRefusals } from '../utils/view-container-names.js';
+import { findUnboundViewContainers, findViewContainerNameRefusals } from '../utils/view-container-names.js';
 // [ADR-0150 D2, child N] Inside one namespace, an item of the twelve uncovered
 // bucket 2/3 types has one package holder: the package door's predicate and
 // sentence, walked over the artifact's packages in boot order.
@@ -261,6 +264,9 @@ export default class Validate extends Command {
     // Files under `src` named as metadata that the config's imports never reach.
     // A member of `warningsSoFar()`: it reports, never refuses. Appended LAST.
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
+    // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
+    // export it did not bundle for want of `capabilities`.
+    let handlerBundlingWarnings: HandlerRemark[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -289,6 +295,7 @@ export default class Validate extends Command {
       ...extensionSignUpWarnings,
       // APPENDED for the same reason, one member later again.
       ...unloadedMetadataFiles,
+      ...handlerBundlingWarnings,
     ];
     // [commit 79cf692b0] The ADR-0087 D2 conversion notices, hoisted for the SAME reason
     // and under the SAME ruling as the five lists above — one field over. The
@@ -367,6 +374,32 @@ export default class Validate extends Command {
       if (!flags.json) {
         printKV('Config', absolutePath);
         printKV('Load time', `${duration}ms`);
+      }
+
+      // 1d. [#13718] A `handler` that names a function of `logic/`: the loader
+      //     bundled it into the definition's `body`, or says why it cannot.
+      //     The refusal `os build` makes at its step 1d.
+      const { refusals: unbundled, warnings: handlerWarnings, bundled: bundledHandlers } = loaded.handlerBundling;
+      // The types of what was bundled, which esbuild drops unread.
+      const handlerTypes = unbundled.length === 0 ? checkHandlerTypes(absolutePath, bundledHandlers) : { refusals: [] };
+      const handlerRefusals = [...unbundled, ...handlerTypes.refusals];
+      if (handlerTypes.note && !flags.json) printInfo(handlerTypes.note);
+      handlerBundlingWarnings = [...handlerWarnings];
+      if (handlerRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: handlerRefusals,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`${unbundled.length > 0 ? 'Handler functions that cannot be bundled' : 'Type errors in handler functions'} (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
+        printBulletList(handlerRefusals.map((r) => r.message), { noun: 'handler problem(s)', remedy: JSON_FULL_LIST_REMEDY });
+        this.exit(1);
       }
 
       // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
@@ -755,7 +788,7 @@ export default class Validate extends Command {
       //    Which rules run, on which stack tier, and why any of them is scoped
       //    is declared in `lint/authoring-rules.ts`. Do not add a call site here.
       const registered = authoringRulesFor('validate');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      if (!flags.json) printStep('Running author-time rules...');
       //    [ADR-0130 D4 / option B, #17069] Judged on the SAME folded stack
       //    `os build` judges (`compile.ts` step 3b), through the one helper
       //    both doors call. Under option B every definition lives in
@@ -770,8 +803,8 @@ export default class Validate extends Command {
       //    Rule INPUT only, exactly as in `compile.ts`: this command emits no
       //    artifact at all, and the folded stack reaches neither the metadata
       //    stats below nor the `--json` payload. A stack that still carries
-      //    its collections is returned by identity, so every single-package
-      //    project is unaffected by construction.
+      //    its collections keeps them; only a view container bound through its
+      //    `listViews` gets its object stated.
       //
       //    [#20113] The SDUI manifest is resolved ONCE, and both rule runs below
       //    are handed the same answer. Its pages are counted over EVERY stack
@@ -809,7 +842,9 @@ export default class Validate extends Command {
         judgeFilter,
       });
       const { errors: ruleErrors, advisories } = splitBySeverity(findings);
-      ruleAdvisories = advisories;
+      // A view container that binds to no object is accepted and then dropped at
+      // boot with every view in it: said here first, as a warning.
+      ruleAdvisories = [...findUnboundViewContainers(result.data as Record<string, unknown>), ...advisories];
 
       if (ruleErrors.length > 0) {
         // Every failing rule reports at once. The command used to exit at the
@@ -1586,18 +1621,23 @@ export default class Validate extends Command {
       // the glyph `os lint` gives the same finding as a suggestion — and rides
       // the payload's `warnings`, but `strictFailing` below does not count it.
       // Every other member of this list (conversion notices, doc, unknown-key,
-      // capability and structural advisories) is a warning and is counted.
+      // capability and structural advisories) is a warning and is counted, but
+      // for the size remark on a hook's bundle, an `info` of the loader's own.
       // Keyed to the registry's own finding type (it carries `severity`), not
       // the formatter's severity-free `AuthoringRuleFinding`.
       const registryFindingAt = new Map<number, (typeof ruleAdvisories)[number]>();
-      let infoFindings = 0;
+      const infoAt = new Set<number>();
       for (const f of ruleAdvisories) {
         registryFindingAt.set(warnings.length, f);
+        if (f.severity === 'info') infoAt.add(warnings.length);
         warnings.push(`${f.where}: ${f.message}`);
-        if (f.severity === 'info') infoFindings++;
       }
       for (const w of docWarnings) {
         warnings.push(`${w.path}: ${w.message}`);
+      }
+      for (const w of handlerBundlingWarnings) {
+        if (w.severity === 'info') infoAt.add(warnings.length);
+        warnings.push(w.message);
       }
       for (const w of unloadedMetadataFiles) {
         warnings.push(`${w.path}: ${w.message}`);
@@ -1610,10 +1650,10 @@ export default class Validate extends Command {
       warnings.push(...structuralWarnings);
 
       // The ONE count `--strict` reads, on both faces: every entry of
-      // `warnings` but the registry's `info` findings. The JSON face's exit
+      // `warnings` but the `info` ones. The JSON face's exit
       // status and the text face's strict verdict below both read it, so the
       // two cannot disagree about which advisories fail a run.
-      const strictFailing = warnings.length - infoFindings;
+      const strictFailing = warnings.length - infoAt.size;
 
       if (flags.json) {
         await emitJson(
@@ -1654,7 +1694,7 @@ export default class Validate extends Command {
           },
           // `--strict` means one thing — "treat warnings as errors" — and it now
           // means it on both faces. The gate reads `strictFailing`, counted off
-          // `warnings` (the registry's `info` findings left out), the text
+          // `warnings` (the `info` findings left out), the text
           // face's OWN list, rather than the payload's `warnings` field: the two differ
           // by the ADR-0087 conversion notices, which the text face folds into
           // its `⚠` block while the payload carries them under `conversions`.
@@ -1711,7 +1751,7 @@ export default class Validate extends Command {
           // An `info` finding prints under `ℹ` in blue, the way `os lint`
           // prints it as a suggestion: it is advisory under `--strict` too, so
           // it must not wear the glyph of the lines that fail the run.
-          console.log(finding?.severity === 'info' ? chalk.blue(`  ℹ ${w}`) : chalk.yellow(`  ⚠ ${w}`));
+          console.log(infoAt.has(i) ? chalk.blue(`  ℹ ${w}`) : chalk.yellow(`  ⚠ ${w}`));
           if (finding) {
             for (const line of authoringFindingDetailLines(finding)) console.log(chalk.dim(`    ${line}`));
           }

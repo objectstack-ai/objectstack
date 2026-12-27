@@ -76,6 +76,68 @@ describe('exportContentDisposition', () => {
 });
 
 /**
+ * [#46199] The name the CALLER gives (`fileNamePrefix`). It takes the label's
+ * place and is cleaned by the label's rule. The text is the caller's own and
+ * lands in a response header, so the hostile cases hold the whole header value
+ * to its shape: one `filename`, one `filename*`, printable ASCII throughout.
+ */
+describe('[#46199] exportContentDisposition: a name the caller gives', () => {
+  const NOW = new Date(2026, 6, 14, 15, 30, 45);
+  const STAMP = '20260714-153045';
+  const named = (prefix: string | undefined, label: string | undefined = 'Row') =>
+    exportContentDisposition('x_row', label, 'csv', undefined, NOW, prefix);
+  const nameOf = (header: string) => {
+    const match = /^attachment; filename="([A-Za-z0-9_.-]+)"; filename\*=UTF-8''([A-Za-z0-9%_.!~-]+)$/.exec(header);
+    if (!match) throw new Error(`not a well-formed header: ${JSON.stringify(header)}`);
+    return { plain: match[1], full: decodeURIComponent(match[2]) };
+  };
+
+  it('replaces the label; the stamp and the ending stay', () => {
+    expect(nameOf(named('bills 2026-11'))).toEqual({
+      plain: `bills_2026-11-${STAMP}.csv`,
+      full: `bills 2026-11-${STAMP}.csv`,
+    });
+  });
+
+  it('keeps non-ASCII letters, and gives the plain name of the object to a client that reads only `filename`', () => {
+    expect(nameOf(named('账单 2026-11'))).toEqual({
+      plain: `x_row-${STAMP}.csv`,
+      full: `账单 2026-11-${STAMP}.csv`,
+    });
+  });
+
+  it.each([
+    ['a line break that would start a header', 'a\r\nSet-Cookie: x=1', 'a_Set-Cookie_ x=1'],
+    ['a quote that would end the name', 'a"; filename="b.exe', 'a_; filename=_b.exe'],
+    ['a path', '../../etc/passwd', 'etc_passwd'],
+    ['a Windows path', 'C:\\temp\\x', 'C_temp_x'],
+    ['a NUL', 'a\u0000b', 'a_b'],
+    ['a percent sign', 'a%0d%0ab', 'a%0d%0ab'],
+    ['the RFC 5987 delimiter', "a''b(c)*", "a''b(c)"],
+  ])('%s stays inside the name', (_what, prefix, base) => {
+    expect(nameOf(named(prefix)).full).toBe(`${base}-${STAMP}.csv`);
+  });
+
+  it('is cut at 80 characters', () => {
+    expect(nameOf(named('x'.repeat(5000))).full).toBe(`${'x'.repeat(80)}-${STAMP}.csv`);
+  });
+
+  it.each([
+    ['the caller\'s name', (text: string) => named(text)],
+    ['the label', (text: string) => named(undefined, text)],
+  ])('%s: a character cut in half, or sent as a half, is dropped and does not fail the export', (_which, build) => {
+    // One character past 79 takes two code units, so the cut at 80 lands inside it.
+    expect(nameOf(build(`${'x'.repeat(79)}\u{1F600}`)).full).toBe(`${'x'.repeat(79)}-${STAMP}.csv`);
+    expect(nameOf(build('a\ud800b')).full).toBe(`ab-${STAMP}.csv`);
+    expect(nameOf(build('a\u{1F600}b')).full).toBe(`a\u{1F600}b-${STAMP}.csv`);
+  });
+
+  it.each([undefined, '', '   ', '///', '..', '\ud800'])('%j names nothing, so the label stands', (prefix) => {
+    expect(named(prefix)).toBe(exportContentDisposition('x_row', 'Row', 'csv', undefined, NOW));
+  });
+});
+
+/**
  * The CLOCK half (#8484): which zone the `-YYYYMMDD-HHMMSS` stamp is read in.
  *
  * The defect these pin: after #8373 moved the export's CELLS onto the business

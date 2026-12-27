@@ -531,8 +531,9 @@ export interface ListComparandShapeOptions {
   /**
    * [ADR-0155 D4] Admit a branded fixed-read leaf (`./fixed-read-leaf.ts`) of
    * one of the named brands as a `$in` comparand instead of refusing it as a
-   * non-list. Today the one brand is `SHARED_RECORD_IDS_BRAND`
-   * (`./shared-record-ids.ts`); ADR-0147's leaf adds its own to the same list.
+   * non-list. The brands today are `SHARED_RECORD_IDS_BRAND`
+   * (`./shared-record-ids.ts`) and `UNIT_SHARED_RECORD_IDS_BRAND`
+   * (`./unit-shared-record-ids.ts`); ADR-0147's leaf adds its own to the same list.
    *
    * Pass it only where the engine's executor seam stands behind the door: the
    * leaf arrives composed, and that seam checks its position, verb and

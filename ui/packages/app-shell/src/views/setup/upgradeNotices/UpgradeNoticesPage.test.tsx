@@ -88,6 +88,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { UpgradeNoticesPage } from './UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner, UpgradeNoticeLink } from './UpgradeNoticeBanner.js';
 import { readFindingsAnswer } from './upgradeNoticesModel.js';
+import { loadSetupAccessCatalogue } from '@object-ui/i18n/namespaces/setup-access';
 import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 
 // The cell and value words are the served catalog's (objectstack#42617), installed
@@ -95,6 +96,8 @@ import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type
 let tables: ServedVocabulary;
 beforeAll(async () => {
   tables = await loadServedVocabulary();
+  // The page's words, resident before the first draw (objectstack#44832).
+  await Promise.all([loadSetupAccessCatalogue('zh-Hans'), loadSetupAccessCatalogue('en')]);
 });
 beforeEach(() => {
   installServedBundle(tables, 'zh-CN');

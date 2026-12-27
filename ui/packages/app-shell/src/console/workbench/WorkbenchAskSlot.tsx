@@ -172,7 +172,7 @@ function WorkbenchAskSuggestions({
           variant="outline"
           className={cn(
             'h-auto min-h-8 max-w-full whitespace-normal break-words rounded-full border-border/60 px-3 py-1',
-            'text-left text-xs font-normal text-muted-foreground hover:text-foreground max-sm:min-h-11',
+            'text-start text-xs font-normal text-muted-foreground hover:text-foreground max-sm:min-h-11',
           )}
           onClick={() => onPick(suggestion)}
           data-testid="workbench-ask-suggestion"

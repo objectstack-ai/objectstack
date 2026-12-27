@@ -107,6 +107,76 @@ describe('composeActivitySummary — one code, each reader\'s language (#26167)'
   });
 });
 
+describe('a record with no title (#45078)', () => {
+  const ID = 'qD0dCeXLa5XPv7hH';
+  const untitled = (key: 'activityCreated' | 'activityDeleted' | 'activityUpdated'): ActivitySummaryMessage => ({
+    key,
+    object: 'biz_deal',
+    label: ID,
+  });
+
+  it('names the object alone, in Chinese and in English', () => {
+    const en = readerSummaryLocale(makeI18n(), 'en', getObjectDef)!;
+    expect(composeActivitySummary(untitled('activityCreated'), zh(), ID)).toBe('创建了 商机');
+    expect(composeActivitySummary(untitled('activityDeleted'), zh(), ID)).toBe('删除了 商机');
+    expect(composeActivitySummary(untitled('activityUpdated'), zh(), ID)).toBe('更新了 商机');
+    expect(composeActivitySummary({ ...NAMED, label: ID }, zh(), ID)).toBe('更新了 商机：金额、Owner和另外 2 个字段');
+    expect(composeActivitySummary(untitled('activityCreated'), en, ID)).toBe('Created Deal');
+    expect(composeActivitySummary(untitled('activityDeleted'), en, ID)).toBe('Deleted Deal');
+    expect(composeActivitySummary({ ...NAMED, label: ID }, en, ID)).toBe('Updated Deal: Amount, Owner, and 2 more');
+  });
+
+  it('quotes no id and leaves no empty quotation marks in any language the plugin ships', () => {
+    const i18n = makeI18n();
+    const locales = Object.keys(AuditTranslations);
+    expect(locales).toContain('ja-JP');
+    for (const code of locales) {
+      const locale = readerSummaryLocale(i18n, code, getObjectDef)!;
+      const label = code === 'zh-CN' ? '商机' : 'Deal';
+      for (const message of [
+        untitled('activityCreated'),
+        untitled('activityDeleted'),
+        untitled('activityUpdated'),
+        { ...NAMED, label: ID },
+      ]) {
+        const text = composeActivitySummary(message, locale, ID);
+        expect(text, `${code} ${message.key}`).toContain(label);
+        expect(text, `${code} ${message.key}`).not.toContain(ID);
+        expect(text, `${code} ${message.key}`).not.toMatch(/["「」«»„“]|\{\{/);
+      }
+    }
+  });
+
+  it('a title reads as before, also when no record id is known', () => {
+    expect(composeActivitySummary(CREATED, zh(), ID)).toBe('创建了 商机 "Acme"');
+    expect(composeActivitySummary(NAMED, zh(), ID)).toBe('更新了 商机 "Acme"：金额、Owner和另外 2 个字段');
+    expect(composeActivitySummary(CREATED, zh())).toBe('创建了 商机 "Acme"');
+  });
+
+  it('a locale with the template and not its untitled twin keeps its own frame', () => {
+    const it_ = createMemoryI18n();
+    it_.loadTranslations('it-IT', {
+      messages: {
+        activityCreated: 'Ha creato {{object}} "{{label}}"',
+        activityUpdatedFields: 'Ha aggiornato {{object}} "{{label}}": {{fields}}',
+      },
+    });
+    const own = readerSummaryLocale(it_, 'it-IT', getObjectDef)!;
+    expect(composeActivitySummary(untitled('activityCreated'), own, ID)).toBe(`Ha creato Deal "${ID}"`);
+    expect(composeActivitySummary({ ...NAMED, label: ID, more: 0 }, own, ID)).toBe(
+      `Ha aggiornato Deal "${ID}": Amount e Owner`,
+    );
+  });
+
+  it('the stored sentence names the object alone, a write that reported no id included', () => {
+    const none = readerSummaryLocale(createMemoryI18n(), 'fr-FR', getObjectDef)!;
+    expect(composeStoredSummary(untitled('activityCreated'), none, ID)).toBe('Created Deal');
+    expect(composeStoredSummary({ ...untitled('activityDeleted'), label: '' } as ActivitySummaryMessage, none)).toBe(
+      'Deleted Deal',
+    );
+  });
+});
+
 describe('readerSummaryLocale — the reader\'s negotiated locale', () => {
   it('negotiates against the held packs: a bare `zh` reads the zh-CN pack', () => {
     expect(composeActivitySummary(CREATED, readerSummaryLocale(makeI18n(), 'zh', getObjectDef)!)).toBe(

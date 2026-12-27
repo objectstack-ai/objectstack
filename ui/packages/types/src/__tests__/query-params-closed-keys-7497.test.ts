@@ -36,7 +36,7 @@
  * index signature typed `unknown` or `never`, could keep some of them red for
  * the wrong reason. `keyof` separates the declarations cleanly: with any string
  * index signature it widens to `string | number`; closed, it is exactly the
- * nine declared names. Adding a tenth query option changes that pin too — on
+ * ten declared names. Adding an eleventh query option changes that pin too — on
  * purpose: a new member is only a member once every reader honours it, and the
  * list here is the checklist for that.
  *
@@ -56,7 +56,7 @@ type Assert< T extends true > = T;
 type Equal< A, B > =
   (< T >() => T extends A ? 1 : 2) extends (< T >() => T extends B ? 1 : 2) ? true : false;
 
-/** The nine members, spelled once here as the checklist a tenth must join. */
+/** The ten members, spelled once here as the checklist an eleventh must join. */
 type DeclaredKeys =
   | '$select'
   | '$filter'
@@ -64,6 +64,7 @@ type DeclaredKeys =
   | '$skip'
   | '$top'
   | '$expand'
+  | '$expandFields'
   | '$search'
   | '$searchFields'
   | '$count';
@@ -72,7 +73,7 @@ type DeclaredKeys =
 declare function find(resource: string, params?: QueryParams): Promise<unknown>;
 
 describe('QueryParams — a closed key set (#7497)', () => {
-  it('is exactly the nine declared keys — no index signature (the load-bearing pin)', () => {
+  it('is exactly the ten declared keys — no index signature (the load-bearing pin)', () => {
     // With `[key: string]: any` present, `keyof QueryParams` is
     // `string | number` and this line goes red. That is the whole regression
     // in one assertion; the pins below say WHICH spellings that reopening
@@ -89,11 +90,12 @@ describe('QueryParams — a closed key set (#7497)', () => {
       $skip: 0,
       $top: 50,
       $expand: ['owner'],
+      $expandFields: { owner: { object: 'sys_user', fields: ['id', 'name'] } },
       $search: 'acme',
       $searchFields: ['name'],
       $count: true,
     };
-    expect(Object.keys(params)).toHaveLength(9);
+    expect(Object.keys(params)).toHaveLength(10);
   });
 
   it('refuses the unprefixed spellings the readers drop', () => {

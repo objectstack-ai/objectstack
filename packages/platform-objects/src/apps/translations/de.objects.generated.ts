@@ -132,7 +132,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Identitätsquelle",
-        help: "Wie diese Identität angelegt wurde – idp_provisioned (föderiertes SSO, Just-in-Time) oder env_native (lokale Registrierung / Endbenutzer der App). Vom System verwaltet; nicht bearbeiten.",
+        help: "Wie diese Identität angelegt wurde: „Vom IdP bereitgestellt“ (föderiertes SSO, Just-in-Time, oder ein SCIM-Verzeichnis), „Lokales Konto“ (lokale Registrierung, ein lokales Passwort oder ein Endbenutzer der App) oder „Erste SSO-Anmeldung ausstehend“ (in einer verwalteten Umgebung hinzugefügt, wartet auf die erste Anmeldung über den Identitätsanbieter der hostenden Organisation). Vom System verwaltet; nicht bearbeiten.",
         options: {
           idp_provisioned: "Vom IdP bereitgestellt",
           env_native: "Lokales Konto",
@@ -191,11 +191,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -830,11 +830,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -861,7 +861,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Organisation verlassen",
-        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder.",
+        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder. Ihre API-Schlüssel, Kalenderlinks und verbundenen Apps für diese Organisation funktionieren dauerhaft nicht mehr: Wenn Sie wieder beitreten, müssen Sie sie neu einrichten.",
         successMessage: "Sie haben die Organisation verlassen"
       }
     },
@@ -950,11 +950,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -982,7 +982,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Mitglied entfernen",
-        confirmText: "Dieses Mitglied aus der Organisation entfernen? Es verliert den Zugriff auf alle Ressourcen der Organisation.",
+        confirmText: "Dieses Mitglied aus der Organisation entfernen? Es verliert den Zugriff auf alle Ressourcen der Organisation. Seine API-Schlüssel, Kalenderlinks und verbundenen Apps für diese Organisation funktionieren dauerhaft nicht mehr: Wird das Mitglied wieder hinzugefügt, muss es sie neu einrichten.",
         successMessage: "Mitglied entfernt"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Nur zur Gruppierung und für Berichte; ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Ein neuer Datensatz gehört zu einer Einheit der Art „Unternehmen“, in der Regel zur nächsten oberhalb seines Eigentümers; eine oberste Einheit, unter der es Unternehmen gibt, wird nie verwendet. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die anderen Arten dienen der Gruppierung und den Berichten. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",
@@ -1304,6 +1304,30 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Standort",
         help: "Provinz bzw. Bundesland und Stadt, in der sich diese Einheit befindet, z. B. 浙江省绍兴市. Der KI-Assistent beantwortet damit Richtlinien, die je nach Ort unterschiedlich sind, etwa Reisekostenpauschalen innerhalb und außerhalb der Provinz. Leer lassen, um den Standort der übergeordneten Einheit zu verwenden. Der Wert wird einmal pro Unterhaltung gelesen; eine Änderung gilt ab der nächsten Unterhaltung."
+      },
+      legal_name: {
+        label: "Firmenname",
+        help: "Eingetragener vollständiger Name des Unternehmens, wie er auf Verträgen und Rechnungen gedruckt wird."
+      },
+      tax_id: {
+        label: "Steuernummer",
+        help: "Steuer- oder USt-IdNr. des Unternehmens, wie sie auf Rechnungen gedruckt wird."
+      },
+      registered_address: {
+        label: "Eingetragene Adresse",
+        help: "Eingetragene Adresse des Unternehmens, so geschrieben, wie sie gedruckt werden soll."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank und Filiale, bei der das Empfangskonto des Unternehmens geführt wird."
+      },
+      bank_account: {
+        label: "Bankkonto",
+        help: "Konto, auf das Kunden einzahlen. Standardmäßig können es alle internen Mitglieder sehen und nur Administratoren ändern."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo, das auf den Dokumenten des Unternehmens gedruckt wird."
       },
       parent_business_unit_id: {
         label: "Übergeordnete Geschäftseinheit",
@@ -1323,7 +1347,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Aktiv",
-        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten, die Datensatzzugriff nach Einheit haben, sehen die Datensätze ihrer Mitglieder weiterhin."
+        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten, die Datensatzzugriff nach Einheit haben, sehen die Datensätze ihrer Mitglieder weiterhin. Personen, denen in dieser Einheit eine Position zugewiesen ist, behalten die Berechtigungen dieser Position: Um sie zu beenden, legen Sie in der Zuweisung „Gültig bis“ fest oder entfernen Sie die Zuweisung."
       },
       effective_from: {
         label: "Gültig ab",
@@ -1398,7 +1422,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primäre Zuordnung",
-        help: "Wenn der Benutzer mehreren Geschäftseinheiten angehört, kennzeichnet dies die maßgebliche für Berichte."
+        help: "Die Haupt-Geschäftseinheit der Person; jede Person hat höchstens eine je Organisation. Die erste Geschäftseinheit, der eine Person dort beitritt, ist die Haupteinheit. Das gilt auch für die nächste, der sie beitritt, nachdem ihre Zugehörigkeit zur Haupteinheit geendet hat. Wird sie hier eingeschaltet, wird sie bei den anderen Geschäftseinheiten der Person in dieser Organisation ausgeschaltet."
       },
       effective_from: {
         label: "Gültig ab",
@@ -3519,6 +3543,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Größe (Bytes)"
       },
+      version_number: {
+        label: "Version",
+        help: "Welche Version die aktuelle Datei ist. Leer, bis eine zweite Version hochgeladen wird."
+      },
       uploaded_by: {
         label: "Hochgeladen von"
       },
@@ -3848,11 +3876,30 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Anzahl der Fehlschläge"
       },
+      failures_in_a_row: {
+        label: "Fehlschläge in Folge",
+        help: "Fehlgeschlagene Ausführungen seit der letzten erfolgreichen. Eine Ausführung mit Wiederholungen zählt einmal."
+      },
+      failing_since: {
+        label: "Schlägt fehl seit",
+        help: "Beginn der ersten fehlgeschlagenen Ausführung nach der letzten erfolgreichen. Leer, solange der Job funktioniert."
+      },
+      failure_notice_at: {
+        label: "Letzte Benachrichtigung am",
+        help: "Wann den Administratoren zuletzt mitgeteilt wurde, dass dieser Job immer wieder fehlschlägt"
+      },
       created_at: {
         label: "Erstellt am"
       },
       updated_at: {
         label: "Aktualisiert am"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.name }} jetzt erneut ausführen? Die letzte Ausführung, vom {{ record.last_run_at | datetime }}, hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
       }
     }
   },
@@ -3903,6 +3950,22 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Erstellt am"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Neueste",
+        emptyState: {
+          title: "Keine Jobausführungen",
+          message: "Bisher ist kein Hintergrundjob gelaufen."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
       }
     }
   },
@@ -4030,6 +4093,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Fehler"
       },
+      document_counts: {
+        label: "Dokumente und Positionen",
+        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Bei einem abgebrochenen Import kann das Feld leer bleiben. Die Zähler darüber sind Zeilen der Datei"
+      },
       write_mode: {
         label: "Schreibmodus",
         options: {
@@ -4049,6 +4116,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Fehlerursache"
+      },
+      error_code: {
+        label: "Fehlercode",
+        help: "Code neben der Fehlerursache, gesetzt, wenn der Import unterbrochen wurde (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Zeilenergebnisse (Stichprobe)",
@@ -4984,6 +5055,37 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Speicherbeleg",
+    pluralLabel: "Speicherbelege",
+    description: "Ob ein Speichervorgang übernommen wurde, eine Zeile je Vorgang: Ein erneut unter demselben Schlüssel gesendeter Vorgang wird daraus beantwortet und nicht doppelt gespeichert. Der Benutzer im Schlüssel ist der, unter dessen Rechten geschrieben wird: der Inhaber eines API-Schlüssels oder die Person, für die ein Agent handelt.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Mit einem Schlüssel des Aufrufers: Hashwert aus Organisation, Benutzer und diesem Schlüssel. Sonst eine zufällige ID."
+      },
+      state: {
+        label: "Zustand",
+        help: "Ob der Vorgang gespeichert wurde.",
+        options: {
+          done: "Gespeichert",
+          void: "Nicht gespeichert"
+        }
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "Hashwert des gesendeten Inhalts. Derselbe Schlüssel mit anderem Inhalt wird abgelehnt."
+      },
+      result: {
+        label: "Ergebnis",
+        help: "Die geschriebenen Datensätze nach Objekt, ID und Aktion als JSON. Keine Feldwerte."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Wann diese Zeile geschrieben wurde."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Wechselkurs",
     pluralLabel: "Wechselkurse",
@@ -5269,6 +5371,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Quelle",
         help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+      },
+      source_label: {
+        label: "Quellenname",
+        help: "Die eigene Bezeichnung der Quelle, wie ihr Autor sie geschrieben hat. Wird neu geschrieben, sobald die Quelle mit einer anderen registriert wird."
       },
       package_id: {
         label: "Paket",

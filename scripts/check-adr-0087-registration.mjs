@@ -479,7 +479,7 @@
 // added entry, and it is not this rule.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -2374,9 +2374,69 @@ function git(args, cwd) {
   return execFileSync('git', args, { cwd, env: gitFreeEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+/**
+ * What one `scan()` or `assertInputs()` has already read of its repository: every path
+ * at a rev and the blobs fetched so far. Null outside them: every read asks git afresh.
+ *
+ * Most of a scan's git children used to ask for the same tree again, or for a path that
+ * tree does not hold. `--self-test` scans one fixture repository per case, so that cost
+ * was paid hundreds of times and could outlast the merge queue's limit for one self-test.
+ *
+ * Scoped to ONE synchronous call on purpose: `HEAD` names another commit after a
+ * fixture commits again, and a scope that ends with the call cannot carry an answer
+ * from one tree, or one fixture, into the next.
+ */
+let revReads = null;
+
+function withRevReads(cwd, fn) {
+  const outer = revReads;
+  revReads = { cwd, paths: new Map(), blobs: new Map() };
+  try { return fn(); } finally { revReads = outer; }
+}
+
+/** The running call's reads, or null when none is running over `cwd`. */
+const readsFor = (cwd) => (revReads?.cwd === cwd ? revReads : null);
+
+/**
+ * Every path at a rev, in `git ls-tree -r --name-only` spelling and order; `under`
+ * narrows it to those directories (no trailing slash). Throws when the rev has no tree.
+ */
+function pathsAt(rev, cwd, under = null) {
+  const reads = readsFor(cwd);
+  let paths = reads?.paths.get(rev);
+  if (!paths) {
+    const pathspec = reads || under === null ? [] : ['--', ...under];
+    const listed = git(['ls-tree', '-r', '--name-only', rev, ...pathspec], cwd);
+    paths = listed.split('\n').map((s) => s.trim()).filter(Boolean);
+    reads?.paths.set(rev, paths);
+  }
+  return under === null ? paths : paths.filter((p) => under.some((dir) => p.startsWith(`${dir}/`)));
+}
+
+/**
+ * Does the running call's listing already prove that `path` is not at `rev`? Only for a
+ * plainly spelled path that names neither a file nor a directory there: `ls-tree`
+ * quotes any other spelling and git resolves a leading `./`, so those still ask git.
+ */
+function provenAbsent(rev, path, cwd) {
+  if (!readsFor(cwd) || !/^(?!\.\.?\/)[\w@.-]+(?:\/[\w@.-]+)*$/.test(path)) return false;
+  try { return !pathsAt(rev, cwd).some((p) => p === path || p.startsWith(`${path}/`)); } catch { return false; }
+}
+
+/** Is there a file at `path` at a rev? The listing answers for a scan; else git is asked. */
+const existsAt = (rev, path, cwd) =>
+  (readsFor(cwd) && pathsAt(rev, cwd).includes(path)) || showOrNull(rev, path, cwd) !== null;
+
 /** File contents at a rev, or `null` when the path does not exist there. */
 function showOrNull(rev, path, cwd) {
-  try { return git(['show', `${rev}:${path}`], cwd); } catch { return null; }
+  const spec = `${rev}:${path}`;
+  const blobs = readsFor(cwd)?.blobs;
+  if (blobs?.has(spec)) return blobs.get(spec);
+  if (provenAbsent(rev, path, cwd)) return null;
+  let text;
+  try { text = git(['show', spec], cwd); } catch { return null; }
+  blobs?.set(spec, text);
+  return text;
 }
 
 /**
@@ -2394,9 +2454,16 @@ function showOrNull(rev, path, cwd) {
  * @returns {Map<string, string>} path -> contents, absent when missing at `rev`
  */
 function showManyOrNull(rev, paths, cwd) {
-  const found = new Map();
-  if (paths.length === 0) return found;
-  const input = paths.map((p) => `${rev}:${p}`).join('\n') + '\n';
+  const texts = readBlobs(paths.map((p) => `${rev}:${p}`), cwd);
+  return new Map(paths.filter((p) => texts.has(`${rev}:${p}`)).map((p) => [p, texts.get(`${rev}:${p}`)]));
+}
+
+/** `showManyOrNull` over `<rev>:<path>` specs, so one child can answer for two revs. */
+function readBlobs(specs, cwd) {
+  const found = readsFor(cwd)?.blobs ?? new Map();
+  const wanted = specs.filter((spec) => !found.has(spec));
+  if (wanted.length === 0) return found;
+  const input = wanted.join('\n') + '\n';
   let out;
   try {
     out = execFileSync('git', ['cat-file', '--batch'], {
@@ -2406,14 +2473,14 @@ function showManyOrNull(rev, paths, cwd) {
 
   // `<oid> <type> <size>\n<contents>\n` per hit; `<request> missing\n` per miss.
   let off = 0;
-  for (const path of paths) {
+  for (const spec of wanted) {
     const nl = out.indexOf(0x0a, off);
     if (nl < 0) break;
     const header = out.subarray(off, nl).toString('utf8');
     if (header.endsWith(' missing')) { off = nl + 1; continue; }
     const size = Number(header.split(' ')[2]);
     if (!Number.isFinite(size)) break;
-    found.set(path, out.subarray(nl + 1, nl + 1 + size).toString('utf8'));
+    found.set(spec, out.subarray(nl + 1, nl + 1 + size).toString('utf8'));
     off = nl + 1 + size + 1; // trailing newline after the blob
   }
   return found;
@@ -2445,9 +2512,8 @@ export function mergeBase(base, head, cwd) {
  * @returns {{ entries: string[], changesets: string[] } | null}
  */
 function changesetDirAt(rev, cwd) {
-  let out;
-  try { out = git(['ls-tree', '-r', '--name-only', rev, '--', '.changeset'], cwd); } catch { return null; }
-  const entries = out.split('\n').map((s) => s.trim()).filter(Boolean);
+  let entries;
+  try { entries = pathsAt(rev, cwd, ['.changeset']); } catch { return null; }
   return { entries, changesets: entries.filter((p) => isChangesetFile(p) && !isConsumedPrerelease(p)) };
 }
 
@@ -2501,11 +2567,11 @@ export function migrationLedgerTextAt(rev, cwd) {
   if (template === null) return showOrNull(rev, LEDGER_SOURCES[0], cwd);
   let listed;
   try {
-    listed = git(['ls-tree', '-r', '--name-only', rev, '--', ...MIGRATION_LEDGER_ENTRY_DIRS], cwd);
+    listed = pathsAt(rev, cwd, MIGRATION_LEDGER_ENTRY_DIRS);
   } catch {
     return null;
   }
-  const entries = listed.split('\n').map((p) => p.trim()).filter((p) => p.endsWith('.ts')).sort();
+  const entries = listed.filter((p) => p.endsWith('.ts')).sort();
   const texts = showManyOrNull(rev, entries, cwd);
   if (texts.size !== entries.length) return null;
   return [template, ...entries.map((p) => texts.get(p))].join('\n');
@@ -2527,11 +2593,11 @@ export function conversionLedgerTextAt(rev, cwd) {
   if (registry === null) return null;
   let listed;
   try {
-    listed = git(['ls-tree', '-r', '--name-only', rev, '--', CONVERSION_LEDGER_ENTRY_DIR], cwd);
+    listed = pathsAt(rev, cwd, [CONVERSION_LEDGER_ENTRY_DIR]);
   } catch {
     return null;
   }
-  const entries = listed.split('\n').map((p) => p.trim()).filter((p) => p.endsWith('.ts')).sort();
+  const entries = listed.filter((p) => p.endsWith('.ts')).sort();
   if (entries.length === 0) return registry;
   const texts = showManyOrNull(rev, entries, cwd);
   if (texts.size !== entries.length) return null;
@@ -2611,9 +2677,9 @@ export function protocolMajorAt(rev, cwd) {
 export function addedMigrationEntries({ cwd, from, head, ledgerAdded }) {
   const keyOf = (name) => name.replace(ENTRY_MAJOR_RE, '');
   const listAt = (rev, dir) => {
-    let out = '';
-    try { out = git(['ls-tree', '--name-only', `${rev}:${dir}`], cwd); } catch { return []; }
-    return out.split('\n').map((s) => s.trim()).filter((s) => s.endsWith('.ts'));
+    let listed;
+    try { listed = pathsAt(rev, cwd, [dir]); } catch { return []; }
+    return listed.map((p) => p.slice(dir.length + 1)).filter((s) => s.endsWith('.ts') && !s.includes('/'));
   };
   const registeredKeys = new Set(ledgerAdded.map((id) => `${id.replaceAll('/', '__').replaceAll(':', '__')}.ts`));
   const basePredatesSplit = showOrNull(from, MIGRATION_LEDGER_TEMPLATE, cwd) === null;
@@ -2703,6 +2769,10 @@ export function backfillReasonFaults(why, major) {
  * @returns {string[]} problems
  */
 export function assertInputs({ cwd, head, witness = generatedWitness }) {
+  return withRevReads(cwd, () => assertInputsOnce({ cwd, head, witness }));
+}
+
+function assertInputsOnce({ cwd, head, witness }) {
   const problems = [];
 
   // (1) the subject matter's DIRECTORY is readable at all. Its POPULATION is
@@ -3046,12 +3116,9 @@ export function isWorkspaceManifest(manifest, globs) {
 export function workspacePackagesAt(rev, cwd) {
   const pkgs = new Map();
   const globs = workspaceGlobsAt(rev, cwd);
-  let out;
-  try { out = git(['ls-tree', '-r', '--name-only', rev], cwd); } catch { return pkgs; }
-  const manifests = out
-    .split('\n')
-    .map((s) => s.trim())
-    .filter((p) => isWorkspaceManifest(p, globs));
+  let listed;
+  try { listed = pathsAt(rev, cwd); } catch { return pkgs; }
+  const manifests = listed.filter((p) => isWorkspaceManifest(p, globs));
   for (const [p, raw] of showManyOrNull(rev, manifests, cwd)) {
     try {
       const json = JSON.parse(raw);
@@ -3098,9 +3165,9 @@ export function metadataSurfaceKind(p) {
 
 /** Every metadata-surface path present at a rev. */
 function metadataSurfaceFilesAt(rev, cwd) {
-  let out;
-  try { out = git(['ls-tree', '-r', '--name-only', rev], cwd); } catch { return []; }
-  return out.split('\n').map((s) => s.trim()).filter((p) => metadataSurfaceKind(p) !== null);
+  let listed;
+  try { listed = pathsAt(rev, cwd); } catch { return []; }
+  return listed.filter((p) => metadataSurfaceKind(p) !== null);
 }
 
 const IDENT = '[A-Za-z_$][A-Za-z0-9_$]*';
@@ -5474,7 +5541,7 @@ export function sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath = '.', noEnt
   const dir = info.file.slice(0, -'package.json'.length);
   if (subpath !== '.') return subpathSourceEntry(rev, cwd, pkgName, manifest, dir, subpath, kit);
   const declared = kit.resolveTypesEntry(manifest, '.').entry?.replace(/^\.\//, '') ?? null;
-  const present = SOURCE_ENTRY_NAMES.map((name) => `${dir}${name}`).filter((p) => showOrNull(rev, p, cwd) !== null);
+  const present = SOURCE_ENTRY_NAMES.map((name) => `${dir}${name}`).filter((p) => existsAt(rev, p, cwd));
   if (declared !== null && TSUP_DTS_ENTRY_RE.test(declared) && present.length > 1) {
     return {
       refusal: `the published entry of \`${pkgName}\` is AMBIGUOUS at ${rev.slice(0, 12)}: its \`exports\` map names \`${declared}\`,\n` +
@@ -5530,7 +5597,7 @@ function subpathSourceEntry(rev, cwd, pkgName, manifest, dir, subpath, kit) {
   const m = SUBPATH_DTS_ENTRY_RE.exec(declaredEntry);
   const stem = m ? m[1] : null;
   const names = stem === null ? [] : [`src/${stem}.ts`, `src/${stem}.tsx`];
-  const present = names.map((name) => `${dir}${name}`).filter((p) => showOrNull(rev, p, cwd) !== null);
+  const present = names.map((name) => `${dir}${name}`).filter((p) => existsAt(rev, p, cwd));
   if (present.length > 1) {
     return {
       refusal: `the \`${subpath}\` entry of \`${pkgName}\` is AMBIGUOUS at ${short}: its \`exports\` key names \`${declaredEntry}\`,\n` +
@@ -5740,9 +5807,9 @@ function readExportSurface(rev, cwd, pkgName, pkgs, kit, subpath = '.', extraOpt
   const loadDir = (dir) => {
     if (loaded.has(dir)) return;
     loaded.add(dir);
-    let listed = '';
-    try { listed = git(['ls-tree', '-r', '--name-only', rev, '--', dir], cwd); } catch { return; }
-    const paths = listed.split('\n').map((s) => s.trim()).filter((p) => TS_SOURCE_RE.test(p) && !p.includes('node_modules/'));
+    let listed;
+    try { listed = pathsAt(rev, cwd, [dir.replace(/\/$/, '')]); } catch { return; }
+    const paths = listed.filter((p) => TS_SOURCE_RE.test(p) && !p.includes('node_modules/'));
     for (const [p, t] of showManyOrNull(rev, paths, cwd)) texts.set(p, t);
   };
   loadDir(mapped.dir);
@@ -6201,7 +6268,7 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
       // The same question, asked of the PACKAGE: none of its files is a metadata
       // surface, and no metadata surface outside it names it in code.
       let own = [];
-      try { own = git(['ls-tree', '-r', '--name-only', base, '--', `${r.pkgDir}/`], cwd).split('\n').map((s) => s.trim()).filter(Boolean); } catch { /* listed below as none */ }
+      try { own = pathsAt(base, cwd, [r.pkgDir]); } catch { /* listed below as none */ }
       const site = own.find((f) => metadataSurfaceKind(f) !== null);
       if (site) {
         problems.push(
@@ -6660,6 +6727,10 @@ const FIXIT = (ids) =>
  * @throws when `base` and `head` have no merge base (#4690: not a pass)
  */
 export function scan({ cwd, base, head = 'HEAD' }) {
+  return withRevReads(cwd, () => scanOnce({ cwd, base, head }));
+}
+
+function scanOnce({ cwd, base, head }) {
   const from = mergeBase(base, head, cwd);
   if (!from) {
     throw new Error(
@@ -6667,6 +6738,17 @@ export function scan({ cwd, base, head = 'HEAD' }) {
         'Refusing to fall back to the raw base, which is the #6129 defect.',
     );
   }
+
+  // `AMR`, not `AM`: see "Which diff rows are judged" in the header (#7045). An
+  // `R` row is how a declared-breaking changeset used to arrive unseen.
+  const out = git(['diff', '--name-status', '--diff-filter=AMR', from, head, '--', '.changeset/*.md'], cwd);
+  // One batched read of what a scan needs: both revs' ledger sources, workspace file and
+  // package manifests, and the text of each changeset the diff names. The readers below
+  // answer from it. A manifest costs a few KB here and a child of its own later.
+  const wanted = new Set([MIGRATION_LEDGER_TEMPLATE, ...LEDGER_SOURCES, WORKSPACE_FILE]);
+  for (const line of out.split('\n')) for (const path of line.split('\t').slice(1)) wanted.add(path);
+  const isWanted = (path) => wanted.has(path) || (path.endsWith('/package.json') && !path.includes('node_modules/'));
+  readBlobs([from, head].flatMap((rev) => pathsAt(rev, cwd).filter(isWanted).map((path) => `${rev}:${path}`)), cwd);
 
   const headLedger = ledgerAt(head, cwd);
   const baseLedger = ledgerAt(from, cwd);
@@ -6698,9 +6780,6 @@ export function scan({ cwd, base, head = 'HEAD' }) {
     return changedCache;
   };
 
-  // `AMR`, not `AM`: see "Which diff rows are judged" in the header (#7045). An
-  // `R` row is how a declared-breaking changeset used to arrive unseen.
-  const out = git(['diff', '--name-status', '--diff-filter=AMR', from, head, '--', '.changeset/*.md'], cwd);
   const problems = [];
   const judged = [];
   const skipped = [];
@@ -7498,15 +7577,22 @@ function selfTest() {
     '  - packages/connectors/*\n  - apps/*\n  - examples/*\n' +
     '  # the objectui tree\n  - ui\n  - ui/packages/*\n  - ui/apps/*\n  - ui/examples/*\n';
 
+  // An initialised repository with no commit, made once: every fixture gets its own COPY
+  // of its `.git`, so nothing a case commits can reach another. A fixture commit is never
+  // signed and starts no background maintenance, whatever the machine's git config says.
+  const emptyRepo = mkdtempSync(join(tmpdir(), 'adr0087-empty-'));
+  git(['init', '-q', '-b', 'main', '--template='], emptyRepo);
+  for (const [key, value] of [['user.email', 't@t'], ['user.name', 't'], ['commit.gpgsign', 'false'], ['maintenance.auto', 'false'], ['core.abbrev', '40']]) {
+    git(['config', key, value], emptyRepo);
+  }
+
   const build = ({ baseIds = ['old-entry-one', 'old-entry-two'], headIds = null, files = {}, baseFiles = {}, pkgs = null, workspace = WORKSPACE_YAML }) => {
     const dir = mkdtempSync(join(tmpdir(), 'adr0087-'));
     const w = (rel, text) => {
       mkdirSync(dirname(join(dir, rel)), { recursive: true });
       writeFileSync(join(dir, rel), text);
     };
-    git(['init', '-q', '-b', 'main'], dir);
-    git(['config', 'user.email', 't@t'], dir);
-    git(['config', 'user.name', 't'], dir);
+    cpSync(join(emptyRepo, '.git'), join(dir, '.git'), { recursive: true });
 
     w(LEDGER_SOURCES[0], REG(baseIds));
     w(LEDGER_SOURCES[1], CONV(['a-conversion']));
@@ -7522,8 +7608,8 @@ function selfTest() {
     }
     for (const [rel, text] of Object.entries(baseFiles)) w(rel, text);
     git(['add', '-A'], dir);
-    git(['commit', '-qm', 'base'], dir);
-    const base = git(['rev-parse', 'HEAD'], dir).trim();
+    // `core.abbrev` 40 makes the commit's own line name the full sha: `[main (root-commit) <sha>] base`.
+    const base = / ([0-9a-f]{40})\]/.exec(git(['commit', '-m', 'base'], dir))[1];
 
     if (headIds) w(LEDGER_SOURCES[0], REG(headIds));
     for (const [rel, text] of Object.entries(files)) {
@@ -7539,7 +7625,7 @@ function selfTest() {
   };
 
   const run = ({ dir, base }) => scan({ cwd: dir, base, head: 'HEAD' });
-  const cleanup = [];
+  const cleanup = [emptyRepo];
   const mk = (o) => { const r = build(o); cleanup.push(r.dir); return r; };
 
   const red = (label, res, wants) => {

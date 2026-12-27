@@ -282,6 +282,10 @@ export class NotificationDispatcher {
         return claimed;
     }
 
+    private clock(): number {
+        return this.opts.now?.() ?? Date.now();
+    }
+
     /**
      * Claim and send within one partition's lock. Resolves to the number of rows
      * claimed — 0 when another node holds the lock. `skipReap` is true when this
@@ -294,6 +298,10 @@ export class NotificationDispatcher {
         });
         if (!handle) return 0;
         try {
+            // [#45146] Once the claim has ended another server may send these
+            // rows, so none is begun past it. Taken before the claim, so it is
+            // never later than the claim's own end.
+            const claimEndsAt = this.clock() + this.opts.claimTtlMs;
             const claimed = await this.opts.outbox.claim({
                 nodeId: this.opts.nodeId,
                 limit: this.opts.batchSize,
@@ -306,7 +314,7 @@ export class NotificationDispatcher {
             if (claimed.length > 0) {
                 await handle.renew?.(this.opts.lockTtlMs);
                 for (const row of await this.sendable(claimed)) {
-                    if (handle.isHeld && !handle.isHeld()) break;
+                    if ((handle.isHeld && !handle.isHeld()) || this.clock() > claimEndsAt) break;
                     // Inside the row's own record-change chain: the send and the ack count on from it.
                     await runInRecordChangeChain(row.recordChangeChain, () => this.processRow(row));
                 }
@@ -315,6 +323,7 @@ export class NotificationDispatcher {
             // P3b-2 digest pass: collapse due batched rows by group. Runs under
             // the same partition lock — a window's rows share a partition (keyed
             // on digest_key), so exactly one node assembles each digest.
+            const digestEndsAt = this.clock() + this.opts.claimTtlMs;
             const digestRows = await this.opts.outbox.claimDigest({
                 nodeId: this.opts.nodeId,
                 limit: this.opts.batchSize,
@@ -325,7 +334,7 @@ export class NotificationDispatcher {
             if (digestRows.length > 0) {
                 await handle.renew?.(this.opts.lockTtlMs);
                 for (const group of groupByDigestKey(await this.sendable(digestRows))) {
-                    if (handle.isHeld && !handle.isHeld()) break;
+                    if ((handle.isHeld && !handle.isHeld()) || this.clock() > digestEndsAt) break;
                     // One message for every row, so it is as deep as the deepest of them.
                     await runInRecordChangeChain(
                         deepestRecordChangeChain(group.map((row) => row.recordChangeChain)),
@@ -384,10 +393,15 @@ export class NotificationDispatcher {
         }
 
         const digest = await this.localizedDigest(recipient, rows);
+        // [#45146] The representative event is the newest row's, whatever order
+        // the claim read the rows in: a second attempt names the same event, and
+        // one that a late row has joined names a new one, so it is still sent.
+        const newest = rows.reduce((a, b) =>
+            (b.createdAt === a.createdAt ? b.id > a.id : b.createdAt > a.createdAt) ? b : a);
         const notification: Notification = {
-            notificationId: rows[0].notificationId, // representative event id
-            organizationId: rows[0].organizationId,
-            topic: rows[0].topic,
+            notificationId: newest.notificationId,
+            organizationId: newest.organizationId,
+            topic: newest.topic,
             title: digest.title,
             body: digest.body,
             severity: 'info',
@@ -408,7 +422,7 @@ export class NotificationDispatcher {
         }
 
         const errorClass = !result.ok && channel.classifyError ? channel.classifyError(result.error) : undefined;
-        const now = this.opts.now?.() ?? Date.now();
+        const now = this.clock();
         for (const row of rows) {
             const ack = classifyDeliveryAttempt(result, errorClass, row.attempts, now, this.opts.rng);
             await this.ackAttempt(row, ack);
@@ -511,7 +525,7 @@ export class NotificationDispatcher {
         }
 
         const errorClass = !result.ok && channel.classifyError ? channel.classifyError(result.error) : undefined;
-        const now = this.opts.now?.() ?? Date.now();
+        const now = this.clock();
         const ack = classifyDeliveryAttempt(result, errorClass, row.attempts, now, this.opts.rng);
         await this.ackAttempt(row, ack);
         this.opts.onAttempt?.(row, result.ok);

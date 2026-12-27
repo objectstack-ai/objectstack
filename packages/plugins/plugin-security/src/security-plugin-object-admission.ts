@@ -65,6 +65,7 @@
  * Nothing re-exports this module, so the published surface does not move.
  */
 
+import { withEngineTimezone } from './engine-context-timezone.js';
 import type { SecurityPlugin } from './security-plugin.js';
 import { isPrincipalLessContext, requiredCapsForOperation } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
@@ -90,7 +91,7 @@ export interface ObjectAdmissionHost {
   computeForbiddenFieldWrites: SecurityPlugin['computeForbiddenFieldWrites'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   objectReadAdmission: SecurityPlugin['objectReadAdmission'];
-  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   organizationWallRefusal: SecurityPlugin['organizationWallRefusal'];
   resolveDelegatorForContext: SecurityPlugin['resolveDelegatorForContext'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -98,9 +99,10 @@ export interface ObjectAdmissionHost {
 
 /** The body of `SecurityPlugin#canReadObject`; the method's docblock there is its contract. */
 export async function canReadObject(
-  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverUngrantedRead' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   object: string,
   context?: any,
+  question?: { readonly byGrant?: boolean },
 ): Promise<boolean> {
   const objectName = String(object ?? '');
   if (!objectName) return false;
@@ -145,12 +147,17 @@ export async function canReadObject(
     //
     // [#39485 · ruling 7402324742] And the second admission of that shape:
     // the pending approver reads the records a pending step waits on them for
-    // (`pendingApproverReadAdmission`). `true` here for that read too, with
-    // `getReadFilter` confining it to the vouched ids.
+    // (`pendingApproverUngrantedRead`). `true` here for that read too, with
+    // `getReadFilter` confining it to the vouched ids, and [#44501] to the
+    // details directly under them.
+    //
+    // [#44501] Both are reads of particular records, so neither answers a
+    // caller that asks `byGrant` because it applies no row scope.
+    if (question?.byGrant) return await this.objectReadAdmission(objectName, permissionSets, delegatorSets);
     const gate = this.delegatedAdminGate;
     return await this.objectReadAdmission(objectName, permissionSets, delegatorSets, async () =>
       (await delegatedUnitReadAdmission(gate, objectName, 'find', context, permissionSets, delegatorSets)) !== null
-      || (await this.pendingApproverReadAdmission(objectName, 'find', context, delegatorSets)) !== null);
+      || (await this.pendingApproverUngrantedRead(objectName, 'find', context, delegatorSets)) !== null);
   } catch (e) {
     this.logger.error?.(
       `[security] canReadObject could not resolve the object-level read admission for ` +
@@ -225,6 +232,13 @@ export async function canWriteObject(
   if (context?.isSystem) return true;
 
   try {
+    // [ADR-0053 D-D1 item 16] Both doors that ask, the `security` service and
+    // the engine's write-gate probe, hand the caller's context as it stands:
+    // neither runs the middleware chain, which completes a context built
+    // without a zone. So it is completed here, and arm 9 reads a bare day in a
+    // field permission's `when` as the write's own field gate reads it.
+    context = await withEngineTimezone(this.ql, context);
+
     // 2-3. The middleware's two PRE-RESOLUTION caller-class refusals, called
     //      as the middleware calls them and at the same point in its order:
     //      after the `isSystem` bypass, BEFORE the principal-less refusal

@@ -2,12 +2,12 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * objectui#13333 — the related list's row Delete asks a sentence that names
- * the row by its title, the ONE ADR-0079 resolver (`getRecordDisplayName`)
- * over the list's object schema, instead of "Are you sure you want to delete
- * this record?". A grant row (a user's permission-set assignment) declares a
- * `nameField` formula that names the grant and its user, so the sentence says
- * which grant goes and from whom.
+ * objectui#13333 — the related list's row Delete names the row in its title by
+ * the ONE ADR-0079 resolver (`getRecordDisplayName`) over the list's object
+ * schema, the object list's own question (`recordDelete.confirmCopy`). A grant
+ * row (a user's permission-set assignment) declares a `nameField` formula that
+ * names the grant and its user, so the title says which grant goes and from
+ * whom.
  *
  * The data-table is captured rather than rendered (as
  * `RelatedList.rowactions.test.tsx` does): the case drives the row Delete the
@@ -19,17 +19,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import * as React from 'react';
 import { PermissionProvider } from '@object-ui/permissions';
 import type { ObjectPermissionConfig } from '@object-ui/types';
+import { closeStandingRefusals } from '@object-ui/core';
 import { RelatedList } from '../RelatedList';
 
 beforeAll(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
 });
 
-const h = vi.hoisted(() => ({ schema: null as any, toastError: null as any }));
+const h = vi.hoisted(() => ({ schema: null as any, toastError: null as any, toastDismiss: null as any }));
 vi.mock('@object-ui/components', async (importOriginal) => {
   const actual = await importOriginal<Record<string, any>>();
   h.toastError = vi.fn();
-  return { ...actual, toast: Object.assign((...a: unknown[]) => actual.toast(...a), actual.toast, { error: h.toastError }) };
+  h.toastDismiss = vi.fn();
+  return { ...actual, toast: Object.assign((...a: unknown[]) => actual.toast(...a), actual.toast, { error: h.toastError, dismiss: h.toastDismiss }) };
 });
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -45,7 +47,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 const nativeConfirm = vi.fn(() => true);
 beforeEach(() => {
   h.schema = null;
-  h.toastError?.mockClear();
+  closeStandingRefusals();
+  h.toastError?.mockReset();
+  h.toastDismiss?.mockReset();
   nativeConfirm.mockClear();
   vi.stubGlobal('confirm', nativeConfirm);
 });
@@ -98,9 +102,8 @@ describe('RelatedList — the row delete confirm names the row (objectui#13333)'
       row,
     );
     await waitFor(() =>
-      expect(dialog.textContent).toContain('Are you sure you want to delete "Ada Lovelace → sales_manager"?'),
+      expect(dialog.textContent).toContain('Delete User Permission Set "Ada Lovelace → sales_manager"?'),
     );
-    expect(dialog.textContent).not.toContain('delete this record');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(onRowDelete).toHaveBeenCalledWith(row));
   });
@@ -111,7 +114,7 @@ describe('RelatedList — the row delete confirm names the row (objectui#13333)'
       { api: 'contact', objectName: 'contact', data: [row], onRowDelete: vi.fn() },
       row,
     );
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Alice"?');
+    expect(dialog.textContent).toContain('Delete contact "Alice"?');
   });
 
   it('CONTROL: Cancel deletes nothing', async () => {
@@ -210,7 +213,7 @@ describe('RelatedList — the row delete confirm names a fetched row by its decl
     for (const select of selects) expect(select).toEqual(expect.arrayContaining(['id', 'email', 'full_name']));
     expect(fetched.full_name).toBe('Ada Lovelace');
     expect(drawn).toEqual(['email']);
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Ada Lovelace"?');
+    expect(dialog.textContent).toContain('Delete crm_contact "Ada Lovelace"?');
   });
 
   it('a nameField the principal cannot read is not requested, and the confirm reads the id floor', async () => {
@@ -218,7 +221,7 @@ describe('RelatedList — the row delete confirm names a fetched row by its decl
     const { dialog, fetched, selects } = await openDeleteOnFetchedRow(ds, ['email'], denying('full_name'));
     for (const select of selects) expect(select).not.toContain('full_name');
     expect(fetched).not.toHaveProperty('full_name');
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Record #c1"?');
+    expect(dialog.textContent).toContain('Delete crm_contact "Record #c1"?');
   });
 
   it('CONTROL: a shown name column is requested once, as before', async () => {
@@ -228,7 +231,7 @@ describe('RelatedList — the row delete confirm names a fetched row by its decl
       expect([...select].sort()).toEqual(['email', 'full_name', 'id']);
     }
     expect(drawn).toEqual(['full_name', 'email']);
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Ada Lovelace"?');
+    expect(dialog.textContent).toContain('Delete crm_contact "Ada Lovelace"?');
   });
 });
 
@@ -271,7 +274,8 @@ describe('RelatedList — a refused row delete says it was refused (objectstack#
     await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
     const [title, opts] = h.toastError.mock.calls[0];
     expect(title).toBe('Failed to delete Order Line');
-    expect(opts).toEqual({ description: userMessage });
+    // objectstack#46108 — it stays until the person closes it.
+    expect(opts).toEqual({ description: userMessage, duration: Infinity });
   });
 
   it('a refusal with no userMessage still toasts the refusal, with the server sentence cleaned', async () => {
@@ -279,13 +283,24 @@ describe('RelatedList — a refused row delete says it was refused (objectstack#
     await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
     const [title, opts] = h.toastError.mock.calls[0];
     expect(title).toBe('Failed to delete Order Line');
-    expect(opts).toEqual({ description: 'Order SO-1 is confirmed, so its lines can no longer be changed.' });
+    expect(opts).toEqual({ description: 'Order SO-1 is confirmed, so its lines can no longer be changed.', duration: Infinity });
   });
 
   it('a refusal with no sentence at all toasts the generic refusal title alone', async () => {
     await confirmDelete(vi.fn(async () => { throw Object.assign(new Error(''), { httpStatus: 409 }); }));
     await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
-    expect(h.toastError.mock.calls[0]).toEqual(['Failed to delete Order Line', undefined]);
+    expect(h.toastError.mock.calls[0]).toEqual(['Failed to delete Order Line', { duration: Infinity }]);
+  });
+
+  it('deleting the row again takes the refusal off the screen (objectstack#46108)', async () => {
+    h.toastError.mockReturnValue('refusal-1');
+    await confirmDelete(vi.fn(async () => { throw refusal({}); }));
+    await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
+    expect(h.toastDismiss).not.toHaveBeenCalled();
+    cleanup();
+    await confirmDelete(vi.fn(async () => {}));
+    expect(h.toastDismiss).toHaveBeenCalledWith('refusal-1');
+    expect(h.toastError).toHaveBeenCalledTimes(1);
   });
 
   it('CONTROL: a delete that succeeds toasts no error', async () => {

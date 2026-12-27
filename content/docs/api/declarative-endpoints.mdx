@@ -19,7 +19,7 @@ which live under your own namespace and never overlap with that catalog.
 ## Which channel: `actions` or `apis`?
 
 This is the decision to make first, and it has a single criterion — **where the caller
-is**, not what the operation does ([ADR-0121](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0121-declarative-endpoint-routing-namespace-and-channel-split.md) D3):
+is**, not what the operation does:
 
 | The caller is | Channel | Why |
 |:---|:---|:---|
@@ -32,7 +32,7 @@ for any concrete endpoint.
 
 Picking the wrong one is a style problem, not a behaviour problem: a `type: 'flow'`
 endpoint delegates to the same automation pipeline an action-triggered flow uses, with the
-same identity envelope and the same RLS semantics (ADR-0121 D5). The cost of a
+same identity envelope and the same RLS semantics. The cost of a
 misclassification is the URL shape and the policy keys — never the execution semantics.
 
 ## Declare one
@@ -232,7 +232,7 @@ same claim, and the second one would be dead metadata that passed validation.
 
 Read `authRequired: false` as what it is: an anonymous, internet-reachable execution entry
 point. Anyone who can reach your deployment can call it, as often as they like, without
-credentials. Because of that, ADR-0121 D6 makes an **armed rate limit its paired
+credentials. Because of that, an **armed rate limit is its paired
 obligation**, checked at publish:
 
 {/* os:check */}

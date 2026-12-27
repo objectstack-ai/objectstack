@@ -388,13 +388,13 @@ describe('TimeRelativeTrigger', () => {
             ok.push(id);
         });
         await flush();
-        await expect(job.fire('flow-time-relative:renewal_alert')).resolves.toBeUndefined();
+        await expect(job.fire('flow-time-relative:renewal_alert')).rejects.toThrow("1 of 3 records failed; the first was record 'boom': flow blew up");
 
         expect(ok).toEqual(['c1', 'c3']);
         expect(error).toHaveBeenCalledWith(expect.stringContaining("record 'boom'"));
     });
 
-    it('isolates a query failure so the job runner is never broken', async () => {
+    it('hands a query failure to the job service, which records the run as failed', async () => {
         const job = fakeJobService();
         const engine: TimeRelativeDataEngine = {
             async find() {
@@ -412,7 +412,7 @@ describe('TimeRelativeTrigger', () => {
         trigger.start(binding({ object: 'contracts', dateField: 'end_date', withinDays: 30 }), async () => {});
         await flush();
 
-        await expect(job.fire('flow-time-relative:renewal_alert')).resolves.toBeUndefined();
+        await expect(job.fire('flow-time-relative:renewal_alert')).rejects.toThrow('db down');
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('sweep failed'));
     });
 
@@ -1083,7 +1083,7 @@ describe('TimeRelativeTrigger — the acting-organization refusal (#16659)', () 
 
         trigger.start(binding({ object: 'contracts', dateField: 'end_date', withinDays: 60 }), async () => {});
         await flush();
-        await job.fire('flow-time-relative:renewal_alert');
+        await expect(job.fire('flow-time-relative:renewal_alert')).rejects.toMatchObject({ code: 'MEMORY_MULTI_TENANT_UNSUPPORTED' });
 
         const failure = log.errors.find((l) => l.includes('sweep failed'));
         expect(failure, `the sweep failed silently; errors seen: ${JSON.stringify(log.errors)}`).toBeTruthy();

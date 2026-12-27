@@ -38,9 +38,21 @@
  * `jinji_chengdu` — wherever {@link useDatasetSemantics} serves the members
  * (the report and dashboard-widget pickers). It is a DISPLAY default, filled in
  * where the hook returns: nothing is written into the dataset, and an authored
- * label always wins. A member that reads no field (a row `count`, a derived
- * measure) keeps showing its name, and so does a field whose label is only its
- * own name.
+ * label always wins. A member that reads a field whose label is only its own
+ * name keeps showing its name.
+ *
+ * ## A row count with no label reads as the chart names it (objectstack#44776)
+ *
+ * A measure with no `label` whose aggregate is `count` and whose `field` is
+ * absent or the row wildcard `'*'` is shown under the built-in aggregate label
+ * the chart gives it (`Count`, `计数`), read through the same
+ * `builtinAggregateLabels`. The same display default: nothing is written, and
+ * an authored label wins. A derived measure has no aggregate and keeps showing
+ * its name.
+ *
+ * Only one measure of a dataset can take that name. Two label-less row counts
+ * (`won_count` and `lost_count`, told apart by their filters) would be two
+ * identical options, so then each keeps its machine name.
  *
  * ## Drafts (objectstack#27518)
  *
@@ -58,6 +70,7 @@ import * as React from 'react';
 import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import { columnIdentity } from '@object-ui/core';
+import { builtinAggregateLabels, useSafeTranslate } from '@object-ui/i18n';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
 import { useDatasetFieldCatalog, type DatasetFieldOption } from '../inspectors/useDatasetFields.js';
@@ -98,8 +111,14 @@ export interface DatasetMeasureInfo {
   label?: string;
   /** Aggregate function (sum / avg / count / …) — display hint only. */
   aggregate?: string;
-  /** The object field the measure aggregates, when declared (absent on a row `count`). */
+  /** The object field the measure aggregates, when declared (absent or `'*'` on a row `count`). */
   field?: string;
+  /**
+   * `label` is the built-in name of a row count, filled in by
+   * {@link withRowCountLabels}, not text the author wrote. It already names the
+   * aggregate, so a picker appends no aggregate hint to it.
+   */
+  builtinCountLabel?: true;
 }
 
 export interface DatasetCatalogEntry {
@@ -320,6 +339,25 @@ export function withSourceFieldTypes<D extends { name: string; field?: string; f
   });
 }
 
+/** A measure that counts rows and declares no label: `field` is absent, or the row wildcard `'*'`. */
+function isUnlabelledRowCount(m: DatasetMeasureInfo): boolean {
+  return m.label === undefined && m.aggregate === 'count' && (!m.field || m.field === '*');
+}
+
+/**
+ * Name the dataset's row count that declares no label with `countLabel`, the
+ * reader's built-in aggregate label, and mark it as such (see "A row count with
+ * no label reads as the chart names it" in the file header). When several
+ * measures would take the name, each keeps its machine name. Every other
+ * measure is returned as it is. Pure; the measures are never mutated.
+ */
+export function withRowCountLabels(measures: DatasetMeasureInfo[], countLabel: string): DatasetMeasureInfo[] {
+  if (measures.filter(isUnlabelledRowCount).length !== 1) return measures;
+  return measures.map((m) =>
+    isUnlabelledRowCount(m) ? { ...m, label: countLabel, builtinCountLabel: true as const } : m,
+  );
+}
+
 export interface UseDatasetSemanticsResult {
   dimensions: DatasetDimensionInfo[];
   measures: DatasetMeasureInfo[];
@@ -394,9 +432,10 @@ export function useDatasetSemantics(
     () => withSourceFieldTypes(withSourceFieldLabels(resolved?.dimensions ?? [], fieldOptions), fieldOptions),
     [resolved, fieldOptions],
   );
+  const countLabel = builtinAggregateLabels(useSafeTranslate()).count;
   const measures = React.useMemo(
-    () => withSourceFieldLabels(resolved?.measures ?? [], fieldOptions),
-    [resolved, fieldOptions],
+    () => withRowCountLabels(withSourceFieldLabels(resolved?.measures ?? [], fieldOptions), countLabel),
+    [resolved, fieldOptions, countLabel],
   );
   return {
     dimensions,

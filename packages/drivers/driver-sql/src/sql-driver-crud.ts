@@ -37,13 +37,15 @@ import {
   isUnresolvableColumnError,
 } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
-import { oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
+import { oracleRaw16AsUuid, oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
-import { assertExactKeys } from './sql-driver-federated-key-text.js';
+import { lockableWithoutWaiting } from './sql-driver-skip-locked.js';
+import { assertExactRowKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link CrudFacet} read — every one of
@@ -129,7 +131,9 @@ export class CrudFacet {
    * cited that as agreement, which it was not; objectstack#4419.) The
    * obligation the contract states is on `find`, and this keeps it there.
    */
-  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationWriteTarget' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+    // A locked read that must not wait: refused, or everything is held, or it may run.
+    if (options?.skipLockedRows === true && !(await lockableWithoutWaiting.call(this, object, options))) return [];
     // The statement, primed and built where `explain` gets it too.
     const { orderColumns, instantColumns, buildBase, builder } = await readStatement.call(this, object, query, options, singleRowLookup);
 
@@ -244,8 +248,8 @@ export class CrudFacet {
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, [toInsert], options);
 
-    // [#43013] An external table's key text the database would round names another row.
-    await assertExactKeys(this, object, [toInsert.id], options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, [toInsert], options);
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
 
@@ -384,7 +388,7 @@ export class CrudFacet {
    * Refused with {@link insertedRowsNotReadBackError}, never answered with the
    * payload: see that function for why.
    */
-  static async readBackInsertedRows(this: Pick<CrudHost, 'applyTenantScope' | 'formatOutput' | 'getBuilder' | 'oracleUuidBinding' | 'remoteColumn' | 'resolveTenantField'>, object: string, writeTable: string, written: Record<string, any>[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
+  static async readBackInsertedRows(this: Pick<CrudHost, 'applyTenantScope' | 'formatOutput' | 'getBuilder' | 'isOracle' | 'knex' | 'oracleUuidBinding' | 'remoteColumn' | 'resolveTenantField'>, object: string, writeTable: string, written: Record<string, any>[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     if (written.length === 0) return [];
     const idColumn = this.remoteColumn(object, 'id', 'id');
     const tenantField = this.resolveTenantField(object);
@@ -409,11 +413,16 @@ export class CrudFacet {
     // [#31390] On Oracle a RAW(16) uuid key binds each id as `HEXTORAW(?)`, and
     // reads back in the lowercase hyphenated form whatever form it was written in.
     const keys = written.map((row) => this.oracleUuidBinding(object, 'id', row.id, 'comparand'));
+    // [#43139] MySQL answers a uuid kept as bytes as those bytes, so both sides are read as its text.
+    const keyIsBytes = isBinaryUuidColumn(this.knex.client, object, idColumn);
+    const keyText = (key: unknown): string => String(keyIsBytes ? oracleRaw16AsUuid(key) : key);
     const writtenKey = (row: Record<string, any>, i: number): string =>
-      keys[i] === row.id ? String(row.id) : oracleUuidReadForm(String(row.id));
+      keyIsBytes ? keyText(keys[i]) : keys[i] === row.id ? String(row.id) : oracleUuidReadForm(String(row.id));
     const stored: Record<string, any>[] = await builder.whereIn(idColumn, keys as any[]);
     const byId = new Map<string, Record<string, any>>();
-    for (const row of stored) byId.set(String(row[idColumn]), row);
+    // Where column names ignore case, MySQL answers the key as the table spells it, not as the map does.
+    const idKey = mappedColumn(stored[0], idColumn, comparesColumnNamesExactly(this)) ?? idColumn;
+    for (const row of stored) byId.set(keyText(row[idKey]), row);
     const missing = written.filter((row, i) => !byId.has(writtenKey(row, i))).map((row) => row.id);
     if (missing.length > 0) throw insertedRowsNotReadBackError(object, missing, written.length);
     return written.map((row, i) => this.formatOutput(object, byId.get(writtenKey(row, i))));

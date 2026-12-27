@@ -189,7 +189,7 @@ describe('parity with the server copy (cloneData)', () => {
   const HERE = dirname(fileURLToPath(import.meta.url));
   const read = (file: string) =>
     readFileSync(resolve(HERE, '../../../../../../packages/metadata-protocol/src', file), 'utf8');
-  const body = /static async cloneData\([\s\S]*?Object\.assign\(data, request\.overrides\)/.exec(read('protocol-data-crud.ts'))?.[0] ?? '';
+  const body = /static async cloneData\([\s\S]*?defineOwnColumn\(data, k, v\)/.exec(read('protocol-data-crud.ts'))?.[0] ?? '';
   const strippedTypes = [...body.matchAll(/\.type === '(\w+)'/g)].map((m) => m[1]);
   const strippedColumns = [
     ...(/CLONE_STRIP_FIELDS[^=]*= \[([^\]]*)\]/.exec(read('protocol-write-constants.ts'))?.[1] ?? '').matchAll(/'(\w+)'/g),

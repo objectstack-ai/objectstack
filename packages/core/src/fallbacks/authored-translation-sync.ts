@@ -31,7 +31,9 @@
  *
  * Trigger points (wired by {@link wireAuthoredTranslationSync}):
  *   • `kernel:ready`      — cold-boot coverage;
- *   • `metadata:reloaded` — publish-while-running coverage (#2576);
+ *   • `metadata:reloaded` — publish-while-running coverage (#2576), unless the
+ *     event names display metadata alone (`reloadChangesOnlyDisplayMetadata`):
+ *     the sync reads `translation` rows and nothing else;
  *   • protocol `onMetadataMutation` — direct-active saves / deletes of
  *     `translation` rows that don't go through a package publish (#2588's
  *     mutation stream).
@@ -57,6 +59,7 @@ import { ALL_CONVERSIONS, applyConversionsToStoredItem, type ConversionNotice } 
 import { LEGACY_OBJECT_FIRST_KEYS } from '@objectstack/spec/system';
 import type { IDataEngine, II18nService } from '@objectstack/spec/contracts';
 
+import { reloadChangesOnlyDisplayMetadata } from '../metadata-reload-scope.js';
 import { deepMerge } from './memory-i18n.js';
 
 type AnyRecord = Record<string, any>;
@@ -64,7 +67,7 @@ type AnyRecord = Record<string, any>;
 interface MinimalCtx {
   logger: { debug?: (...a: any[]) => void; info?: (...a: any[]) => void; warn?: (...a: any[]) => void };
   getService(name: string): any;
-  hook?(name: string, fn: () => Promise<void> | void): void;
+  hook?(name: string, fn: (payload?: unknown) => Promise<void> | void): void;
 }
 
 /**
@@ -293,7 +296,8 @@ export function wireAuthoredTranslationSync(ctx: MinimalCtx): void {
     }
     await sync();
   });
-  ctx.hook('metadata:reloaded', async () => {
+  ctx.hook('metadata:reloaded', async (payload?: unknown) => {
+    if (reloadChangesOnlyDisplayMetadata(payload)) return;
     await sync();
   });
 }

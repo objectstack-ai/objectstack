@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { P } from '@objectstack/spec';
 import { definePage } from '@objectstack/spec/ui';
 
 /**
@@ -16,6 +17,12 @@ import { definePage } from '@objectstack/spec/ui';
  * (`PRINTABLE_PAGE_COMPONENT_TYPES`): the header and footer regions are the
  * letterhead and the footer, repeated on every sheet, and `record:line_items`
  * prints every line up to its cap.
+ *
+ * The seller is the company the invoice names (`seller_company`), never a name
+ * written here (#44078): the letterhead prints its logo and legal name, and the
+ * Seller section its tax number, address and bank account, each read from the
+ * company profile on `sys_business_unit`. An invoice that names no company has
+ * no letterhead text.
  */
 export const InvoiceDocumentPage = definePage({
   name: 'showcase_invoice_document',
@@ -37,7 +44,19 @@ export const InvoiceDocumentPage = definePage({
     {
       name: 'header',
       components: [
-        { type: 'element:text', properties: { content: 'ObjectStack Showcase Ltd · 示例有限公司' } },
+        {
+          id: 'invoice_seller_logo',
+          type: 'element:image',
+          // The image box spans the sheet; keep the logo at the text's edge.
+          responsiveStyles: { large: { objectPosition: 'left center' } },
+          visibleWhen: P`record.seller_company != null && record.seller_company.logo != null`,
+          properties: { src: '${record.seller_company.logo.url}', alt: '${record.seller_legal_name}', fit: 'contain', height: 48 },
+        },
+        {
+          type: 'element:text',
+          visibleWhen: P`record.seller_legal_name != null`,
+          properties: { content: '${record.seller_legal_name}' },
+        },
         { type: 'element:divider' },
       ],
     },
@@ -49,6 +68,7 @@ export const InvoiceDocumentPage = definePage({
           properties: {
             sections: [
               { name: 'invoice', label: 'Invoice', columns: 2, fields: ['name', 'status', 'account', 'contact', 'issued_on', 'paid_on', 'currency_code', 'invoice_date'] },
+              { name: 'seller', label: 'Seller', columns: 2, fields: ['seller_legal_name', 'seller_tax_id', 'seller_address', 'seller_bank_name', 'seller_bank_account'] },
               // The invoice's own currency and the home-currency figure it was
               // converted to on `invoice_date` (ADR-0144). `amount_home` draws
               // read-only with its "Converted at RATE on DATE" hint.

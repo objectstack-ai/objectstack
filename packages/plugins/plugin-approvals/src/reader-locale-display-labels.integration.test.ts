@@ -106,6 +106,31 @@ const FLOW = {
   ],
 };
 
+/** One step that needs an approval from each of two approver groups; the pack names the first group only. */
+const GROUP_FLOW = {
+  name: 'account_signoff', label: 'Account Sign-off', type: 'autolaunched',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    {
+      id: 'signoff', type: 'approval', label: 'Sign-off',
+      config: {
+        behavior: 'per_group',
+        approvers: [
+          { type: 'user', value: MANAGER, group: 'finance' },
+          { type: 'user', value: DIRECTOR, group: 'legal' },
+        ],
+      },
+    },
+    { id: 'ok', type: 'end', label: 'Approved' },
+    { id: 'no', type: 'end', label: 'Rejected' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'signoff' },
+    { id: 'e2', source: 'signoff', target: 'ok', label: 'approve' },
+    { id: 'e3', source: 'signoff', target: 'no', label: 'reject' },
+  ],
+};
+
 /** The app's zh-CN language pack: the flow, its first step, and the subject object. */
 const ZH_PACK = {
   objects: { [OBJECT]: { label: '客户' } },
@@ -114,6 +139,7 @@ const ZH_PACK = {
       label: '客户审批',
       approvals: { manager_review: { label: '经理审核' } },
     },
+    account_signoff: { approvals: { signoff: { groups: { finance: '财务' } } } },
   },
 };
 
@@ -159,11 +185,11 @@ describe('[#24863] the approvals door serves a request\'s labels in the reader\'
   let seq = 0;
 
   /** Start the flow on a fresh account as the submitter; answer the request it paused on. */
-  const submit = async (): Promise<any> => {
+  const submit = async (flow: string = FLOW.name): Promise<any> => {
     const id = `acc_${++seq}`;
     const record = { id, name: `Acme ${seq}` };
     await engine.insert(OBJECT, record, { context: SYSTEM } as any);
-    const run = await automation.execute(FLOW.name, { object: OBJECT, record, userId: SUBMITTER } as any);
+    const run = await automation.execute(flow, { object: OBJECT, record, userId: SUBMITTER } as any);
     expect(run.status, 'the run paused on its first approval step').toBe('paused');
     const rows: any[] = await engine.find('sys_approval_request', {
       where: { record_id: id, status: 'pending' }, context: SYSTEM,
@@ -214,6 +240,7 @@ describe('[#24863] the approvals door serves a request\'s labels in the reader\'
     await new ApprovalsServicePlugin().start(ctx);
     svc = services.approvals as ApprovalService;
     automation.registerFlow(FLOW.name, FLOW as any);
+    automation.registerFlow(GROUP_FLOW.name, GROUP_FLOW as any);
   });
 
   afterAll(async () => {
@@ -279,6 +306,20 @@ describe('[#24863] the approvals door serves a request\'s labels in the reader\'
         object_label: '客户',
       });
     });
+  });
+
+  it('a `per_group` tally names each approver group the reader\'s pack names, beside its key', async () => {
+    const req = await submit(GROUP_FLOW.name);
+    const tally = async (locale: string) =>
+      (await svc.getRequest(req.id, reader(MANAGER, locale)))!;
+    const zh = await tally('zh-CN');
+    expect(zh.decision_progress?.groups).toEqual([
+      { group: 'finance', label: '财务', got: 0, need: 1, satisfied: false },
+      { group: 'legal', got: 0, need: 1, satisfied: false },
+    ]);
+    // The key is what the slots are told by, in every language.
+    expect(zh.pending_approver_groups).toEqual({ [MANAGER]: ['finance'], [DIRECTOR]: ['legal'] });
+    expect((await tally('ja-JP')).decision_progress?.groups?.map((g) => g.label)).toEqual([undefined, undefined]);
   });
 
   it('a reader in a locale no pack holds is served the stored snapshot', async () => {

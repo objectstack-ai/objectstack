@@ -83,7 +83,7 @@ describe('activity entries keep their time on one line (objectstack#34614)', () 
     expect(tokens(when)).toContain('whitespace-nowrap');
     // The time rides at the right end of the header (objectstack#35602), in a
     // tail that is one piece of the wrapping header row.
-    expect(tokens(when?.parentElement ?? null)).toContain('ml-auto');
+    expect(tokens(when?.parentElement ?? null)).toContain('ms-auto');
     expect(tokens(when?.parentElement?.parentElement ?? null)).toContain('flex-wrap');
   });
 

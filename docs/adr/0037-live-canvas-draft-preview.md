@@ -112,6 +112,13 @@ Options considered:
 | Cache staleness | preview reads are already `cache: no-store` in `MetadataClient` |
 | Concurrent editors | out of scope; single-draft model serializes writers, canvas is a reader |
 
+> **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by PR [#43668](https://github.com/objectstack-ai/objectstack/pull/43668) for [#43257](https://github.com/objectstack-ai/objectstack/issues/43257), merge `557de0e2f`) — preview reads are confirmed with the server on every use.** The "Cache staleness" row says preview reads are `cache: no-store` in `MetadataClient`. Since PR #43668 that holds for two reads only. The mitigation stands and the mechanism changed; the row is left as written.
+>
+> - **What the client sends.** `MetadataClient` sends a type's list (`GET /meta/:type`) and one item (`GET /meta/:type/:name`) with `cache: 'no-cache'`, with `?preview=draft` or `?state=draft` on them as before (`ui/packages/data-objectstack/src/metadata-client.ts#CONFIRM_ON_USE`). The browser may keep the answer, and it asks the server about it on every use. An answer that did not change comes back as a `304` with no body; a changed one comes back whole.
+> - **Why a changed draft is still shown at once.** The `ETag` the server issues on these reads covers every save, draft, publish and delete, the draft reads included (`packages/rest/src/meta-revalidated-reads-43257.test.ts`). `no-cache` is not a window in which a kept copy is used unasked.
+> - **What stays `no-store`.** The drafts ledger (`_drafts`) is served with no `ETag`, so there is nothing to confirm. One `flow` item is served with the automation engine's verdict beside the document and outside its tag, so that read is answered in full every time.
+> - **Whose decision.** The maintainer's, of 2026-12-22, recorded in the body of card #43257 under "Ruling": 「都按推荐」, of which point 1 is this change.
+
 ## Rollout & sequencing
 
 Phase 1+2 land together (one objectui PR + a cloud pin bump) ≈ one week → 80 % of the Airtable feel (structure-level WYSIWYG). Phase 3 is one framework PR ≈ cumulative 2–3 weeks → the full "living app" feel. Phase 4 follows independently. Each phase is separately shippable and separately revertible (the canvas is additive; no existing surface changes behavior when it is closed).

@@ -107,7 +107,7 @@ describe('ADR-0067 — revertCommit', () => {
     const repo = { get: vi.fn(async () => ({ hash: 'h1' })), delete: del, restoreVersion: vi.fn() };
     const p = makeProtocol(engine, repo);
 
-    const res = await p.revertCommit({ commitId: 'cmt_1' });
+    const res = await p.revertCommit({ commitId: 'cmt_1', laterEdits: 'replace' });
 
     expect(del).toHaveBeenCalledTimes(1);
     expect(res.revertedCount).toBe(1);
@@ -133,7 +133,7 @@ describe('ADR-0067 — revertCommit', () => {
     const repo = { get: vi.fn(async () => ({ hash: 'h2' })), delete: vi.fn(), restoreVersion };
     const p = makeProtocol(engine, repo);
 
-    const res = await p.revertCommit({ commitId: 'cmt_2' });
+    const res = await p.revertCommit({ commitId: 'cmt_2', laterEdits: 'replace' });
 
     expect(restoreVersion).toHaveBeenCalledWith(
       expect.anything(),
@@ -166,7 +166,7 @@ describe('ADR-0067 — revertCommit', () => {
     expect(commits).toHaveLength(1);
 
     // Control: the commit's own package reverts it.
-    const res = await p.revertCommit({ commitId: 'cmt_a', packageId: 'app.edu' });
+    const res = await p.revertCommit({ commitId: 'cmt_a', packageId: 'app.edu', laterEdits: 'replace' });
     expect(res).toMatchObject({ success: true, revertedCount: 1 });
     expect(commits.map((c) => c.operation)).toEqual(['apply', 'revert']);
   });
@@ -189,7 +189,7 @@ describe('ADR-0067 — revertCommit', () => {
       restoreVersion: vi.fn(),
     };
     const p = makeProtocol(engine, repo);
-    await p.revertCommit({ commitId: 'cmt_3' });
+    await p.revertCommit({ commitId: 'cmt_3', laterEdits: 'replace' });
     expect(order).toEqual(['course_list', 'course']); // dependents first
   });
 });
@@ -507,7 +507,7 @@ describe('#6215 — revertCommit restores a PACKAGE-BOUND overlay row', () => {
     const { protocol, rows } = makeRealRepoHarness([editedCommit()]);
     await seedPackageBoundEdit(protocol);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_pkg' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_pkg', laterEdits: 'replace' });
 
     // Pre-fix this was `failedCount: 1` carrying "advanced during rollback".
     expect(res.failed).toEqual([]);
@@ -538,7 +538,7 @@ describe('#6215 — revertCommit restores a PACKAGE-BOUND overlay row', () => {
     unbindToLoose(h, 'myapp_case_grid');
     await protocol.saveMetaItem({ type: 'view', name: 'myapp_case_grid', item: gridBody('Renamed') });
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_global' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_global', laterEdits: 'replace' });
 
     expect(res.failed).toEqual([]);
     expect(res.revertedCount).toBe(1);
@@ -586,7 +586,7 @@ describe('#6215 — revertCommit restores a PACKAGE-BOUND overlay row', () => {
       return row;
     };
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_pkg' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_pkg', laterEdits: 'replace' });
 
     expect(fired).toBe(true);
     expect(res.revertedCount).toBe(0);
@@ -675,7 +675,7 @@ describe('#6563 — revertCommit restores a runtime-created `object`', () => {
     })]);
     await seedObjectEdit(protocol, 'myapp_invoice', APP_PKG);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_obj' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_obj', laterEdits: 'replace' });
 
     // Pre-fix, verbatim: revertedCount 0 / failedCount 1 carrying
     // "[NOT_OVERRIDABLE] 'object' is not allowOrgOverride in the registry."
@@ -698,7 +698,7 @@ describe('#6563 — revertCommit restores a runtime-created `object`', () => {
     const { protocol, rows } = h;
     await seedObjectEdit(protocol, 'global_invoice', undefined, h);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_obj_global' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_obj_global', laterEdits: 'replace' });
 
     expect(res.failed).toEqual([]);
     expect(res.revertedCount).toBe(1);
@@ -733,7 +733,7 @@ describe('#6563 — revertCommit restores a runtime-created `object`', () => {
     await seedObjectEdit(protocol, 'myapp_invoice', APP_PKG);
     registry.registerObject(invoiceBody('myapp_invoice') as never, APP_PKG);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_obj_artifact' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_obj_artifact', laterEdits: 'replace' });
 
     expect(res.revertedCount).toBe(0);
     expect(res.failedCount).toBe(1);
@@ -771,7 +771,7 @@ describe('#6563 — revertCommit restores a runtime-created `object`', () => {
     // Only the quote is claimed by a code artifact.
     registry.registerObject(invoiceBody('myapp_quote') as never, APP_PKG);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_obj_mixed' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_obj_mixed', laterEdits: 'replace' });
 
     expect(res.reverted).toEqual([
       { type: 'object', name: 'myapp_invoice', action: 'restored' },
@@ -870,7 +870,7 @@ describe('#6620 — revertCommit soft-removes a runtime-CREATED `object`', () =>
     await seedCreatedObject(protocol, 'myapp_invoice', APP_PKG);
     expect(storedRows(rows, 'myapp_invoice')).toHaveLength(1);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_new' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_new', laterEdits: 'replace' });
 
     // Pre-fix, verbatim (the issue's measurement): success false, revertedCount
     // 0, failedCount 1 carrying "[NOT_OVERRIDABLE] 'object' is not
@@ -898,7 +898,7 @@ describe('#6620 — revertCommit soft-removes a runtime-CREATED `object`', () =>
     const { protocol, rows } = h;
     await seedCreatedObject(protocol, 'global_invoice', undefined, h);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_new_global' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_new_global', laterEdits: 'replace' });
 
     expect(res.failed).toEqual([]);
     expect(res.revertedCount).toBe(1);
@@ -936,7 +936,7 @@ describe('#6620 — revertCommit soft-removes a runtime-CREATED `object`', () =>
     await seedCreatedObject(protocol, 'myapp_invoice', APP_PKG);
     registry.registerObject(invoiceBody('myapp_invoice') as never, APP_PKG);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_new_artifact' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_new_artifact', laterEdits: 'replace' });
 
     expect(res.revertedCount).toBe(0);
     expect(res.failedCount).toBe(1);
@@ -971,7 +971,7 @@ describe('#6620 — revertCommit soft-removes a runtime-CREATED `object`', () =>
     // Only the quote is claimed by a code artifact.
     registry.registerObject(invoiceBody('myapp_quote') as never, APP_PKG);
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_new_mixed' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_new_mixed', laterEdits: 'replace' });
 
     expect(res.reverted).toEqual([
       { type: 'object', name: 'myapp_invoice', action: 'removed' },
@@ -1005,7 +1005,7 @@ describe('#6620 — revertCommit soft-removes a runtime-CREATED `object`', () =>
       item: { ...gridBody('Cases'), object: 'myapp_invoice', columns: ['id', 'name'] },
     });
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_new_build' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_new_build', laterEdits: 'replace' });
 
     expect(res.failed).toEqual([]);
     expect(res.success).toBe(true);
@@ -1072,7 +1072,7 @@ describe('#6621 — revertCommit RESTORE limb refreshes the registry', () => {
     // "reverted" below could be true for the empty reason.
     expect(registryObjectFields(registry, 'myapp_invoice')).toContain('due_date');
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_reg_obj' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_reg_obj', laterEdits: 'replace' });
 
     expect(res.failed).toEqual([]);
     expect(res.revertedCount).toBe(1);
@@ -1100,7 +1100,7 @@ describe('#6621 — revertCommit RESTORE limb refreshes the registry', () => {
     await seedObjectEdit(protocol, 'myapp_invoice', APP_PKG);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const res = await protocol.revertCommit({ commitId: 'cmt_reg_owner' });
+      const res = await protocol.revertCommit({ commitId: 'cmt_reg_owner', laterEdits: 'replace' });
       expect(res.failed).toEqual([]);
       expect(registry.getObjectOwner('myapp_invoice')?.packageId).toBe(APP_PKG);
       expect((registry.getObject('myapp_invoice') as any)?._provenance).toBe('org');
@@ -1129,7 +1129,7 @@ describe('#6621 — revertCommit RESTORE limb refreshes the registry', () => {
     await seedPackageBoundEdit(protocol);
     expect(registryViewLabel(registry, 'myapp_case_grid')).toBe('Renamed');
 
-    const res = await protocol.revertCommit({ commitId: 'cmt_reg_view' });
+    const res = await protocol.revertCommit({ commitId: 'cmt_reg_view', laterEdits: 'replace' });
 
     expect(res.failed).toEqual([]);
     const stored = Array.from(rows.values()).filter((r) => r.name === 'myapp_case_grid');
@@ -1196,7 +1196,7 @@ describe('#6621 — revertCommit SOFT-REMOVE limb heals the registry, like delet
     });
     expect(registryViewLabel(viaRevert.registry, 'myapp_case_grid')).toBe('Cases');
 
-    const res = await viaRevert.protocol.revertCommit({ commitId: 'cmt_reg_new_view' });
+    const res = await viaRevert.protocol.revertCommit({ commitId: 'cmt_reg_new_view', laterEdits: 'replace' });
     expect(res.failed).toEqual([]);
     expect(storedRows(viaRevert.rows, 'myapp_case_grid')).toHaveLength(0);
     // THE LINE THAT WAS RED: pre-fix the registry still served 'Cases'.
@@ -1231,7 +1231,7 @@ describe('#6621 — revertCommit SOFT-REMOVE limb heals the registry, like delet
     });
     expect(registryViewLabel(registry, 'myapp_case_grid')).toBe('Overlay');
 
-    await protocol.revertCommit({ commitId: 'cmt_reg_new_shadow' });
+    await protocol.revertCommit({ commitId: 'cmt_reg_new_shadow', laterEdits: 'replace' });
 
     // Not `null` — the artifact default is back (ADR-0005 reset semantics).
     expect(registryViewLabel(registry, 'myapp_case_grid')).toBe('Packaged');
@@ -1245,7 +1245,7 @@ describe('#6621 — revertCommit SOFT-REMOVE limb heals the registry, like delet
     await seedCreatedObject(viaRevert.protocol, 'myapp_invoice', APP_PKG);
     expect(registryShapeFor(viaRevert.registry, 'object', 'myapp_invoice').plainKeyEntry).toBe(true);
 
-    const res = await viaRevert.protocol.revertCommit({ commitId: 'cmt_reg_new_obj' });
+    const res = await viaRevert.protocol.revertCommit({ commitId: 'cmt_reg_new_obj', laterEdits: 'replace' });
     expect(res.failed).toEqual([]);
     expect(storedRows(viaRevert.rows, 'myapp_invoice')).toHaveLength(0);
     // THE LINE THAT WAS RED: pre-fix the plain-key entry stayed for the life of

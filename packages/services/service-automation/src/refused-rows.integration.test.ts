@@ -188,6 +188,16 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         expect((await e.pull()).open).toBeNull();
     });
 
+    it('a full pull that found no next-page marker clears the rows it wrote, no others', async () => {
+        const e = await onEngine([rec('old', 1, 999), rec('fixed', 1, 999), rec('new', 2)]);
+        await e.pull();
+        e.source.block = { paging: { style: 'cursor', param: 'after', nextPath: 'body.next' }, deletePolicy: 'ignore' };
+        e.source.rows = [rec('fixed', 1), rec('new', 2)];
+        const partial = await e.pull();
+        expect(partial.run).toMatchObject({ status: 'degraded', refused_count: 0, open_refused_count: 1 });
+        expect(keysOf(partial.open)).toEqual(['old']);
+    });
+
     it('a key too long to list whole, or with a character JSON columns refuse, still leaves when it is written', async () => {
         const long = 'k'.repeat(300);
         const e = await onEngine([rec(`${long}a`, 1, 999), rec(`${long}b`, 1, 999), rec('nul\u0000', 1, 999), rec('new', 2)]);
@@ -231,7 +241,8 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
 
         e.source.block = FULL;
         expect((await e.pull()).open).toBeNull();
-    });
+        // Past the bound of 200 takes 201 refused rows, which later pulls write: 1.2 s idle, 6.4 s on a busy CI runner.
+    }, 30_000);
 
     it('rows with no key are one entry per reason, and leave only with a full pull', async () => {
         const e = await onEngine([rec(null, 1), rec(null, 1), rec('new', 2)]);

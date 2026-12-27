@@ -699,6 +699,14 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     expect(findings[0].message).toContain('everyone');
   });
 
+  it.each(['allowDelete', 'manageRecycleBin'])('errors when an isDefault set carries %s, a delete, purge or transfer class grant (ADR-0090 D5)', (grant) => {
+    const findings = validateSecurityPosture({
+      permissions: [{ name: 'app_default', isDefault: true, objects: { invoice: { allowRead: true, [grant]: true } } }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[SECURITY_ANCHOR_HIGH_PRIVILEGE, 'error']]);
+    expect(findings[0].message).toContain("delete/purge/transfer on 'invoice'");
+  });
+
   it('accepts a low-privilege isDefault set', () => {
     expect(
       rulesOf({

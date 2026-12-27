@@ -35,7 +35,7 @@
 # release; the image tag always matches the @objectstack/cli version inside.
 # Docs: https://objectstack.ai/docs/deployment/self-hosting
 
-FROM node:22-slim
+FROM node:24-slim
 
 # Pinned by CI to the @objectstack/cli release that triggered the publish.
 # `latest` is only the fallback for ad-hoc local builds of this file.
@@ -67,33 +67,15 @@ ARG OS_CLI_VERSION=latest
 # `pnpm check:docs-image-tag` fails when the install line and that table
 # disagree on the package set or on a version range.
 #
-# The install runs under a PINNED npm 11, not the image's own npm (#23788).
-# node:22-slim bundles npm 10 (10.9.9, measured 2026-10-16), whose arborist
-# crashes on this install with `Cannot read properties of null (reading
-# 'edgesOut')` since vitest@4.1.12 was published: optional `vitest` peers in
-# the CLI's tree reach its self-contradicting peer set. npm 11 installs it,
-# and a global install reads no `overrides`, so the fix has to be the installer.
-# The version is the one `PROBE_INSTALLER_NPM` in
-# scripts/check-vendor-export-contract.mjs holds for the same crash.
-#
-# The installer is fetched into /tmp with the image's npm (npm bundles its
-# dependencies, so that fetch walks no peer graph), put first on PATH for this
-# RUN only, and deleted in the same layer: the image still ships node:22-slim's
-# npm, and does not grow by the installer's 20 MB. The `test` refuses to
-# continue if PATH did not hand the install to that exact npm. Not taken:
-# `npm install -g npm@…`, which replaces the image's npm for every user of the
-# image; `npx npm@…`, which leaves 20 MB in ~/.npm/_npx after `npm cache clean`
-# (measured); `--legacy-peer-deps`, which also skips REQUIRED peers (measured on
-# the vendor-export probe).
-RUN npm install --prefix /tmp/os-installer-npm --no-save --no-audit --no-fund "npm@11.21.0" \
- && export PATH="/tmp/os-installer-npm/node_modules/.bin:$PATH" \
- && test "$(npm --version)" = "11.21.0" \
- && npm install -g \
+# The base image's own npm runs the install. It has to be npm 11 or later, which
+# node:24-slim ships: npm 10 (the Node 22 base's) crashed on this tree with
+# `Cannot read properties of null (reading 'edgesOut')`, and a global install
+# reads no `overrides`, so nothing short of another installer got around it.
+RUN npm install -g \
       @objectstack/cli@${OS_CLI_VERSION} \
       "pg@^8.0.0" \
       "mysql2@^3.0.0" \
- && npm cache clean --force \
- && rm -rf /tmp/os-installer-npm
+ && npm cache clean --force
 
 LABEL org.opencontainers.image.source="https://github.com/objectstack-ai/objectstack" \
       org.opencontainers.image.title="ObjectStack" \

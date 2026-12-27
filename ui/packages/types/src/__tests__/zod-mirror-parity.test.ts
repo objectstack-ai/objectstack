@@ -154,7 +154,14 @@
  *     a delta to this number; count the registry. Nothing asserts it against a written
  *     one, so this line is prose and can rot; the pin that cannot is the one
  *     comparing the two halves to each other.
- *   - **51 entries** in `KnownDrift`, **92 keys** across them — 51 / 91 until
+ *   - **51 entries** in `KnownDrift`, **94 keys** across them — 51 / 93 until
+ *     objectstack#40588 declared `DataTableSchema.isRowDeletable`, the host's
+ *     per-row Delete verdict, as a runtime slot refused by name on the mirror,
+ *     so it JOINED the same `data-display.zod.ts#DataTableSchema` entry beside
+ *     `isRowEditable`: the key total rose by one and the entry count did not
+ *     move; 51 / 92 until
+ *     objectstack#43834 declared `DataTableSchema.onColumnFilter`, a runtime
+ *     slot beside `onColumnHide`; 51 / 91 until
  *     objectstack#43830 declared `TableColumn.cellValue`, a runtime slot beside
  *     `cell` in the `data-display.zod.ts#TableColumnSchema` entry: the key count
  *     moved, the entry count did not; 51 / 92 until
@@ -2559,6 +2566,10 @@ interface KnownDrift {
     // shape: `data-table` reads `schema.isRowEditable` and calls it per row;
     // `ObjectGrid` supplies it from the record-grained write verdict.
     | 'isRowEditable'
+    // ADR-0148 D2 — `isRowDeletable` is a RUNTIME SLOT of the same shape:
+    // `data-table` calls it per row; `RelatedList` supplies it for a caller who
+    // may delete only the rows they own.
+    | 'isRowDeletable'
     // objectstack#28434 — `renderRowContextMenu` is a RUNTIME SLOT of the same
     // shape: `data-table` calls it with the row when its context menu opens;
     // `ObjectGrid` supplies the items.
@@ -2575,7 +2586,9 @@ interface KnownDrift {
     // objectstack#35955 — `onColumnHide` is a RUNTIME SLOT in the objectui#6124
     // shape: `data-table` calls it with the column's key when the column menu's
     // "Hide column" is picked; `ObjectGrid` forwards its host's handler.
-    | 'onColumnHide';
+    | 'onColumnHide'
+    // objectstack#43834: the same menu's "Filter by this column", the same shape.
+    | 'onColumnFilter';
   /**
    * RUNTIME SLOT (objectui#7759 group E, the objectui#6124 shape): `data-table`, `ObjectGrid` and `VirtualGrid` call `col.cell(value, row)`.
    * `cellValue` is one too: `data-table` calls `col.cellValue(row)`; `ObjectGrid` supplies it.

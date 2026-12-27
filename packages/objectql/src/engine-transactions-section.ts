@@ -31,10 +31,13 @@
 
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import { redactPropagatedDriverFault } from '@objectstack/types';
-import type { EngineTransactionInfo, EngineTransactionOptions, IDataDriver } from '@objectstack/core';
+import { isForOneSave, receiptOfSave, type EngineTransactionInfo, type EngineTransactionOptions, type IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
-import { drainAwaitedRuns, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
+import { beginUnit } from './begin-unit.js';
+import { warmContextTimezone } from './context-timezone.js';
+import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
+import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -50,6 +53,8 @@ export interface TransactionsSectionHost {
   datasourceNameOf: ObjectQL['datasourceNameOf'];
   readonly defaultDriver: ObjectQL['defaultDriver'];
   readonly drivers: ObjectQL['drivers'];
+  /** The engine itself: a moved body reads `this.facade` where the method read a bare `this` (#30020). */
+  readonly facade: ObjectQL;
   newTransactionScope: ObjectQL['newTransactionScope'];
   readonly openedUnits: ObjectQL['openedUnits'];
   runOpenedUnit: ObjectQL['runOpenedUnit'];
@@ -59,8 +64,12 @@ export interface TransactionsSectionHost {
 
 /** The bodies of the "Transactions" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class TransactionsSectionFacet {
-  /** The body of `ObjectQL#transaction`; the method's docblock there is its contract. */
-  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
+  /**
+   * The body of `ObjectQL#transaction`; the method's docblock there is its contract.
+   * [#44542] Called for one save (`saveUnitOf`, `@objectstack/core`), a driver that has
+   * only short transactions opens one.
+   */
+  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'facade' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
     // ADR-0067 D2 — JOIN an already-open ambient transaction instead of
     // opening a nested driver transaction. A nested begin would acquire a
     // second connection (a deadlock on single-connection pools like the
@@ -86,7 +95,8 @@ export class TransactionsSectionFacet {
     // handle it produced covered nothing. `driverSupportsTransactions` is the
     // one definition (`@objectstack/spec`), shared with the ScopedContext trio
     // below so the engine's transaction entrances cannot drift apart.
-    if (!driverSupportsTransactions(drv)) {
+    const shortUnit = isForOneSave(opts) && opensShortUnit(drv);
+    if (!shortUnit && !driverSupportsTransactions(drv)) {
       const datasource = this.defaultDriver ?? drv?.name;
       if (opts?.require === true) {
         // Fail CLOSED (#5696 point 1): the caller declared it cannot tolerate
@@ -102,7 +112,9 @@ export class TransactionsSectionFacet {
       // rollback the callback may promise on the strength of it.
       return callback(baseContext, { owned: false });
     }
-    const trx = await drv.beginTransaction();
+    // [#46215] Read before the lock is held, not under it.
+    if (shortUnit) await warmContextTimezone(this.facade, baseContext);
+    const trx = shortUnit ? await beginShortUnit(drv, receiptOfSave(opts)) : await beginUnit(drv);
     const trxCtx = { ...(baseContext ?? {}), transaction: trx };
     // [#33760] The `async` after-hooks dispatched in this unit wait here for its outcome.
     const commitQueue = newUnitCommitQueue();
@@ -133,10 +145,11 @@ export class TransactionsSectionFacet {
       // is no longer true once this rollback has run: `rolledBackRefusal`.
       // [#29421] Nor is "rolled back" once the rollback threw:
       // `rollbackFailedRefusal`.
-      throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(err) : rolledBackRefusal(err));
+      const cause = endedEarly(trx) ?? err;
+      throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(cause) : rolledBackRefusal(cause));
     }
     // Outside the `try`: the unit has committed, and nothing a waiting run
-    // does may reach the rollback path. Each run is started, never awaited,
+    // does may reach the rollback path. Each run is released, never awaited,
     // but for the ones the unit's owner owes a wait (#42804): those run now,
     // one by one, with the unit's connection released.
     settleUnitCommitQueue(commitQueue, true);
@@ -175,12 +188,18 @@ export class TransactionsSectionFacet {
    * the one that commits or rolls back — settles it. The close above does
    * not touch it, so work dispatched between the callback's settling and the
    * commit still waits for the commit.
+   *
+   * [#44245] What was left for just before the commit (`openUnitOfWrite`) runs
+   * here once `body` has answered, with the unit still published, so its writes
+   * ride the unit like the body's. Its throw is the body's; a body that threw
+   * leaves it unrun.
    */
   static runOpenedUnit<T>(this: Pick<TransactionsSectionHost, 'newTransactionScope' | 'openedUnits' | 'txStore'>, trx: unknown, owner: IDataDriver, body: () => Promise<T>, commitQueue?: UnitCommitQueue): Promise<T> {
     const entry: { transaction: unknown; scope?: TransactionScope; commitQueue?: UnitCommitQueue } =
       { transaction: trx, scope: this.newTransactionScope(owner), ...(commitQueue ? { commitQueue } : {}) };
     if (trx !== null && (typeof trx === 'object' || typeof trx === 'function')) this.openedUnits.set(trx, entry);
-    return this.txStore.run(entry, body).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+    const whole = async (): Promise<T> => { const result = await body(); await drainBeforeCommit(commitQueue); return result; };
+    return this.txStore.run(entry, whole).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
   }
 
   /**

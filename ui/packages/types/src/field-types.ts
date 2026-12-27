@@ -116,6 +116,14 @@ export interface BaseFieldMetadata {
    * Placeholder text
    */
   placeholder?: string;
+
+  /**
+   * The word a read-only face shows where the value is `null`, in place of the
+   * dash — `@objectstack/spec`'s `FieldSchema.nullLabel`, typed BY REFERENCE.
+   * The spec accepts it on `number`, `currency`, `percent`, `formula` and
+   * `summary` fields only, and the server serves it in the reader's language.
+   */
+  nullLabel?: SpecField['nullLabel'];
   
   /**
    * Default value
@@ -1422,6 +1430,8 @@ export interface QRCodeFieldMetadata extends BaseFieldMetadata {
 
 export interface AddressFieldMetadata extends BaseFieldMetadata {
   type: 'address';
+  /** The parts that must be filled in once any part is, or always on a required address. */
+  requiredParts?: SpecField['requiredParts'];
 }
 
 // `GeolocationFieldMetadata` is retired (objectstack#25921, batch 13). It left

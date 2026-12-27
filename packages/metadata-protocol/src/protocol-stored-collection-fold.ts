@@ -81,11 +81,19 @@ export async function foldStoredCollection(
             });
             return (rs ?? []) as Record<string, unknown>[];
         };
-        // The same singular/plural retry the registry half and
-        // `getMetaItems` both perform: rows written through a plural
-        // URL spelling are stored under it.
-        rows = await read(singularType);
-        if (rows.length === 0) rows = await read(pluralType);
+        // The same singular/plural rule the registry half and
+        // `getMetaItems` both apply: rows written through a plural
+        // URL spelling are stored under it, and count only where the
+        // singular holds none. Both are asked at once, because one after
+        // the other is a second network round on a remote store; the
+        // plural's outcome, a failure included, is read only when it counts.
+        const [singular, plural] = await Promise.allSettled([read(singularType), read(pluralType)]);
+        if (singular.status === 'rejected') throw singular.reason;
+        rows = singular.value;
+        if (rows.length === 0) {
+            if (plural.status === 'rejected') throw plural.reason;
+            rows = plural.value;
+        }
     } catch (error) {
         if (!isMissingTableError(error, 'sys_metadata')) {
             console.warn(

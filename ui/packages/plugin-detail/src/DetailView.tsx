@@ -47,8 +47,8 @@ import { HistoryTimeline } from './HistoryTimeline';
 import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
-import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope } from '@object-ui/react';
-import { buildExpandFields, declaredNameField, getRecordDisplayName, formatTitleTemplate, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withoutDeniedFields } from '@object-ui/core';
+import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope, PressedRecordProvider } from '@object-ui/react';
+import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, ownRowDeleteOf, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -58,7 +58,7 @@ import { getCellRenderer, resolveCellRendererType, coerceToSafeValue, formatPerc
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { hasCellValue } from './emptiness';
 import { ProvisionalRecordContext } from './provisionalRecord';
-import { dropFieldPredicateHidden, lazyPredicateRecord, type FieldPredicateGate } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate, type FieldPredicateGate } from './fieldPredicateVisibility';
 import { enrichDetailField } from './fieldEnrichment';
 import { chipTakesCellRenderer } from './summaryChipRenderers';
 import { summaryChipPercentPoints } from './summaryChipPercent';
@@ -478,6 +478,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
     () => resolveAffordance('recordDelete', { objectSchema: null, objectName: rawSchema.objectName, perms }).allowed,
     [perms, rawSchema.objectName],
   );
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn`: Delete on the
+  // record they own, asked of the record's verdict as any other Delete.
+  const ownDelete = React.useMemo(
+    () => ownRowDeleteOf('recordDeleteOwn', { objectSchema, objectName: rawSchema.objectName, perms, userId: perms.userId }),
+    [objectSchema, perms, rawSchema.objectName],
+  );
+  const objectAllowsRecordDelete = objectAllowsDelete || (ownDelete?.through === 'data' && ownDelete.owns(data));
   const recordId =
     rawSchema.resourceId != null ? String(rawSchema.resourceId) : undefined;
   const canEditRecord = useRecordEditable(
@@ -490,7 +497,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     rawSchema.objectName,
     recordId,
     'delete',
-    objectAllowsDelete && !!gatedSchema.showDelete,
+    objectAllowsRecordDelete && !!gatedSchema.showDelete,
   );
 
   /**
@@ -587,14 +594,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
       // above are untouched, so a predicate that holds can never resurrect a
       // button the user is not allowed to press.
       showEdit: gatedSchema.showEdit && objectAllowsUpdate && canEditRecord && editVisible,
-      showDelete: gatedSchema.showDelete && objectAllowsDelete && canDeleteRecord && deleteVisible,
+      showDelete: gatedSchema.showDelete && objectAllowsRecordDelete && canDeleteRecord && deleteVisible,
     }),
     [
       gatedSchema,
       objectAllowsUpdate,
       canEditRecord,
       editVisible,
-      objectAllowsDelete,
+      objectAllowsRecordDelete,
       canDeleteRecord,
       deleteVisible,
     ],
@@ -612,14 +619,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
    *
    * Render-only: the record read above keeps `schema`'s lists (a `$expand`
    * built from what is drawn would refetch whenever the verdict moved), and
-   * the verdict is the SAVED record's, as on the details body.
+   * the verdict is the saved record's, or while the record is edited in place
+   * the edited values', as on the details body.
    */
   const predicateScope = usePredicateScope();
   const drawn = React.useMemo(() => {
     const gate: FieldPredicateGate = {
       objectFields,
-      record: lazyPredicateRecord(data, objectFields),
-      scope: predicateScope,
+      gate: recordPredicateGate(data, objectFields, predicateScope, editedValues),
       where: (n) => `field '${n}' of detail-view on object '${schema.objectName ?? ''}'`,
     };
     const dropSection = <S extends { fields: unknown[] }>(section: S): S => ({
@@ -632,7 +639,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       sectionGroups: schema.sectionGroups?.map((group) => ({ ...group, sections: group.sections.map(dropSection) })),
       shows: (name: string) => dropFieldPredicateHidden([name], gate).length === 1,
     };
-  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, predicateScope]);
+  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, editedValues, predicateScope]);
 
   // Fire onDataLoaded whenever the record changes so hosts can publish it
   // (e.g. to the navigation breadcrumb or document title).
@@ -1223,12 +1230,17 @@ export const DetailView: React.FC<DetailViewProps> = ({
         sections={drawn.sections ?? []}
         data={{ ...data, ...editedValues }}
         isEditing={isInlineEditing}
+        objectFields={objectSchema?.fields}
       >
         {rendered}
       </EmptySectionsFold>
     );
 
+  // An action among the nodes this view draws is pressed on its record.
+  const pressedRecord = actionRecordPair(schema.objectName, schema.resourceId ?? data?.id ?? data?._id);
+
   return (
+    <PressedRecordProvider record={pressedRecord}>
     <TooltipProvider>
       <div className={cn('space-y-6', className)}>
         {/* Header - Airtable-inspired layout. Suppressed when the host page
@@ -1386,12 +1398,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       // The shared parse step, never `new Date(val)`: a
                       // date-only value is UTC midnight to the engine and read
                       // back here in the viewer's zone, one day early west of
-                      // UTC (objectui#10183). The face stays this chip's own.
+                      // UTC (objectui#10183). The face stays this chip's own;
+                      // the zone is the page's, for a moment only: a calendar
+                      // day is its own day in every zone.
                       const d = toDisplayDate(val);
                       if (!Number.isNaN(d.getTime())) {
+                        const timeZone = isCalendarDay(d) ? undefined : getDisplayTimeZone();
                         display = armType === 'datetime'
-                          ? d.toLocaleString(displayLocale, { dateStyle: 'medium', timeStyle: 'short' })
-                          : d.toLocaleDateString(displayLocale, { dateStyle: 'medium' } as any);
+                          ? d.toLocaleString(displayLocale, { dateStyle: 'medium', timeStyle: 'short', timeZone })
+                          : d.toLocaleDateString(displayLocale, { dateStyle: 'medium', timeZone });
                       }
                     } else if (armType === 'percent') {
                       const num = Number(val);
@@ -1532,15 +1547,26 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   // take `coerceToSafeValue` — this package's single answer to
                   // the same question, and byte-equal to what seven of them
                   // print in their own cell (objectui#8596).
-                  const chipField = enrichDetailField(
-                    { name: fieldName, label: sectionField?.label, type: ftype || 'text' },
-                    objField,
+                  //
+                  // A quantity or a unit code is the other thing the string
+                  // path cannot say (ADR-0158): the unit's name is read from
+                  // the unit table, and this record says whose unit it is. Its
+                  // cell draws it, as in the strip one band below, for a field
+                  // a quantity points at too.
+                  const chipField = withObjectUnitCode(
+                    enrichDetailField(
+                      { name: fieldName, label: sectionField?.label, type: ftype || 'text' },
+                      objField,
+                    ),
+                    fieldName,
+                    objectSchema?.fields,
                   );
+                  const chipDrawsUnit = declaresQuantityUnit(chipField);
                   const chipRendererType =
                     resolveCellRendererType(chipField as any) || ftype || 'text';
                   const stringPathFailed = display.includes('[object Object]');
                   const ChipCellRenderer =
-                    stringPathFailed && chipTakesCellRenderer(chipRendererType)
+                    (stringPathFailed || chipDrawsUnit) && chipTakesCellRenderer(chipRendererType)
                       ? getCellRenderer(chipRendererType)
                       : null;
                   if (stringPathFailed && !ChipCellRenderer) {
@@ -1552,7 +1578,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15"
+                        className={cn(
+                          'text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15',
+                          // A unit's muted tone is for a white cell; on the tint it is the chip's own.
+                          chipDrawsUnit && '[&_span]:text-inherit',
+                        )}
                         data-summary-chip={fieldName}
                       >
                         {/* The chip carries no visible label, so the field name
@@ -1563,7 +1593,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             show. Same accessible name, `field: value`, composed
                             from content instead. */}
                         <span className="sr-only">{`${chipLabel}: `}</span>
-                        <ChipCellRenderer value={val} field={chipField as any} />
+                        <ChipCellRenderer
+                          value={val}
+                          field={chipField as any}
+                          {...(chipDrawsUnit ? { dependentValues: data } : {})}
+                        />
                       </Badge>
                     );
                   }
@@ -1573,7 +1607,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 pl-2 pr-2"
+                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 ps-2 pe-2"
                         aria-label={`${chipLabel}: ${display}`}
                         data-summary-chip={fieldName}
                       >
@@ -1582,7 +1616,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           aria-hidden
                         >
                           <span
-                            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+                            className="absolute inset-y-0 start-0 rounded-full bg-primary"
                             style={{ width: `${percentValue}%` }}
                           />
                         </span>
@@ -1658,7 +1692,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto">
             {/* Prev/Next Record Navigation */}
             {schema.recordNavigation && (
-              <div className="flex items-center gap-1 mr-2">
+              <div className="flex items-center gap-1 me-2">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -2016,7 +2050,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {saveError && (
             <div
               role="alert"
-              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-right"
+              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-end"
             >
               {saveError}
             </div>
@@ -2236,6 +2270,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                     data={{ ...data, ...editedValues }}
                     isEditing={isInlineEditing}
                     objectName={schema.objectName}
+                    objectFields={objectSchema?.fields}
                     renderSection={renderSectionAt}
                   />
                 ) : foldEmptySections(drawn.sections!.map(renderSectionAt));
@@ -2311,5 +2346,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
       ))}
       </div>
     </TooltipProvider>
+    </PressedRecordProvider>
   );
 };

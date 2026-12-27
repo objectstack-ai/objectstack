@@ -34,6 +34,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "개체",
         help: "레코드가 변경될 때 이 웹훅을 보내는 개체입니다."
       },
+      record_company_id: {
+        label: "회사",
+        help: "이 회사에 속한 레코드의 변경만 보냅니다. 하위 회사의 레코드는 포함하지 않습니다. 비워 두면 모든 레코드의 변경을 보냅니다. 그룹의 최상위 단위는 선택할 수 없습니다."
+      },
       triggers: {
         label: "트리거",
         help: "이 웹훅을 보내는 레코드 변경입니다. 일괄 옵션은 여러 레코드를 한꺼번에 업데이트하거나 삭제할 때 발생하며, 레코드 자체 대신 변경된 레코드 수를 보냅니다.",
@@ -125,7 +129,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "트리거를 하나 이상 선택하세요. 트리거가 없는 활성 웹훅은 아무것도 보내지 않습니다. 트리거 없이 그대로 두려면 \"활성\"을 끄세요."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "회사를 한정한 웹훅은 일괄 트리거를 사용할 수 없습니다. 일괄 변경은 변경된 레코드 수만 알려 주고 어느 회사의 레코드인지는 알려 주지 않습니다. 일괄 트리거를 제거하거나 \"회사\"를 비워 두세요."
       }
     },
     _relatedLists: {

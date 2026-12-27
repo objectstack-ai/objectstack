@@ -19,6 +19,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MetadataClient } from '@object-ui/data-objectstack';
+import { ORGANIZATION_CUSTOMIZATION_NAMESPACE, ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import { createRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
@@ -27,12 +28,12 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** `GET /api/v1/packages/summary` as examples/app-crm answers it, cut to the rows read here. */
-function packageList(rows: Array<{ id: string; writable: boolean }>) {
+function packageList(rows: Array<{ id: string; writable: boolean; scope?: string }>) {
   return {
     success: true,
     data: {
-      packages: rows.map(({ id, writable }) => ({
-        manifest: { id, name: id, version: '4.0.0', type: 'app', scope: 'project' },
+      packages: rows.map(({ id, writable, scope = 'project' }) => ({
+        manifest: { id, name: id, version: '4.0.0', type: 'app', scope },
         writable,
       })),
       total: rows.length,
@@ -53,10 +54,20 @@ const ENSURED = {
   },
 };
 
+const ENSURED_ORGANIZATION = {
+  success: true,
+  data: {
+    packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+    namespace: ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+    created: true,
+    writable: true,
+  },
+};
+
 let pageCalls: string[] = [];
 let writes: URL[] = [];
 
-function stubPageFetch(rows: Array<{ id: string; writable: boolean }>) {
+function stubPageFetch(rows: Array<{ id: string; writable: boolean; scope?: string }>) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -64,6 +75,7 @@ function stubPageFetch(rows: Array<{ id: string; writable: boolean }>) {
       pageCalls.push(`${(init?.method ?? 'GET').toUpperCase()} ${url}`);
       if (url === '/api/v1/packages/summary') return json(200, packageList(rows));
       if (url.endsWith('/ensure-customization')) return json(201, ENSURED);
+      if (url === '/api/v1/packages/ensure-organization-customization') return json(201, ENSURED_ORGANIZATION);
       return json(404, { success: false, error: { code: 'RESOURCE_NOT_FOUND', message: url, httpStatus: 404 } });
     }),
   );
@@ -123,6 +135,28 @@ describe('createRuntimeMetadata saves a new view into the app it was made in (ob
 
     expect(pageCalls).toEqual(['GET /api/v1/packages/summary']);
     expect(writes[0]!.searchParams.get('package')).toBe('com.acme.helpdesk');
+  });
+
+  // objectstack#42776: an app the platform ships has no pair.
+  it('a system app: the organization customization package, sent as ?package=', async () => {
+    stubPageFetch([{ id: 'com.objectstack.setup', writable: false, scope: 'system' }]);
+    const askPackage = vi.fn(async () => null);
+    const users = viewEnvelope('sys_user', { type: 'grid', columns: ['name'] }, { name: 'sales_team', label: 'Sales team' });
+
+    await createRuntimeMetadata('view', users.name, users, {
+      metadataClient: realClient(),
+      objectName: 'sys_user',
+      app: { packageId: 'com.objectstack.setup', askPackage },
+    });
+
+    expect(pageCalls).toEqual([
+      'GET /api/v1/packages/summary',
+      'POST /api/v1/packages/ensure-organization-customization',
+    ]);
+    expect(writes.map((u) => [u.pathname, u.searchParams.get('package')])).toEqual([
+      ['/api/v1/meta/view/sys_user.sales_team', ORGANIZATION_CUSTOMIZATION_PACKAGE_ID],
+    ]);
+    expect(askPackage).not.toHaveBeenCalled();
   });
 
   // objectstack#38149: a create outside any app asks for its package; the

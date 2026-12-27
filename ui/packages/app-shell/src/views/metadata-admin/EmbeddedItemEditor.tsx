@@ -45,7 +45,8 @@ import { validationSummary } from './validationSummary.js';
 import { useRegisteredMetadataPreview } from './preview-registry.js';
 import { useMetadataClient, useMetadataTypes } from './useMetadata.js';
 import type { FormViewSpec } from './form-spec.js';
-import { useMetadataLocale, t, tFormat, translateValidationMessage } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateSchemaIssue } from './i18n.js';
+import { missingValueDetail } from './missingValueDetail.js';
 import { errorCodeIsAnyOf } from '@object-ui/types';
 // objectui#11692 - the served -> authored conversion of a picklist-bound field.
 // objectui#12027 - the parent's pending draft, unwrapped and stripped.
@@ -258,7 +259,11 @@ export function EmbeddedItemEditor({
           const trimmed = fullPath.startsWith(prefix)
             ? fullPath.slice(prefix.length)
             : fullPath;
-          return { path: trimmed, message: translateValidationMessage(String(x.message ?? 'Invalid'), locale) };
+          const message = String(x.message ?? 'Invalid');
+          const detail = fullPath.startsWith(prefix)
+            ? missingValueDetail({ code: x.code, message }, draft, trimmed.split('.'))
+            : undefined;
+          return { path: trimmed, message: translateSchemaIssue({ message, detail }, locale) };
         });
         setIssues(mapped);
         setError(
@@ -303,15 +308,15 @@ export function EmbeddedItemEditor({
         />
         {error && (
           <div className="whitespace-pre-line text-sm text-destructive border border-destructive/30 rounded p-2 bg-destructive/5">
-            <AlertTriangle className="h-4 w-4 inline mr-1" /> {error}
+            <AlertTriangle className="h-4 w-4 inline me-1" /> {error}
           </div>
         )}
         <div className="flex justify-end">
           <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
             {saving ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              <Loader2 className="h-4 w-4 me-1 animate-spin" />
             ) : (
-              <Save className="h-4 w-4 mr-1" />
+              <Save className="h-4 w-4 me-1" />
             )}
             {tFormat('engine.embedded.saveIntoParent', locale, { parentType: 'parent' })}
           </Button>
@@ -381,9 +386,9 @@ export function EmbeddedItemEditor({
       <div className="flex justify-end gap-2 pt-2 border-t">
         <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
           {saving ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" />
           ) : (
-            <Save className="h-4 w-4 mr-1" />
+            <Save className="h-4 w-4 me-1" />
           )}
           {tFormat('engine.embedded.saveIntoParent', locale, { parentType })}
         </Button>

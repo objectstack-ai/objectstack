@@ -28,6 +28,7 @@
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { anonymousFormIntakeSlug, isAggregatedViewContainer, projectViewForms, publicFormSlug } from '@objectstack/spec/ui';
 import type { ProtocolHost } from './protocol-host.js';
+import { hiddenHolderOf } from './protocol-hidden-rows.js';
 import { readEffectiveForms, storedViewRowHoldings, type FormReadHost, type StoredHolding } from './protocol-form-reads.js';
 
 /** The error code of the public address clash (ruled question 3): ledgered in `check:error-code-casing`. */
@@ -79,7 +80,7 @@ function listNamesOf(
  * row holds.
  */
 export function packagelessListOverFormRefusal(
-    host: Pick<ProtocolHost, 'expandRuntimeViewContainer' | 'isWritablePackage' | 'shippedArtifactsOf'>,
+    host: Pick<ProtocolHost, 'engine' | 'expandRuntimeViewContainer' | 'isWritablePackage' | 'shippedArtifactsOf'>,
     type: string,
     item: unknown,
     saveName: string,
@@ -89,14 +90,19 @@ export function packagelessListOverFormRefusal(
     if (!isPackageless(packageId)) return undefined;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
     for (const name of listNamesOf(host, type, item as Record<string, unknown>, saveName)) {
-        for (const artifact of host.shippedArtifactsOf('form', name)) {
-            const owner = (artifact as { _packageId?: unknown } | null)?._packageId;
-            if (typeof owner !== 'string' || owner === '' || host.isWritablePackage(owner)) continue;
+        const owners = host.shippedArtifactsOf('form', name)
+            .map((artifact) => (artifact as { _packageId?: unknown } | null)?._packageId)
+            .filter((id): id is string => typeof id === 'string' && id !== '' && !host.isWritablePackage(id));
+        // [ADR-0150 D3] The write names no package, so an enabled owner is named and a disabled one is not.
+        const hidden = hiddenHolderOf(host.engine, 'form', name, owners);
+        const owner = owners.find((id) => hidden?.(id) === undefined);
+        if (owners.length > 0) {
             const err = new Error(
-                `Invalid view: it would store a list at '${name}', the name of the form the package '${owner}' `
+                `Invalid view: it would store a list at '${name}', the name of the form `
+                + `${owner === undefined ? 'a disabled package' : `the package '${owner}'`} `
                 + `authors. Give the list another key, or save it into an app of the environment's own. A list and a `
                 + `form of one name are two items, and a list stored here, bound to no package, would be read over `
-                + `the package's form: nothing would be served for '${name}' from '${owner}'.`,
+                + `the package's form: nothing would be served for '${name}' from ${owner === undefined ? 'that package' : `'${owner}'`}.`,
             ) as Error & { code: 'VALIDATION_ERROR'; status: 400 };
             err.code = 'VALIDATION_ERROR';
             err.status = 400;
@@ -186,7 +192,7 @@ export async function formAddressClashRefusal(
  * address (ruled question 3 = A).
  */
 export async function formTypeWriteRefusal(
-    host: FormReadHost & Pick<ProtocolHost, 'expandRuntimeViewContainer' | 'isWritablePackage' | 'shippedArtifactsOf'>,
+    host: FormReadHost & Pick<ProtocolHost, 'engine' | 'expandRuntimeViewContainer' | 'isWritablePackage' | 'shippedArtifactsOf'>,
     type: string,
     item: unknown,
     name: string,

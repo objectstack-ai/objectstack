@@ -221,7 +221,7 @@ describe('a checkbox on a card carries its field\'s label (objectstack#43428)', 
   });
 
   it('on a card that follows `highlightFields`, once', async () => {
-    renderCards(['note'], { object: { nameField: 'note', highlightFields: ['billable', 'project'] } });
+    renderCards([], { object: { nameField: 'note', highlightFields: ['billable', 'project'] } });
     const [first] = await cards();
     expect(within(first).getAllByText('Billable')).toHaveLength(1);
     expect(within(booleanPartsOf(first)[0]).getByRole('checkbox', { name: 'Billable' })).toBeChecked();

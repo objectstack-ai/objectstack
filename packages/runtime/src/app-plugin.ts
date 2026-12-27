@@ -10,7 +10,7 @@ import {
     wireAuthoredTranslationSync,
     type PluginPermissionEnforcer,
 } from '@objectstack/core';
-import { flattenedCopyEnvelopes, resolveArtifactCollections } from './artifact-collections.js';
+import { flattenedCopyEnvelopes, resolveArtifactCollections, resolveNamedArtifactCollections } from './artifact-collections.js';
 import {
     registerArtifactGrantedPermissions,
     type ArtifactGrantBinding,
@@ -150,6 +150,45 @@ export interface AppPluginProjectContext {
 export type AppPluginSecurityMetadataRegistrar = 'app-plugin' | 'artifact-door';
 
 /**
+ * The package bodies of a stack that carries `packages[]` and names itself
+ * nowhere: no top-level `manifest` with an `id` or a `name`, nor either key on
+ * the bundle. The stack schema makes `manifest` optional, and `packages`
+ * present is iterated whatever `manifest` says (ADR-0130 D4), so such a stack
+ * is a whole app. Empty for every other bundle.
+ *
+ * Reads the authored array as it stands, for identity alone. What registers,
+ * and in which order, is the `manifest` service's (`resolveArtifactPackageOrder`);
+ * so is refusing an entry that is malformed, which is why one is skipped here.
+ */
+function packageBodiesOfUnnamedStack(bundle: any): any[] {
+    const own = bundle?.manifest || bundle;
+    if (own?.id || own?.name || !Array.isArray(bundle?.packages)) return [];
+    return bundle.packages
+        .map((entry: any) => entry?.manifest)
+        .filter((body: any) => typeof body?.id === 'string' && body.id.length > 0);
+}
+
+/**
+ * The body whose `id` names this app: in the plugin's name, on the hooks it
+ * binds, in the log and in the app catalog.
+ *
+ * It is the stack's own (`bundle.manifest`, or the bundle itself when flat).
+ * A stack that names itself nowhere is named by one of its packages: of those
+ * with `type: 'app'`, the unit a consumer opens (ADR-0019 D1), or of all of
+ * them when none is, the one whose `id` sorts first. The order `packages[]`
+ * lists them in does not count, so re-ordering the list never renames the app.
+ *
+ * ⛔ A name only. It decides nothing about which packages load, and it is not
+ * the owner of anything: each package owns what its own body declares.
+ */
+function appIdentity(bundle: any): any {
+    const bodies = packageBodiesOfUnnamedStack(bundle);
+    if (bodies.length === 0) return bundle?.manifest || bundle;
+    const apps = bodies.filter((body) => body.type === 'app');
+    return (apps.length > 0 ? apps : bodies).reduce((first, body) => (body.id < first.id ? body : first));
+}
+
+/**
  * AppPlugin
  *
  * Adapts a generic App Bundle (Manifest + Runtime Code) into a Kernel Plugin.
@@ -206,6 +245,11 @@ export class AppPlugin implements Plugin {
      * reason): `init()` seeds the registry's disabled set from it, so it must
      * be registered first. Order-if-present: a kernel without it seeds from
      * the file under `OS_HOME`, as before.
+     *
+     * The settings service: it binds its database in its own `start()`, and a
+     * hook on a seeded row reads the organization's time zone and language from
+     * it, so the inline seed loads only after. Order-if-present: without it
+     * every zone is UTC, as before.
      */
     optionalDependencies = [
         'com.objectstack.engine.objectql',
@@ -214,6 +258,7 @@ export class AppPlugin implements Plugin {
         'com.objectstack.auth',
         'com.objectstack.auth.identity-objects',
         'com.objectstack.package-state-store',
+        'com.objectstack.service.settings',
     ];
     /**
      * The one init-time service this plugin CANNOT degrade without: a
@@ -542,6 +587,18 @@ export class AppPlugin implements Plugin {
                 return Array.isArray(v) && v.length > 0;
             });
 
+            // `packages[]` and no name of its own: a whole app, not an empty
+            // environment (ADR-0130 D4). Every package registers through the
+            // `manifest` service like any other bundle's; only the name is
+            // picked here. Entries that carry no id leave none to pick, and
+            // that service refuses them by name.
+            if (!hasAppPayload && Array.isArray(bundle?.packages) && bundle.packages.length > 0) {
+                const identity = appIdentity(bundle);
+                this.name = `plugin.app.${identity?.id ?? 'packages'}`;
+                this.version = identity?.version;
+                return;
+            }
+
             if (!hasAppPayload) {
                 // Empty env — degrade to a no-op plugin so kernel boot
                 // succeeds. Auth / data routes will still work; there's
@@ -633,7 +690,7 @@ export class AppPlugin implements Plugin {
             });
             return;
         }
-        const sys = this.bundle.manifest || this.bundle;
+        const sys = appIdentity(this.bundle);
         const appId = sys.id || sys.name;
 
         // ADR-0087 D1 — protocol handshake on the code-defined-stack LOAD seam,
@@ -644,7 +701,12 @@ export class AppPlugin implements Plugin {
         // protocol, the runtime upgrade) instead of crashing later in a schema
         // `.parse()` or renderer contract. Absent/unparsable ranges are admitted
         // with a warning (grandfathering; never a false rejection).
-        assertProtocolCompat(sys, undefined, (m) => ctx.logger.warn(`[AppPlugin] ${m}`));
+        // A stack that names itself nowhere declares no range of its own, so
+        // each of its packages answers for the range it declares.
+        const unnamedStackBodies = packageBodiesOfUnnamedStack(this.bundle);
+        for (const body of unnamedStackBodies.length > 0 ? unnamedStackBodies : [sys]) {
+            assertProtocolCompat(body, undefined, (m) => ctx.logger.warn(`[AppPlugin] ${m}`));
+        }
 
         ctx.logger.info('Registering App Service', {
             appId,
@@ -1450,7 +1512,7 @@ export class AppPlugin implements Plugin {
             });
             return;
         }
-        const sys = this.bundle.manifest || this.bundle;
+        const sys = appIdentity(this.bundle);
         const appId = sys.id || sys.name;
 
         // The artifact's `plugins` (an envelope key: top level only) that this
@@ -2790,8 +2852,7 @@ export class AppPlugin implements Plugin {
     destroy = async (): Promise<void> => {
         const ctx = this.initCtx;
         if (!ctx) return;
-        const sys = this.bundle.manifest || this.bundle;
-        this.emitCatalogEvent(ctx, 'app:unregistered', sys);
+        this.emitCatalogEvent(ctx, 'app:unregistered', appIdentity(this.bundle));
     }
 
     /**
@@ -3119,7 +3180,7 @@ export function collectBundleHooks(bundle: any): any[] {
             }
         }
     };
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['hooks']) as any;
     push(stack?.hooks);
     push(stack?.manifest?.hooks);
     return out;
@@ -3133,7 +3194,7 @@ export function collectBundleHooks(bundle: any): any[] {
  * gate read the jobs the boot reads.
  */
 export function collectBundleJobs(bundle: any): any[] {
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['jobs']) as any;
     if (Array.isArray(stack?.jobs)) return stack.jobs;
     const manifest = bundle?.manifest;
     return Array.isArray(manifest?.jobs) ? manifest.jobs : [];
@@ -3179,7 +3240,7 @@ export function collectBundleActions(
     // object-embedded actions with the top-level `objects` array that carried
     // them, which is the widening #14512 comment 5523603341 measured (4 -> 0,
     // every declarative action 404-ing at dispatch).
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['actions', 'objects']) as any;
     push(stack?.actions);
     push(stack?.manifest?.actions);
     if (Array.isArray(stack?.objects)) {
@@ -3222,7 +3283,7 @@ export function collectBundleFunctionEntries(bundle: any): Record<string, Normal
             }
         }
     };
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['functions']) as any;
     merge(stack?.functions);
     merge(stack?.manifest?.functions);
     return out;

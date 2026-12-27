@@ -37,3 +37,16 @@ export function isMissingForRequired(value: unknown): boolean {
     (Array.isArray(value) && value.length === 0)
   );
 }
+
+/**
+ * The parts an address field's `requiredParts` lists that `value` leaves
+ * missing, in the order they are listed. Mirrors the server's
+ * `missingRequiredParts` (`@objectstack/core`): an address with no filled part
+ * answers `[]`, because whether it may stay empty is `required`'s question.
+ */
+export function missingRequiredParts(requiredParts: readonly string[] | undefined, value: unknown): string[] {
+  if (!requiredParts?.length || typeof value !== 'object' || value === null || Array.isArray(value)) return [];
+  const address = value as Record<string, unknown>;
+  if (Object.values(address).every(isMissingForRequired)) return [];
+  return requiredParts.filter((part) => isMissingForRequired(address[part]));
+}

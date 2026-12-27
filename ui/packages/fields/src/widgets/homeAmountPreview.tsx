@@ -77,7 +77,9 @@ export type HomeAmountPreviewState =
   | { readonly kind: 'converted'; readonly amount: string; readonly home: string; readonly rate: unknown; readonly date: string }
   | { readonly kind: 'awaitingDate' }
   | { readonly kind: 'awaitingRate'; readonly currency: string; readonly date: string }
-  | { readonly kind: 'refused' };
+  | { readonly kind: 'refused' }
+  /** The rate is the one another record stored (`homeAmount.rateFrom`), which the save reads. */
+  | { readonly kind: 'rateFromRecord' };
 
 const blank = (v: unknown): boolean => v == null || (typeof v === 'string' && v.trim() === '');
 const isIsoCurrency = (code: string): boolean => isValueDomainMember('iso_4217_currency', code);
@@ -109,7 +111,11 @@ export function useHomeAmountPreview(
   const homeCode = typeof homeSetting === 'string' ? homeSetting.trim() : '';
   const live = amount !== undefined && isIsoCurrency(code) && isIsoCurrency(homeCode);
   const places = live ? CURRENCY_FRACTION_DIGITS[homeCode] : undefined;
-  const dateValue = live && code !== homeCode && typeof home?.rateDate === 'string' ? record?.[home.rateDate] : undefined;
+  // `LOOKUP.AMOUNT`: with the lookup filled, the save takes the named record's
+  // rate and reads neither the date nor the rate table, so neither does this.
+  const rateFrom = typeof home?.rateFrom === 'string' ? home.rateFrom.split('.')[0] : undefined;
+  const fromRecord = rateFrom !== undefined && !blank(record?.[rateFrom]);
+  const dateValue = live && !fromRecord && code !== homeCode && typeof home?.rateDate === 'string' ? record?.[home.rateDate] : undefined;
   // A `YYYY-MM-DD` value is its own day whatever zone is passed; an instant
   // (a `datetime`) takes the organization's day, as the engine takes it.
   const date = blank(dateValue) ? undefined : documentDateOf(dateValue, organizationTimezone);
@@ -131,6 +137,7 @@ export function useHomeAmountPreview(
   if (code === homeCode) {
     return { kind: 'same', amount: formatScaledDecimal(divideToPlaces(amount, { digits: 1n, scale: 0 }, places)), home: homeCode };
   }
+  if (fromRecord) return { kind: 'rateFromRecord' };
   if (blank(dateValue)) return { kind: 'awaitingDate' };
   if (!canRead || answer?.key !== key) return undefined;
   const read = answer.read;
@@ -182,6 +189,7 @@ export function HomeAmountPreview({
         date: formatDate(state.date, undefined, { alwaysShowYear: true }),
       }));
     case 'refused':
+    case 'rateFromRecord':
       return line(t('fields.currencyHome.rateUnreadable'));
   }
 }

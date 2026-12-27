@@ -67,7 +67,7 @@ const valueView = (
 
 const renderMap = async (schema: any) => {
   render(<ObjectMap schema={schema} />);
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   await waitFor(() => expect(capturedProps).not.toBeNull());
 };
 

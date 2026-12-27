@@ -133,7 +133,7 @@ export const SysMember = ObjectSchema.create({
         // `member` alone. Declared on the param, not inherited from the
         // field, so the gate narrows this dialog and no other picker.
         { field: 'role', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
-        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // [ADR-0105 D8] Optional placement: a unit, with or without positions,
         // narrowed by the console to what this caller may delegate (#39629).
         ...INVITE_PLACEMENT_PARAMS,
       ],
@@ -269,7 +269,12 @@ export const SysMember = ObjectSchema.create({
       visible: 'features.cloudManaged != true',
       requiresFeature: 'organization',
       requiresMembershipReach: 'remove_member',
-      confirmText: 'Remove this member from the organization? They will lose access to all org resources.',
+      // Names what an undo does not bring back: `membership-ended-session.ts`
+      // (plugin-auth) ends these three when the membership ends.
+      confirmText:
+        'Remove this member from the organization? They will lose access to all org resources. '
+        + 'Their API keys, calendar links and connected apps for this organization stop working for good: '
+        + 'if they are added back, they must set these up again.',
       successMessage: 'Member removed',
       refreshAfter: true,
       // ADR-0011 identity-actions note, bucket C: exposed, and the
@@ -277,7 +282,7 @@ export const SysMember = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Remove a member (the record) from the organization: they lose access to all of its resources. Ask the human to confirm before calling.',
+          'Remove a member (the record) from the organization: they lose access to all of its resources, and their API keys, calendar links and connected apps (OAuth clients, AI assistants included) for this organization are ended for good. Adding them back does not restore those. Tell the human this, and ask them to confirm before calling.',
         requiresConfirmation: true,
       },
     },

@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Deleting a business unit that still anchors a position assignment or a
- * pending invitation is REFUSED.
+ * Deleting a business unit that still has members, owns records, or anchors a
+ * position assignment or a pending invitation is REFUSED. A unit no longer in
+ * use is switched off instead.
  *
  * `sys_user_position.business_unit_id` (the ADR-0090 Addendum assignment-level
  * anchor) and `sys_invitation.business_unit_id` (the ADR-0105 D8 placement
@@ -21,6 +22,18 @@
  *     refuses the unit's delete while one holds it; an accepted, rejected,
  *     canceled or expired invitation does not block.
  *
+ *   - `sys_business_unit_member.business_unit_id` is required, so the engine
+ *     refuses rather than null it.
+ *   - `owning_business_unit_id`, injected into every record-owning object,
+ *     declares `restrict` (`OWNING_BUSINESS_UNIT_FIELD_DEF`): under the lookup
+ *     default, deleting the unit answered 200 and emptied the owning unit of
+ *     every record that named it. `owning_company_id`, the company beside it,
+ *     declares `restrict` too (`OWNING_COMPANY_FIELD_DEF`).
+ *
+ * The refusal names the object that holds the rows. It gives their count only
+ * to a caller whose own read returns those rows; the counts below are a system
+ * caller's.
+ *
  * Measured on a REAL engine (ObjectQL + SqlDriver over in-memory SQLite)
  * carrying the SHIPPED objects, because the position refusal is the engine's
  * referential pass reading the built declaration and the invitation refusal is
@@ -33,13 +46,20 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { SysBusinessUnit, SysInvitation, SysOrganization } from '@objectstack/platform-objects/identity';
+import { SysBusinessUnit, SysBusinessUnitMember, SysInvitation, SysOrganization } from '@objectstack/platform-objects/identity';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
 import { registerBusinessUnitPendingInvitationDeleteRefusal } from './business-unit-pending-invitation-delete-refusal.js';
 
 const SYS = { isSystem: true, userId: 'usr_admin' } as any;
 const ORG = 'org_qa';
 const HOUR = 3_600_000;
+
+/** A business object that declares nothing about units: the registry injects the owning-unit column. */
+const Contract = {
+  name: 'crm_contract',
+  label: 'Contract',
+  fields: { id: { type: 'text', label: 'ID' }, name: { type: 'text', label: 'Name' } },
+};
 
 const openEngines: ObjectQL[] = [];
 afterEach(async () => {
@@ -60,9 +80,10 @@ async function boot(opts: { refusal?: boolean } = {}): Promise<ObjectQL> {
   openEngines.push(engine);
   engine.registerDriver(driver as never, true);
   await engine.init();
-  for (const def of [SysOrganization, SysBusinessUnit, SysInvitation]) {
+  for (const def of [SysOrganization, SysBusinessUnit, SysBusinessUnitMember, SysInvitation]) {
     engine.registry.registerObject(def as never, 'platform-objects', 'sys');
   }
+  engine.registry.registerObject(Contract as never, 'com.example.crm');
   engine.registry.registerObject(SysUserPosition as never, 'plugin-security', 'sys');
   await engine.syncSchemas();
   if (opts.refusal !== false) registerBusinessUnitPendingInvitationDeleteRefusal(engine as never);
@@ -80,7 +101,7 @@ async function boot(opts: { refusal?: boolean } = {}): Promise<ObjectQL> {
 async function assign(engine: ObjectQL, id: string, unit: string | null): Promise<void> {
   await engine.insert(
     'sys_user_position',
-    // One holder per row: (user_id, position, organization_id) is unique.
+    // One holder per row: (user_id, position, business_unit_id, organization_id) is unique.
     { id, user_id: `usr_${id}`, position: 'plant_manager', business_unit_id: unit, organization_id: ORG },
     { context: SYS },
   );
@@ -255,5 +276,74 @@ describe('a business unit holding a pending invitation refuses its delete (real 
 
     await expect(del(engine, 'bu_plant')).resolves.toBe(true);
     expect(await anchorOf(engine, 'sys_invitation', 'inv_1')).toBeNull();
+  });
+});
+
+describe('a business unit with members, or that owns records, refuses its delete (real engine, shipped objects)', () => {
+  it('members: 409 DELETE_RESTRICTED naming the membership, with the count for a system caller, and nothing is removed', async () => {
+    const engine = await boot();
+    for (const id of ['m1', 'm2']) {
+      await engine.insert(
+        'sys_business_unit_member',
+        { id, user_id: `usr_${id}`, business_unit_id: 'bu_plant', organization_id: ORG },
+        { context: SYS },
+      );
+    }
+    const err: any = await del(engine, 'bu_plant').catch((e) => e);
+    expect(err.code).toBe('DELETE_RESTRICTED');
+    expect(err.status).toBe(409);
+    expect(err.dependentObject).toBe('sys_business_unit_member');
+    expect(err.dependentCount).toBe(2);
+    expect(await units(engine)).toEqual(['bu_other', 'bu_plant']);
+    expect(await anchorOf(engine, 'sys_business_unit_member', 'm1')).toBe('bu_plant');
+  });
+
+  it('owned records: 409 DELETE_RESTRICTED naming their object, with the count for a system caller, and the owning unit stays', async () => {
+    const engine = await boot();
+    const owningUnit = async (id: string) =>
+      ((await engine.findOne('crm_contract', { where: { id }, context: SYS })) as any)?.owning_business_unit_id ?? null;
+    for (const id of ['c1', 'c2']) {
+      await engine.insert('crm_contract', { id, name: id, owning_business_unit_id: 'bu_plant' }, { context: SYS });
+    }
+    expect(await owningUnit('c1')).toBe('bu_plant');
+
+    const err: any = await del(engine, 'bu_plant').catch((e) => e);
+    expect(err.code).toBe('DELETE_RESTRICTED');
+    expect(err.status).toBe(409);
+    expect(err.dependentObject).toBe('crm_contract');
+    expect(err.dependentCount).toBe(2);
+    expect(await units(engine)).toEqual(['bu_other', 'bu_plant']);
+    expect(await owningUnit('c1')).toBe('bu_plant');
+    expect(await owningUnit('c2')).toBe('bu_plant');
+
+    // The way out: switch it off. The records keep their owning unit.
+    await engine.update('sys_business_unit', { id: 'bu_plant', active: false }, { context: SYS } as any);
+    expect(await owningUnit('c1')).toBe('bu_plant');
+    // A unit that owns none is deleted as before.
+    await expect(del(engine, 'bu_other')).resolves.toBe(true);
+  });
+
+  it('records of a company: 409 DELETE_RESTRICTED naming their object, and the company stays on them', async () => {
+    const engine = await boot();
+    await engine.insert('sys_business_unit', { id: 'bu_co', name: 'bu_co', kind: 'company', organization_id: ORG }, { context: SYS });
+    await engine.insert('crm_contract', { id: 'c1', name: 'c1', owning_company_id: 'bu_co', organization_id: ORG }, { context: SYS });
+
+    const err: any = await del(engine, 'bu_co').catch((e) => e);
+    expect(err.code).toBe('DELETE_RESTRICTED');
+    expect(err.status).toBe(409);
+    expect(err.dependentObject).toBe('crm_contract');
+    expect(err.dependentCount).toBe(1);
+    expect(await units(engine)).toEqual(['bu_co', 'bu_other', 'bu_plant']);
+    expect(await engine.findOne('crm_contract', { where: { id: 'c1' }, context: SYS })).toMatchObject({ owning_company_id: 'bu_co' });
+  });
+
+  it('a delete reads an owned object once for each of its two unit columns', async () => {
+    const engine = await boot();
+    const asked: string[] = [];
+    engine.registerHook('beforeFind', (ctx: any) => {
+      asked.push(...Object.keys(ctx?.input?.ast?.where ?? ctx?.input?.where ?? {}).filter((c) => c.startsWith('owning_')));
+    }, { object: 'crm_contract' });
+    await expect(del(engine, 'bu_plant')).resolves.toBe(true);
+    expect(asked.sort()).toEqual(['owning_business_unit_id', 'owning_company_id']);
   });
 });

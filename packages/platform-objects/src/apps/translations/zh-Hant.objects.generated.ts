@@ -132,7 +132,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "身分來源",
-        help: "該身分的建立方式——idp_provisioned（聯合 SSO 即時開通）或 env_native（本地註冊 / 應用程式終端使用者）。系統維護，請勿編輯。",
+        help: "該身分的建立方式：「IdP 開通」（聯合 SSO 即時開通或 SCIM 目錄同步開通）、「本地帳號」（本地註冊、本地密碼或應用程式終端使用者），或「待 SSO 首次登入」（在託管環境中新增，正在等待透過託管組織的身分提供者首次登入）。系統維護，請勿編輯。",
         options: {
           idp_provisioned: "IdP 開通",
           env_native: "本地帳號",
@@ -191,11 +191,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -408,12 +408,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       register_service_account: {
         label: "註冊 AI 服務帳號",
-        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧代理提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
+        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧體提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
         successMessage: "AI 服務帳號已註冊",
         params: {
           name: {
             label: "名稱",
-            helpText: "說明這個智慧代理是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
+            helpText: "說明這個智慧體是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
           },
           ownerId: {
             label: "負責人",
@@ -830,11 +830,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -861,7 +861,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出組織",
-        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。",
+        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。你在該組織的 API 金鑰、行事曆連結和已連接的應用程式將永久失效，重新加入後需要重新設定。",
         successMessage: "你已退出該組織"
       }
     },
@@ -950,11 +950,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -982,7 +982,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成員",
-        confirmText: "要將該成員移出組織嗎？移除後其將失去對該組織所有資源的存取權限。",
+        confirmText: "要將該成員移出組織嗎？移除後其將失去對該組織所有資源的存取權限。其在該組織的 API 金鑰、行事曆連結和已連接的應用程式將永久失效，重新加入後需要重新設定。",
         successMessage: "成員已移除"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "僅用於分類和報表，不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "新記錄歸屬於類型為「公司」的業務單位，通常是負責人往上最近的一個；下面還有公司的頂層單位不會被使用。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。其他類型用於分類和報表。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",
@@ -1304,6 +1304,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "該單元所在的省和市，例如：浙江省紹興市。AI 助理據此回答因地點而異的制度，例如省內、省外不同的差旅補貼。留空則使用上級單元的所在地。每次對話開始時讀取一次，修改後從下一次對話起生效。"
+      },
+      legal_name: {
+        label: "公司全名",
+        help: "公司的登記全名，合約和發票上依此列印。"
+      },
+      tax_id: {
+        label: "稅號",
+        help: "公司的稅號，發票上依此列印。"
+      },
+      registered_address: {
+        label: "註冊地址",
+        help: "公司的註冊地址，依列印時的樣子填寫。"
+      },
+      bank_name: {
+        label: "開戶銀行",
+        help: "公司收款帳戶的開戶銀行和分行。"
+      },
+      bank_account: {
+        label: "銀行帳號",
+        help: "客戶付款的收款帳號。預設所有內部成員都能看到，只有管理員能修改。"
+      },
+      logo: {
+        label: "徽標",
+        help: "列印在公司單據上的徽標。"
       },
       parent_business_unit_id: {
         label: "上級業務單位",
@@ -1323,7 +1347,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。"
+        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。在該單位任職的人仍保留其職位帶來的權限；如需收回，請在該職位指派上設定「失效時間」，或移除該指派。"
       },
       effective_from: {
         label: "生效時間",
@@ -1398,7 +1422,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任職",
-        help: "當使用者屬於多個業務單位時，用於標記報表上的主業務單位。"
+        help: "此人的主業務單位，每人在一個組織內最多一個。此人在該組織加入的第一個業務單位就是主業務單位。主業務單位的任職結束後，下一個加入的業務單位成為主業務單位。在這裡開啟後，此人在該組織其他業務單位的這一項會自動關閉。"
       },
       effective_from: {
         label: "生效時間",
@@ -3519,6 +3543,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "大小（位元組）"
       },
+      version_number: {
+        label: "版本",
+        help: "目前的檔案是第幾個版本。上傳第二個版本之前為空。"
+      },
       uploaded_by: {
         label: "上傳者"
       },
@@ -3848,11 +3876,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失敗次數"
       },
+      failures_in_a_row: {
+        label: "連續失敗次數",
+        help: "自上次成功以來失敗的執行次數。帶重試的執行只算一次。"
+      },
+      failing_since: {
+        label: "開始失敗時間",
+        help: "上次成功之後第一次失敗執行的開始時間。任務正常時為空。"
+      },
+      failure_notice_at: {
+        label: "最近失敗通知時間",
+        help: "最近一次告訴管理員該任務一直失敗的時間"
+      },
       created_at: {
         label: "建立時間"
       },
       updated_at: {
         label: "更新時間"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新執行",
+        confirmText: "現在重新執行 {{ record.name }} 嗎？它最近一次執行（{{ record.last_run_at | datetime }}）沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
+        successMessage: "{{ result.job }} 已啟動，新的執行就在此清單中。"
       }
     }
   },
@@ -3903,6 +3950,22 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "建立時間"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "尚無任務執行記錄",
+          message: "還沒有背景工作執行過。"
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新執行",
+        confirmText: "現在重新執行 {{ record.job_name }} 嗎？它在 {{ record.started_at | datetime }} 的那次執行沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
+        successMessage: "{{ result.job }} 已啟動，新的執行就在此清單中。"
       }
     }
   },
@@ -4030,6 +4093,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "錯誤數"
       },
+      document_counts: {
+        label: "單據與明細",
+        help: "連同明細匯入單據的工作結束後填寫:單據有多少,明細有多少。中途中斷的匯入可能不填。上面的各項計數是檔案的列數"
+      },
       write_mode: {
         label: "寫入模式",
         options: {
@@ -4049,6 +4116,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失敗原因"
+      },
+      error_code: {
+        label: "失敗代碼",
+        help: "失敗原因旁的代碼，匯入被中斷時設定（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "列結果（樣本）",
@@ -4984,6 +5055,37 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "儲存回執",
+    pluralLabel: "儲存回執",
+    description: "一次儲存是否已存入，每次儲存一列：用同一個鍵再次送出的儲存由它作答，不會重複存入。鍵中的使用者是寫入授權所依據的使用者：API 金鑰的擁有者，或智慧體所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "帶呼叫方的鍵時：組織、使用者與該鍵的雜湊值；否則為隨機 ID。"
+      },
+      state: {
+        label: "狀態",
+        help: "該次儲存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "內容指紋",
+        help: "所送出內容的雜湊值。同一個鍵配上不同內容會被拒絕。"
+      },
+      result: {
+        label: "結果",
+        help: "該次儲存寫入的記錄，依物件、ID 與操作以 JSON 列出，不含欄位值。"
+      },
+      created_at: {
+        label: "建立時間",
+        help: "該列寫入的時間。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "匯率",
     pluralLabel: "匯率",
@@ -5269,6 +5371,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "知識來源",
         help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
+      },
+      source_label: {
+        label: "知識來源名稱",
+        help: "知識來源本身的標籤,依作者所寫保存。知識來源以新標籤註冊時會重新寫入。"
       },
       package_id: {
         label: "套件",

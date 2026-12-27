@@ -488,9 +488,11 @@ describe('#15072 site 2 — `evaluateRule`, the whole-rule pass (background re-g
     const criteriaReads = h.engine._finds.filter((f) => f.object === OBJECT);
     // One page of rows, then the empty read that ends the keyset read (it
     // pages until an empty page, never a short one); both project the
-    // recipient column, and neither is a per-record round trip.
-    expect(criteriaReads).toHaveLength(2);
-    expect(criteriaReads.map((f) => f.fields)).toEqual([['id', 'assignees'], ['id', 'assignees']]);
+    // recipient column, and neither is a per-record round trip. The pass wrote
+    // grants, so it runs once more to confirm them: one read of the records
+    // those grants name, then the same two.
+    expect(criteriaReads).toHaveLength(2 + 1 + 2);
+    for (const read of criteriaReads) expect(read.fields).toEqual(['id', 'assignees']);
   });
 
   it('an INACTIVE field rule purges its grants on the whole-rule pass (#4433 holds for the new kind)', async () => {
@@ -600,8 +602,9 @@ describe('#15072 the ruling\'s explicit pin — a `position` recipient still exp
 
     for (const id of ['req_1', 'req_2', 'req_3']) expect(h.granteesOf(id, 'srule_pos')).toEqual(['u_p1', 'u_p2']);
     expect(result).toMatchObject({ matchedRecords: 3, expandedUsers: 2, grantsCreated: 6 });
-    // One holder read for three matched records: the expansion is per RULE.
-    expect(holderReads() - before).toBe(1);
+    // One holder read for three matched records: the expansion is per RULE. A
+    // second one confirms the grants the pass wrote.
+    expect(holderReads() - before).toBe(1 + 1);
   });
 
   it('…while the field rule on the same object reads NO principal table at all', async () => {

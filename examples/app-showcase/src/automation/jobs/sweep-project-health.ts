@@ -88,8 +88,6 @@ const YELLOW_DRIFT = 0.15;
 /** Bound on rows read per sweep — a demo dataset, read in one pass. */
 const READ_LIMIT = 1000;
 
-const SYS = { isSystem: true } as const;
-
 type Health = 'green' | 'yellow' | 'red';
 
 /** Read a numeric column defensively — a currency/progress column may arrive as a string. */
@@ -135,14 +133,15 @@ export function healthFor(input: {
  *
  * `jobId`, `ql` and `logger` all come off the `JobHandlerContext` the AppPlugin
  * builds per run — there is no binding step, so there is no boot path on which
- * this handler can be reached without them.
+ * this handler can be reached without them. So does `executionContext`, the
+ * context the job runs as: `ql` is the raw engine, so every call passes it.
  */
-export async function sweepProjectHealth({ jobId, ql, logger }: JobHandlerContext): Promise<void> {
+export async function sweepProjectHealth({ jobId, ql, logger, executionContext }: JobHandlerContext): Promise<void> {
   const projects: Array<Record<string, unknown>> = await ql.find('showcase_project', {
     where: { status: { $in: [...SWEPT_STATUSES] } },
     fields: ['id', 'status', 'health', 'budget', 'spent'],
     limit: READ_LIMIT,
-    context: SYS,
+    context: executionContext,
   });
   if (projects.length === 0) {
     logger.info('[showcase] project health sweep: no in-play projects', { job: jobId });
@@ -154,7 +153,7 @@ export async function sweepProjectHealth({ jobId, ql, logger }: JobHandlerContex
     where: { project: { $in: projectIds } },
     fields: ['project', 'progress'],
     limit: READ_LIMIT,
-    context: SYS,
+    context: executionContext,
   });
 
   const progressByProject = new Map<string, number[]>();
@@ -177,7 +176,7 @@ export async function sweepProjectHealth({ jobId, ql, logger }: JobHandlerContex
     });
     if (next === project.health) continue;
     try {
-      await ql.update('showcase_project', { id, health: next }, { context: SYS });
+      await ql.update('showcase_project', { id, health: next }, { context: executionContext });
       updated += 1;
     } catch (err) {
       logger.warn('[showcase] project health update failed', {

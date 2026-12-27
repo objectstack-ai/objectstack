@@ -35,7 +35,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { registerAllFields, useUploadingSignal } from '@object-ui/fields';
+import { registerAllFields, UploadProvider, useUploadingSignal, type UploadAdapter } from '@object-ui/fields';
 import { ObjectForm } from './ObjectForm';
 import { ModalForm } from './ModalForm';
 import { DrawerForm } from './DrawerForm';
@@ -314,6 +314,73 @@ describe('record form — save while an upload is in flight (objectui#10166)', (
 
     fireEvent.click(screen.getByTestId('finish-upload'));
     await waitFor(() => expect(save()).not.toBeDisabled());
+  });
+
+  // objectstack#44729 — the line's own file cell, not the stub above: only the
+  // transport is faked.
+  it('gates the atomic Save on a file uploading in a LINE (MasterDetailForm)', async () => {
+    let settle!: () => void;
+    const pending = new Promise<void>((r) => { settle = r; });
+    const adapter: UploadAdapter = {
+      name: 'deferred',
+      upload: async (f) => {
+        await pending;
+        return { url: 'https://cdn.example/x', name: (f as File).name, size: f.size, mimeType: f.type, meta: { fileId: 'file_123' } };
+      },
+    };
+    const lineSchema = {
+      name: 'o_line',
+      fields: {
+        receipt: { type: 'file', label: 'Receipt' },
+        o: { type: 'master_detail', label: 'O', reference: 'o' },
+      },
+    };
+    const { ds } = makeDataSource();
+    ds.getObjectSchema = vi.fn(async (o: string) => (o === 'o_line' ? lineSchema : objectSchema));
+    ds.findOne = vi.fn(async () => ({ id: 'r1', name: 'One' }));
+    ds.find = vi.fn(async (o: string) => ({ data: o === 'o_line' ? [{ id: 'l1', o: 'r1', receipt: null }] : [] }));
+    ds.batchTransaction = vi.fn(async (ops: any[]) => ({ results: ops.map((op) => ({ id: op.id, ...op.data })) }));
+    const { container } = render(
+      <UploadProvider adapter={adapter}>
+        <MasterDetailForm
+          schema={{
+            type: 'object-master-detail-form',
+            objectName: 'o',
+            mode: 'edit',
+            recordId: 'r1',
+            fields: ['name'],
+            details: [{
+              childObject: 'o_line',
+              relationshipField: 'o',
+              columns: [{ name: 'receipt', label: 'Receipt', type: 'file' }],
+            }],
+          } as any}
+          dataSource={ds}
+        />
+      </UploadProvider>,
+    );
+    const save = () => screen.getByTestId('md-form-submit');
+    await waitFor(() => expect(container.querySelector('input[type="file"]')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(save()).toBeEnabled());
+    await act(async () => {
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [new File(['x'], 'receipt.pdf', { type: 'application/pdf' })] },
+      });
+    });
+
+    fireEvent.click(save());
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
+    await settleSubmit(400);
+    expect(ds.batchTransaction).not.toHaveBeenCalled();
+    expect(save()).toBeDisabled();
+    expect(screen.getByTestId('upload-in-flight-notice')).toHaveTextContent(REASON);
+
+    await act(async () => settle());
+    await waitFor(() => expect(save()).toBeEnabled());
+    fireEvent.click(save());
+    await waitFor(() => expect(ds.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const line = ds.batchTransaction.mock.calls[0][0].find((op: any) => op.object === 'o_line');
+    expect(line).toMatchObject({ action: 'update', id: 'l1', data: { receipt: 'file_123' } });
   });
 
   it('is gated through the ObjectForm it hosts (EmbeddableForm)', async () => {

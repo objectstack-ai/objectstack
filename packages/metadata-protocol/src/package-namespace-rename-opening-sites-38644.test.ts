@@ -283,9 +283,11 @@ describe('the rename\'s site map is the derived reference index, every target of
         for (const { property } of sites) targetsOf.set(property, (targetsOf.get(property) ?? new Set()).add(target));
     }
     const ambiguousProperties = new Set([...targetsOf].filter(([, targets]) => targets.size > 1).map(([property]) => property));
-    /** The source type a case's holder takes: any type for a one-target property, the site's own type for an ambiguous one. */
+    // [#44489] A property whose target its producer declares is a site for the declaring type alone.
+    const declaredProperties = new Set([...REFERENCE_SITES.byTarget.values()].flat().filter((s) => s.declared).map((s) => s.property));
+    /** The source type a case's holder takes: any type for a one-target property, the site's own type for an ambiguous or declared one. */
     const holderTypeOf = (target: string, property: string): string =>
-        ambiguousProperties.has(property)
+        ambiguousProperties.has(property) || declaredProperties.has(property)
             ? (REFERENCE_SITES.byTarget.get(target) ?? []).find((s) => s.property === property)!.fromType
             : 'note';
 

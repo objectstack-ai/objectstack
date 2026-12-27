@@ -317,7 +317,7 @@
         },
         {
           "step": 5,
-          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (the stock maxBatchSize), four in flight",
+          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (within the stock maxBatchSize), four in flight",
           "expect": "201 each; afterwards GET /api/v1/data/qp_order?top=1&count=true answers total 100000. Row i is rowAt(i); the member owns every other block of 32 rows (owner_id set on create), 49,984 rows. A re-run on a seeded DB writes nothing; any other count is refused",
           "source": "scripts/qa/perf-100k.mjs#rowAt, scripts/qa/perf-100k.mjs#memberOwns, packages/rest/src/batch-routes.ts#registerBatchEndpoints"
         },
@@ -804,7 +804,7 @@
       "title": "List-view capability matrix: filter, search, sort, pagination, saved views, inline edit, export, visualization switcher, bulk/row actions, conditional formatting",
       "since": "v15",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -840,7 +840,7 @@
         "open the tabular saved view (sort [{field: 'estimate_hours', order: 'desc'}] — the array form: #17053 retired the bare string clause 'estimate_hours desc' platform-wide, so the objectui#2601 string-crash fixture no longer exists on stock); confirm it renders and the request carries the sort as sort=-estimate_hours",
         "load a list past its first window. No stock list holds more rows than the 50-row window (the largest seeded task and contact lists are under it), so stage one first: POST /api/v1/data/showcase_inquiry/createMany with a bare JSON array of 55 rows (name + email + message each — showcase_inquiry requires `message` too, and a name + email body answers 400 \"Message is required\", QA run #24616). A list view that declares no `pagination` (the stock Inquiries list) draws NO pager since #35554: it loads as it scrolls, so scroll the Inquiries list to its end and capture `top`/`skip` on every data request (top=50, then top=50&skip=50); the count beside the view name reads the server total. Then page a view that DECLARES `pagination` (stage one: PUT a view with pagination: {pageSize: 50} on showcase_inquiry) past page 1 and capture the same; confirm no unpaged full fetch on either",
         "in the grid saved view (inlineEdit: true), edit one cell in place; save; capture the PATCH; re-read the row via API",
-        "on in_progress, with the export grant from fixtures.requires[3] bound, open the 视图设置 (View settings) popover beside the view name — the Display popover, named 选项 (Options) until objectstack#35878 moved it there — Export sits in its footer ('Export as CSV / XLSX / JSON') and, since objectstack#36113, also in the 「导入 / 导出」 button at the view bar's end (the same formats, two doors) — and export each declared format (csv, xlsx, json) from either; capture the requests and files. Without the grant the Export entries are absent from both and the route answers 403 EXPORT_NOT_PERMITTED — the opt-in working as designed, not a fail of the export variant",
+        "on in_progress, with the export grant from fixtures.requires[3] bound, open 「导入 / 导出」 (Import / Export) at the view bar's end — it lists one entry per declared format ('Export as CSV / XLSX / JSON'); where the bar is narrow its entries fold into ⋮ — and export each declared format (csv, xlsx, json); then open the 视图设置 (View settings) popover beside the view name and read that it holds no Export (objectstack#46212; on a phone, and on the object's data page, the popover is where Export stands); capture the requests and files. Without the grant a reader who may edit permission sets sees Export disabled in 「导入 / 导出」, with the reason and a link to the permission sets, anyone else sees no Export entry, and the route answers 403 EXPORT_NOT_PERMITTED — the opt-in working as designed, not a fail of the export variant",
         "open the visualization switcher on All Tasks; enumerate the offered types; switch through each",
         "on bulk_actions, select rows that are NOT done and run showcase_mark_done (per-record) — its visible gate, has(record.done) && record.done != true, judges each selected row, so a done row in the selection drops Mark Done from the selection actions the floating selection bar shows (since #35678 one bar floats at the bottom centre of the list and the view bar does not change on selection; over three actions the rest are under 「更多」), or, over a mixed selection, the confirm reports the done rows not eligible and skipped (QA run #27438); either way the dispatch count stops matching the selection — and showcase_recalc_selection (aggregate — ONE dispatch: an api-type action, which the console sends through the action door, POST /api/v1/actions/showcase_task/showcase_recalc_selection with body {params:{_selectedIds:[…]}}; the server forwards those params flat to the action's own target /api/v1/apps/showcase/recalc in-process, buildApiActionRequest in packages/runtime/src/action-execution.ts, so the browser's network log shows the door request and no /recalc request); on legacy_row_actions right-click a row (a desktop list row draws no menu button) and confirm both named row actions resolve to live menu entries",
         "on Field Zoo, confirm the conditionalFormatting row highlight applies to Specimen — Full (f_lookup set) and not Specimen — Minimal",
@@ -887,7 +887,7 @@
         {
           "clause": "export offers exactly the declared formats (csv, xlsx, json on in_progress) and the exported rows equal the FILTERED set, not the whole table",
           "oracle": "network",
-          "verify": "with the fixtures.requires[3] export grant bound (export is opt-in): the Display popover's Export footer lists the three exportOptions; each downloaded file contains the 2 in_progress rows. Record which grant the run provisioned",
+          "verify": "with the fixtures.requires[3] export grant bound (export is opt-in): the 「导入 / 导出」 menu lists the three exportOptions, and the 视图设置 popover lists none; each downloaded file contains the 2 in_progress rows. Record which grant the run provisioned",
           "evidence": "menu screenshot + the three files"
         },
         {
@@ -1019,7 +1019,8 @@
         { "revision": 14, "date": "2026-11-21", "change": "steps[8] follows #35678: the selection actions are in one bar floating at the bottom centre of the list, and the view bar no longer changes on selection; what Mark Done's visible gate does is unchanged", "ref": "#35678" },
         { "revision": 15, "date": "2026-11-21", "change": "steps[6], [10], [11] and the clauses acceptance[10] and acceptance[11] follow #36113: the list page draws three rows again. A 44px page bar holds the object's icon and name (ended by the shell's button group where it is on); the view bar leads with the switcher and ends with search, 「导入 / 导出」, 「+ 新建{对象}」 and ⋮. Export is offered in 「导入 / 导出」 as well as the 视图设置 footer, so steps[6] reads two doors. The frame clause reads page bar 44, the table header at 172 and the first row at or above 212 where it read 'no page bar' and 168, and header 36 / rows 36 where it read 32 / 33 (#36048, which the clause had not caught up with); the kanban view sits under the same three rows. The left-edge clause's first items are the page bar's object icon and the view switcher's icon, where it read the view bar's object icon", "ref": "#36113" },
         { "revision": 16, "date": "2026-11-24", "change": "steps[6] and the clause acceptance[10] follow #36047's two-tier type scale (closed 2026-11-21 on the maintainer's 「同意」: body 14, labels and section headings 12): the header labels read 12px and the cells and bar buttons 14px, where the clause read 13px on all three (milestone acceptance #37020 read 12 and 14 live on main 305fe60e; set by ui/packages/plugin-grid/src/ObjectGrid.tsx's header text-xs and ui/packages/plugin-list/src/listToolbarRow.ts's text-sm trigger). acceptance[10]'s verify now says the e2e pin compiles the real classes onto a transcribed element tree, not the live page. No header or row height in the item still reads 32 / 33 outside revision 15's history row", "ref": "#37035" },
-        { "revision": 17, "date": "2026-12-22", "change": "acceptance[10]: from 768 px up an app draws no top bar (#36112, ui/packages/app-shell/src/layout/ConsoleLayout.tsx showHeader), so the table header's top is 124 px and the first row's 160, where the clause added the 48 px bar and read 172 and 212. The kanban half allows the notice line it may draw above the view bar. fixtures.requires[3]: the export set is a new name and needs a package. negative[1]: A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). steps[8] and acceptance[9]: a list row's menu opens by right-click. QA record #42800 read it; its a10 failure, a view name 0 px wide at 1280 px, is a product defect (#42808) and the clause keeps it. Not re-run", "ref": "#42853" }
+        { "revision": 17, "date": "2026-12-22", "change": "acceptance[10]: from 768 px up an app draws no top bar (#36112, ui/packages/app-shell/src/layout/ConsoleLayout.tsx showHeader), so the table header's top is 124 px and the first row's 160, where the clause added the 48 px bar and read 172 and 212. The kanban half allows the notice line it may draw above the view bar. fixtures.requires[3]: the export set is a new name and needs a package. negative[1]: A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). steps[8] and acceptance[9]: a list row's menu opens by right-click. QA record #42800 read it; its a10 failure, a view name 0 px wide at 1280 px, is a product defect (#42808) and the clause keeps it. Not re-run", "ref": "#42853" },
+        { "revision": 18, "date": "2026-12-27", "change": "steps[6] and acceptance[6].verify follow #46212: on the object list page, from the sm breakpoint up, Export stands only in 「导入 / 导出」 at the view bar's end, and the 视图设置 popover repeats none of it (ui/packages/plugin-list/src/ListView.tsx hostDrawsExport). steps[6] also says what a reader without the grant sees since #44901. Not re-run", "ref": "#46212" }
       ]
     },
     {
@@ -1469,7 +1470,7 @@
       "title": "Grid-level conditional rules: row-scoped requiredWhen and parent-scoped readonlyWhen in the inline line-item grid",
       "since": "v16",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1510,7 +1511,7 @@
         {
           "clause": "parent-scoped readonlyWhen re-evaluates live against the header record: setting the header status to paid in the open edit form locks the three cells and setting it back unlocks them, with no save and no page reload",
           "oracle": "dom",
-          "verify": "after screenshots at each state of the unsaved header Status (steps[5]), assert the editability of all three cells. objectui e2e/live/grid-parent-rules.spec.ts pins Qty and Unit Price only (disabled at paid, enabled at draft, on the New Invoice dialog's first line); the Product cell carries the same readonlyWhen and no pin asserts it, so read it by hand",
+          "verify": "after screenshots at each state of the unsaved header Status (steps[5]), assert the editability of all three cells. objectui e2e/live/grid-parent-rules.spec.ts pins Qty and Unit Price only (disabled at paid, enabled at draft, on the stored line of INV-1002 in its edit form; a line added beside it stays enabled at paid, because readonlyWhen is not judged on a new line); the Product cell carries the same readonlyWhen and no pin asserts it, so read it by hand",
           "evidence": "lock/unlock screenshots"
         },
         {
@@ -1536,7 +1537,7 @@
       ],
       "automated": {
         "kind": "e2e",
-        "ref": "objectui: e2e/live/grid-conditional-rules.spec.ts (acceptance[0]'s inline-flag half ONLY — on the New Invoice dialog's first line, Description carries no required flag at Qty 2, is flagged at Qty 100 and clears once filled; the spec adds no second row and never saves, so neither the unflagged sibling row nor the blocked save is pinned), e2e/live/grid-parent-rules.spec.ts (acceptance[2] for Qty and Unit Price ONLY — on the New Invoice dialog's first line, with Qty filled, both inputs are enabled at status draft, disabled at paid with the typed quantity kept, and enabled again at draft; it never asserts the Product cell, which declares the same parent-scoped readonlyWhen). No pin covers acceptance[1], acceptance[3] or acceptance[4]. Both are Playwright live specs: they score only in a run that executes them against a booted stack and console, and even green they score only the halves named here. The file-upload spec dropped at revision 8 is not a pin of this item (history, revision 8); its stale-spec repair stays on objectstack-ai/objectui#13104 for the items it serves"
+        "ref": "objectui: e2e/live/grid-conditional-rules.spec.ts (acceptance[0]'s inline-flag half ONLY — on the New Invoice dialog's first line, Description carries no required flag at Qty 2, is flagged at Qty 100 and clears once filled; the spec adds no second row and never saves, so neither the unflagged sibling row nor the blocked save is pinned), e2e/live/grid-parent-rules.spec.ts (acceptance[2] for Qty and Unit Price ONLY — on the stored line of INV-1002 in its edit form, with Qty retyped, both inputs are enabled at status draft, disabled at paid with the typed quantity kept, and enabled again at draft; a line added beside it stays enabled at paid; it saves nothing, and it never asserts the Product cell, which declares the same parent-scoped readonlyWhen). No pin covers acceptance[1], acceptance[3] or acceptance[4]. Both are Playwright live specs: they score only in a run that executes them against a booted stack and console, and even green they score only the halves named here. The file-upload spec dropped at revision 8 is not a pin of this item (history, revision 8); its stale-spec repair stays on objectstack-ai/objectui#13104 for the items it serves"
       },
       "source": [
         "examples/app-showcase/src/data/objects/invoice.object.ts (row/parent-scoped rules on the line object; ADR-0036 / #1581)",
@@ -1610,7 +1611,8 @@
           "change": "fixtures.requires[1], steps[2], steps[5] and acceptance[2] (clause and verify) corrected. From QA run #27438 (W3-C2b, at c4c515ad; wave anchor #27377, wave-3 accuracy slice S1). A line's amount is server-computed: the stored field's expression runs on every insert and update, so a line staged over the data API with no amount stores quantity × unit_price (the run measured 29.99), and the old 'computed in the client and stored as sent' note was wrong. A stored-paid invoice has Edit disabled (userActions.edit.disabledWhen), so 'flip to paid and save, then flip back' cannot be driven: the lock and unlock are now driven on the unsaved header Status in the open edit form. Read at base a0f865491d: invoice.object.ts (the amount expression and its comment, userActions). The clauses' contracts are unchanged, and clause 2 now also rules out a save between the states",
           "ref": "#27438"
         },
-        { "revision": 12, "date": "2026-12-19", "change": "steps[0] names the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" }
+        { "revision": 12, "date": "2026-12-19", "change": "steps[0] names the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" },
+        { "revision": 13, "date": "2026-12-24", "change": "acceptance[2].verify and automated.ref: grid-parent-rules.spec.ts now drives the stored line of INV-1002 in its edit form and a line added beside it, no longer the New Invoice dialog's first line. A line grid judges readonlyWhen on a stored line only, as the server does. The clauses are unchanged", "ref": "#45082" }
       ]
     },
     {
@@ -3203,7 +3205,7 @@
       "title": "User-built FilterBuilder/SortBuilder toolbar merges with the view filter, restores across nav, and reproduces rows from the URL",
       "since": "v16",
       "status": "active",
-      "revision": 16,
+      "revision": 17,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3229,7 +3231,7 @@
         "sign out through the account menu (the avatar menu's Log out, user.logout in ui/packages/app-shell/src/layout/AppHeader.tsx; never by clearing storage). That Log out itself removes the signed-out user's list-layout:* keys (and any list-state:* or list-filters:* key an earlier Console left) from localStorage (purgeSignedOutUserClientState, ui/packages/auth/src/ActiveOrganizationStorage.ts, run by AuthProvider's sign-out), so the first account's keys are gone by the time the second signs in; the clause holds by that wipe AND because no filter is stored anywhere. Sign in as the SECOND account; open the same object+view; confirm the first account's cached toolbar filter does NOT appear",
         "userFilters/URL: where UserFilters are hosted (an interface page or the userFilters surface — NOT a bare object list, ADR-0053), apply a quick-filter; copy the URL; open it in a fresh tab; confirm the uf_<field> params (comma-joined, URI-encoded) reproduce the same rows and uf__tab carries the active preset (ADR-0047)",
         "negative sweep: confirm tabs-element userFilters (preset chips, uf__tab) do NOT leak onto the bare object list view — dropdown chips the object view itself declares are allowed there (ADR-0047 amendment) and their uf_<field> params are not a leak",
-        "shared-view save (objectstack#35955, objectstack#39377). First, as the seeded admin on the shipped in_progress view, change the sort and open the condition row's save menu, outside design mode and then in it: 「Save as my view」 is the only save, because a shared view is changed in design mode only and a view of the shipped package takes no save. Reset it. Then create a shared grid view through the view dropdown's Add view (records-forms.saved-view-management steps[6]; it lands in the showcase's writable pair), turn design mode on from the app menu, and on that view change the sort, pick Kanban in the Display panel's layout and a row colour, open a record and come back with Back (the layout and the row colour are part of the draft and are still there), then set the row height to Spacious on the options menu's Row height level. Press 「Update view」 at the condition row's end, which stages the list for the design bar, then the bar's 「Save」; no question is asked. Capture the two writes: PUT /api/v1/meta/view/<view> as a draft carrying If-None-Match: *, then POST /api/v1/meta/view/<view>/publish. The condition row's 「Reset」 and 「Update view」 go away. Sign in as the second account and open the same view: it shows the saved sort and the Kanban layout, with the second account's own row height. Back as the admin, change something in the view settings and save it there as a draft without publishing it; change the sort and try the save again: nothing is written while that draft is pending, and record what the screen says about it. Discard that settings draft afterwards"
+        "shared-view save (objectstack#35955, objectstack#39377). First, as the seeded admin on the shipped in_progress view, change the sort and open the condition row's save menu outside design mode: 「Save as my view」 is the only save, because a shared view is changed in design mode only. Reset it, turn design mode on from the app menu, hide a column and press 「Update view」, then the bar's 「Save」 (objectstack#45521): the view goes into the showcase's customization, POST /api/v1/packages/com.example.showcase/ensure-customization, then PUT and publish of /api/v1/meta/view/showcase_task.in_progress with ?package=com.example.showcase.custom. The second account sees the column gone. Do this once in a Chinese session and read the stored body: its label is still the English one the package ships. Put it back with Manage views' Restore. Then create a shared grid view through the view dropdown's Add view (records-forms.saved-view-management steps[6]; it lands in the showcase's writable pair), turn design mode on from the app menu, and on that view change the sort, pick Kanban in the Display panel's layout and a row colour, open a record and come back with Back (the layout and the row colour are part of the draft and are still there), then set the row height to Spacious on the options menu's Row height level. Press 「Update view」 at the condition row's end, which stages the list for the design bar, then the bar's 「Save」; no question is asked. Capture the two writes: PUT /api/v1/meta/view/<view> as a draft carrying If-None-Match: *, then POST /api/v1/meta/view/<view>/publish. The condition row's 「Reset」 and 「Update view」 go away. Sign in as the second account and open the same view: it shows the saved sort and the Kanban layout, with the second account's own row height. Back as the admin, change something in the view settings and save it there as a draft without publishing it; change the sort and try the save again: nothing is written while that draft is pending, and record what the screen says about it. Discard that settings draft afterwards"
       ],
       "acceptance": [
         {
@@ -3263,9 +3265,9 @@
           "evidence": "the shared URL + the reproduced rows"
         },
         {
-          "clause": "saving a list's changes into a SHARED view (objectstack#35955) is offered only in design mode (objectstack#39377), to a reader who may edit the view, on a view whose package takes saves: Update view stages the list and the design bar's Save writes the draft and publishes it in one step, so every reader sees it on their next read. Everywhere else the only save is 「Save as my view」. The shared save never writes the saver's row height into the view, and it never publishes a draft someone else left pending: with one pending it writes nothing and says so",
+          "clause": "saving a list's changes into a SHARED view (objectstack#35955) is offered only in design mode (objectstack#39377), to a reader who may edit the view, whatever package the view comes from: Update view stages the list and the design bar's Save writes the draft and publishes it in one step, so every reader sees it on their next read. A view an installed app brought is saved into that app's customization package, declaring the override of the version it was made over, and the app's own package is not written (objectstack#45521); where this administrator may not make that customization, the view settings say so in design mode and no save into the view is offered. Everywhere else the only save is 「Save as my view」. The shared save never writes the saver's row height into the view, and it never publishes a draft someone else left pending: with one pending it writes nothing and says so",
           "oracle": "network",
-          "verify": "the packaged in_progress view offers 「Save as my view」 alone, in and out of design mode; on the writable shared view the bar's Save issues PUT /api/v1/meta/view/<view> (a draft, If-None-Match: *) then POST /api/v1/meta/view/<view>/publish, and the published view carries the new sort, the kanban type and the row colour but not rowHeight tall; the second account's read of the view shows them; with a settings draft pending the second Save issues no PUT and no publish (or only a PUT the server refuses 409 METADATA_CONFLICT) and the pending draft is still there, unpublished (ui/packages/app-shell/src/views/runtime-metadata-persistence.ts saveAndPublishRuntimeMetadata)",
+          "verify": "the packaged in_progress view offers 「Save as my view」 alone outside design mode; in it the bar's Save issues ensure-customization, then the PUT and the publish with ?package=com.example.showcase.custom, the PUT body carrying `overrides` and the shipped label untranslated; on the writable shared view the bar's Save issues PUT /api/v1/meta/view/<view> (a draft, If-None-Match: *) then POST /api/v1/meta/view/<view>/publish, and the published view carries the new sort, the kanban type and the row colour but not rowHeight tall; the second account's read of the view shows them; with a settings draft pending the second Save issues no PUT and no publish (or only a PUT the server refuses 409 METADATA_CONFLICT) and the pending draft is still there, unpublished (ui/packages/app-shell/src/views/runtime-metadata-persistence.ts saveAndPublishRuntimeMetadata)",
           "evidence": "the packaged view's save menu + the two captured writes + the published view body + the second account's screenshot + the refused second save"
         }
       ],
@@ -3388,15 +3390,147 @@
           "date": "2026-12-22",
           "change": "acceptance[5] and steps[8] rewritten, acceptance[2] and steps[3] re-worded, negative[4] narrowed to the two saves that exist. The buttons are Reset and Update view, whose menu is Save to this view / Save as my view (ui/packages/i18n/src/locales/en.ts, #36737), and a shared view's structure is changed only in design mode, where Update view stages the list and the design bar's Save writes it, with no question (#39377); outside it a shared view offers Reset and Save as my view. A view of the shipped package takes no save in either mode, so the shared save is driven on a view of the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization. QA record #42727 read it on three boots. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 17,
+          "date": "2026-12-26",
+          "change": "steps[8] and acceptance[5]: a shared view an installed app brought is changed in design mode for everyone, stored in that app's customization package; it was refused there before. Not re-run as a whole; the installed view's save was driven on the showcase in Chinese",
+          "ref": "#45521"
+        }
+      ]
+    },
+    {
+      "id": "records-forms.list-range-copy-paste",
+      "title": "A list's cells are selected as a rectangle, copied to a spreadsheet, pasted into and cleared: a block goes in by position, what cannot be written is marked and said once, a record changed by someone else is not overwritten, and one Undo takes the paste back",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "browser",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), signed in through the form",
+        "the same admin through the API, as the other person who changes a record"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase_project's own list, with its columns Project Name (required), Account (a lookup), Status (a state machine: project_status_flow), Budget, End Date and Total Estimate (h) (a roll-up, read-only on every record), and at least five records (examples/app-showcase/src/data/objects/project.object.ts)",
+          "a browser that lets the page read and write the clipboard (Playwright: the clipboard-read and clipboard-write permissions)",
+          "the English console, so the messages read as quoted below"
+        ]
+      },
+      "steps": [
+        "sign in as admin; open the Projects list at 1440x900; keep the network panel open; note the five End Date values from a GET of each record",
+        "press on the first row's End Date and drag to the fifth row's; read the selection. Then click one cell, Shift+click a cell two rows down and one column over, and press Shift+ArrowUp once",
+        "copy one End Date cell, drag over the five End Date cells and paste; read the message, the requests and the cells; reload and read the cells again",
+        "press Ctrl/Cmd+Z on a cell; GET the five records",
+        "put on the clipboard, as a spreadsheet writes it, three lines of Budget, End Date and Total Estimate (h) separated by tabs, with a word in the second line's Budget; click the first row's Budget and paste; read the message and the marked cell; press View",
+        "select three rows by three columns, copy, and paste into a spreadsheet or read the clipboard's text",
+        "load the list, then PATCH the second record's Budget through the API; paste three amounts down Budget; GET the records",
+        "paste one status label on three Status cells whose moves differ in being allowed; read the dialog; Cancel; paste again and confirm",
+        "select two End Date cells and press Delete; select two Project Name cells and press Delete",
+        "right-click inside a selected range and choose Copy, then Paste",
+        "click a cell once, double-click it and press Escape, click the Account chip, and copy and paste a single cell"
+      ],
+      "acceptance": [
+        {
+          "clause": "a drag, a Shift+click and Shift+arrow select a rectangle of cells, and no page text is selected",
+          "oracle": "dom",
+          "verify": "in steps[1] every cell of the rectangle and no other carries aria-selected=true and window.getSelection() is empty; a plain click leaves one selected cell",
+          "evidence": "the screenshot of the range and the selection read"
+        },
+        {
+          "clause": "one value fills the range in one request, and it is stored",
+          "oracle": "network",
+          "verify": "steps[2] sends one updateMany with five entries, each with its own ifMatch, and no PATCH of a record; the message reads 「5 records changed」 (fewer when a record held the date already); after the reload the five cells hold the date",
+          "evidence": "the request body and the cells after the reload"
+        },
+        {
+          "clause": "one Undo takes the whole paste back",
+          "oracle": "api",
+          "verify": "after steps[3] the five records hold the End Date values steps[0] noted, from one updateMany",
+          "evidence": "the five GETs"
+        },
+        {
+          "clause": "a block goes in by position; a cell that cannot take its value keeps the one it has and is marked, a read-only column is named, and the rest is written",
+          "oracle": "api",
+          "verify": "in steps[4] the first and third records hold the pasted Budget and End Date, the second its pasted End Date and its old Budget; the one message says how many records changed and how many cells did not, gives the reason in words with no error code, and names Total Estimate (h) as read-only; data-slot cell-range-mark is on the second Budget alone and View selects that cell, which says the reason",
+          "evidence": "the message screenshot and the three GETs"
+        },
+        {
+          "clause": "a copied range lines up in a spreadsheet",
+          "oracle": "dom",
+          "verify": "steps[5] gives three lines of three tab-separated cells, dates and amounts in the form a spreadsheet reads as a date and a number",
+          "evidence": "the clipboard's text"
+        },
+        {
+          "clause": "a record someone else changed after the list was read is not overwritten, and the others are saved",
+          "oracle": "api",
+          "verify": "in steps[6] the second record holds the API's amount, the other two the pasted ones, and the message says someone else has just changed the record",
+          "evidence": "the updateMany answer and the three GETs"
+        },
+        {
+          "clause": "a state field asks once for the whole paste, Cancel writes nothing, and a move that is not allowed is refused for its record alone",
+          "oracle": "network",
+          "verify": "in steps[7] one role=alertdialog names Status and the number of records; after Cancel no write went out; after the confirm the allowed records changed and the message carries the rule's own sentence for the others",
+          "evidence": "the dialog screenshot, the network log and the message"
+        },
+        {
+          "clause": "Delete empties a range, and a required field keeps its values",
+          "oracle": "api",
+          "verify": "in steps[8] the two End Date values are null and the two names are unchanged, with 「Project Name is required」 in the message",
+          "evidence": "the message and the GETs"
+        },
+        {
+          "clause": "the cell menu acts on the range, and the gestures on one cell are as they were",
+          "oracle": "dom",
+          "verify": "in steps[9] Copy keeps the range selected and puts all of it on the clipboard, and Paste writes all of it; in steps[10] one click selects, a double-click opens the editor, the chip opens the account in the drawer, and one cell pasted on one cell sends one PATCH",
+          "evidence": "the clipboard's text, the requests and a screenshot of the drawer"
+        },
+        {
+          "clause": "the pins pass at the run subject sha",
+          "oracle": "test",
+          "verify": "from ui/ run with vitest ui/packages/components/src/__tests__/data-table-range-45404.test.tsx, ui/packages/components/src/renderers/complex/__tests__/dataTableCellRange-45404.test.tsx, ui/packages/plugin-grid/src/__tests__/ObjectGrid.rangeSave-45404.test.tsx, ui/packages/plugin-grid/src/objectGridCellToken-45404.test.ts and ui/packages/data-objectstack/src/updateRecords-45404.test.ts; each reports at least one test and 0 failed",
+          "evidence": "the vitest summary lines, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a message per record, or a dialog per record, is a FAIL",
+        "an error code (CONCURRENT_UPDATE, VALIDATION_FAILED) in the message or on a cell is a FAIL",
+        "a record whose write was refused and that still shows the pasted value after the message is a FAIL",
+        "a lookup cell that takes a pasted name typed or copied outside a list is a FAIL: it is refused with the reason"
+      ],
+      "traps": [
+        "hydration-race",
+        "stale-console-bundle"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/components/src/__tests__/data-table-range-45404.test.tsx (selecting, copying, pasting, clearing, the marks), ui/packages/components/src/renderers/complex/__tests__/dataTableCellRange-45404.test.tsx (the block's position, the clipboard's text), ui/packages/plugin-grid/src/__tests__/ObjectGrid.rangeSave-45404.test.tsx (the one request, the message, Undo, the conflict, the state question, the follow-up field), ui/packages/plugin-grid/src/objectGridCellToken-45404.test.ts (lookups), ui/packages/data-objectstack/src/updateRecords-45404.test.ts (updateMany with one version per record); no pin drives a real drag or a running server"
+      },
+      "source": [
+        "ui/packages/components/src/renderers/complex/dataTableRange.tsx#useTableRange",
+        "ui/packages/components/src/renderers/complex/dataTableCellRange.ts#planPaste",
+        "ui/packages/plugin-grid/src/objectGridRangeSave.tsx#useGridRangeSave",
+        "ui/packages/data-objectstack/src/recordUpdates.ts",
+        "#45404",
+        "cross-ref: records-forms.list-view-capabilities (one cell's inline edit), records-forms.concurrent-edit-conflict (the conflict dialog of a single save)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-25",
+          "change": "initial: range select, copy, paste, clear and undo in lists (#45404), written from the running showcase at the PR's head; not run by the checklist runner",
+          "ref": "#45404"
         }
       ]
     },
     {
       "id": "records-forms.list-header-menu-and-sort-levels",
-      "title": "A list page's column header opens a menu (Sort ascending, Sort descending, Hide column) instead of sorting, a pick keeps every level of a multi-level sort, and the sort chip's panel reorders the levels by drag or arrow keys",
+      "title": "A list page's column header opens a menu (Sort ascending, Sort descending, Filter by this column, Hide column) instead of sorting, a pick keeps every level of a multi-level sort, and the sort chip's panel reorders the levels by drag or arrow keys",
       "since": "v18.7",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -3408,7 +3542,7 @@
           "showcase_task's All Tasks list (examples/app-showcase/src/ui/views/task.view.ts#TaskViews): columns Title, Project, Assignee, Status, Priority, Due Date, Progress, and no declared sort, so the list opens with no sort level",
           "the 10 seeded tasks (examples/app-showcase/src/data/seed/index.ts), which give every sort below at least two rows to order",
           "the Project column is a master_detail field (examples/app-showcase/src/data/objects/task.object.ts), which the list does not sort (a relational column is sortable: false in ui/packages/plugin-grid/src/ObjectGrid.tsx#withSortability): it is the non-sortable header",
-          "the English console, so the menu reads Sort ascending / Sort descending / Hide column and the sort panel Sort by / Then by / Add sort"
+          "the English console, so the menu reads Sort ascending / Sort descending / Filter by this column / Hide column and the sort panel Sort by / Then by / Add sort"
         ]
       },
       "steps": [
@@ -3420,13 +3554,14 @@
         "keyboard: Tab to the Status header (a header that opens the menu is a tab stop) and press Enter; read where focus lands; press ArrowDown, then Esc; read the sort and where focus is. Repeat the open with Space and with ArrowDown on the header, and once choose an entry with Enter",
         "click the Project header: read the menu's entries; choose 「Hide column」 and read the grid and the request's `sort`",
         "click the sort chip (now 「Sorted by Priority」 with 「+2」) to open the panel; focus the second level's handle (aria-label 「Drag to reorder」, data-testid sort-builder-handle) and press ArrowUp; read the level order, the 「Sort by」 / 「Then by」 labels and which handle has focus; press ArrowUp again on the now-first handle; then drag the third level's handle onto the first row; press Esc and capture the data request after each move",
-        "remove levels with 「Remove sort」 until one is left, and read its handle"
+        "remove levels with 「Remove sort」 until one is left, and read its handle",
+        "open the Status header's menu and choose 「Filter by this column」; read what opens and where focus is; pick one status and capture the data request; press Esc and read where focus is"
       ],
       "acceptance": [
         {
           "clause": "a click on a column header opens the column menu below it and changes no sort; a second click on the same header shuts it (objectstack#35876)",
           "oracle": "network",
-          "verify": "after steps[1]'s first click data-testid column-context-menu is visible with the entries Sort ascending, Sort descending and Hide column, the header carries aria-expanded=true, and no data request carries a `sort` different from the one before the click; after the second click the menu is gone",
+          "verify": "after steps[1]'s first click data-testid column-context-menu is visible with the entries Sort ascending, Sort descending, Filter by this column and Hide column, the header carries aria-expanded=true, and no data request carries a `sort` different from the one before the click; after the second click the menu is gone",
           "evidence": "the menu screenshot and the network log around the click"
         },
         {
@@ -3448,10 +3583,16 @@
           "evidence": "the activeElement read after each key"
         },
         {
-          "clause": "a header that does not sort opens a menu with Hide column alone, and Hide column takes the column off the grid without changing the sort",
+          "clause": "a header that does not sort opens a menu with no sort entry, and Hide column takes the column off the grid without changing the sort",
           "oracle": "dom",
-          "verify": "in steps[6] the Project menu holds one role=menuitem, Hide column, and no Sort ascending or Sort descending; after it the grid has no th[data-column-key=project] and any request still carries the sort steps[4] left",
+          "verify": "in steps[6] the Project menu holds two role=menuitem, Filter by this column and Hide column, and no Sort ascending or Sort descending; after Hide column the grid has no th[data-column-key=project] and any request still carries the sort steps[4] left",
           "evidence": "the menu screenshot and the header row after the hide"
+        },
+        {
+          "clause": "Filter by this column opens the filter panel on the values of the header's own field; a pick there filters the list, and Esc gives focus back to the header (objectstack#43834)",
+          "oracle": "network",
+          "verify": "in steps[9] data-testid filter-panel-values names Status and holds document.activeElement; after the pick the data request's filter carries the picked status, the condition row draws data-testid filter-chip-status and every row reads that status; after Esc document.activeElement is the Status header (th)",
+          "evidence": "the panel screenshot, the request URL and the activeElement read"
         },
         {
           "clause": "a click on the sort chip opens every level in one panel and never flips a direction",
@@ -3468,7 +3609,7 @@
         {
           "clause": "the pins pass at the run subject sha",
           "oracle": "test",
-          "verify": "from ui/ run with vitest ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx, ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx and ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx, and ui/e2e/list-condition-row-35549.spec.ts with Playwright (Chromium); each reports at least one test and 0 failed",
+          "verify": "from ui/ run with vitest ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx, ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx, ui/packages/plugin-list/src/__tests__/ListView.relatedConditions-43834.test.tsx and ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx, and ui/e2e/list-condition-row-35549.spec.ts with Playwright (Chromium); each reports at least one test and 0 failed",
           "evidence": "the vitest and Playwright summary lines, with the subject sha"
         }
       ],
@@ -3485,7 +3626,7 @@
       ],
       "automated": {
         "kind": "unit",
-        "ref": "ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx (the header opens the menu, the keyboard, a non-sortable header, Hide column, and click-to-sort outside the provider), ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx (the pick over zero, one and two levels, the chip, a handle's ArrowUp and a mouse drag), ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx (the handle, both ends, a drag, a single level), ui/e2e/list-condition-row-35549.spec.ts (a real handle drag in the chip's panel and a header menu pick in Chromium, on a mounted ListView with an in-memory data source, not a live stack); no pin reads the console's data request against a running server"
+        "ref": "ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx (the header opens the menu, the keyboard, a non-sortable header, Filter by this column, Hide column, and click-to-sort outside the provider), ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx (the pick over zero, one and two levels, the chip, a handle's ArrowUp and a mouse drag), ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx (the handle, both ends, a drag, a single level), ui/packages/plugin-list/src/__tests__/ListView.relatedConditions-43834.test.tsx (Filter by this column: where it stands, the panel, the pick, focus), ui/e2e/list-condition-row-35549.spec.ts (a real handle drag in the chip's panel and a header menu pick in Chromium, on a mounted ListView with an in-memory data source, not a live stack); no pin reads the console's data request against a running server"
       },
       "source": [
         "ui/packages/components/src/context/gridHeaderMenu.tsx#GridHeaderMenuProvider",
@@ -3494,6 +3635,7 @@
         "ui/packages/plugin-list/src/ListView.tsx#handleHeaderSort",
         "ui/packages/components/src/custom/sort-builder.tsx#moveItem",
         "ui/packages/plugin-list/src/conditions/ListConditionControls.tsx",
+        "ui/packages/plugin-list/src/conditions/ListConditionControls.tsx#filterPanelOffers",
         "#35876",
         "cross-ref: records-forms.adhoc-filter-sort-builder (building a filter and a sort, the view-filter merge and the draft)"
       ],
@@ -3503,6 +3645,12 @@
           "date": "2026-11-22",
           "change": "initial — the column-header menu and the sort-level reorder that #35876 added (PR #35909), read from source at base 4e55e4eb; no live run made",
           "ref": "#35922"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-24",
+          "change": "the menu has Filter by this column between the sort entries and Hide column (#43834). title, fixtures.requires[3], acceptance[0].verify and acceptance[4] name it: a header that does not sort holds two entries, not Hide column alone. steps[9] and the new acceptance[5] drive the entry; the clauses after it move down one place. Read from source, not re-run",
+          "ref": "#45093"
         }
       ]
     },
@@ -4445,7 +4593,7 @@
         "cross-check the collected id count against a direct API count for the same search: GET /api/v1/data/showcase_task?$search=…&$top=0 (or the response total)",
         "confirm the AGGREGATE action (showcase_recalc_selection) carries every matching id in `_selectedIds` — it is an api-type action, so the ONE request is the action door, POST /api/v1/actions/showcase_task/showcase_recalc_selection with body {params:{_selectedIds:[…]}} (the grid hands them to the action runner as params._selectedIds, ui/packages/plugin-grid/src/ObjectGrid.tsx; since #27611 the console sends a declared same-origin api action through the door, and the server forwards the params flat to /api/v1/apps/showcase/recalc in-process, buildApiActionRequest in packages/runtime/src/action-execution.ts); the run dialog then reads 'N / 55 processed' for ~15 s (QA run #24616); a per-record action (showcase_mark_done) fans out one dispatch per matching id",
         "click clear; confirm both selection sources reset (the toolbar empties AND the row checkboxes clear)",
-        "cap leg (acceptance[5]): provision more than 5000 matching scratch tasks — POST /api/v1/data/showcase_task/createMany with a bare JSON array of at most 200 records per call (the batch doors' default maxBatchSize; a 201-record call answers 400 BATCH_TOO_LARGE), e.g. 26 calls of 200 sharing one prefix — then repeat steps[1] and steps[2] and screenshot the selection bar and its count (with its title) before and after Select all; delete the rows afterwards (POST /api/v1/data/showcase_task/deleteMany with {\"ids\": [...]}, at most 200 ids per call; a bare array answers 400)"
+        "cap leg (acceptance[5]): provision more than 5000 matching scratch tasks — POST /api/v1/data/showcase_task/createMany with a bare JSON array of at most 501 records per call (the batch doors' default maxBatchSize; a 502-record call answers 400 BATCH_TOO_LARGE), e.g. 11 calls of 500 sharing one prefix — then repeat steps[1] and steps[2] and screenshot the selection bar and its count (with its title) before and after Select all; delete the rows afterwards (POST /api/v1/data/showcase_task/deleteMany with {\"ids\": [...]}, at most 200 ids per call; a bare array answers 400)"
       ],
       "acceptance": [
         {
@@ -4801,7 +4949,7 @@
       "title": "Async import job: terminal state + per-row results, undo removes exactly the imported rows, cancel mid-job leaves a coherent partial",
       "since": "v17",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4827,7 +4975,7 @@
       "steps": [
         "run the console spec with its gate on, on the qa-crm-import-console recipe: from ui/, IMPORT_CONSOLE_LIVE=1 LIVE_API_URL=http://localhost:PORT pnpm exec playwright test --config=playwright.import-console.config.ts --timeout=120000 (on a showcase boot instead, the scratch copy of fixtures.requires[2]). The harness twin was retired on #25921 (fixtures.knownGaps[0]). Capture the suite output, naming the commit it ran at, as the primary evidence",
         "API half (no gate needed): create with POST /api/v1/data/:object/import/jobs with a marker-tagged CSV — every other job route lives under /api/v1/data/import/jobs: poll progress at GET /api/v1/data/import/jobs/:jobId until terminal; GET /api/v1/data/import/jobs/:jobId/results for per-row results",
-        "count marker rows via a filtered GET before and after the import; then POST /api/v1/data/import/jobs/:jobId/undo and re-count",
+        "count marker rows via a filtered GET before and after the import; then POST /api/v1/data/import/jobs/:jobId/undo and re-count. An undo that answers `running: true` goes on in the background: poll GET /api/v1/data/import/jobs/:jobId until `undo.state` is not `running` before the re-count",
         "GET /api/v1/data/import/jobs and confirm the job list distinguishes undoable/non-undoable and reverted state ({ jobId, undoable, revertedAt, createdAt } — revertedAt is ABSENT from an entry until that job is reverted, not null) so the fresh job is findable",
         "start a fresh import and POST /api/v1/data/import/jobs/:jobId/cancel mid-job; inspect the row set for coherence"
       ],
@@ -4931,6 +5079,12 @@
           "date": "2026-11-02",
           "change": "The import harness twin (ui/e2e/import-harness/import-undo.spec.ts under ui/playwright.import-harness.config.ts) was retired: the harness its config named never existed in this tree, so it could only self-skip. automated.ref, source, fixtures.requires[1], fixtures.knownGaps[0], steps[0], acceptance[0].verify and the recipe's knownGaps[0] now name the console spec alone. No clause changed",
           "ref": "#25921"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-25",
+          "change": "steps[2] waits for the end of the undo: since #45260 an undo that takes longer than about three seconds answers `running: true` and goes on in the background, so a re-count right after the answer reads a half-undone set. No clause changed",
+          "ref": "#45260"
         }
       ]
     },
@@ -8267,6 +8421,218 @@
           "date": "2026-12-10",
           "change": "re-pointed to the close button #36603 moved on purpose (commit 1948c5f73e): ✕ is the first control of the navigation row, at its left, on the page and in the drawer, and the drawer's frame holds only 「整页打开」. The title, acceptance[2] (the frame holds one button, ✕ in [data-record-top-bar-close]) and acceptance[3] (✕ starts within 12 px of the row's left edge) say so, and both live specs assert it (record-open-path-35854: the drawer's frame and close; record-topbar-35853: the page's close and the drawer's frame and close). Read from ui/packages/components/src/custom/record-top-bar.tsx and its unit pin record-top-bar-two-rows-35853.test.tsx. The phone's one-row bar, which keeps ✕ last, is unchanged",
           "ref": "#39741"
+        }
+      ]
+    },
+    {
+      "id": "records-forms.list-create-field",
+      "title": "An administrator creates a field from 「添加列」 on a list — the column is drawn at once marked 「未保存」, 「保存」 writes the field and then the view for everyone, 「取消」 leaves nothing; an installed app's package is not written, and a reader without the right sees no entry",
+      "since": "v19.0",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "browser",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), signed in through the form",
+        "a second signed-in member without metadata authoring"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
+          "the console in zh-CN (语言 中文), and a shared grid view of an object the showcase package ships (showcase_project)"
+        ]
+      },
+      "steps": [
+        "as the admin open a shared grid view of showcase_project, open 视图设置, then 添加列; read the last row",
+        "press 新建字段; type the name of a field the object already has, then a new one (风险等级); choose 单选 and give it two options; press 添加",
+        "read the table, the bar at the top and the network log; press 取消 and confirm; read the table again",
+        "create the same field again and press 保存; read the order of the requests",
+        "reload the page; open a record of the object, and its edit form",
+        "GET /api/v1/meta/object_extension/showcase_project?package=com.example.showcase.custom, and the object's layers",
+        "open one of the admin's own views (另存为我的视图), create a second field there and save",
+        "as the second member open the shared view, then 视图设置 and 添加列"
+      ],
+      "acceptance": [
+        {
+          "clause": "the entry is the fixed last row of 添加列, marked 对所有人生效, and pressing it opens the form in place and turns on design mode",
+          "oracle": "dom",
+          "verify": "[data-testid=options-new-field] is outside the scrolled column list; after the press [data-testid=new-field-form] and the design mode bar are drawn, in the same panel",
+          "evidence": "the panel before and after the press"
+        },
+        {
+          "clause": "a name the object has is refused in the form, and a field the list does not show is offered to be shown",
+          "oracle": "dom",
+          "verify": "[data-testid=new-field-wrong] is drawn, 添加 is aria-disabled; for a field not on the list [data-testid=new-field-show] is offered",
+          "evidence": "the form with the refused name"
+        },
+        {
+          "clause": "before 保存 nothing is written: the column stands at the end, empty and marked 未保存, the bar names the field, and 取消 removes both",
+          "oracle": "network",
+          "verify": "no PUT, POST or DELETE under /api/v1/meta between 添加 and 取消; the header is gone after 取消",
+          "evidence": "the request log and the two table screenshots"
+        },
+        {
+          "clause": "保存 writes the field before the view",
+          "oracle": "network",
+          "verify": "the object_extension save and publish precede the view's; both answer 200",
+          "evidence": "the request log"
+        },
+        {
+          "clause": "the field is on the list after a reload, at the end of the generated record page and in the edit form",
+          "oracle": "dom",
+          "verify": "the header, the detail row and the form control carry the field's label",
+          "evidence": "three screenshots"
+        },
+        {
+          "clause": "the installed package is unchanged",
+          "oracle": "api",
+          "verify": "the extension holds the field under a name ending in __c, and the object's code layer does not hold it",
+          "evidence": "the two responses"
+        },
+        {
+          "clause": "with an own view open the column goes into that view alone, and the form and the bar say so",
+          "oracle": "dom",
+          "verify": "after the save the shared view has no column for the second field and the own view has one",
+          "evidence": "both views"
+        },
+        {
+          "clause": "the second member sees the first field's column on the shared view, and no 新建字段",
+          "oracle": "dom",
+          "verify": "the header is drawn; [data-testid=options-new-field] is absent",
+          "evidence": "the member's list and panel"
+        },
+        {
+          "clause": "the pins pass at the run subject sha",
+          "oracle": "test",
+          "verify": "run ui/packages/app-shell/src/views/ListNewFieldForm-45521.test.tsx, objectViewNewField-45521.test.tsx and ObjectView.sharedViewDesignMode-39377.test.tsx beside it, and ui/packages/plugin-list/src/__tests__/ViewSettingsPopover.newField-45521.test.tsx from ui/ with vitest; each reports ≥1 test and 0 failed",
+          "evidence": "the vitest summary lines, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a column left on the view after its field was refused is a FAIL",
+        "a write into the installed package itself is a FAIL",
+        "新建字段 drawn for a reader who may not author metadata is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "hydration-race"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/app-shell/src/views/ObjectView.sharedViewDesignMode-39377.test.tsx (staged, the order of the writes, a refused field, an own view), ui/packages/app-shell/src/views/ListNewFieldForm-45521.test.tsx (the form), ui/packages/app-shell/src/layout/__tests__/designModeObjectSave-39376.test.tsx (own object and installed object); no live spec drives it against a server"
+      },
+      "source": [
+        "ui/packages/app-shell/src/views/objectViewNewField.tsx#useObjectViewNewField",
+        "ui/packages/app-shell/src/views/ListNewFieldForm.tsx#ListNewFieldForm",
+        "ui/packages/app-shell/src/layout/designModeObjectSave.ts#saveObjectChange",
+        "#45521"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-26",
+          "change": "initial, read from source on the PR branch; its admin steps were driven once against a dev showcase while it was built, the second member's were not",
+          "ref": "#45521"
+        }
+      ]
+    },
+    {
+      "id": "records-forms.list-edit-field",
+      "title": "An administrator edits a column's field from its header menu on a list — 「编辑字段」 changes the name, the description, the options and the default for everyone; an installed app's field changes its texts alone, in the customization; an option removed keeps the value, name and colour of the records that hold it and is offered to nobody",
+      "since": "v19.0",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "browser",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), signed in through the form",
+        "a second signed-in member without metadata authoring"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
+          "the console in zh-CN (语言 中文), and a field created from the list of showcase_project as records-forms.list-create-field creates it: 单选, three options, two of them held by records"
+        ]
+      },
+      "steps": [
+        "as the admin open a shared grid view of showcase_project, press the header of the created field; read the menu, then press 左移 and 右移 (it stands last, where the menu has no 右移)",
+        "press 编辑字段; rename the field and one option, remove an option that records use and one that none uses, set a default; press 确定",
+        "read the header, the cells, the bar and the network log; press 保存; read the body of the PUT and the cells again",
+        "double-click a cell that holds the removed option; open that record's edit form, change another field and save",
+        "edit the field again and add an option under the removed one's name; save",
+        "press the header of 项目健康 (the app's own field), 编辑字段; change its name and its description; save; read the extension and the zh-CN translation of the customization, then switch the console to English and read the header",
+        "as the second member press a column header on the same view; repeat on a phone as the admin"
+      ],
+      "acceptance": [
+        {
+          "clause": "the menu moves the column one place each way and ends with 编辑字段, marked 对所有人生效",
+          "oracle": "dom",
+          "verify": "[data-testid=column-menu-move-left] and [data-testid=column-menu-move-right] change the header order; [data-testid=column-menu-field] is the last entry",
+          "evidence": "the menu and the headers after each move"
+        },
+        {
+          "clause": "before 保存 nothing is written, and the list already shows the change",
+          "oracle": "network",
+          "verify": "no PUT, POST or DELETE under /api/v1/meta between 确定 and 保存; the header carries the new name and 未保存, and the cells the new option name",
+          "evidence": "the request log and the table"
+        },
+        {
+          "clause": "保存 writes only what changed over the stored field",
+          "oracle": "network",
+          "verify": "every key of the field and of its options that was not edited is in the PUT as it was stored; both removed options carry visibleWhen with the source 'false'",
+          "evidence": "the PUT body"
+        },
+        {
+          "clause": "a record that holds the removed option keeps it, and nobody can pick it",
+          "oracle": "dom",
+          "verify": "the cell and the form draw its name; the cell's list does not hold it and the form's list draws it disabled; saving another field of that record answers 200 and leaves the value; added back under its name, the option has its stored value and no visibleWhen",
+          "evidence": "the cell, the open list and the PATCH"
+        },
+        {
+          "clause": "the app's own field offers its texts alone, and its package is not written",
+          "oracle": "api",
+          "verify": "the form has no type, option or default to change; the description is in the extension's fieldPatches, the name in the zh-CN translation of the customization; the object's code layer is unchanged and the English header keeps its name",
+          "evidence": "the form, the two documents and the English header"
+        },
+        {
+          "clause": "a reader without the right, and a phone, see no 编辑字段",
+          "oracle": "dom",
+          "verify": "[data-testid=column-menu-field] is absent",
+          "evidence": "the member's menu and the phone's list"
+        },
+        {
+          "clause": "the pins pass at the run subject sha",
+          "oracle": "test",
+          "verify": "run ListEditFieldForm-45521.test.tsx and listFieldEdit-45521.test.ts in ui/packages/app-shell/src/views, ui/packages/app-shell/src/layout/__tests__/designModeObjectSave-39376.test.tsx, ui/packages/components/src/renderers/complex/__tests__/data-table-column-field-45521.test.tsx and ui/packages/fields/src/widgets/optionWidgets.unconfiguredOptions.test.tsx from ui/ with vitest; each reports ≥1 test and 0 failed",
+          "evidence": "the vitest summary lines, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a record form that clears a value because its option was removed is a FAIL",
+        "a write into the installed package itself is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "hydration-race"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/app-shell/src/views/ListEditFieldForm-45521.test.tsx (the form), ui/packages/app-shell/src/layout/__tests__/designModeObjectSave-39376.test.tsx (what is written, own object and installed object), ui/packages/fields/src/widgets/optionWidgets.unconfiguredOptions.test.tsx (a removed option in a form); no live spec drives it against a server"
+      },
+      "source": [
+        "ui/packages/app-shell/src/views/ListEditFieldForm.tsx#ListEditFieldForm",
+        "ui/packages/app-shell/src/views/listFieldEdit.ts#fieldEdit",
+        "ui/packages/app-shell/src/layout/designModeFieldEdits.ts#withFieldEdit",
+        "#45521"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-26",
+          "change": "initial, read from source on the PR branch; its admin steps were driven once against a dev showcase while it was built, the second member's were not",
+          "ref": "#45521"
         }
       ]
     },

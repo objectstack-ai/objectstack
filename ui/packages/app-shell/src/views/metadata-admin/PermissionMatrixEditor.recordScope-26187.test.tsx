@@ -4,8 +4,7 @@
  * objectstack#26187 — the permission matrix authors and shows the record scope
  * (`readScope` / `writeScope`, ADR-0057 D1) that ADR-0084 declares for it.
  *
- * What is pinned, in both renderers (Setup's `PermissionTable` and Studio
- * Access's `StudioObjectRow`):
+ * What is pinned:
  *
  *   - every object row carries a Read scope and a Write scope picker, listing
  *     "Not set" and the five `ObjectAccessScopeSchema` values in the spec's
@@ -30,6 +29,7 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import '@objectstack/formula/formula-return';
 import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
@@ -59,9 +59,6 @@ function makeClient(server: FakeServer) {
       server.set = payload; // the reopen reads what was saved
       return payload;
     },
-    // objectstack#36511 — the Studio's Save publishes the set it wrote.
-    publish: async () => ({ success: true }),
-    reset: async () => ({ success: true }),
   } as any;
 }
 
@@ -83,11 +80,8 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
-import { StudioSaveHarness, pressStudioSave } from '../studio-design/__tests__/studioSaveHarness';
 
 afterEach(cleanup);
-
-type Site = 'page' | 'studio';
 
 function newServer(objects: Record<string, unknown>, objectNames?: string[]): FakeServer {
   return {
@@ -98,23 +92,11 @@ function newServer(objects: Record<string, unknown>, objectNames?: string[]): Fa
   };
 }
 
-async function mount(server: FakeServer, site: Site, packageId?: string, onDirtyChange?: (dirty: boolean) => void) {
+async function mount(server: FakeServer, packageId?: string, onDirtyChange?: (dirty: boolean) => void) {
   clientImpl = makeClient(server);
   const utils = render(
     <MemoryRouter>
-      {site === 'studio' ? (
-        <StudioSaveHarness>
-          <PermissionMatrixEditPage
-            type="permission"
-            name="sales_perms"
-            packageId={packageId}
-            embedded
-            studio={{ tab: 'objects', onTabChange: () => {} }}
-          />
-        </StudioSaveHarness>
-      ) : (
-        <PermissionMatrixEditPage type="permission" name="sales_perms" packageId={packageId} onDirtyChange={onDirtyChange} />
-      )}
+      <PermissionMatrixEditPage type="permission" name="sales_perms" packageId={packageId} onDirtyChange={onDirtyChange} />
     </MemoryRouter>,
   );
   await screen.findByText(server.objectNames[0]);
@@ -175,9 +157,9 @@ describe('the scope vocabulary is the spec’s (objectstack#26187)', () => {
   });
 });
 
-describe.each<Site>(['page', 'studio'])('record scope pickers (%s renderer)', (site) => {
+describe('record scope pickers', () => {
   it('every object row has a Read scope and a Write scope picker showing the stored row', async () => {
-    await mount(newServer({ a_account: { allowRead: true, readScope: 'unit', writeScope: 'own' }, a_contact: { allowRead: true } }), site);
+    await mount(newServer({ a_account: { allowRead: true, readScope: 'unit', writeScope: 'own' }, a_contact: { allowRead: true } }));
 
     expect(readPicker('a_account').textContent).toBe('My unit');
     expect(writePicker('a_account').textContent).toBe('Own');
@@ -186,7 +168,7 @@ describe.each<Site>(['page', 'studio'])('record scope pickers (%s renderer)', (s
   });
 
   it('lists "Not set" and the five spec values in order; only the three hierarchy values carry the hint', async () => {
-    await mount(newServer({ a_account: { allowRead: true } }), site);
+    await mount(newServer({ a_account: { allowRead: true } }));
 
     const options = await openPicker(readPicker('a_account'));
     const listed = options.map((o) => ({ text: o.textContent ?? '', hint: (o.textContent ?? '').includes(HINT) }));
@@ -210,7 +192,6 @@ describe.each<Site>(['page', 'studio'])('record scope pickers (%s renderer)', (s
         a_contact: { allowRead: true, allowEdit: true, modifyAllRecords: true },
         a_lead: { allowRead: true },
       }),
-      site,
     );
 
     expect(readPicker('a_account')).toBeDisabled();
@@ -229,11 +210,9 @@ describe.each<Site>(['page', 'studio'])('record scope pickers (%s renderer)', (s
       { a_account: { allowRead: true }, b_order: { allowRead: true, readScope: 'unit' } },
       ['a_account'],
     );
-    await mount(server, site, 'app.a');
+    await mount(server, 'app.a');
 
     await pick(readPicker('a_account'), 'Own and reports');
-    // objectstack#36511 — in the Studio the top bar's Save sends it; the page autosaves.
-    if (site === 'studio') await pressStudioSave();
     const payload = await autosaved(server);
     expect(payload.objects.a_account).toEqual({ allowRead: true, readScope: 'own_and_reports' });
     expect(payload.objects.b_order).toEqual({ allowRead: true, readScope: 'unit' });
@@ -244,7 +223,7 @@ describe.each<Site>(['page', 'studio'])('record scope pickers (%s renderer)', (s
 describe('the clearing rule on the per-checkbox cascade (#16870 pairs)', () => {
   it('ticking View All drops readScope and keeps writeScope; the saved row is one the BASE schema accepts', async () => {
     const server = newServer({ a_account: { allowRead: true, readScope: 'unit', writeScope: 'own' } });
-    await mount(server, 'page');
+    await mount(server);
 
     fireEvent.click(columnBox('a_account', /View All/));
     const row = (await saveEnv(server)).objects.a_account;
@@ -254,7 +233,7 @@ describe('the clearing rule on the per-checkbox cascade (#16870 pairs)', () => {
 
   it('ticking Modify All drops both scopes; the saved row is one the BASE schema accepts', async () => {
     const server = newServer({ a_account: { allowRead: true, readScope: 'unit', writeScope: 'own' } });
-    await mount(server, 'page');
+    await mount(server);
 
     fireEvent.click(columnBox('a_account', /Modify All/));
     const row = (await saveEnv(server)).objects.a_account;
@@ -270,7 +249,7 @@ describe('the clearing rule on the per-checkbox cascade (#16870 pairs)', () => {
 
   it('a tick on any other column leaves both scopes alone', async () => {
     const server = newServer({ a_account: { allowRead: true, readScope: 'unit', writeScope: 'own' } });
-    await mount(server, 'page');
+    await mount(server);
 
     fireEvent.click(columnBox('a_account', /Create/));
     const row = (await saveEnv(server)).objects.a_account;
@@ -281,7 +260,7 @@ describe('the clearing rule on the per-checkbox cascade (#16870 pairs)', () => {
 describe('save round-trip', () => {
   it('environment door: picked values save, and a reopen shows them unchanged', async () => {
     const server = newServer({ a_account: { allowRead: true, allowEdit: true, allowExport: true } });
-    const { unmount } = await mount(server, 'page');
+    const { unmount } = await mount(server);
 
     await pick(readPicker('a_account'), 'My unit and below');
     await pick(writePicker('a_account'), 'Own');
@@ -291,14 +270,14 @@ describe('save round-trip', () => {
 
     unmount();
     server.saved = null;
-    await mount(server, 'page');
+    await mount(server);
     expect(readPicker('a_account').textContent).toBe('My unit and below');
     expect(writePicker('a_account').textContent).toBe('Own');
   });
 
   it('environment door: "Not set" deletes the key rather than saving a blank', async () => {
     const server = newServer({ a_account: { allowRead: true, readScope: 'org', writeScope: 'own' } });
-    await mount(server, 'page');
+    await mount(server);
 
     await pick(readPicker('a_account'), 'Not set');
     const row = (await saveEnv(server)).objects.a_account;
@@ -314,7 +293,7 @@ describe('save round-trip', () => {
       },
       ['a_account'],
     );
-    const { unmount } = await mount(server, 'page', 'app.a');
+    const { unmount } = await mount(server, 'app.a');
 
     await pick(writePicker('a_account'), 'Whole org');
     const payload = await autosaved(server);
@@ -323,7 +302,7 @@ describe('save round-trip', () => {
 
     unmount();
     server.saved = null;
-    await mount(server, 'page', 'app.a');
+    await mount(server, 'app.a');
     expect(writePicker('a_account').textContent).toBe('Whole org');
     expect(readPicker('a_account').textContent).toBe('Not set');
   });
@@ -337,7 +316,7 @@ describe('unticking View All or Modify All puts back what its tick changed (obje
   async function open(objects: Record<string, unknown>, objectNames?: string[], packageId?: string) {
     const server = newServer(objects, objectNames);
     const dirty = vi.fn();
-    await mount(server, 'page', packageId, dirty);
+    await mount(server, packageId, dirty);
     return { server, dirty };
   }
 

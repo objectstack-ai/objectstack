@@ -20,6 +20,10 @@
  * holds a draft the path is a readout again: that draft's Save is the record's
  * one pending write.
  *
+ * Any other unsaved change of the page, or a save under way, holds the press as
+ * it holds the page's actions (`useRecordActionHold`, objectstack#45197): the
+ * stages stay drawn, off, and say why until it is saved or dropped.
+ *
  * A press asks for confirmation, then writes `{ [statusField]: value }` through
  * `updateVia`, the update path `InlineEditSaveBar` uses, with the record's
  * `updated_at` as the `ifMatch` concurrency token, and re-reads the record.
@@ -85,12 +89,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  DisabledReasonTrigger,
+  useDisabledReason,
 } from '@object-ui/components';
 import {
   fieldReadOnlyByHand,
   getRecordDisplayName,
   resolveFieldAffordance,
   stateMachineNextValues,
+  withObjectUnitCode,
 } from '@object-ui/core';
 import {
   collectRequiredWhenPromptFields,
@@ -109,7 +116,9 @@ import {
   isPermissionError,
   useInlineEdit,
   usePredicateScope,
+  useRecordActionHold,
   useRecordContext,
+  useReportRecordChanges,
   useSafeFieldLabel,
 } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
@@ -195,6 +204,12 @@ export interface StageChange {
   admits: (value: unknown) => boolean;
   /** A write is in flight. */
   busy: boolean;
+  /**
+   * Why the page holds the stage as it holds its actions (unsaved changes, or
+   * another part's save under way), in the reader's language. Absent, or
+   * while this control's own write runs, a stage may be pressed or is `busy`.
+   */
+  held: string | undefined;
   /** The last refusal's lines, until the next press. */
   refusal: string[] | null;
   /** Ask to move the record to `stage` (opens the confirmation). */
@@ -209,6 +224,29 @@ export interface StageChangeOptions {
    * (see "The fields a stage needs" above). Off for `record:path`.
    */
   collectFields?: boolean;
+}
+
+/**
+ * One stage of the rail as a button. Held by the page, it is off and its
+ * tooltip and description say why, as the header's actions do. A line of the
+ * phone list hands `heldReasonId` instead: a tooltip does not open on touch, so
+ * the list draws the reason once above its stages.
+ */
+export function StagePressButton({ change, heldReasonId, ...button }: {
+  change: Pick<StageChange, 'busy' | 'held'>;
+  heldReasonId?: string;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const reason = useDisabledReason(false, undefined, heldReasonId ? undefined : change.held);
+  return (
+    <DisabledReasonTrigger reason={reason}>
+      <button
+        type="button"
+        {...button}
+        disabled={change.busy || !!change.held}
+        aria-describedby={change.held ? heldReasonId ?? reason?.id : undefined}
+      />
+    </DisabledReasonTrigger>
+  );
 }
 
 /**
@@ -239,6 +277,12 @@ export function useStageChange(
   const [target, setTarget] = React.useState<StageTarget | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [refusal, setRefusal] = React.useState<string[] | null>(null);
+  // A stage being written is a save of this page: its record actions wait for
+  // it (objectstack#44855).
+  useReportRecordChanges({ unsaved: false, saving: busy });
+  // The move is written on the record as stored, so it waits as an action does.
+  const holdOf = useRecordActionHold();
+  const held = busy ? undefined : holdOf({});
 
   const objectName = ctx?.objectName;
   const recordId = ctx?.recordId;
@@ -287,6 +331,7 @@ export function useStageChange(
       : [];
 
   const request = (stage: { value: unknown; label: string }) => {
+    if (held) return;
     setRefusal(null);
     setTarget({ value: stage.value, label: stage.label, fields: fieldsNeededAt(stage.value) });
   };
@@ -314,7 +359,7 @@ export function useStageChange(
   const confirm = async () => {
     const stage = target;
     setTarget(null);
-    if (!stage || !pressable || !admits(stage.value)) return;
+    if (!stage || !pressable || held || !admits(stage.value)) return;
     setBusy(true);
     try {
       await updateVia(dataSource, objectName!, recordId!, { [statusField!]: stage.value }, ifMatchOf());
@@ -339,6 +384,9 @@ export function useStageChange(
       setTarget(null);
       return;
     }
+    // The page came to be held while the dialog was open: it says so at its
+    // foot and keeps what was typed.
+    if (held) throw Object.assign(new Error(held), { userMessage: held });
     setBusy(true);
     try {
       await updateVia(dataSource, objectName!, recordId!, { ...values, [statusField!]: stage.value }, ifMatchOf());
@@ -392,7 +440,8 @@ export function useStageChange(
     const label = (f: RequiredWhenPromptField): RequiredFieldsDialogField => {
       const opts = f.def.options;
       const localized = objectKey && Array.isArray(opts) ? translateOptions(objectKey, f.name, opts) : opts;
-      return { ...f, def: { ...f.def, ...(localized ? { options: localized } : {}) }, label: labelOf(f.name) };
+      const def = withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectFields);
+      return { ...f, def, label: labelOf(f.name) };
     };
     const exclude = [statusField];
     // What the record as it stands needs. After a 409 re-read this is the
@@ -448,5 +497,5 @@ export function useStageChange(
     );
   }
 
-  return { pressable, admits, busy, refusal, request, dialog };
+  return { pressable, admits, busy, held, refusal, request, dialog };
 }

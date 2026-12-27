@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { ObjectSchema, isComposedReadableIds } from '@objectstack/spec/data';
+import { lintSummaryRollups } from '@objectstack/lint';
 import { mapDataError } from '@objectstack/types';
 import { ValidationError } from './validation/record-validator.js';
 
@@ -148,6 +149,37 @@ describe('roll-up summary fields', () => {
 
     expect(parent(p.id).line_total).toBe(42);
     expect(parent(p.id).line_count).toBe(2);
+  });
+
+  it('a child write still succeeds when a roll-up names a field the child does not declare — the roll-up is left out before any read, so the field-existence refusal never sees the name', async () => {
+    // A roll-up whose source names a column the child does not declare is left
+    // out of the recompute index before any aggregate is built (summary-read
+    // -guard). The engine's own read-path refusal would throw INVALID_FIELD on
+    // an aggregate that named an undeclared field, so it must never be built:
+    // a child write must not start to fail over such a roll-up.
+    engine.registry.registerObject({
+      name: 'ord',
+      fields: {
+        name: { type: 'text' },
+        line_total: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'amount', function: 'sum' } },
+        stale_rollup: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'gone', function: 'sum' } },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'ord_line',
+      fields: {
+        amount: { type: 'number' },
+        ord: { type: 'master_detail', reference: 'ord' },
+      },
+    } as any);
+
+    const p = await engine.insert('ord', { name: 'ORD-1' });
+    // The read the undeclared roll-up would have made is never built, so this
+    // resolves rather than throwing INVALID_FIELD over `gone`.
+    await expect(engine.insert('ord_line', { ord: p.id, amount: 10 })).resolves.toBeTruthy();
+    // The declared roll-up still computes; the undeclared one stays unwritten.
+    expect(storeFor('ord').get(p.id).line_total).toBe(10);
+    expect(storeFor('ord').get(p.id).stale_rollup).toBeUndefined();
   });
 
   it('recomputes when a child amount is updated', async () => {
@@ -751,8 +783,8 @@ describe('[#33795] grouped roll-up recompute', () => {
     expect(parentWrites).toHaveLength(3);
     for (const write of parentWrites) expect(Object.keys(write).sort()).toEqual(['id', 'line_count', 'line_total']);
     // One aggregate per summary field over all three parents (it was one per
-    // parent per field: six).
-    expect(aggregateReads('inv_line', before)).toBe(2);
+    // parent per field: six), and one more after the writes (#46117).
+    expect(aggregateReads('inv_line', before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 5, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 7, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 9, line_count: 2 });
@@ -766,6 +798,7 @@ describe('[#33795] grouped roll-up recompute', () => {
     await engine.insert('inv_line', { inv: a.id, amount: 10 });
     expect(hookRuns).toBe(1);
     const reads = log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_line');
+    // One question for both fields (#46215), and once more after the write (#46117).
     expect(reads).toHaveLength(2);
     // The one-parent aggregate's equality on the id, not a grouped `$in`.
     for (const read of reads) expect(JSON.stringify(read.ast?.where)).toContain(`"inv":"${a.id}"`);
@@ -791,8 +824,9 @@ describe('[#33795] grouped roll-up recompute', () => {
     ]);
     expect(storeFor('task').get(mid.id).subtask_count).toBe(2);
     expect(storeFor('task').get(root.id).subtask_count).toBe(2);
-    // Per parent, never grouped: no aggregate in this batch read a `$in`.
-    const grouped = log.slice(before).filter((e) => e.op === 'find' && e.object === 'task' && JSON.stringify(e.ast?.where).includes('$in'));
+    // Per parent, never grouped: no aggregate in this batch read a `$in` of
+    // parents. (The reference check reads the two parents by `id`, #45182.)
+    const grouped = log.slice(before).filter((e) => e.op === 'find' && e.object === 'task' && JSON.stringify(e.ast?.where).includes('"parent_task":{"$in"'));
     expect(grouped).toHaveLength(0);
   });
 
@@ -880,9 +914,10 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     });
     expect(answer).toBe('done');
     // One write per parent for the whole batch (outside a scope: one per row),
-    // and one grouped aggregate per summary field (outside: one per row per field).
+    // and one grouped aggregate per summary field (outside: one per row per
+    // field), and one more after the writes (#46117).
     expect(parentWrites).toHaveLength(3);
-    expect(aggregateReads(before)).toBe(2);
+    expect(aggregateReads(before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 70, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 90, line_count: 2 });
@@ -1032,7 +1067,8 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     // One recompute per child object for the batch, each one write per parent:
     // 3 parents x 2 child objects, where a per-row loop pays 6 rows x 2.
     expect(parentWrites).toHaveLength(6);
-    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(1);
+    // One aggregate over the notes, and one more after the writes (#46117).
+    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(2);
     for (const p of [a, b, c]) expect(storeFor('inv').get(p.id)).toMatchObject({ line_count: 2, note_count: 2 });
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50 });
   });
@@ -2624,5 +2660,76 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     });
     expect(answer).not.toBe(1);
     expect(storeFor('inv').get(inv).line_total).toBe(1);
+  });
+});
+
+// [#44748] The registry gives every business object lookups of its own, such as
+// `created_by`, and puts them before the authored fields. A roll-up that names no
+// `relationshipField` follows the child's authored link to the parent, and one of
+// those columns only when the child has no authored link.
+describe('[#44748] a roll-up onto an object the platform\'s own columns point at', () => {
+  const lookup = (reference: string, extra: Record<string, unknown> = {}) => ({ type: 'lookup', reference, ...extra });
+  const system = { context: { isSystem: true } } as any;
+
+  /** The count on `ann` and on `admin` once one `badge` row is stored, and the child column the count is taken over. */
+  async function countOf(parent: string, childFields: Record<string, unknown>, row: Record<string, unknown>, relationshipField?: string) {
+    const engine = new ObjectQL();
+    const { driver, storeFor } = makeDriver();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: parent,
+      managedBy: 'better-auth',
+      fields: {
+        name: { type: 'text' },
+        badge_count: { type: 'summary', summaryOperations: { object: 'badge', function: 'count', ...(relationshipField ? { relationshipField } : {}) } },
+      },
+    } as any);
+    engine.registry.registerObject({ name: 'badge', fields: childFields } as any);
+    await engine.insert(parent, { id: 'ann', name: 'Ann' }, system);
+    await engine.insert(parent, { id: 'admin', name: 'Admin' }, system);
+    await engine.insert('badge', { created_by: 'admin', ...row }, system);
+    const [descriptor] = (engine as any).getSummaryDescriptors('badge');
+    return { through: descriptor?.fkField, ann: storeFor(parent).get('ann').badge_count, admin: storeFor(parent).get('admin').badge_count };
+  }
+
+  it.each([
+    ['a lookup to Users', 'sys_user', { person: lookup('sys_user') }, { person: 'ann' }, 'person'],
+    ['a master_detail to Users', 'sys_user', { person: { type: 'master_detail', reference: 'sys_user' } }, { person: 'ann' }, 'person'],
+    ['a user field', 'sys_user', { person: { type: 'user' } }, { person: 'ann' }, 'person'],
+    ['an authored owner_id', 'sys_user', { owner_id: lookup('sys_user', { label: 'Rep' }) }, { owner_id: 'ann' }, 'owner_id'],
+    ['a lookup beside a relabelled created_by', 'sys_user', { created_by: lookup('sys_user', { label: 'Author' }), person: lookup('sys_user') }, { person: 'ann' }, 'person'],
+    ['a lookup declared after a user field', 'sys_user', { reviewer: { type: 'user' }, person: lookup('sys_user') }, { reviewer: 'admin', person: 'ann' }, 'person'],
+    ['a user field beside one that holds several people', 'sys_user', { people: { type: 'user', multiple: true }, person: { type: 'user' } }, { people: ['admin'], person: 'ann' }, 'person'],
+    ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
+    ['a user field declared after a lookup that holds several people', 'sys_user', { watchers: lookup('sys_user', { multiple: true }), person: { type: 'user' } }, { watchers: ['admin', 'ann'], person: 'ann' }, 'person'],
+    ['a lookup beside a relabelled organization_id', 'sys_organization', { organization_id: lookup('sys_organization', { label: 'Company' }), client: lookup('sys_organization') }, { organization_id: 'admin', client: 'ann' }, 'client'],
+    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
+    ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],
+  ])('counts through %s, not through the platform\'s column', async (_what, parent, fields, row, through) => {
+    expect(await countOf(parent, fields, row)).toEqual({ through, ann: 1, admin: 0 });
+  });
+
+  it('counts through the platform\'s column when relationshipField names it', async () => {
+    expect(await countOf('sys_user', { person: lookup('sys_user') }, { person: 'ann' }, 'created_by'))
+      .toEqual({ through: 'created_by', ann: 0, admin: 1 });
+  });
+
+  // A label put on an audit column moves it among the authored fields, after the ones the platform adds.
+  it.each([
+    ['nothing of its own', { title: { type: 'text' } }],
+    ['a relabelled created_by', { created_by: lookup('sys_user', { label: 'Author' }) }],
+    ['a lookup that holds several people', { watchers: lookup('sys_user', { multiple: true }) }, { watchers: ['ann', 'admin'] }],
+    ['a relabelled updated_by', { updated_by: lookup('sys_user', { label: 'Editor' }) }],
+    ['both, updated_by first', { updated_by: lookup('sys_user', { label: 'Editor' }), created_by: lookup('sys_user', { label: 'Author' }) }],
+  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields, row: Record<string, unknown> = {}) => {
+    const { through, admin } = await countOf('sys_user', fields, row);
+    expect({ through, admin }).toEqual({ through: 'created_by', admin: 1 });
+    const summary = { type: 'summary', label: 'Badges', summaryOperations: { object: 'badge', function: 'count' } };
+    const [finding, ...rest] = lintSummaryRollups([
+      { name: 'sys_user', label: 'User', fields: { badge_count: summary } }, { name: 'badge', label: 'Badge', fields },
+    ]);
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ severity: 'warning', rule: 'rollup/platform-column-as-parent-reference', fix: expect.stringContaining(`relationshipField: '${through}'`) });
   });
 });

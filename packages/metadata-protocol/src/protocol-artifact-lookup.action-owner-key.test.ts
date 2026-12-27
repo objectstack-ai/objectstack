@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { lookupArtifactItem } from './protocol-artifact-lookup.js';
+import { lookupArtifactItem, shippedArtifactsOf } from './protocol-artifact-lookup.js';
 
 const A = 'com.acme.alpha';
 const B = 'com.acme.beta';
@@ -90,5 +90,51 @@ describe('[#33456] an action artifact lends its envelope only at the served item
             expect(holderOf(lookup([action(A, 'account')], {}))).toBe(`${A}@account`);
             expect(holderOf(lookup([action(A, 'account')], { type: 'flow', owner: { object: 'contact' } }))).toBe(`${A}@account`);
         });
+    });
+});
+
+/**
+ * [#43762] One package ships the name on several objects: the registry's
+ * by-name reads answer the primary one, and `getPackageOwnActions` every one.
+ */
+describe('[#43762] a package that ships an action on several objects lends each one\'s own artifact (ADR-0150 D4)', () => {
+    const PAIR = [action(A, 'account'), action(A, 'contact'), action(A, undefined)] as const;
+    const engine = (disabled: readonly string[] = [], others: ReadonlyArray<ReturnType<typeof action>> = []) => {
+        const own = new Map<string, ReadonlyArray<ReturnType<typeof action>>>([[A, PAIR], ...others.map((item) => [item._packageId, [item]] as const)]);
+        return {
+            registry: {
+                getArtifactItem: (_type: string, name: string, packageId?: string) =>
+                    (name === 'approve' ? (own.get(packageId ?? A) ?? PAIR)[0] : undefined),
+                packageScopedHoldersOf: (_type: string, name: string) => (name === 'approve' ? [...own.keys()] : []),
+                getPackageOwnActions: (name: string, packageId: string) => (name === 'approve' ? [...(own.get(packageId) ?? [])] : []),
+                isPackageDisabled: (packageId: string) => disabled.includes(packageId),
+            },
+        };
+    };
+    const at = (host: ReturnType<typeof engine>, object: string | undefined, packageId?: string) => holderOf(
+        lookupArtifactItem.call({ engine: host as never }, 'action', 'approve', packageId, undefined, { object }) as ReturnType<typeof action> | undefined);
+
+    it('at each object, naming the package or not', () => {
+        for (const packageId of [A, undefined]) {
+            expect([at(engine(), 'account', packageId), at(engine(), 'contact', packageId), at(engine(), undefined, packageId)])
+                .toEqual([`${A}@account`, `${A}@contact`, `${A}@object-less`]);
+            expect(at(engine(), 'lead', packageId)).toBeUndefined();
+        }
+    });
+
+    it('of two packages on one of the objects, the one that is enabled', () => {
+        expect(at(engine([A], [action(B, 'contact')]), 'contact')).toBe(`${B}@contact`);
+        expect(at(engine([B], [action(B, 'contact')]), 'contact')).toBe(`${A}@contact`);
+    });
+
+    it('the artifacts shipped under the name are every one of them, each once, and another package\'s beside them', () => {
+        const shippedBy = (host: ReturnType<typeof engine>, type = 'action') => shippedArtifactsOf.call({
+            lookupArtifactItem: ((...a: Parameters<typeof lookupArtifactItem>) => lookupArtifactItem.call({ engine: host as never }, ...a)) as never,
+            shippingPackagesOf: () => ({ byName: new Map(), anyName: new Set([A, B]) }),
+        }, type, 'approve').map((item) => holderOf(item as ReturnType<typeof action>));
+        expect(shippedBy(engine())).toEqual([`${A}@account`, `${A}@contact`, `${A}@object-less`]);
+        expect(shippedBy(engine([], [action(B, 'lead')]))).toEqual([`${A}@account`, `${A}@contact`, `${A}@object-less`, `${B}@lead`]);
+        // Another type has one artifact per package and name.
+        expect(shippedBy(engine(), 'flow')).toEqual([`${A}@account`]);
     });
 });

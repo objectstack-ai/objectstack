@@ -42,7 +42,10 @@ const LOCALE_TAG_REFUSAL =
   + 'subtag, then hyphen-separated subtags. Refused since @objectstack/spec 18, because a translation '
   + 'stored under any other spelling (`zh_CN`, a trailing space, a language name such as `Chinese`) '
   + 'is under a locale no session ever asks for, so its strings never render. Separate subtags with '
-  + '`-`, not `_`, and write the tag, not the name (`zh-CN`, not `Chinese`).';
+  + '`-`, not `_`, and write the tag, not the name (`zh-CN`, not `Chinese`). '
+  + 'Coming from 17.x, start from 17 instead of 18.1. Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and '
+  + 'surrounding-space cases in translations and in `i18n.defaultLocale`, `i18n.fallbackLocale` and `i18n.supportedLocales`; `--write` applies '
+  + 'the ones it can prove, and you write the rest, such as the `locale` of a `defineSeed` dataset or a language name, by hand.';
 
 const LOCALE_TAG_DESCRIPTION = 'BCP-47 Language Tag (e.g. en-US, zh-CN)';
 
@@ -253,6 +256,7 @@ export const FieldTranslationSchema = lazySchema(() => strictObject({
   label: z.string().optional().describe('Translated field label'),
   help: z.string().optional().describe('Translated help text'),
   placeholder: z.string().optional().describe('Translated placeholder text for form inputs'),
+  nullLabel: z.string().optional().describe('Translated word shown where the value is null (overlays the field\'s authored `nullLabel`; a field that authors none gains none)'),
   options: z.record(z.string(), z.string()).optional().describe('Option value to translated label map'),
   /** Retired (19.1): see {@link FIELD_TRANSLATION_INLINE_TITLE_RETIRED}. */
   inlineTitle: retiredKey(FIELD_TRANSLATION_INLINE_TITLE_RETIRED),
@@ -1146,10 +1150,10 @@ const PER_APP_SETTINGS_PLATFORM_ONLY =
   + '(`@objectstack/service-settings`\'s `settingsBuiltinTranslations`, typed '
   + '`PlatformTranslationData`); a key it does not translate falls back to the manifest\'s own '
   + 'literal, so correct it there rather than filling the gap from an application. For an '
-  + 'application\'s own copy use the eighteen groups this bundle does declare, in the order it '
+  + 'application\'s own copy use the groups this bundle does declare, in the order it '
   + "declares them — 'objects', 'picklists', 'apps', 'messages', 'globalActions', 'dashboards', "
-  + "'datasets', 'reports', 'pages', 'forms', 'flows', 'hooks', 'positions', 'permissions', 'books', "
-  + "'mappings', 'metadataForms', 'settingsCommon'. "
+  + "'datasets', 'reports', 'pages', 'forms', 'flows', 'hooks', 'positions', 'permissions', 'queues', 'books', "
+  + "'mappings', 'packages', 'metadataForms', 'settingsCommon'. "
   + "Note the last one: 'settingsCommon' IS "
   + 'on this face, so the Settings UI shell strings an application may translate (the source '
   + 'badges, under `settingsCommon.sourceLabels`) are NOT what is being refused here — only the '
@@ -1191,7 +1195,7 @@ const ITEM_SETTINGS_PLATFORM_ONLY =
   + '(`@objectstack/service-settings`\'s `settingsBuiltinTranslations`, typed '
   + '`PlatformTranslationData`); a key it does not translate falls back to the manifest\'s own '
   + 'literal, so correct it there rather than overriding it from an application. For an '
-  + 'application\'s own copy use the groups this item does declare — the same eighteen a per-app '
+  + 'application\'s own copy use the groups this item does declare — the same ones a per-app '
   + "bundle declares, 'settingsCommon' among them: the Settings UI shell strings an application "
   + 'may translate (the source badges, under `settingsCommon.sourceLabels`) are NOT what is being '
   + "refused here — only the per-namespace manifest copy under 'settings' is. "
@@ -1230,12 +1234,12 @@ const ITEM_TRANSLATION_KEY_GUIDANCE: Record<string, string> = {
  */
 /**
  * The translation groups an APPLICATION may author, as a shape rather than a
- * schema. Eighteen groups — the nineteenth, `settings`, is platform-only and lives in
+ * schema. The one group left out, `settings`, is platform-only and lives in
  * {@link platformSettingsShape}.
  *
  * Three schemas need exactly these keys: {@link TranslationDataSchema} (one
- * entry of a per-app file-authored bundle — these eighteen and no more),
- * {@link PlatformTranslationDataSchema} (these eighteen plus `settings`) and
+ * entry of a per-app file-authored bundle — these and no more),
+ * {@link PlatformTranslationDataSchema} (these plus `settings`) and
  * {@link TranslationItemSchema} (the registered `translation` metadata type —
  * the per-app face plus `locale`, its identity keys and the ADR-0010
  * envelope; it carried the platform face's `settings` too until #19620). The item used to
@@ -1472,6 +1476,7 @@ const appTranslationDataShape = () => ({
    *   dashboards.<name>.actions.<actionUrl>.label
    *   dashboards.<name>.widgets.<widgetId>.title
    *   dashboards.<name>.widgets.<widgetId>.description
+   *   dashboards.<name>.widgets.<widgetId>.emptyState.title / .message / .link.label
    *   dashboards.<name>.globalFilters.<filterName>.label
    *   dashboards.<name>.globalFilters.<filterName>.options.<value>
    */
@@ -1499,7 +1504,7 @@ const appTranslationDataShape = () => ({
       // A widget's headline is `title`; a dashboard's is `label`. Same document,
       // one level apart, opposite spellings — so `label` on a widget is the
       // likeliest mistake on this surface and the least likely to be noticed.
-      aliases: { label: 'title', name: 'title', heading: 'title' },
+      aliases: { label: 'title', name: 'title', heading: 'title', empty: 'emptyState', emptyMessage: 'emptyState' },
       // `subtitle` used to alias `subCaption`; it carries the retirement
       // instead of a rename now that its target is a tombstone — see
       // WIDGET_SUBTITLE_RETIRED for why it is not repointed at `description`.
@@ -1507,6 +1512,25 @@ const appTranslationDataShape = () => ({
     }, {
       title: z.string().optional().describe('Translated widget title'),
       description: z.string().optional().describe('Translated widget description (overlays `widget.description`, the card-header subtitle)'),
+      /**
+       * The words of the widget's own `emptyState`. The link's label is one of
+       * them; its `url` is not text and is never translated.
+       */
+      emptyState: strictObject({
+        surface: 'this widget empty-state translation',
+        history: TRANSLATION_HISTORY,
+        aliases: { label: 'title', heading: 'title', description: 'message', text: 'message', body: 'message' },
+      }, {
+        title: z.string().optional().describe('Translated heading of the empty state'),
+        message: z.string().optional().describe('Translated line of text below the heading'),
+        link: strictObject({
+          surface: 'this widget empty-state link translation',
+          history: TRANSLATION_HISTORY,
+          aliases: { text: 'label', title: 'label' },
+        }, {
+          label: z.string().optional().describe('Translated text of the link'),
+        }).optional().describe('Translated text of the empty state\'s link'),
+      }).optional().describe('Translated `emptyState` of the widget, shown when it has no rows'),
       /**
        * RETIRED — the metric sub-caption (ruling C on objectui#11389, which
        * reverses #5428 item 4). It overlaid `widget.options.description`; the
@@ -2090,14 +2114,23 @@ const appTranslationDataShape = () => ({
    *   `FlowNode.label`. A screen spells its leaf `title` because
    *   `ScreenConfigSchema.title` is what it overlays; `title` here is an alias
    *   onto `label`.
+   * - **`groups.<group>` names an approver group.** A `per_group` step's
+   *   approvers carry a free-text `group`, which the approval request shows
+   *   beside each approver and on each group's tally. The key is that text as
+   *   the flow writes it, and the value is the name the reader sees; the
+   *   stored group stays what the engine tallies by. `fallbackApprovers` carry
+   *   groups the same way. An `expression` approver whose `resolveAs` is a
+   *   department, position or team is the exception: each result forms a group
+   *   of its own when the request opens, so no key names it.
    * - ⛔ **The decision dialog's output labels are NOT here.** A typed
    *   `decisionOutputs[]` entry's `label` is copy the decision dialog draws,
    *   recorded as owed in `flows-translation-face.test.ts`; it waits on a
    *   reader for that dialog, not on this key.
    *
    * `objectstack validate` refuses a key over an unknown flow, an unknown
-   * node, or a node that is not an `approval`, and points a `screens` or
-   * `refusals` key written over an approval node at this group. This is the
+   * node, a node that is not an `approval`, or a group the node's request
+   * never shows by that text, and points a `screens` or `refusals` key written over
+   * an approval node at this group. This is the
    * spec half of a contract-first split: the reader that renders the step
    * label in the reader's locale is `plugin-approvals`'s, a downstream change.
    *
@@ -2373,6 +2406,11 @@ const appTranslationDataShape = () => ({
         "Translated approval-step label — overlays the `approval` node's own `label`, the step name an approval "
         + 'request shows its submitter and approvers',
       ),
+      groups: z.record(z.string(), z.string()).optional().describe(
+        "Translated approver-group names, keyed by the group as the flow writes it (an approver's `group`) — the "
+        + 'name an approval request shows beside each approver and on the tally of a step that needs approval from '
+        + 'every group. The groups an expression forms from departments, positions or teams have no key',
+      ),
     })).optional().describe("Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node"),
     // [ruling 7076440876] Any other node's display label, the step name a
     // drawing of the flow shows (the docs viewer's `type: flow` embed and the
@@ -2561,6 +2599,29 @@ const appTranslationDataShape = () => ({
     label: z.string().optional().describe("Translated permission-set label — overlays the set's own `label`"),
     description: z.string().optional().describe("Translated permission-set description — overlays the set's own `description`"),
   })).optional().describe('Permission-set translations keyed by permission-set name'),
+
+  /**
+   * Ownership-queue translations keyed by queue name (`Queue.name`,
+   * `security/queue.zod.ts`, the stack's `queues[]`).
+   *
+   *   queues.<name>.label        → the queue's own `label`
+   *   queues.<name>.description  → the queue's own `description`
+   *
+   * A queue is where a record waits until somebody takes it, so its label is
+   * read by the people who claim records and change owners, not only by an
+   * administrator. Overlaid by `translateQueue` (`i18n-resolver.ts`) on every
+   * served `queue` document (`GET /meta/queue`, the declared half of every
+   * console queue picker). A queue an organization authors is a `sys_queue`
+   * row: its label is the organization's own text and no bundle key reaches it.
+   */
+  queues: z.record(z.string(), strictObject({
+    surface: 'this queue translation',
+    history: TRANSLATION_HISTORY,
+    aliases: { name: 'label', title: 'label' },
+  }, {
+    label: z.string().optional().describe("Translated queue label — overlays the queue's own `label`"),
+    description: z.string().optional().describe("Translated queue description — overlays the queue's own `description`"),
+  })).optional().describe('Ownership-queue translations keyed by queue name'),
 
   /**
    * Doc-book translations keyed by book name (`Book.name`,
@@ -2935,10 +2996,10 @@ const platformSettingsShape = () => ({
  * One locale of a PER-APP translation bundle — `stack.translations`, and
  * everything {@link defineTranslationBundle} builds.
  *
- * Eighteen groups: every group the platform bundle declares EXCEPT `settings`,
+ * Every group the platform bundle declares EXCEPT `settings`,
  * which is platform-only and is refused here by name with
  * {@link PER_APP_SETTINGS_PLATFORM_ONLY} as the remedy. See
- * {@link PlatformTranslationDataSchema} for the nineteen-group face and for why
+ * {@link PlatformTranslationDataSchema} for the platform face and for why
  * the two are separate namespaces.
  */
 export const TranslationDataSchema = lazySchema(() => strictObject({
@@ -2949,7 +3010,7 @@ export const TranslationDataSchema = lazySchema(() => strictObject({
   // `settings`, and an alias prescribing a key the shape rejects is a
   // suggestion the author cannot take (the `alias-integrity` audit judges
   // exactly that). Both spellings are answered by `guidance` above instead.
-  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
+  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', queue: 'queues', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
   // `locale` lives on the ITEM, not on a bundle entry (the bundle keys ARE the
   // locales). Naming it keeps the suggestion useful for an author who moved a
   // `translation` item into a bundle and left the field behind.
@@ -2959,8 +3020,7 @@ export const TranslationDataSchema = lazySchema(() => strictObject({
 export type TranslationData = z.input<typeof TranslationDataSchema>;
 
 /**
- * One locale of a PLATFORM translation bundle — the nineteen groups, `settings`
- * included.
+ * One locale of a PLATFORM translation bundle — every per-app group and `settings`.
  *
  * The platform's own bundles are code, not authored metadata
  * (`@objectstack/service-settings`, `@objectstack/platform-objects`, the
@@ -2994,7 +3054,7 @@ export const PlatformTranslationDataSchema = lazySchema(() => strictObject({
   surface: 'this locale of the platform translation bundle',
   history: TRANSLATION_HISTORY,
   guidance: TRANSLATION_KEY_GUIDANCE,
-  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', book: 'books', mapping: 'mappings', package: 'packages', setting: 'settings', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
+  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', queue: 'queues', book: 'books', mapping: 'mappings', package: 'packages', setting: 'settings', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
   extraKeys: ['locale'],
 }, {
   ...appTranslationDataShape(),
@@ -3206,7 +3266,7 @@ export type TranslationConfig = z.input<typeof TranslationConfigSchema>;
  * to whoever — or whatever — authored it.
  *
  * `settings` is NOT on this door (#19620, ruling batch #210 item 2 letter B):
- * the item takes the PER-APP face, the same eighteen groups as
+ * the item takes the PER-APP face, the same groups as
  * {@link TranslationDataSchema}, and refuses `settings` (and the singular
  * `setting`) by name with {@link ITEM_SETTINGS_PLATFORM_ONLY} as the remedy.
  * The file door and the item door are two authoring surfaces for one app
@@ -3245,7 +3305,7 @@ export const TranslationItemSchema = lazySchema(() => strictObject({
   // this door no longer declares `settings`, and an alias prescribing a key
   // the shape rejects is a suggestion the author cannot take. Both spellings
   // are answered by `guidance` above instead.
-  aliases: { object: 'objects', app: 'apps', page: 'pages', form: 'forms', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions', lang: 'locale', language: 'locale' },
+  aliases: { object: 'objects', app: 'apps', page: 'pages', form: 'forms', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', queue: 'queues', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions', lang: 'locale', language: 'locale' },
 }, {
   ...appTranslationDataShape(),
   locale: LocaleSchema.describe('BCP-47 locale this item translates (e.g. "zh-CN")'),

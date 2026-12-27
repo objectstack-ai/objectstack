@@ -161,7 +161,9 @@
       "children": {
         "strategy": {
           "status": "live",
-          "evidence": "packages/services/service-automation/src/engine.ts"
+          "verifiedAt": "2026-12-26",
+          "evidence": "packages/services/service-automation/src/continue-on-error.ts",
+          "note": "LIVE, every value. `retry` is read by `engine-run.ts`; `continue_on_error` by `dag-traversal.ts` through `continue-on-error.ts`. The former value `continue` parsed and was never read, so such a flow stopped at the failed node: retired at protocol 19 (enumWithRetiredValues carries the prescription), and the conversion `flow-error-strategy-continue-removed` writes `fail`, which is what it did."
         },
         "maxRetries": {
           "status": "live",

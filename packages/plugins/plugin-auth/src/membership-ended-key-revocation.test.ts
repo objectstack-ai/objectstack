@@ -278,3 +278,55 @@ describe('a revocation that does not finish', () => {
     expect(logger.error.mock.calls[0]![2]).toMatchObject({ object: 'sys_api_key', userId: 'usr_ann', organizationId: ORG_A, complete: false });
   });
 });
+
+describe('[#44539] the platform handler acts on the stored membership, whatever an app\'s hook answers', () => {
+  const PACKAGE = 'app:answers';
+  const other = { user_id: 'usr_bob', organization_id: ORG_B, id: `usr_bob_${ORG_B}` };
+  const cases: [string, string[], (c: any) => void][] = [
+    ['the pre-image edited, after the write', ['afterUpdate', 'afterDelete'], (c) => { Object.assign(c.previous, other); }],
+    ['the pre-image edited, before the write', ['beforeUpdate', 'beforeDelete'], (c) => { Object.assign(c.previous, other); }],
+    ['another row, and nothing on the input', ['afterUpdate', 'afterDelete'], (c) => {
+      if (c.event === 'afterUpdate') c.result = other;
+      c.previous = undefined;
+      c.input.id = other.id;
+      c.input.data = undefined;
+    }],
+  ];
+
+  it.each(cases.flatMap(([label, events, hook]) => [1, 100, 1_000_000].map((priority) => ({ label, events, hook, priority }))))(
+    '$label, at priority $priority', async ({ events, hook, priority }) => {
+      const engine = await pool.take();
+      await person(engine, 'usr_ann', ORG_A);
+      await person(engine, 'usr_bob', ORG_B);
+      await person(engine, 'usr_cat', ORG_A);
+      await mint(engine, 'ann_a', 'usr_ann', ORG_A);
+      await mint(engine, 'bob_b', 'usr_bob', ORG_B);
+      await mint(engine, 'cat_a', 'usr_cat', ORG_A);
+      for (const event of events) engine.registerHook(event, hook as never, { object: 'sys_member', priority, packageId: PACKAGE });
+      try {
+        await engine.update('sys_member', { id: `usr_ann_${ORG_A}`, organization_id: ORG_B }, SYS);
+        await endMembership(engine, 'usr_cat', ORG_A);
+      } finally {
+        engine.unregisterHooksByPackage(PACKAGE);
+      }
+      expect(await keyRow(engine, 'ann_a')).toEqual(ENDED);
+      expect(await keyRow(engine, 'cat_a')).toEqual(ENDED);
+      expect(await keyRow(engine, 'bob_b')).toEqual(LIVE);
+    });
+
+  it('a role change moves no membership, whatever organization the answer and the input name', async () => {
+    const engine = await pool.take();
+    await person(engine, 'usr_ann', ORG_A);
+    await mint(engine, 'ann_a', 'usr_ann', ORG_A);
+    engine.registerHook('afterUpdate', ((c: any) => {
+      c.result.organization_id = ORG_B;
+      c.input.data.organization_id = ORG_B;
+    }) as never, { object: 'sys_member', priority: 1, packageId: PACKAGE });
+    try {
+      await engine.update('sys_member', { id: `usr_ann_${ORG_A}`, role: 'admin' }, SYS);
+    } finally {
+      engine.unregisterHooksByPackage(PACKAGE);
+    }
+    expect(await keyRow(engine, 'ann_a')).toEqual(LIVE);
+  });
+});

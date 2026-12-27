@@ -236,7 +236,7 @@ for (const managed of [true, false]) {
       if (managed) process.env.OS_CLOUD_MANAGED = '1';
       else delete process.env.OS_CLOUD_MANAGED;
       resetCloudManagedForTesting();
-      for (const [namespace, key] of [['storage', 'adapter'], ['ai', 'provider'], ['ai', 'openai_api_key'], ['ai', 'trace_enabled']]) {
+      for (const [namespace, key] of [['storage', 'adapter'], ['ai', 'provider'], ['ai', 'openai_api_key'], ['ai', 'title_generation_enabled']]) {
         await engine.insert('sys_setting', {
           namespace, key, scope: 'tenant', user_id: null, value: 'v', value_enc: null,
           encrypted: false, locked: false, locked_reason: null,
@@ -269,8 +269,8 @@ for (const managed of [true, false]) {
     for (const object of ['sys_setting', 'sys_platform_setting', 'sys_setting_audit', 'sys_platform_setting_audit']) {
       it(`${object}: a reader holding every capability ${managed ? 'reads no storage row and no hidden ai key' : 'reads every row'}`, async () => {
         const rows = await hostedRows(object, BOTH);
-        if (managed) expect(rows).toEqual(['ai.trace_enabled']);
-        else expect(rows).toEqual(['ai.openai_api_key', 'ai.provider', 'ai.trace_enabled', 'storage.adapter']);
+        if (managed) expect(rows).toEqual(['ai.title_generation_enabled']);
+        else expect(rows).toEqual(['ai.openai_api_key', 'ai.provider', 'ai.title_generation_enabled', 'storage.adapter']);
       });
 
       it(`${object}: a count agrees with the list`, async () => {
@@ -278,7 +278,7 @@ for (const managed of [true, false]) {
       });
 
       it(`${object}: a system context reads every row`, async () => {
-        expect(await hostedRows(object, SYS)).toEqual(['ai.openai_api_key', 'ai.provider', 'ai.trace_enabled', 'storage.adapter']);
+        expect(await hostedRows(object, SYS)).toEqual(['ai.openai_api_key', 'ai.provider', 'ai.title_generation_enabled', 'storage.adapter']);
       });
     }
   });

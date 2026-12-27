@@ -12,16 +12,19 @@
  *      source.
  *   3. "Import as Object" POSTs `…/tables/:remote/import` and reports the
  *      object the server saved. The server picks the package, so the saved
- *      name may carry another prefix than the draft's. The object is
+ *      name may carry another prefix than the draft's, and names what the
+ *      import says beyond the draft's review ({@link ReviewNotes}). The object is
  *      read-only unless the author ticks "Allow writes", offered only when
  *      the datasource itself allows writes (ADR-0015 Gate 3 needs both).
+ *      Where organizations are kept apart, the author first says whose rows
+ *      the table holds ({@link OrganizationScopeChoice}).
  *
  * The dialog never mutates the remote schema — it only reads the draft and
  * asks for a local Object definition.
  */
 
 import * as React from 'react';
-import { AlertTriangle, Database, FileCode2, Loader2, CheckCircle2 } from 'lucide-react';
+import { Database, FileCode2, Loader2, CheckCircle2 } from 'lucide-react';
 import {
   Button,
   Checkbox,
@@ -39,8 +42,10 @@ import {
   type ObjectDraft,
   type RemoteTable,
 } from './api.js';
-import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
+import { t as tr, useMetadataLocale } from '../i18n.js';
 import { withNodes } from '../previews/row-nodes.js';
+import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice.js';
+import { notesNewSince, ReviewNotes, type ReviewNote } from './ReviewNotes.js';
 
 export interface ImportObjectDialogProps {
   datasource: string;
@@ -71,6 +76,16 @@ const failureOf = (err: unknown): string | typeof UNAVAILABLE => {
   return err instanceof Error ? err.message : String(err);
 };
 
+/** The remote columns a draft imports: each field's own remote name, where the draft renamed it. */
+function remoteColumnsOf(draft: ObjectDraft): string[] {
+  const { fields, external } = draft.definition as {
+    fields?: Record<string, unknown>;
+    external?: { columnMap?: Record<string, string> };
+  };
+  const remoteOf = new Map(Object.entries(external?.columnMap ?? {}).map(([remote, field]) => [field, remote]));
+  return Object.keys(fields ?? {}).map((field) => remoteOf.get(field) ?? field);
+}
+
 export function ImportObjectDialog({
   datasource,
   table,
@@ -86,8 +101,12 @@ export function ImportObjectDialog({
   const [draft, setDraft] = React.useState<ObjectDraft | null>(null);
   const [error, setError] = React.useState<string | typeof UNAVAILABLE | null>(null);
   const [writable, setWritable] = React.useState(false);
+  const scope = useOrganizationScope();
+  const { setValue: setScope, organizationScope } = scope;
   /** The name the server saved the object under. */
   const [importedName, setImportedName] = React.useState('');
+  /** What the import says that the draft did not: the limits a table imported again brings. */
+  const [newNotes, setNewNotes] = React.useState<ReviewNote[]>([]);
 
   // Load the draft whenever the dialog opens for a (new) table.
   React.useEffect(() => {
@@ -97,6 +116,7 @@ export function ImportObjectDialog({
     setDraft(null);
     setError(null);
     setWritable(false);
+    setScope(undefined);
     (async () => {
       try {
         const d = await generateObjectDraft(datasource, table.name, {
@@ -114,22 +134,26 @@ export function ImportObjectDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, table, datasource]);
+  }, [open, table, datasource, setScope]);
 
   const handleImport = React.useCallback(async () => {
     if (!table) return;
     setPhase('importing');
     setError(null);
     try {
-      const object = await importRemoteTable(datasource, table, { writable: allowWrites === true && writable });
+      const object = await importRemoteTable(datasource, table, {
+        writable: allowWrites === true && writable,
+        organizationScope,
+      });
       setImportedName(object.name);
+      setNewNotes(notesNewSince(draft?.review ?? [], object.review));
       setPhase('done');
       onImported?.(object.name);
     } catch (err) {
       setError(failureOf(err));
       setPhase('ready');
     }
-  }, [datasource, table, onImported, allowWrites, writable]);
+  }, [datasource, table, draft, onImported, allowWrites, writable, organizationScope]);
 
   const remoteLabel = table ? [table.schema, table.name].filter(Boolean).join('.') : '';
   const errorText = error === UNAVAILABLE ? tr('engine.externalDatasource.unavailable', locale) : error;
@@ -173,6 +197,7 @@ export function ImportObjectDialog({
             <div className="text-xs text-muted-foreground">
               {tr('engine.externalDatasource.import.doneNext', locale)}
             </div>
+            <ReviewNotes notes={newNotes} locale={locale} />
           </div>
         )}
 
@@ -193,29 +218,9 @@ export function ImportObjectDialog({
               </div>
             )}
 
-            {draft.review.length > 0 && (
-              <div className="rounded border border-amber-300 bg-amber-50 dark:bg-amber-950/20 p-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {tFormat(
-                    draft.review.length === 1
-                      ? 'engine.externalDatasource.import.reviewOne'
-                      : 'engine.externalDatasource.import.reviewOther',
-                    locale,
-                    { count: draft.review.length },
-                  )}
-                </div>
-                <ul className="mt-1.5 space-y-1 text-[11px] text-amber-900/90 dark:text-amber-200/80">
-                  {draft.review.map((r) => (
-                    <li key={r.column} className="flex flex-wrap gap-x-1.5">
-                      <span className="font-mono">{r.column}</span>
-                      <span className="text-amber-700/70 dark:text-amber-400/70">({r.remoteType})</span>
-                      <span>— {r.note}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <ReviewNotes notes={draft.review} locale={locale} />
+
+            <OrganizationScopeChoice state={scope} columns={remoteColumnsOf(draft)} tables={table ? [table] : []} disabled={phase === 'importing'} />
 
             {allowWrites && (
               <label className="flex items-center gap-2 text-xs">
@@ -232,7 +237,7 @@ export function ImportObjectDialog({
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                 <FileCode2 className="h-3 w-3" /> {tr('engine.externalDatasource.import.source', locale)}
               </div>
-              <pre className="max-h-64 overflow-auto rounded border bg-muted/30 p-2.5 text-[11px] leading-relaxed font-mono">
+              <pre dir="ltr" className="max-h-64 overflow-auto rounded border bg-muted/30 p-2.5 text-[11px] leading-relaxed font-mono">
                 {draft.source}
               </pre>
             </div>
@@ -247,7 +252,7 @@ export function ImportObjectDialog({
               <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={phase === 'importing'}>
                 {tr('engine.cancel', locale)}
               </Button>
-              <Button onClick={handleImport} disabled={phase !== 'ready' || !draft}>
+              <Button onClick={handleImport} disabled={phase !== 'ready' || !draft || !scope.ready}>
                 {phase === 'importing' ? (
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" /> {tr('engine.externalDatasource.import.importing', locale)}

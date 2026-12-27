@@ -132,7 +132,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origem da identidade",
-        help: "Como esta identidade foi criada — idp_provisioned (SSO federado JIT) ou env_native (cadastro local / usuário final do app). Gerenciado pelo sistema; não edite.",
+        help: "Como esta identidade foi criada: “Provisionado pelo IdP” (SSO federado JIT ou um diretório SCIM), “Conta local” (cadastro local, uma senha local ou um usuário final do app) ou “Aguardando o primeiro login via SSO” (adicionada em um ambiente gerenciado, à espera do primeiro login pelo provedor de identidade da organização hospedeira). Gerenciado pelo sistema; não edite.",
         options: {
           idp_provisioned: "Provisionado pelo IdP",
           env_native: "Conta local",
@@ -191,11 +191,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -830,11 +830,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -861,7 +861,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Sair da organização",
-        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela.",
+        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela. Suas chaves de API, seus links de calendário e seus aplicativos conectados nesta organização param de funcionar definitivamente: se entrar de novo, você precisará configurá-los novamente.",
         successMessage: "Você saiu da organização"
       }
     },
@@ -950,11 +950,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -982,7 +982,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remover membro",
-        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização.",
+        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização. As chaves de API, os links de calendário e os aplicativos conectados dele nesta organização param de funcionar definitivamente: se for adicionado de novo, ele precisará configurá-los novamente.",
         successMessage: "Membro removido"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidade de negócio",
-            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Você pode deixar os cargos vazios. Só são listadas as unidades onde você pode alocar pessoas."
           },
           positions: {
             label: "Cargos",
-            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Os cargos também precisam de uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Apenas para agrupamento e relatórios; não muda onde a unidade fica na organização nem quem ela abrange.",
+        help: "Um registro novo pertence a uma unidade do tipo Empresa, normalmente a mais próxima acima do proprietário; uma unidade de topo que tem empresas abaixo dela nunca é usada. Em uma unidade do tipo “Empresa”, o formulário inclui também o perfil da empresa: razão social, número fiscal, endereço, conta bancária e logotipo. Os outros tipos servem para agrupamento e relatórios. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
         options: {
           company: "Empresa",
           division: "Divisão",
@@ -1304,6 +1304,30 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Localização",
         help: "Estado/província e cidade onde esta unidade fica, por exemplo 浙江省绍兴市. O assistente de IA usa esse valor para responder a políticas que variam conforme o local, como diárias de viagem diferentes dentro e fora do estado. Deixe em branco para usar a da unidade superior. O valor é lido uma vez por conversa, então uma alteração vale a partir da próxima conversa."
+      },
+      legal_name: {
+        label: "Razão social",
+        help: "Nome completo registrado da empresa, como é impresso em contratos e faturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal da empresa, como é impresso nas faturas."
+      },
+      registered_address: {
+        label: "Endereço registrado",
+        help: "Endereço registrado da empresa, escrito como deve ser impresso."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco e agência que mantêm a conta de recebimento da empresa."
+      },
+      bank_account: {
+        label: "Conta bancária",
+        help: "Conta em que os clientes pagam. Por padrão, todos os membros internos podem vê-la e somente administradores podem alterá-la."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo impresso nos documentos da empresa."
       },
       parent_business_unit_id: {
         label: "Unidade de negócios pai",
@@ -1323,7 +1347,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela."
+        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela. As pessoas atribuídas a um cargo nesta unidade mantêm as permissões desse cargo: para encerrá-las, defina “Válido até” na atribuição ou remova-a."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1398,7 +1422,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Atribuição principal",
-        help: "Quando o usuário está em várias unidades de negócios, isto marca a unidade canônica para relatórios."
+        help: "A unidade de negócios principal da pessoa; cada pessoa tem no máximo uma por organização. A primeira unidade de negócios em que a pessoa entra na organização é a principal. A próxima em que ela entra depois que a principal terminou também passa a ser a principal. Ao ativar aqui, ela é desativada nas outras unidades de negócios da pessoa nessa organização."
       },
       effective_from: {
         label: "Vigente desde",
@@ -3519,6 +3543,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Tamanho (bytes)"
       },
+      version_number: {
+        label: "Versão",
+        help: "Qual versão é o arquivo atual. Vazio até que uma segunda versão seja enviada."
+      },
       uploaded_by: {
         label: "Enviado por"
       },
@@ -3848,11 +3876,30 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Número de falhas"
       },
+      failures_in_a_row: {
+        label: "Falhas seguidas",
+        help: "Execuções com falha desde a última bem-sucedida. Uma execução com novas tentativas conta uma única vez."
+      },
+      failing_since: {
+        label: "Falhando desde",
+        help: "Início da primeira execução com falha após a última bem-sucedida. Vazio enquanto a tarefa funciona."
+      },
+      failure_notice_at: {
+        label: "Último aviso de falha em",
+        help: "Quando os administradores foram avisados pela última vez de que esta tarefa continua falhando"
+      },
       created_at: {
         label: "Criado em"
       },
       updated_at: {
         label: "Atualizado em"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Executar novamente",
+        confirmText: "Executar {{ record.name }} novamente agora? A última execução, de {{ record.last_run_at | datetime }}, não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
+        successMessage: "{{ result.job }} foi iniciada. A nova execução está nesta lista."
       }
     }
   },
@@ -3903,6 +3950,22 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Criado em"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recentes",
+        emptyState: {
+          title: "Nenhuma execução de tarefa",
+          message: "Nenhuma tarefa em segundo plano foi executada ainda."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Executar novamente",
+        confirmText: "Executar {{ record.job_name }} novamente agora? A execução de {{ record.started_at | datetime }} não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
+        successMessage: "{{ result.job }} foi iniciada. A nova execução está nesta lista."
       }
     }
   },
@@ -4030,6 +4093,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Erros"
       },
+      document_counts: {
+        label: "Documentos e linhas",
+        help: "Preenchido quando termina uma importação de documentos com suas linhas: quantos documentos e quantas linhas. Uma importação interrompida pode deixá-lo vazio. As contagens acima são linhas do arquivo"
+      },
       write_mode: {
         label: "Modo de gravação",
         options: {
@@ -4049,6 +4116,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo da falha"
+      },
+      error_code: {
+        label: "Código da falha",
+        help: "Código ao lado do motivo da falha, definido quando a importação foi interrompida (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por linha (amostra)",
@@ -4984,6 +5055,37 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Recibo de gravação",
+    pluralLabel: "Recibos de gravação",
+    description: "Indica se uma gravação foi armazenada, uma linha por gravação: se for enviada de novo com a mesma chave, a resposta vem daqui e nada é armazenado duas vezes. O usuário na chave é aquele cujas permissões autorizam a escrita: o dono de uma chave de API ou a pessoa por quem um agente atua.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Com uma chave do solicitante: hash da organização, do usuário e dessa chave. Caso contrário, um ID aleatório."
+      },
+      state: {
+        label: "Situação",
+        help: "Indica se a gravação foi armazenada.",
+        options: {
+          done: "Armazenada",
+          void: "Não armazenada"
+        }
+      },
+      fingerprint: {
+        label: "Impressão digital",
+        help: "Hash do que foi enviado. A mesma chave com outro conteúdo é recusada."
+      },
+      result: {
+        label: "Resultado",
+        help: "Os registros gravados, por objeto, ID e ação, em JSON. Sem valores de campos."
+      },
+      created_at: {
+        label: "Criado em",
+        help: "Quando esta linha foi gravada."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Taxa de câmbio",
     pluralLabel: "Taxas de câmbio",
@@ -5269,6 +5371,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Fonte",
         help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
+      },
+      source_label: {
+        label: "Nome da fonte",
+        help: "O rótulo da própria fonte, como o autor o escreveu. Gravado de novo sempre que a fonte é registrada com outro."
       },
       package_id: {
         label: "Pacote",

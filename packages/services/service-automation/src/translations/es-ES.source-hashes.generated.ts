@@ -18,4 +18,6 @@
  */
 
 export const esESGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_automation_run.fields.error.label": "786fed84bd8d5a32",
+  "objects.sys_automation_run.fields.variables_json.label": "bec6a3d74a9d2018",
 };

@@ -428,11 +428,27 @@ export function maxAutonumberCounter(values: Iterable<unknown>, prefix: string, 
   return maxN;
 }
 
+/**
+ * [#44981] `error` with the statement and the bound values knex wrote before
+ * its message (`<statement> - <diagnostic>`) cut off; its code and its other
+ * members are read as they are. A row that says "duplicate entry" itself, and
+ * MySQL's own `on duplicate key update`, otherwise make a lost answer read as a
+ * duplicate: the number is then found in the table, because the row was stored,
+ * and the row is written a second time under the next one.
+ */
+function withoutStatement(error: unknown): unknown {
+  if (typeof error !== 'object' || error === null) return error;
+  const { message } = error as { message?: unknown };
+  if (typeof message !== 'string' || !/^\s*(?:insert|merge|update|with)\s/i.test(message)) return error;
+  return Object.create(error, { message: { value: message.slice(message.lastIndexOf(' - ') + 1) } });
+}
+
 /** The body of `SqlDriver#collidingAutoNumberReservations`; the method's docblock there is its contract. */
 export async function collidingAutoNumberReservations(this: Pick<AutonumberHost, 'autoNumberValueExists' | 'knex'>, error: unknown, reservations: AutoNumberReservation[], options?: DriverOptions): Promise<AutoNumberReservation[]> {
-  if (reservations.length === 0 || !isUniqueViolationError(error)) return [];
+  const own = withoutStatement(error);
+  if (reservations.length === 0 || !isUniqueViolationError(own)) return [];
 
-  const column = uniqueViolationColumn(error);
+  const column = uniqueViolationColumn(own);
   if (column !== undefined) return reservations.filter((r) => r.field === column);
 
   const runner: Knex | Knex.Transaction = (options?.transaction as Knex.Transaction | undefined) ?? this.knex;

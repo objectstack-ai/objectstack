@@ -29,7 +29,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Datensatz",
-        help: "Primärschlüssel des geteilten Datensatzes in object_name"
+        help: "ID des geteilten Datensatzes. Sein Objekt steht unter „Objekt“."
       },
       recipient_type: {
         label: "Empfängertyp",
@@ -38,12 +38,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           user: "Benutzer",
           group: "Gruppe",
           position: "Position",
-          unit_and_subordinates: "Geschäftsbereich und untergeordnete"
+          unit_and_subordinates: "Geschäftsbereich und untergeordnete",
+          business_unit: "Geschäftsbereich"
         }
       },
       recipient_id: {
         label: "Empfänger",
-        help: "ID des Benutzers, der Gruppe oder der Position, die Zugriff erhält"
+        help: "ID des Benutzers, der Gruppe, der Position oder des Geschäftsbereichs mit Zugriff"
       },
       access_level: {
         label: "Zugriffsebene",
@@ -176,8 +177,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "App",
+        help: "Die App, zu der eine mit einer App gelieferte Regel gehört. Wird von der Plattform ausgefüllt; leer bei hier erstellten Regeln."
       },
       customized: {
         label: "Angepasst",
@@ -223,7 +224,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Datensatz",
-        help: "Primärschlüssel des geteilten Datensatzes in object_name"
+        help: "ID des geteilten Datensatzes. Sein Objekt steht unter „Objekt“."
       },
       permission: {
         label: "Berechtigung",
@@ -340,8 +341,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Der Name der Warteschlange, zu der dieses Mitglied gehört."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "App der Warteschlange",
+        help: "Die App, aus der die Warteschlange stammt. Wird von der Plattform ausgefüllt; leer bei hier erstellten Warteschlangen."
       },
       recipient_type: {
         label: "Mitgliedstyp",
@@ -468,21 +469,56 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "Nachträgliche Freigabe nach Freigaberegel",
+    pluralLabel: "Nachträgliche Freigaben nach Freigaberegeln",
+    description: "Die Version jeder deklarierten Freigaberegel, deren Freigaben nachträglich erteilt wurden.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "Freigaberegel",
+        help: "Der Name der deklarierten Freigaberegel."
       },
       version: {
         label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        help: "Der Hash der Deklaration, für die die nachträgliche Freigabe abgeschlossen wurde."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "Abgeschlossen am",
+        help: "Wann die nachträgliche Freigabe für diese Version abgeschlossen wurde."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Neuberechnung einer Freigaberegel",
+    pluralLabel: "Neuberechnungen von Freigaberegeln",
+    description: "Zeigt, ob für eine Freigaberegel noch eine vollständige Neuberechnung aussteht und wie weit eine angehaltene gekommen ist.",
+    fields: {
+      rule: {
+        label: "Freigaberegel",
+        help: "Die ID der gespeicherten Freigaberegel oder der Name der deklarierten."
+      },
+      owed: {
+        label: "Ausstehend",
+        help: "Ob eine vollständige Neuberechnung der Regel läuft, angehalten wurde oder auf ihren Start wartet."
+      },
+      pass: {
+        label: "Durchlauf",
+        help: "Der Durchlauf, der seinen Stand hier eintragen darf. Jeder neue Durchlauf und jeder Schreibvorgang, der einen erfordert, ersetzt ihn."
+      },
+      version: {
+        label: "Version",
+        help: "Der Hash der Regel, für die dieser Stand erreicht wurde. Ein für eine andere Version erreichter Stand wird nicht verwendet."
+      },
+      settled_through: {
+        label: "Bearbeitet bis",
+        help: "Die ID des letzten Datensatzes, dessen Zugriffsrechte der Durchlauf bearbeitet hat. Leer, wenn er beim ersten Datensatz beginnt."
+      },
+      records_changed: {
+        label: "Geänderte Datensätze",
+        help: "Datensätze, die sich während des Durchlaufs bis zu diesem Stand geändert haben."
+      },
+      finished_at: {
+        label: "Abgeschlossen am",
+        help: "Wann die letzte vollständige Neuberechnung der Regel abgeschlossen wurde."
       }
     }
   }

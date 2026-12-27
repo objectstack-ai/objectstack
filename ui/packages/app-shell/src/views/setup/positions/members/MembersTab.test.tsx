@@ -32,6 +32,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
+import { SaveNotConfirmedError } from '@object-ui/core';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -86,6 +87,10 @@ const units = [
 ];
 const members = ['u_1', 'u_2', 'u_3', 'u_4', 'u_5'].map((u, i) => ({ id: `m_${i}`, user_id: u, organization_id: 'org_1' }));
 let readRefusal: Error | null = null;
+/** Refuses the read of one person's assignments, and not the tab's own list. */
+let personReadRefusal: Error | null = null;
+/** Rows the tab's list stops short of, as past its first page; a read of one person's assignments has them. */
+const pastFirstPage = new Set<string>();
 let createRefusal: ((body: Row) => unknown) | null = null;
 let updateRefusal: Error | null = null;
 /** Refuses op `index` of a batch, as the server's atomic `POST /batch` does: nothing lands. */
@@ -99,7 +104,9 @@ const adapter = {
     if (object === 'sys_user_position') {
       if (readRefusal) throw readRefusal;
       const f = query?.$filter ?? {};
-      return { data: rows.filter((r) => Object.entries(f).every(([k, v]) => r[k] === v)) };
+      if (f.user_id && personReadRefusal) throw personReadRefusal;
+      const served = f.user_id ? rows : rows.filter((r) => !pastFirstPage.has(String(r.id)));
+      return { data: served.filter((r) => Object.entries(f).every(([k, v]) => inFilter(v)?.includes(String(r[k])) ?? r[k] === v)) };
     }
     if (object === 'sys_user') {
       const ids = inFilter(query?.$filter?.id);
@@ -138,6 +145,7 @@ const adapter = {
         batchRefusal?.(op as unknown as Row, index) ?? (op.action === 'create' && createRefusal ? (createRefusal(op.data!) as Error | null) : null);
       if (refusal) throw Object.assign(refusal, { details: { failedOperation: { index, object: op.object } } });
       if (op.action === 'delete') draft = draft.filter((r) => r.id !== op.id);
+      else if (op.action === 'update') draft = draft.map((r) => (r.id === op.id ? { ...r, ...op.data } : r));
       else {
         const row = { id: `up_${nextId++}`, organization_id: 'org_1', granted_by: 'u_9', created_at: new Date(NOW).toISOString(), ...op.data };
         draft.push(row);
@@ -262,6 +270,25 @@ async function mount(position = { name: 'sales_mgr', label: 'Sales manager', del
 const shownUsers = () => screen.queryAllByTestId('position-members-row').map((r) => r.getAttribute('data-user'));
 const rowOf = (user: string) =>
   screen.getAllByTestId('position-members-row').find((r) => r.getAttribute('data-user') === user)!;
+/** A row's menu, opened: it holds every action but Edit (objectstack#45085). */
+const menuOf = (user: string) => {
+  fireEvent.keyDown(within(rowOf(user)).getByTestId('position-members-more'), { key: 'Enter' });
+  return screen.getByRole('menu');
+};
+const pick = (user: string, testId: string) => fireEvent.click(within(menuOf(user)).getByTestId(testId));
+/** The buttons a row draws, the menu's own included. */
+const buttonsOf = (user: string) =>
+  within(rowOf(user)).queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+/** Every action a row offers: its buttons, then what its menu holds. */
+const actionsOf = (user: string) => {
+  const more = within(rowOf(user)).queryByTestId('position-members-more');
+  const inline = within(rowOf(user)).queryAllByRole('button').filter((b) => b !== more).map((b) => b.textContent);
+  if (!more) return inline;
+  const menu = menuOf(user);
+  const folded = within(menu).getAllByRole('menuitem').map((i) => i.textContent);
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  return [...inline, ...folded];
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -272,6 +299,8 @@ beforeEach(() => {
   locale.value = 'en';
   delegableRead = async () => null;
   readRefusal = null;
+  personReadRefusal = null;
+  pastFirstPage.clear();
   createRefusal = null;
   updateRefusal = null;
   batchRefusal = null;
@@ -311,13 +340,43 @@ describe('the rows', () => {
     const wu = rowOf('u_3');
     expect(within(wu).getByTestId('position-members-validity')).toHaveTextContent('Until 2026-12-20 (6 days left)');
     expect(within(wu).getByTestId('position-members-note')).toHaveTextContent('Delegate for Zhang Wei, Leave cover');
-    expect(within(wu).getAllByRole('button').map((b) => b.textContent)).toEqual(['End early']);
-    expect(within(rowOf('u_1')).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    expect(actionsOf('u_3')).toEqual(['End early']);
+    expect(actionsOf('u_1')).toEqual([
       'Edit',
       'Move to another position…',
       'Remove',
     ]);
     expect(screen.getByTestId('position-members-footer')).toHaveTextContent('This position allows delegation');
+  });
+});
+
+describe('[#45085] a row keeps its actions narrow, so none is cut off on a laptop', () => {
+  it('several actions: Edit is a button, Move and Remove are in the menu', async () => {
+    await mount();
+    expect(buttonsOf('u_1')).toEqual(['Edit', 'More']);
+    expect(within(menuOf('u_1')).getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Move to another position…',
+      'Remove',
+    ]);
+  });
+
+  it('without Edit the menu alone; a lone action stays a button and needs no menu', async () => {
+    delegableRead = async () => ({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
+    await mount();
+    await waitFor(() => expect(buttonsOf('u_1')).toEqual(['More']));
+    expect(buttonsOf('u_3')).toEqual(['End early']);
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    expect(buttonsOf('u_5')).toEqual(['Add again']);
+  });
+
+  it('CONTROL: a phone card keeps every action a button', async () => {
+    await mount();
+    const card = screen.getAllByTestId('position-members-card').find((c) => c.getAttribute('data-user') === 'u_1')!;
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Edit',
+      'Move to another position…',
+      'Remove',
+    ]);
   });
 });
 
@@ -346,7 +405,7 @@ describe('the filters and the search', () => {
     expect(shownUsers()).toEqual(['u_5']);
     expect(within(rowOf('u_5')).getByTestId('position-members-validity')).toHaveTextContent('Ended on 2026-12-11');
     // An ended row offers only Add again (objectstack#41805).
-    expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add again']);
+    expect(actionsOf('u_5')).toEqual(['Add again']);
   });
 
   it("searches the name and the department, the followed one included", async () => {
@@ -363,7 +422,7 @@ describe('the filters and the search', () => {
 describe('Remove and End early', () => {
   it('confirms first and names the person; Cancel writes nothing', async () => {
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     const dialog = await screen.findByTestId('position-members-remove-dialog');
     expect(within(dialog).getByRole('heading')).toHaveTextContent('Remove Wang Fang from “Sales manager”?');
     fireEvent.click(screen.getByTestId('position-members-remove-cancel'));
@@ -390,12 +449,222 @@ describe('Remove and End early', () => {
       });
     });
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
     expect(await screen.findByTestId('position-members-remove-error')).toHaveTextContent(
       'The change was not saved: This is outside what you may manage; an administrator of the whole organization can change it. (Server: Access denied: outside your delegated subtree)',
     );
     expect(screen.getByTestId('position-members-remove-dialog')).toBeInTheDocument();
+  });
+});
+
+describe('one person in several departments (objectstack#44073)', () => {
+  /** u_2 holds the position in East (`up_2`, seeded), in South too, and has an ended assignment in Finance. */
+  const inSouth = { id: 'up_s', user_id: 'u_2', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_south', granted_by: 'u_9', created_at: '2026-09-01T02:00:00.000Z' };
+  const endedInFinance = { ...inSouth, id: 'up_f', business_unit_id: 'bu_fin', valid_until: iso(NOW - 5 * DAY) };
+  const rowIn = (user: string, department: string) =>
+    screen.getAllByTestId('position-members-row').find(
+      (r) => r.getAttribute('data-user') === user && within(r).getByTestId('position-members-department').textContent === department,
+    )!;
+  /** Opens the row's menu, which holds Move and Remove. */
+  const pickIn = (user: string, department: string, testId: string) => {
+    fireEvent.keyDown(within(rowIn(user, department)).getByTestId('position-members-more'), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('menu')).getByTestId(testId));
+  };
+  const settings = async (user: string, department: string, unit: string, action = 'position-members-edit') => {
+    fireEvent.click(within(rowIn(user, department)).getByTestId(action));
+    const dialog = await screen.findByTestId('position-members-edit-dialog');
+    if (screen.queryByTestId('position-members-settings-unit') === null) {
+      fireEvent.click(screen.getByTestId('position-members-settings-pick-unit'));
+    }
+    await waitFor(() => expect(within(screen.getByTestId('position-members-settings-unit')).getAllByRole('option').length).toBeGreaterThan(2));
+    fireEvent.change(screen.getByTestId('position-members-settings-unit'), { target: { value: unit } });
+    fireEvent.click(screen.getByTestId('position-members-edit-confirm'));
+    return dialog;
+  };
+
+  it('Remove names the assignments that stay in force, and the toast does not say the person is out', async () => {
+    rows.push(inSouth, endedInFinance);
+    await mount();
+    pickIn('u_2', 'East sales', 'position-members-remove');
+    await screen.findByTestId('position-members-keeps');
+    const dialog = screen.getByTestId('position-members-remove-dialog');
+    expect(dialog).toHaveTextContent('Only this assignment ends. Li Na keeps the position through:');
+    expect(dialog).not.toHaveTextContent('loses what this position grants');
+    // The ended one in Finance gives nothing, so it is not named.
+    expect(within(dialog).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['South sales (Long-term)']);
+    fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+    await waitFor(() => expect(toasts).toEqual(['This assignment of Li Na was removed; another one of the position stays']));
+    expect(rows.filter((r) => r.user_id === 'u_2').map((r) => r.id)).toEqual(['up_s', 'up_f']);
+  });
+
+  it('End early on a delegation names them too; CONTROL: with no other assignment the person loses what the position grants', async () => {
+    await mount();
+    fireEvent.click(within(rowOf('u_3')).getByTestId('position-members-end-early'));
+    await waitFor(() => expect(screen.getByTestId('position-members-remove-dialog')).toHaveTextContent('Wu Hao loses what this position grants at once.'));
+    expect(screen.queryByTestId('position-members-keeps')).toBeNull();
+    cleanup();
+    rows.push({ ...inSouth, id: 'up_3s', user_id: 'u_3' });
+    await mount();
+    fireEvent.click(within(rowIn('u_3', 'Follows the person (East sales)')).getByTestId('position-members-end-early'));
+    await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+  });
+
+  it('Move says that only this assignment moves, and names what stays', async () => {
+    rows.push(inSouth);
+    await mount();
+    pickIn('u_2', 'East sales', 'position-members-move');
+    await screen.findByTestId('position-members-keeps');
+    const where = screen.getByTestId('position-members-move-where');
+    expect(where).toHaveTextContent('only this assignment is moved to the new position');
+    expect(where).toHaveTextContent('Li Na keeps “Sales manager” through:South sales (Long-term)');
+  });
+
+  it('Edit to a department where the person holds the position already is refused before any write', async () => {
+    rows.push(inSouth);
+    await mount();
+    await settings('u_2', 'East sales', 'bu_south');
+    await waitFor(() => expect(screen.getByTestId('position-members-edit-error')).toHaveTextContent('Li Na already has an assignment of this position with the chosen department.'));
+    expect(adapter.update).not.toHaveBeenCalled();
+    expect(adapter.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Edit to a department where an assignment has ended replaces that one in the same request', async () => {
+    rows.push(endedInFinance);
+    await mount();
+    await settings('u_2', 'East sales', 'bu_fin');
+    await waitFor(() => expect(toasts).toEqual(['Saved']));
+    expect(adapter.update).not.toHaveBeenCalled();
+    expect(adapter.batchTransaction).toHaveBeenCalledWith([
+      { object: 'sys_user_position', action: 'delete', id: 'up_f' },
+      { object: 'sys_user_position', action: 'update', id: 'up_2', data: { business_unit_id: 'bu_fin' } },
+    ]);
+  });
+
+  it('Add again compares by department: held there is refused, ended there is replaced as well', async () => {
+    rows.push(inSouth, endedInFinance, { ...endedInFinance, id: 'up_e5', user_id: 'u_5', business_unit_id: 'bu_south' });
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    await settings('u_2', 'Finance', 'bu_south', 'position-members-re-add');
+    await waitFor(() => expect(screen.getByTestId('position-members-edit-error')).toHaveTextContent('Li Na already has an assignment of this position with the chosen department.'));
+    expect(adapter.batchTransaction).not.toHaveBeenCalled();
+    cleanup();
+
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    await settings('u_5', 'Follows the person (Finance)', 'bu_south', 'position-members-re-add');
+    await waitFor(() => expect(toasts).toEqual(['Chen Jing was added again, effective now']));
+    expect(adapter.batchTransaction.mock.calls[0][0].map((o: { action: string; id?: string }) => [o.action, o.id ?? null])).toEqual([
+      ['delete', 'up_4'],
+      ['delete', 'up_e5'],
+      ['create', null],
+    ]);
+  });
+
+  describe('compares with the assignments read again, not with the list the tab loaded', () => {
+    const removedBySomeoneElse = (id: string) => {
+      rows = rows.filter((r) => r.id !== id);
+    };
+
+    it('an assignment someone else removed meanwhile does not stand in the way of Edit', async () => {
+      rows.push(inSouth);
+      await mount();
+      removedBySomeoneElse('up_s');
+      await settings('u_2', 'East sales', 'bu_south');
+      await waitFor(() => expect(toasts).toEqual(['Saved']));
+      expect(adapter.update).toHaveBeenCalledWith('sys_user_position', 'up_2', { business_unit_id: 'bu_south' });
+    });
+
+    it('nor of Add again', async () => {
+      rows.push(inSouth, endedInFinance);
+      await mount();
+      removedBySomeoneElse('up_s');
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      await settings('u_2', 'Finance', 'bu_south', 'position-members-re-add');
+      await waitFor(() => expect(toasts).toEqual(['Li Na was added again, effective now']));
+    });
+
+    it('Remove and Move do not name it either: the person loses what the position grants', async () => {
+      rows.push(inSouth);
+      await mount();
+      removedBySomeoneElse('up_s');
+      pickIn('u_2', 'East sales', 'position-members-move');
+      await waitFor(() => expect(screen.getByTestId('position-members-move-where')).toHaveTextContent('Li Na leaves “Sales manager”'));
+      cleanup();
+      rows.push(inSouth);
+      await mount();
+      removedBySomeoneElse('up_s');
+      pickIn('u_2', 'East sales', 'position-members-remove');
+      await waitFor(() => expect(screen.getByTestId('position-members-remove-dialog')).toHaveTextContent('Li Na loses what this position grants at once.'));
+      expect(screen.queryByTestId('position-members-keeps')).toBeNull();
+      fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+      await waitFor(() => expect(toasts).toEqual(['Li Na was removed']));
+    });
+
+    it('an assignment past the first page of the list is named by Remove and Move, with its department', async () => {
+      rows.push(inSouth);
+      pastFirstPage.add('up_s');
+      await mount();
+      pickIn('u_2', 'East sales', 'position-members-move');
+      await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+      cleanup();
+      await mount();
+      pickIn('u_2', 'East sales', 'position-members-remove');
+      await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+      expect(screen.getByTestId('position-members-remove-dialog')).not.toHaveTextContent('loses what this position grants');
+      fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+      await waitFor(() => expect(toasts).toEqual(['This assignment of Li Na was removed; another one of the position stays']));
+    });
+
+    it('and it stands in the way of Edit, in words that name the reason', async () => {
+      rows.push(inSouth);
+      pastFirstPage.add('up_s');
+      await mount();
+      await settings('u_2', 'East sales', 'bu_south');
+      await waitFor(() => expect(screen.getByTestId('position-members-edit-error')).toHaveTextContent('Li Na already has an assignment of this position with the chosen department.'));
+      expect(adapter.update).not.toHaveBeenCalled();
+    });
+
+    it('Remove says nothing about what the person loses, and does not remove, until they are read', async () => {
+      rows.push(inSouth);
+      await mount();
+      let answer: () => void = () => undefined;
+      const find = adapter.find.getMockImplementation()!;
+      adapter.find.mockImplementationOnce(async (object, query) => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return find(object, query);
+      });
+      pickIn('u_2', 'East sales', 'position-members-remove');
+      const dialog = await screen.findByTestId('position-members-remove-dialog');
+      expect(dialog).toHaveTextContent('Loading…');
+      expect(dialog).not.toHaveTextContent('loses what this position grants');
+      expect(screen.getByTestId('position-members-remove-confirm')).toBeDisabled();
+      answer();
+      await waitFor(() => expect(screen.getByTestId('position-members-remove-confirm')).toBeEnabled());
+      expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)');
+    });
+
+    it('a refused read stops no write: the server judges the edit, and Remove goes by the list it has', async () => {
+      rows.push(inSouth);
+      await mount();
+      personReadRefusal = new Error('read refused');
+      updateRefusal = Object.assign(new Error('duplicate key'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+      await settings('u_2', 'East sales', 'bu_south');
+      await waitFor(() => expect(screen.getByTestId('position-members-notice')).toHaveTextContent('Someone else just changed the members'));
+      expect(adapter.update).toHaveBeenCalledTimes(1);
+      pickIn('u_2', 'East sales', 'position-members-remove');
+      await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+      fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+      await waitFor(() => expect(adapter.delete).toHaveBeenCalledWith('sys_user_position', 'up_2'));
+    });
+
+    it('Remove reads the clock when it opens: an assignment that ended while the page stood open is not named', async () => {
+      rows.push({ ...inSouth, valid_until: iso(NOW + DAY) });
+      await mount();
+      vi.setSystemTime(NOW + 2 * DAY);
+      pickIn('u_2', 'East sales', 'position-members-remove');
+      await waitFor(() => expect(screen.getByTestId('position-members-remove-dialog')).toHaveTextContent('Li Na loses what this position grants at once.'));
+    });
   });
 });
 
@@ -409,14 +678,45 @@ describe('Add members', () => {
     fireEvent.click(within(option).getByRole('checkbox'));
   };
 
-  it("offers the organization's members who do not hold the position, an ended holder included", async () => {
+  /** Who the dialog lists, and whether each may be picked for the department chosen in it. */
+  const listed = () =>
+    Object.fromEntries(
+      screen
+        .getAllByTestId('position-members-add-option')
+        .map((o) => [
+          o.getAttribute('data-user'),
+          within(o).getByRole('checkbox').hasAttribute('disabled') ? o.textContent!.includes('already') : 'pickable',
+        ]),
+    );
+
+  it("lists the organization's members; who holds the position in the chosen department is said to, and cannot be picked (objectstack#44073)", async () => {
     await mount();
     await openAdd();
-    const offered = screen.getAllByTestId('position-members-add-option').map((o) => o.getAttribute('data-user'));
-    expect(offered.sort()).toEqual(['u_4', 'u_5']);
+    // Following each person's own department: u_1 and the delegate u_3 hold it that way; u_2 holds it in East.
+    expect(listed()).toEqual({ u_1: true, u_2: 'pickable', u_3: true, u_4: 'pickable', u_5: 'pickable' });
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_east' } });
+    expect(listed()).toEqual({ u_1: 'pickable', u_2: true, u_3: 'pickable', u_4: 'pickable', u_5: 'pickable' });
   });
 
-  it("adds several people with an end day, a department and a note; an ended row is replaced by the person's fresh one in one batch", async () => {
+  it('adds a holder in another department: one new row, and the row in the first department stays (objectstack#44073)', async () => {
+    await mount();
+    await openAdd();
+    pick('u_2');
+    // Picked while it could be; East is where u_2 holds it, so nothing is left to add there.
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_east' } });
+    expect(screen.getByTestId('position-members-add-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+
+    await waitFor(() => expect(screen.queryByTestId('position-members-add-dialog')).toBeNull());
+    expect(adapter.create).toHaveBeenCalledTimes(1);
+    expect(adapter.create).toHaveBeenCalledWith('sys_user_position', { user_id: 'u_2', position: 'sales_mgr', business_unit_id: 'bu_south' });
+    expect(adapter.batchTransaction).not.toHaveBeenCalled();
+    expect(rows.filter((r) => r.user_id === 'u_2').map((r) => r.business_unit_id)).toEqual(['bu_east', 'bu_south']);
+  });
+
+  it("adds several people with an end day, a department and a note; an ended row in that department is replaced by the person's fresh one in one batch", async () => {
+    rows = rows.map((r) => (r.id === 'up_4' ? { ...r, business_unit_id: 'bu_south' } : r));
     await mount();
     await openAdd();
     pick('u_4');
@@ -447,6 +747,17 @@ describe('Add members', () => {
     await waitFor(() => expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 5'));
   });
 
+  // objectstack#44545 — the answer was lost: it is named with the person, and not called a refusal.
+  it('adding again somebody nobody can confirm says to check the list', async () => {
+    adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+    await mount();
+    await openAdd();
+    pick('u_5');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    expect(error).toHaveTextContent('Check the list before you try again');
+  });
+
   it('adds long-term, following each person, with nothing else written', async () => {
     await mount();
     await openAdd();
@@ -469,6 +780,43 @@ describe('Add members', () => {
     expect(error).toHaveTextContent('Someone else just changed the members of this position');
     expect(error).not.toHaveTextContent('duplicate key');
     expect(adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length).toBeGreaterThan(readsBefore);
+  });
+
+  it("a database that still keeps one row per person: names the person and says what to do, not that somebody was faster (objectstack#44073)", async () => {
+    createRefusal = () => Object.assign(new Error('duplicate key value violates unique constraint'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+    await mount();
+    await openAdd();
+    // u_2 holds the position in the East, u_5's assignment without a department has ended, u_4 has none.
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    pick('u_2');
+    pick('u_5');
+    pick('u_4');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    for (const name of ['Li Na', 'Chen Jing']) {
+      expect(error).toHaveTextContent(`${name}: This person already has an assignment of this position, and for now only one per person is possible`);
+    }
+    expect(error).toHaveTextContent('You can change the department of the existing assignment; if it has ended, use “Add again” on it.');
+    expect(error).toHaveTextContent('has to update the database first (“os migrate apply”)');
+    expect(error).toHaveTextContent('2 people were not added:');
+    // CONTROL: u_4 has no other row, so there somebody was faster.
+    expect(error).toHaveTextContent('Someone else just changed the members of this position');
+    expect(error).not.toHaveTextContent('Zhang Wei');
+  });
+
+  it("CONTROL: a row that appeared in the chosen department meanwhile is a concurrent add, also for a holder elsewhere", async () => {
+    createRefusal = (body) => {
+      rows.push({ id: 'up_race', organization_id: 'org_1', ...body });
+      return Object.assign(new Error('duplicate key value violates unique constraint'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+    };
+    await mount();
+    await openAdd();
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    pick('u_2');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    expect(error).toHaveTextContent('Someone else just changed the members of this position');
+    expect(error).not.toHaveTextContent('os migrate apply');
   });
 
   it("shows a delegated administrator the server's refusal, person by person", async () => {
@@ -573,6 +921,103 @@ describe('objectstack#42593 — a delegated administrator adds only inside their
   });
 });
 
+describe('a delegated administrator is offered Remove by what the report says may be taken away', () => {
+  /** u_1 in a listed unit, u_2 in one the scope reaches only as recorded (switched off), u_3 in none, u_5 beyond the scope. */
+  const seedUnits = () => {
+    rows = [
+      { id: 'd_1', user_id: 'u_1', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_east' },
+      { id: 'd_2', user_id: 'u_2', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_south' },
+      { id: 'd_3', user_id: 'u_3', position: 'sales_mgr', organization_id: 'org_1' },
+      { id: 'd_5', user_id: 'u_5', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_fin' },
+    ];
+  };
+  const report = (over: Partial<DelegableScope> = {}): DelegableScope => ({
+    isTenantAdmin: false,
+    scopes: [{ setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] }],
+    placeableBusinessUnitIds: ['bu_east'],
+    assignablePositions: ['sales_mgr'],
+    removableAssignments: [{ businessUnitIds: ['bu_east', 'bu_south'], positions: ['sales_mgr'] }],
+    ...over,
+  });
+  /** The row's actions once the report has arrived, without the rest of Move's words. */
+  const offered = async (user: string) => {
+    await waitFor(() => expect(within(rowOf('u_5')).queryAllByRole('button')).toEqual([]));
+    return actionsOf(user).map((label) => label?.split(' ')[0]);
+  };
+
+  it('a row in a switched-off unit offers Remove and nothing that gives; beyond the scope, or with no unit, nothing', async () => {
+    seedUnits();
+    delegableRead = async () => report();
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+    expect(await offered('u_3')).toEqual([]);
+    expect(await offered('u_5')).toEqual([]);
+  });
+
+  it('a scope that gives nowhere: Remove, no Add, and no line saying the members cannot be removed', async () => {
+    seedUnits();
+    delegableRead = async () => report({ placeableBusinessUnitIds: [], assignablePositions: [] });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Remove']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+    expect(screen.queryByTestId('position-members-add')).toBeNull();
+    expect(screen.queryByTestId('position-members-read-only')).toBeNull();
+  });
+
+  it('a listed unit whose rows of this position may not be taken away: no Remove and no Move', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_south'], positions: ['sales_mgr'] }, { businessUnitIds: ['bu_east'], positions: ['auditor'] }] });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+  });
+
+  it('Add again takes the ended row away too: offered only where that row may be removed', async () => {
+    seedUnits();
+    rows = rows.map((r) => ({ ...r, valid_until: '2020-01-01T00:00:00Z' }));
+    const readd = async () => {
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      return offered('u_1');
+    };
+    delegableRead = async () => report();
+    await mount();
+    expect(await readd()).toEqual(['Add']);
+    cleanup();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_south'], positions: ['sales_mgr'] }] });
+    await mount();
+    expect(await readd()).toEqual([]);
+  });
+
+  it('no Add, and no listed row to remove: the line says so, though an entry names the position', async () => {
+    seedUnits();
+    delegableRead = async () =>
+      report({ placeableBusinessUnitIds: [], assignablePositions: [], removableAssignments: [{ businessUnitIds: ['bu_other'], positions: ['sales_mgr'] }] });
+    await mount();
+    expect(await screen.findByTestId('position-members-read-only')).toBeInTheDocument();
+    expect(await offered('u_1')).toEqual([]);
+  });
+
+  it('a list of another shape is no answer, and an entry of another shape admits nothing', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: 'all' as never });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    cleanup();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_east'] }, null, { positions: ['sales_mgr'] }] as never });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit']);
+  });
+
+  it('a server that does not serve the list: Remove stays where the other changes are', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: undefined });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    expect(await offered('u_2')).toEqual([]);
+  });
+});
+
 describe('a caller who may not change the members', () => {
   it('without the row grant: the same rows, no write control, one line saying so', async () => {
     grants.write = false;
@@ -628,7 +1073,7 @@ describe('an org admin who may manage members but not author metadata (no manage
     grants.write = true;
     await mount();
     expect(screen.getByTestId('position-members-add')).toBeEnabled();
-    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toBeInTheDocument();
+    expect(actionsOf('u_1')).toContain('Remove');
     expect(within(rowOf('u_3')).getByTestId('position-members-end-early')).toBeInTheDocument();
     expect(screen.queryByTestId('position-members-read-only')).toBeNull();
     expect(document.body.textContent).not.toMatch(/managing members needs|管理成员需要/);
@@ -639,7 +1084,7 @@ describe('an org admin who may manage members but not author metadata (no manage
     locale.value = 'zh-CN';
     await mount();
     expect(screen.getByTestId('position-members-add')).toHaveTextContent('添加成员');
-    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toHaveTextContent('移除');
+    expect(actionsOf('u_1')).toContain('移除');
     expect(document.body.textContent).not.toContain('管理成员需要');
   });
 });
@@ -711,7 +1156,7 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
 
   it('after a remove: the count moves without a reload', async () => {
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
@@ -737,7 +1182,7 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
       throw Object.assign(new Error('Record not found'), { code: 'NOT_FOUND', httpStatus: 404 });
     });
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
@@ -749,7 +1194,7 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
       throw Object.assign(new Error('Access denied'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
     });
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
 
     await screen.findByTestId('position-members-remove-error');
@@ -759,36 +1204,35 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
 });
 
 describe('objectstack#41805 — Edit, Move and Add again', () => {
-  const buttonsOf = (user: string) => within(rowOf(user)).queryAllByRole('button').map((b) => b.textContent);
   const scope = { setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] };
 
   describe('the row actions, by row kind and by capability', () => {
     it('a caller without the row grant: no Edit, Move or Add again either', async () => {
       grants.write = false;
       await mount();
-      expect(buttonsOf('u_1')).toEqual([]);
+      expect(actionsOf('u_1')).toEqual([]);
       fireEvent.click(screen.getByTestId('position-members-filter-ended'));
-      expect(buttonsOf('u_5')).toEqual([]);
+      expect(actionsOf('u_5')).toEqual([]);
     });
 
     it('an organization administrator, whose right creates and removes rows only: Move, Remove and Add again, no Edit', async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
       await mount();
-      await waitFor(() => expect(buttonsOf('u_1')).toEqual(['Move to another position…', 'Remove']));
+      await waitFor(() => expect(actionsOf('u_1')).toEqual(['Move to another position…', 'Remove']));
       fireEvent.click(screen.getByTestId('position-members-filter-ended'));
-      expect(buttonsOf('u_5')).toEqual(['Add again']);
+      expect(actionsOf('u_5')).toEqual(['Add again']);
     });
 
     it('a delegate whose scope covers the position: every action; one whose scope does not: none', async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr'] });
       const first = await mount();
       // A row anchored in their department: every action. An unanchored row is a tenant administrator's: none (#42593).
-      await waitFor(() => expect(buttonsOf('u_2')).toEqual(['Edit', 'Move to another position…', 'Remove']));
-      expect(buttonsOf('u_1')).toEqual([]);
+      await waitFor(() => expect(actionsOf('u_2')).toEqual(['Edit', 'Move to another position…', 'Remove']));
+      expect(actionsOf('u_1')).toEqual([]);
       first.unmount();
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: [] });
       await mount();
-      await waitFor(() => expect(buttonsOf('u_2')).toEqual([]));
+      await waitFor(() => expect(actionsOf('u_2')).toEqual([]));
     });
   });
 
@@ -837,7 +1281,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
 
   describe('Move to another position', () => {
     async function openMove(user: string) {
-      fireEvent.click(within(rowOf(user)).getByTestId('position-members-move'));
+      pick(user, 'position-members-move');
       await screen.findByTestId('position-members-move-dialog');
       await screen.findAllByTestId('position-members-move-option');
     }
@@ -866,6 +1310,19 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       expect(toasts).toEqual(['Wang Fang was moved to “Sales rep”']);
       await waitFor(() => expect(shownUsers()).toEqual(['u_3', 'u_2']));
       expect(rows.filter((r) => r.user_id === 'u_1').map((r) => r.position)).toEqual(['sales_rep']);
+    });
+
+    // objectstack#44545 — the answer was lost: the rows are read again, and nothing says "refused".
+    it('a move nobody can confirm reads the members again and says to check the list', async () => {
+      adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+      await mount();
+      const readsBefore = adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length;
+      await openMove('u_1');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      const error = await screen.findByTestId('position-members-move-error');
+      expect(error).toHaveTextContent('Check the list before you try again');
+      expect(adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length).toBeGreaterThan(readsBefore);
     });
 
     it('a refused new assignment changes nothing and is named: the person still holds the position', async () => {
@@ -918,10 +1375,24 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       ]);
     });
 
+    it("a database that still keeps one row per person refuses the move, and the dialog says so (objectstack#44073)", async () => {
+      // u_2 is in the East; their row of the new position names the South.
+      rows.push({ id: 'up_8', user_id: 'u_2', position: 'sales_rep', organization_id: 'org_1', business_unit_id: 'bu_south' });
+      createRefusal = () => Object.assign(new Error('duplicate key value violates unique constraint'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+      await mount();
+      await openMove('u_2');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      const error = await screen.findByTestId('position-members-move-error');
+      expect(error).toHaveTextContent('The change was not saved: This person already has an assignment of this position');
+      expect(error).toHaveTextContent('has to update the database first (“os migrate apply”)');
+      expect(shownUsers()).toContain('u_2');
+    });
+
     it("a delegate sees a position outside what they may assign, and cannot pick it", async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr', 'sales_rep'] });
       await mount();
-      await waitFor(() => expect(within(rowOf('u_2')).queryByTestId('position-members-move')).not.toBeNull());
+      await waitFor(() => expect(within(rowOf('u_2')).queryByTestId('position-members-more')).not.toBeNull());
       await openMove('u_2');
       expect(within(option('sales_vp')).getByRole('radio')).toBeDisabled();
       expect(option('sales_vp')).toHaveTextContent('outside what you may assign');
@@ -956,14 +1427,14 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
   it('in Chinese: 修改, 调到其他岗位… and 重新添加, and the editMem title', async () => {
     locale.value = 'zh-CN';
     await mount();
-    expect(within(rowOf('u_1')).getAllByRole('button').map((b) => b.textContent)).toEqual(['修改', '调到其他岗位…', '移除']);
+    expect(actionsOf('u_1')).toEqual(['修改', '调到其他岗位…', '移除']);
     fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-edit'));
     const dialog = await screen.findByTestId('position-members-edit-dialog');
     expect(within(dialog).getByRole('heading')).toHaveTextContent('修改 Wang Fang 在「Sales manager」中的设置');
     expect(screen.getByTestId('position-members-edit-confirm')).toHaveTextContent('保存');
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     fireEvent.click(screen.getByTestId('position-members-filter-ended'));
-    expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['重新添加']);
+    expect(actionsOf('u_5')).toEqual(['重新添加']);
   });
 });
 
@@ -993,7 +1464,7 @@ describe('[#42249] Move never offers an organization identity', () => {
       ];
       await mount();
       expect(screen.getByTestId('position-members-add')).toHaveTextContent(addWord);
-      fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-move'));
+      pick('u_1', 'position-members-move');
       await screen.findByTestId('position-members-move-dialog');
       const offered = (await screen.findAllByTestId('position-members-move-option')).map((o) => o.getAttribute('data-position'));
       expect(offered).toEqual(['sales_rep', 'sales_vp', 'org_desk']);
@@ -1028,7 +1499,7 @@ describe('giving a person a position whose holder counts as an administrator', (
   it('the move dialog says so for the picked target alone', async () => {
     extraPositions = [{ name: 'platform_ops', label: 'Platform ops', permissionSets: ['app_builder'] }];
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-move'));
+    pick('u_1', 'position-members-move');
     const options = await screen.findAllByTestId('position-members-move-option');
     const choose = (position: string) =>
       fireEvent.click(within(options.find((o) => o.getAttribute('data-position') === position)!).getByRole('radio'));

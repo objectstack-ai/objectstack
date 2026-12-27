@@ -38,13 +38,14 @@ import { builtinNodeConfigKeysJudged } from '@objectstack/spec/automation';
 // hand-written `trim()` here is exactly the drift the #15662 campaign built the
 // shared refusal to prevent. See `checkStructuralCondition` in `registerFlow`.
 import { EvaluatedExpressionInputSchema, EVALUATED_EXPRESSION_SOURCE_REQUIRED } from '@objectstack/spec';
-import { validateExpression, nearestName } from '@objectstack/formula';
+import { nearestName } from '@objectstack/formula';
 import type { ExprValidationCode } from '@objectstack/formula';
 // [#29025] The one judge of an undeclared top-level cycle (ADR-0044), shared
 // with the runtime authoring gate (`@objectstack/metadata-protocol`) that the
 // metadata draft verdict and every publish door run, so a flow this engine
 // refuses to register is refused at publish, in the same words.
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
+import { expressionJudge, type StoredExpression } from './expression-verdicts.js';
 import type { AutomationEngine } from './engine.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
@@ -368,26 +369,8 @@ const NODE_BINDING_CONFIG_KEYS: ReadonlyArray<[string, VariableKeyPosition]> = [
     ['idVariable', 'idVariable'],
 ];
 
-/**
- * Refuse a flow that names a variable key with a reserved segment — the
- * authoring door of {@link RESERVED_VARIABLE_KEY_SEGMENTS}
- * (`./scope-key-segments.ts`). Judged at every {@link VARIABLE_KEY_POSITIONS}
- * position, in every graph the flow holds (region graphs included): each
- * node's `id`; each declared variable's `name`; each `assignment` node's
- * targets, in the shape the executor binds (the `assignments` map's keys, the
- * legacy array's `variable` / `name` / `key`, or, with no `assignments`, the
- * config's own keys); each node's `outputVariable` / `errorVariable` /
- * `iteratorVariable` / `indexVariable` / `idVariable`; and each `screen`
- * field's `name`. A name is judged TRIMMED, because executors trim some of
- * them before binding (`script`'s `outputVariable`, `screen`'s `idVariable`).
- * Every site is listed, so one save names them all.
- */
-export function validateVariableKeySegments(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-    const sites: RegistrationCheckSite[] = [];
-    const judge = (key: unknown, path: string, position: VariableKeyPosition): void => {
-        if (typeof key !== 'string' || !hasReservedVariableKeySegment(key.trim())) return;
-        sites.push({ path, from: JSON.stringify(key), detail: `the variable key \`${key}\` (${position}) at ${path}` });
-    };
+/** Hands `judge` the key at every {@link VARIABLE_KEY_POSITIONS} position of every graph `flow` holds, as written. */
+export function eachVariableKey(flow: FlowParsed, judge: (key: unknown, path: string, position: VariableKeyPosition) => void): void {
     const declared = (flow as { variables?: unknown }).variables;
     if (Array.isArray(declared)) {
         declared.forEach((v, i) => {
@@ -426,6 +409,28 @@ export function validateVariableKeySegments(flowName: string, flow: FlowParsed):
             }
         });
     }
+}
+
+/**
+ * Refuse a flow that names a variable key with a reserved segment — the
+ * authoring door of {@link RESERVED_VARIABLE_KEY_SEGMENTS}
+ * (`./scope-key-segments.ts`). Judged at every {@link VARIABLE_KEY_POSITIONS}
+ * position, in every graph the flow holds (region graphs included): each
+ * node's `id`; each declared variable's `name`; each `assignment` node's
+ * targets, in the shape the executor binds (the `assignments` map's keys, the
+ * legacy array's `variable` / `name` / `key`, or, with no `assignments`, the
+ * config's own keys); each node's `outputVariable` / `errorVariable` /
+ * `iteratorVariable` / `indexVariable` / `idVariable`; and each `screen`
+ * field's `name`. A name is judged TRIMMED, because executors trim some of
+ * them before binding (`script`'s `outputVariable`, `screen`'s `idVariable`).
+ * Every site is listed, so one save names them all.
+ */
+export function validateVariableKeySegments(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
+    const sites: RegistrationCheckSite[] = [];
+    eachVariableKey(flow, (key, path, position) => {
+        if (typeof key !== 'string' || !hasReservedVariableKeySegment(key.trim())) return;
+        sites.push({ path, from: JSON.stringify(key), detail: `the variable key \`${key}\` (${position}) at ${path}` });
+    });
     if (sites.length === 0) return undefined;
     const why =
         `${RESERVED_VARIABLE_KEY_REFUSAL} Found: ${sites.map((s) => s.detail).join('; ')}. ` +
@@ -956,11 +961,16 @@ export function validateFlowExpressions(
         ? schemaHint?.fieldTypes
         : undefined;
 
+    // [#46073] Answered from what this process already judged; what is done with
+    // an answer below runs on every registration.
+    const judge = expressionJudge();
+    const judgeTyped = schemaHint ? expressionJudge(schemaHint) : undefined;
+
     const check = (path: string, where: string, raw: unknown, useSchemaHint = true): void => {
         if (raw == null) return;
         // Fatal pass — syntax, brace-in-CEL, unknown-function (ADR-0032 §5).
         // Unchanged: matches the CLI build's fatal set exactly.
-        const result = validateExpression('predicate', raw as string | { dialect?: string; source?: string });
+        const result = judge('predicate', raw as StoredExpression);
         for (const e of result.errors) {
             refuse(path, where, e.message, e.source, isBraceRuleCode(e.code));
         }
@@ -968,8 +978,8 @@ export function validateFlowExpressions(
         // valid (else it would just re-report the fatal error). Everything it
         // finds (field-existence, tier-3 typo, tier-4 type mismatch) is LOGGED,
         // never thrown, so registration behaviour is strictly additive (#1928).
-        if (advisory && useSchemaHint && result.errors.length === 0 && schemaHint) {
-            const schemaPass = validateExpression('predicate', raw as string | { dialect?: string; source?: string }, schemaHint);
+        if (advisory && useSchemaHint && result.errors.length === 0 && judgeTyped) {
+            const schemaPass = judgeTyped('predicate', raw as StoredExpression);
             for (const issue of [...schemaPass.errors, ...schemaPass.warnings]) {
                 // #6499's separately-argued 14th site — the OPPOSITE cause
                 // of the thrown-text seams: no foreign thrown value is
@@ -1080,7 +1090,7 @@ export function validateFlowExpressions(
             refuse(slot.path, slotWhere, tokenRefusal, slot.source, textSlotRefusalIsSingleBrace(tokenRefusal));
             continue;
         }
-        for (const e of validateExpression('template', slot.source).errors) {
+        for (const e of judge('template', slot.source).errors) {
             refuse(slot.path, slotWhere, e.message, slot.source, isBraceRuleCode(e.code));
         }
     }
@@ -1141,7 +1151,7 @@ export function validateFlowExpressions(
                     refuse(slotPath, slotWhere, tokenRefusal, slot.source, textSlotRefusalIsSingleBrace(tokenRefusal));
                     continue;
                 }
-                for (const e of validateExpression('template', slot.source).errors) {
+                for (const e of judge('template', slot.source).errors) {
                     refuse(slotPath, slotWhere, e.message, slot.source, isBraceRuleCode(e.code));
                 }
             }
@@ -1194,11 +1204,9 @@ export function validateFlowExpressions(
                     // FUNCTIONAL — `warn`: the flow registers and runs as it
                     // did; the value faults on the rows it always faulted on.
                     if (advisory && valueEnvelopeFieldTypes && envelopeRefusals.length === 0) {
-                        const atWrite = validateExpression(
-                            'value',
-                            found.value as { dialect?: string; source?: string },
-                            { fieldTypes: valueEnvelopeFieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true },
-                        );
+                        const atWrite = expressionJudge({
+                            fieldTypes: valueEnvelopeFieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true,
+                        })('value', found.value as StoredExpression);
                         for (const e of atWrite.errors) {
                             const rewrite = TYPED_VALUE_ENVELOPE_CODES.has(e.code) ? ` ${SHARED_STEPS_REWRITE}` : '';
                             this.logger.warn(

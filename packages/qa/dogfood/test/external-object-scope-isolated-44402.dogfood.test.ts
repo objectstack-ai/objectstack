@@ -13,6 +13,8 @@
  *    the refusal names the three declarations, and nothing lands;
  *  - a draft of it is still saved, because a draft is allowed to be unfinished;
  *  - restoring a stored version that states nothing is refused;
+ *  - [#44522] a package installed at runtime with such an object is refused, and
+ *    nothing of it is registered; one whose object states its scope installs;
  *  - an object that states its scope lands at each door, whichever of the three
  *    it states;
  *  - and the deployment then boots again on the same database.
@@ -21,9 +23,12 @@
  * publish land as before.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { onEnable } from '@objectstack/example-showcase';
+import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { externalOrganizationScopeOf } from '@objectstack/core';
 import { ExternalDatasourceServicePlugin } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
@@ -39,6 +44,10 @@ const PREFIX = 'showcase_custom_';
 type Posture = 'isolated' | 'single';
 type Answer = { status: number; json: any };
 
+/** The install ledger, kept across a restart on the same database. */
+const storageDir = mkdtempSync(join(tmpdir(), 'external-scope-ledger-'));
+afterAll(() => rmSync(storageDir, { recursive: true, force: true }));
+
 async function boot(databaseFile: string, posture: Posture): Promise<VerifyStack> {
   if (posture === 'single') delete process.env.OS_TENANCY_POSTURE;
   else process.env.OS_TENANCY_POSTURE = posture;
@@ -47,7 +56,7 @@ async function boot(databaseFile: string, posture: Posture): Promise<VerifyStack
   return bootShowcase({
     ...(posture === 'single' ? {} : { multiTenant: 'posture-only' as const }),
     databaseFile,
-    extraPlugins: [new ExternalDatasourceServicePlugin()],
+    extraPlugins: [new ExternalDatasourceServicePlugin(), new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir })],
   });
 }
 
@@ -60,6 +69,16 @@ const externalObject = (name: string, extra: Record<string, unknown> = {}) => ({
   sharingModel: 'public_read',
   fields: { name: { type: 'text', label: 'Name' } },
   ...extra,
+});
+
+/** A package that carries one external object, as `POST /marketplace/install-local` receives it. */
+const portPackage = (name: string, extra?: Record<string, unknown>) => ({
+  id: 'com.example.port',
+  name: 'Port',
+  type: 'app',
+  version: '1.0.0',
+  namespace: 'port',
+  objects: [externalObject(name, extra)],
 });
 
 /** The doors of one booted stack, as the platform operator. */
@@ -79,6 +98,7 @@ async function doorsOf(stack: VerifyStack) {
     saveDraft: (body: { name: string }) => call('PUT', item(body.name, '', '&mode=draft'), body),
     publish: (name: string) => call('POST', item(name, '/publish'), {}),
     remove: (name: string) => call('DELETE', item(name)),
+    installPackage: (manifest: Record<string, unknown>) => call('POST', '/marketplace/install-local', { manifest }),
     rollback: (name: string, toVersion: number) => call('POST', `/meta/object/${name}/rollback`, { toVersion }),
     /** What the registered object states; `undefined` when none is registered. */
     scope: (name: string) => {
@@ -175,6 +195,19 @@ describe('isolated: an external object that states no organization scope lands a
     expect(doors.scope(name)).toBe('walled');
   });
 
+  it('a package whose object states nothing is refused at the install, and the corrected package installs', async () => {
+    const refused = await doors.installPackage(portPackage('port_berth'));
+    expect(refused.status, JSON.stringify(refused.json)).toBe(422);
+    expect(refused.json?.error?.code).toBe('VALIDATION_ERROR');
+    expect(refused.json.error.details.refusals.map((row: any) => [row.rule, row.object])).toEqual([[RULE, 'port_berth']]);
+    for (const declaration of DECLARATIONS) expect(refused.json.error.message).toContain(declaration);
+    expect(doors.scope('port_berth')).toBeUndefined();
+
+    const installed = await doors.installPackage(portPackage('port_berth', { tenancy: { enabled: false } }));
+    expect(installed.status, JSON.stringify(installed.json)).toBe(200);
+    expect(doors.scope('port_berth')).toBe('shared');
+  });
+
   it('the deployment boots again on the same database, with what landed', async () => {
     await stack?.stop?.();
     stack = undefined;
@@ -182,6 +215,7 @@ describe('isolated: an external object that states no organization scope lands a
     doors = await doorsOf(stack);
     expect(doors.scope(`${PREFIX}import_walled`)).toBe('walled');
     expect(doors.scope(`${PREFIX}draft`)).toBe('shared');
+    expect(doors.scope('port_berth')).toBe('shared');
     expect(doors.scope(`${PREFIX}save_none`)).toBeUndefined();
   }, 180_000);
 });

@@ -27,6 +27,7 @@
  * not switch a paired group to `or`, and says so on a stored `or` group.
  */
 
+import { isViewFilterFieldReference } from "@objectstack/spec/browser-safe"
 import type { FilterBuilderRow, FilterBuilderRowGroup } from "./filter-builder"
 
 /** The id suffix that marks a row as an amount row's currency companion. */
@@ -46,17 +47,19 @@ export interface RecordCurrencyFilterField {
 
 /**
  * The code field a row's amount pairs with, or `undefined` when the row needs
- * no companion: its field is not a `record`-mode amount, or its operator
- * compares no value (`is_null`, `is_empty`, … ask about presence, which is
- * the same question in every currency).
+ * no companion: its field is not a `record`-mode amount, its operator compares
+ * no value (`is_null`, `is_empty`, … ask about presence, which is the same
+ * question in every currency), or it compares the amount with another field of
+ * the record (objectstack#45477): both numbers are the same record's, so a code
+ * would only narrow the list to one currency nobody asked for.
  */
 export function pairedCurrencyField(
-  row: Pick<FilterBuilderRow, "field" | "operator">,
+  row: Pick<FilterBuilderRow, "field" | "operator" | "value">,
   fields: readonly RecordCurrencyFilterField[],
   comparesValue: (operator: string) => boolean,
 ): string | undefined {
   const codeField = fields.find((f) => f.value === row.field)?.currencyField
-  return codeField && comparesValue(row.operator) ? codeField : undefined
+  return codeField && comparesValue(row.operator) && !isViewFilterFieldReference(row.value) ? codeField : undefined
 }
 
 /** Whether `row` is the companion of another row in `group`. */

@@ -52,7 +52,7 @@ const FIELDS = {
 };
 const ROWS = Array.from({ length: 6 }, (_, i) => ({ id: `r${i + 1}`, name: `Row ${i + 1}`, account: 'A-1', owner_account: 'A-1' }));
 
-type BulkDelete = (object: string, ids: string[]) => Promise<number | { succeeded: number; errors?: Array<{ id: string; error: unknown }> }>;
+type BulkDelete = (object: string, ids: string[]) => Promise<number | { succeeded: number; errors?: Array<{ id: string; error: unknown; userMessage?: string }> }>;
 
 function dataSourceFor(bulkDelete: BulkDelete) {
   return {
@@ -161,5 +161,20 @@ describe('the bulk-delete outcome belongs to the list it was taken on (objectsta
     expect(outcome()?.querySelector('p')?.textContent).toBe('1 deleted, 1 failed');
     expect(Array.from(outcome()!.querySelectorAll('[data-related-bulk-delete-reasons] li')).map((li) => li.textContent))
       .toEqual(['Row 2: Record is locked']);
+  });
+});
+
+describe('a refused row shows the words the server marked for the user (objectstack#45450)', () => {
+  it('its userMessage where it carries one, else its message', async () => {
+    const ds = dataSourceFor(async () => ({
+      succeeded: 0,
+      errors: [
+        { id: 'r1', error: 'RECORD_LOCKED: Row 1 is locked by an approval', userMessage: 'Row 1 is locked by an approval' },
+        { id: 'r2', error: 'Record is closed' },
+      ],
+    }));
+    await bulkDeleteOn(CONTRACTS, ds, 2);
+    expect(Array.from(outcome()!.querySelectorAll('[data-related-bulk-delete-reasons] li')).map((li) => li.textContent))
+      .toEqual(['Row 1: Row 1 is locked by an approval', 'Row 2: Record is closed']);
   });
 });

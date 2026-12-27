@@ -2629,6 +2629,17 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // its own (562 bytes, 158 of them out of `index`), and no other chunk moved
   // by more than 67 bytes. ⛔ Not moved: this ceiling and its baseline, for the
   // reason in the entry above.
+  //
+  // READ, ⛔ not moved, by objectstack#46041 (2026-12-26): `main` sat 61 bytes under this line, so
+  // the next pull request that adds an English key fell out of the merge queue. Four more groups that one
+  // page each reads (`mobileApp`, `notificationSettings`, `slackLink`,
+  // `slackSetup`) left the eleven packs for the same `settings-pages`
+  // namespace. On two console builds (`pnpm exec vite build` in
+  // `apps/console`, reading `apps/console/dist/eager-closure.json`) at
+  // `733d1f2e` (`main`) and with the move, this chunk read 80,539 -> 78,991
+  // gzipped bytes, headroom 61 -> 1,609. The eager closure read
+  // 1,627,704 -> 1,626,250 (-1,454), with no chunk added. ⛔ Not moved: this
+  // ceiling and its baseline, for the reason above.
   'i18n-locale-en': 80_600,
   // Raised by the maintainer ruling of 2026-09-08, ⛔ not by a measurement here:
   // `main` had been red on this line since `f76f43628`. The bytes that put it

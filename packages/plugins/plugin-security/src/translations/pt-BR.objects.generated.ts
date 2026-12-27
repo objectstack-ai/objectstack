@@ -41,8 +41,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "A organização à qual esta concessão pertence."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "App do conjunto de permissões",
+        help: "O app de onde vem o conjunto de permissões. Uma concessão o indica para escolher entre apps que fornecem um conjunto de mesmo nome; caso contrário, a plataforma o preenche. Vazio quando o conjunto foi criado aqui, ou quando mais de um app fornece um conjunto com esse nome e a concessão não indica nenhum."
       },
       granted_by: {
         label: "Concedido por",

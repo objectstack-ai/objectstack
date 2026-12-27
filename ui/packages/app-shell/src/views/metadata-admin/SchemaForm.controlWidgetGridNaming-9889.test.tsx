@@ -55,6 +55,8 @@
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { SchemaForm } from './SchemaForm';
@@ -110,6 +112,7 @@ const CONTROL_CASES: WidgetCase[] = [
   { widget: 'related-list-entries', control: (c) => c.querySelector('input[type="text"]'), faceName: 'the related-list entry box' },
   { widget: 'secret', control: (c) => c.querySelector('input[type="password"]'), faceName: 'the masked credential box' },
   { widget: 'field-history', control: (c) => c.querySelector('[role="combobox"]'), faceName: 'the Default / On / Off picker' },
+  { widget: 'caller-check', control: (c) => c.querySelector('[role="combobox"]'), faceName: 'the Default / Off picker' },
   { widget: 'knowledge-retrieval-mode', control: (c) => c.querySelector('[role="combobox"]'), faceName: 'the retrieval-mode picker' },
 ];
 

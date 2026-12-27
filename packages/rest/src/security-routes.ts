@@ -474,8 +474,8 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
      *   GET {basePath}/security/my-delegable-scope
      *
      * The read half of the delegated-admin gate, shaped for a picker: the
-     * business units the caller may place people into and the positions
-     * they may assign. A scoped-invitation form narrows its options with
+     * business units the caller may place people into, the positions they
+     * may assign, and which assignments they may take away. A scoped-invitation form narrows its options with
      * this instead of listing the whole tree and letting the user find the
      * boundary by being refused.
      *
@@ -519,7 +519,7 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         path: `${basePath}/security/my-delegable-scope`,
         handler: delegableHandler,
         metadata: {
-            summary: "The caller's delegable scope: business units they may place into and positions they may assign (ADR-0090 D12 / ADR-0105 D8)",
+            summary: "The caller's delegable scope: business units they may place into, positions they may assign and assignments they may take away (ADR-0090 D12 / ADR-0105 D8)",
             tags: ['security'],
         },
     });

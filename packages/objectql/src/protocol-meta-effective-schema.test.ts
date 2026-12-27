@@ -12,7 +12,8 @@
  *
  * ```
  * registry-backed fields: [amount, created_at, created_by, organization_id,
- *                          owner_id, owning_business_unit_id, updated_at, updated_by]
+ *                          owner_id, owning_business_unit_id, owning_company_id,
+ *                          updated_at, updated_by]
  * overlay-backed  fields: [amount]
  * ```
  *
@@ -228,7 +229,7 @@ describe.each([true, false])('[#6562] /meta object read — effective schema (mu
             'amount',
             'created_at', 'created_by',
             'organization_id',
-            'owner_id', 'owning_business_unit_id',
+            'owner_id', 'owning_business_unit_id', 'owning_company_id',
             'queue',
             'updated_at', 'updated_by',
         ]);

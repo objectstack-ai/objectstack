@@ -65,7 +65,7 @@ import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } fr
 import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
-import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
+import { useListRefreshPulse } from './listRefreshPulse.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { CustomizationMark, usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import {
@@ -148,6 +148,7 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import { FlowOffMark } from '../studio-design/FlowOffMark.js';
+import { isPlatformObjectOfPackage } from '../studio-design/platformObjects.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
 import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
@@ -250,7 +251,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   const listInclude = config.listInclude;
 
   const [items, setItems] = React.useState<ItemRow[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [reading, setReading] = React.useState(true);
+  // objectstack#45027 — a read sent by the metadata-refresh pulse over a list
+  // that has answered is quiet: what is on screen stays until the new answer.
+  const [quiet, setQuiet] = React.useState(false);
+  const loading = reading && !quiet;
   const [error, setError] = React.useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   // objectstack#36896 — the list's filters and sort live in its address
@@ -707,7 +712,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   if (shownListKey !== listKey) {
     setShownListKey(listKey);
     setItems([]);
-    setLoading(true);
+    setReading(true);
+    setQuiet(false);
     setError(null);
     setSwitching(null);
     setSwitchError(null);
@@ -720,7 +726,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
 
   React.useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setReading(true);
     setError(null);
     (async () => {
       try {
@@ -740,11 +746,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           };
         });
         setItems(rows);
-        setLoading(false);
+        setReading(false);
+        setQuiet(false);
       } catch (err: any) {
         if (!cancelled) {
           setError(err?.message ?? String(err));
-          setLoading(false);
+          setReading(false);
+          setQuiet(false);
         }
       }
     })();
@@ -752,12 +760,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       cancelled = true;
     };
   }, [client, type, refreshKey, listInclude]);
-  // objectstack#44285 — a list whose read failed reads again on the
-  // metadata-refresh pulse (`ConnectionBanner`'s Retry sends it).
-  React.useEffect(
-    () => (error === null ? undefined : subscribeMetadataRefresh(() => setRefreshKey((k) => k + 1))),
-    [error],
-  );
+  // The list reads again on the metadata-refresh pulse: after a publish
+  // (objectstack#45027), and after a read that failed (objectstack#44285).
+  useListRefreshPulse(() => {
+    setQuiet(!loading && error === null);
+    setRefreshKey((k) => k + 1);
+  });
   // objectstack#36898 — each item's change time and its pending-draft mark.
   const changedAt = useListChangedAt(client, type, listInclude ? { include: listInclude } : undefined, refreshKey);
   const draftMarkOf = useListDraftMarks(client, type, refreshKey);
@@ -778,8 +786,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // tagged with it — under the area, with its pair's (ADR-0146 D3).
   // `scopeListRows` is shared with the detail's ‹ › order.
   const scopedItems = React.useMemo(
-    () => scopeListRows(items, { listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
-    [items, activePackage, config, envScope, allLeg, pairId],
+    () => scopeListRows(items, { type, listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
+    [items, type, activePackage, config, envScope, allLeg, pairId],
   );
 
   // objectstack#32537 (ADR-0150 D4) — a permission set is identified by
@@ -923,23 +931,24 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
 
   // objectstack#36860 — the served list layout first, then the console's own
   // columns, then the default (`servedListColumns.tsx` states the precedence).
+  const primaryKey = config.primaryKey ?? 'name';
   const columns = withBundleMemberColumn(
     withExtraColumns(
       servedListColumns(entry?.list, entry?.schema, config.listCells)
         ?? config.listColumns
-        ?? defaultColumns(config.primaryKey ?? 'name'),
+        ?? defaultColumns(primaryKey),
       config.listExtraColumns,
+      primaryKey,
     ),
     config.bundleMemberField,
   );
   const typeLabel = translateMetadataType(type, locale, entry?.label ?? type);
   const setupTitle =
-    (inSetup && navEntryTitle(app, `/apps/${appName}`, location.pathname, location.search, navT, language)) || typeLabel;
+    (inSetup && navEntryTitle(metadataStore.apps, app, `/apps/${appName}`, location.pathname, location.search, navT, language)) || typeLabel;
   // objectstack#27356 — under Setup the label leads the identity cell, with the
   // API name beneath it, in place of a separate Label column.
   // objectstack#37918 (decision 7) — the same in the Studio list, whose object
   // list draws no plural label column either.
-  const primaryKey = config.primaryKey ?? 'name';
   const listColumns = studioList && type === 'object' ? columns.filter((c) => c.key !== 'pluralLabel') : columns;
   const labelColumn =
     (inSetup || studioList) && listColumns[0]?.key === primaryKey ? listColumns.find((c) => c.key === 'label') : undefined;
@@ -991,7 +1000,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return translated === tryKey ? col.label : translated;
   };
 
-  const refresh = () => setRefreshKey((k) => k + 1);
+  const refresh = () => {
+    setQuiet(false);
+    setRefreshKey((k) => k + 1);
+  };
 
   // objectstack#38150 — under "Loose", a person who may author selects rows
   // and moves them: the picker (#38149's ask, nothing pre-selected), then the
@@ -1092,7 +1104,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       data-testid="metadata-list-create"
       aria-describedby={pairCreateHint ? 'metadata-list-create-pair-hint' : undefined}
     >
-      <Plus className="h-4 w-4 mr-1" />
+      <Plus className="h-4 w-4 me-1" />
       {tFormat('engine.list.createNamed', locale, { type: typeLabel })}
     </Button>
   );
@@ -1109,7 +1121,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           : undefined
       }
     >
-      <Plus className="h-4 w-4 mr-1" />
+      <Plus className="h-4 w-4 me-1" />
       {t('engine.list.create', locale)}
     </Button>
   ) : pairCreateHint ? (
@@ -1180,7 +1192,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     // environment scope keeps its own scope instead: the editor reads the name
     // as a caller with no package does (ADR-0150 D5, `holdingOfRead`).
     const rowPkg = (row.item as { _packageId?: string })._packageId;
-    const editSuffix = envScope
+    // objectstack#44452 — a platform object opens in the package that lists it.
+    const editSuffix = envScope || isPlatformObjectOfPackage(activePackage, type, row.item.name)
       ? pkgSuffix
       : rowPkg && rowPkg !== 'sys_metadata'
         ? `?package=${encodeURIComponent(rowPkg)}`
@@ -1348,7 +1361,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!lock || lock === 'none') return null;
     return (
       <span
-        className="inline-flex items-center mr-1 text-amber-600 dark:text-amber-400"
+        className="inline-flex items-center me-1 text-amber-600 dark:text-amber-400"
         title={(row.item._lockReason as string | undefined) ?? `_lock=${String(lock)}`}
         data-testid="metadata-row-lock"
       >
@@ -1590,7 +1603,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               title={t('perm.clone.hint', locale)}
               data-testid={`list-new-similar-${info.name}`}
             >
-              <Copy className="h-3.5 w-3.5 mr-1" />
+              <Copy className="h-3.5 w-3.5 me-1" />
               <span className="truncate">{t('perm.clone.action', locale)}</span>
             </Button>
           )}
@@ -1615,7 +1628,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               title={t('engine.sharingRule.clone.action', locale)}
               data-testid={`catalog-clone-${info.name}`}
             >
-              <Copy className="h-3.5 w-3.5 mr-1" />
+              <Copy className="h-3.5 w-3.5 me-1" />
               <span className="truncate">{t('engine.sharingRule.clone.action', locale)}</span>
             </Button>
           )}
@@ -1665,9 +1678,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         </SelectContent>
       </Select>
       <div className="relative w-full max-w-xs">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
         <Input
-          className="h-8 pl-8"
+          className="h-8 ps-8"
           placeholder={t('engine.list.search', locale)}
           aria-label={t('engine.list.search', locale)}
           value={query}
@@ -1708,10 +1721,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               setCreateOpen(false);
               navigate(path);
             }}
-            onCreated={({ name, packageId }) => {
+            onCreated={({ name, packageId, tab }) => {
               setCreateOpen(false);
               refresh();
-              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}`);
+              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}${tab ? `&tab=${tab}` : ''}`);
             }}
           />
         )}
@@ -1721,9 +1734,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         {!studioList && (
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className={cn('pl-8', inSetup && 'h-8')}
+              className={cn('ps-8', inSetup && 'h-8')}
               placeholder={t('engine.list.search', locale)}
               value={query}
               onChange={(e) => {
@@ -1952,7 +1965,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             {scopedItems.length === 0 && canCreate && (
               <div className="mt-4">
                 <Button onClick={() => void handleCreate()}>
-                  <Plus className="h-4 w-4 mr-1" />
+                  <Plus className="h-4 w-4 me-1" />
                   {studioList ? tFormat('engine.list.createNamed', locale, { type: typeLabel }) : t('engine.list.create', locale)}
                 </Button>
               </div>
@@ -1982,12 +1995,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             </span>
             <Button
               size="sm"
-              className="ml-auto"
+              className="ms-auto"
               disabled={looseSelected.size === 0}
               onClick={() => void startLooseMove()}
               data-testid="loose-move-start"
             >
-              <PackagePlus className="mr-1.5 h-3.5 w-3.5" />
+              <PackagePlus className="me-1.5 h-3.5 w-3.5" />
               {t('engine.looseMove.start', locale)}
             </Button>
           </div>
@@ -2097,7 +2110,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             </span>
           }
           subtitle={tFormat(count === 1 ? 'engine.list.itemCountOne' : 'engine.list.itemCount', locale, { count })}
-          refresh={{ onRefresh: refresh, label: t('engine.list.refresh', locale), busy: loading }}
+          refresh={{ onRefresh: refresh, label: t('engine.list.refresh', locale), busy: reading }}
           actions={
             <>
               {typeActions}

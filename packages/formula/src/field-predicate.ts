@@ -277,6 +277,10 @@ function warnPredicateFailure(
  *                  one-time warning, and `warn: false` for callers that probe
  *                  for faults and report them themselves. The returned value
  *                  is unaffected either way.
+ * @param timezone  The IANA zone whose calendar day `today()`, `daysFromNow()`
+ *                  and `daysAgo()` name (ADR-0053). Absent, empty or unknown is
+ *                  the UTC day. Beside `scope`, never in it, so a variable
+ *                  named `timezone` stays an ordinary variable.
  */
 export function evalFieldPredicate(
   pred: FieldRulePredicate | undefined | null,
@@ -285,6 +289,7 @@ export function evalFieldPredicate(
   previous?: Record<string, unknown>,
   scope?: Record<string, unknown>,
   diagnostic?: FieldPredicateDiagnostic,
+  timezone?: string,
 ): boolean {
   if (pred == null) return fallback;
   const expr = toExpression(pred);
@@ -334,6 +339,7 @@ export function evalFieldPredicate(
         ...(scope ? { extra: scope } : {}),
         ...(permissions !== undefined ? { permissions } : {}),
         ...(systemPermissions !== undefined ? { systemPermissions } : {}),
+        ...(timezone ? { timezone } : {}),
       });
       // Parse error, type error, unbound identifier, engine fault … — every
       // not-ok verdict resolves to the fallback, but never silently (objectstack-ai/objectstack#5149).

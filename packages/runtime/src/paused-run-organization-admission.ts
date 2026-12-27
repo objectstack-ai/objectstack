@@ -16,12 +16,31 @@
  * (`admitsOrganizationRecord`, `@objectstack/core`). The run's side is the
  * automation service's own answer, `suspendedRunOrganization`
  * (`IAutomationService`): the organization the run is stored under. A service
- * without that member, or a read that throws, admits nobody the rule bounds: a
- * door never admits on an answer it could not read. The caller is told what a
- * person outside the organization is told, so the cause goes to the server log.
+ * without that member admits nobody the rule bounds: a door never admits on an
+ * answer it could not read. The caller gets the door's own refusal, whatever
+ * the run, so the cause goes to the server log.
+ *
+ * ## A store that cannot be read is no refusal
+ *
+ * A read that throws admits nobody either, but it is an outage and not a
+ * verdict on the caller: a door that answered its refusal then would tell the
+ * run's own starter that the run is not theirs. So while the store cannot be
+ * read, every door onto a paused run gives one answer, to every caller and for
+ * every id: {@link PAUSED_RUN_STORE_DOWN_MESSAGE} under the engine's own
+ * `STORE_UNAVAILABLE` / 503. A door asks before it refuses a caller or answers
+ * that there is no such run ({@link pausedRunStoreIsDown}), and before it
+ * admits one ({@link pausedRunMembership}'s `down`), so an outage admits
+ * nobody and the answer tells nobody anything of the run.
+ *
+ * ## What a caller who is no member is told: what they are told of an unknown id
+ *
+ * The doors tell such a caller nothing of the run, not even that it is there
+ * ({@link pausedRunMembership}'s `outside`), and neither does the address: a
+ * bare flow name two packages hold is settled by the run only for a caller the
+ * run is served to ({@link runAddressReads}).
  */
 
-import { admitsOrganizationRecord, memberOrganizationsOf } from '@objectstack/core';
+import { admitsOrganizationRecord, isOutsideEveryOrganization, memberOrganizationsOf } from '@objectstack/core';
 import type { IAutomationService } from '@objectstack/spec/contracts';
 import { serviceBehindView } from './flow-slot-view.js';
 
@@ -38,20 +57,21 @@ export interface AdmissionLogger {
  */
 const namedWithoutReader = new WeakSet<object>();
 
+/** What a caller is told in an outage, whoever they are and whatever the run: it names neither. */
+export const PAUSED_RUN_STORE_DOWN_MESSAGE =
+    'The store that holds paused runs is unavailable right now, so nothing was read or changed. Try again shortly.';
+
 /**
- * Whether the caller `ec` may continue the paused run `runId`, or read its
- * screen, as far as membership decides it. Consumes nothing and never throws:
- * a run whose organization cannot be read admits nobody the rule bounds, and
- * `logger` is told why.
+ * The service's own answer for the paused run `runId`: the organization it is
+ * stored under, or `null` when no paused run answers to the id. When it gives
+ * none, the cause is told to `logger`: `unreadable` for a service that cannot
+ * be asked, `down` for a read that threw. Never throws.
  */
-export async function admitsPausedRunOrganization(
+async function pausedRunOrganizationOf(
     automation: unknown,
     runId: string,
-    ec: unknown,
-    logger: AdmissionLogger = console,
-): Promise<boolean> {
-    // A caller the rule does not bound (the system, platform standing) costs no read.
-    if (memberOrganizationsOf(ec) === undefined) return true;
+    logger: AdmissionLogger,
+): Promise<{ organizationId: string | null } | null | 'unreadable' | 'down'> {
     const read = (automation as Partial<IAutomationService> | null | undefined)?.suspendedRunOrganization;
     if (typeof read !== 'function') {
         const service = automation && typeof automation === 'object' ? serviceBehindView(automation) : undefined;
@@ -65,16 +85,83 @@ export async function admitsPausedRunOrganization(
                 { runId },
             );
         }
-        return false;
+        return 'unreadable';
     }
     try {
-        return admitsOrganizationRecord(ec, (await read.call(automation, runId))?.organizationId ?? null);
+        return (await read.call(automation, runId)) ?? null;
     } catch (err) {
         logger.warn(
-            '[automation] the organization of a paused run could not be read, so the caller was refused at the resume '
-                + 'or screen door. Fix the read (see error); the run stays paused and can be resumed afterwards.',
+            '[automation] the organization of a paused run could not be read, so the resume and screen doors answer '
+                + '503 STORE_UNAVAILABLE. Fix the read (see error); the run stays paused and can be resumed afterwards.',
             { runId, error: err instanceof Error ? err.message : String(err) },
         );
-        return false;
+        return 'down';
     }
+}
+
+/**
+ * Whether the store that holds the paused run `runId` cannot be read now: the
+ * question a door onto a paused run asks before it refuses a caller, or
+ * answers that there is no such run, because in an outage either would rest on
+ * a read that did not happen. `false` for a service without the read: that is
+ * no outage. Consumes nothing and never throws.
+ */
+export async function pausedRunStoreIsDown(
+    automation: unknown,
+    runId: string,
+    logger: AdmissionLogger = console,
+): Promise<boolean> {
+    if (typeof (automation as Partial<IAutomationService> | null | undefined)?.suspendedRunOrganization !== 'function') return false;
+    return (await pausedRunOrganizationOf(automation, runId, logger)) === 'down';
+}
+
+/**
+ * What membership says of the caller `ec` and the paused run `runId`:
+ *
+ *  - `member`: a member of the run's organization, or a caller the rule does
+ *    not bound (the system, platform standing), whose store is asked only
+ *    whether it can be read. An id no paused run answers to is no organization's, so it is
+ *    a `member`'s to a member of any;
+ *  - `outside`: no member of it. The door answers as for an id nobody holds;
+ *  - `unreadable`: the service cannot say, which admits nobody and says
+ *    nothing of the run either, since every id reads so. `logger` is told why;
+ *  - `down`: the read threw, whoever the caller is. Nobody is admitted, and
+ *    nobody is refused either: the door answers that the store is unavailable.
+ *    `logger` is told why.
+ *
+ * Consumes nothing and never throws.
+ */
+export async function pausedRunMembership(
+    automation: unknown,
+    runId: string,
+    ec: unknown,
+    logger: AdmissionLogger = console,
+): Promise<'member' | 'outside' | 'unreadable' | 'down'> {
+    if (memberOrganizationsOf(ec) === undefined) return await pausedRunStoreIsDown(automation, runId, logger) ? 'down' : 'member';
+    const paused = await pausedRunOrganizationOf(automation, runId, logger);
+    if (typeof paused === 'string') return paused;
+    return admitsOrganizationRecord(ec, paused?.organizationId ?? null) ? 'member' : 'outside';
+}
+
+/**
+ * The reads by which a bare run door on a flow name two packages hold finds the
+ * run's own slot (`runSlotView`) for the caller `ec`: the service's own where
+ * the caller is a member of the paused run's organization or nothing bounds
+ * them, the service's reads within their organizations for a run that is not
+ * paused, and none for any other run, so its address answers as an unknown
+ * run's does. Never throws.
+ */
+export async function runAddressReads(
+    automation: Partial<IAutomationService>,
+    runId: string,
+    ec: unknown,
+    logger: AdmissionLogger = console,
+): Promise<object> {
+    const organizations = memberOrganizationsOf(ec);
+    if (organizations === undefined) return automation;
+    const paused = await pausedRunOrganizationOf(automation, runId, logger);
+    if (typeof paused === 'string') return {};
+    if (paused) return admitsOrganizationRecord(ec, paused.organizationId) ? automation : {};
+    if (isOutsideEveryOrganization(ec) || typeof automation.runReadsWithin !== 'function') return {};
+    return automation.runReadsWithin([...organizations, null]);
 }

@@ -146,9 +146,9 @@ describe('FLOW_NODE_EXPRESSION_PATHS — the CRUD `fields.*` value entries', () 
   // [#19939, stage S6] RE-JUDGED IN PLACE: `update_record` declared `fields.*`
   // alone; since S6 its `filter` operands are a value slot too (the filter
   // entries below), so `fields.*` is its first entry, not its only one.
-  it.each(['create_record', 'update_record'] as const)('declares `fields.*` for `%s`, role `value`, and beside it only a filter-operand entry', (nodeType) => {
+  it.each(['create_record', 'update_record'] as const)('declares `fields.*` for `%s`, role `value`, and beside it only a filter-operand or list entry', (nodeType) => {
     const entries = FLOW_NODE_EXPRESSION_PATHS.filter((e) => e.nodeType === nodeType);
-    expect(entries.map((e) => e.path)).toEqual(nodeType === 'create_record' ? ['fields.*'] : ['fields.*', 'filter']);
+    expect(entries.map((e) => e.path)).toEqual(nodeType === 'create_record' ? ['fields.*', 'collection'] : ['fields.*', 'filter']);
     expect(entries[0]!.path).toBe('fields.*');
     expect(entries[0]!.role).toBe('value');
     expect(entries[0]!.label).toBe(`${nodeType} field value`);
@@ -568,7 +568,8 @@ describe('every entry older than the value role resolves byte-identically (the r
     // appended the three `notify` value rows, stage S5 the `http` body's, and
     // stage S6 the three CRUD `filter` operand rows. #27968 appended the first
     // row rooted in a sibling block rather than `config`: a `connector_action`
-    // node's `connectorConfig.input` map.
+    // node's `connectorConfig.input` map. The last row is the list a
+    // `create_record` creates its records from.
     expect(FLOW_NODE_EXPRESSION_PATHS.map(byKey)).toEqual([
       'screen.fields[].visibleWhen (predicate)',
       'decision.conditions[].expression (predicate)',
@@ -591,6 +592,7 @@ describe('every entry older than the value role resolves byte-identically (the r
       'update_record.filter (value)',
       'delete_record.filter (value)',
       'connector_action.connectorConfig.input.* (value)',
+      'create_record.collection (value)',
     ]);
   });
 

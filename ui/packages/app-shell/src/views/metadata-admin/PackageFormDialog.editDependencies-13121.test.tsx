@@ -31,6 +31,8 @@ import { PackageFormDialog, type ManifestRecord } from './PackageFormDialog';
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -80,39 +82,48 @@ async function dependenciesEditor(): Promise<HTMLElement> {
   return screen.getByRole('group', { name: 'Dependencies' });
 }
 
-/** The editor's package-name inputs, in row order. */
-function nameInputs(editor: HTMLElement): HTMLInputElement[] {
-  return within(editor).queryAllByLabelText('Package') as HTMLInputElement[];
+/** The editor's package-name boxes, in row order. */
+function nameBoxes(editor: HTMLElement): HTMLElement[] {
+  return within(editor).queryAllByLabelText('Package');
 }
 
 /** Set the range of the row whose package is `name`. */
 function setRange(editor: HTMLElement, name: string, range: string) {
-  const i = nameInputs(editor).findIndex((el) => el.value === name);
+  const i = nameBoxes(editor).findIndex((el) => el.textContent === name);
   expect(i, name).toBeGreaterThanOrEqual(0);
   fireEvent.change(within(editor).getAllByLabelText('Version range')[i], { target: { value: range } });
 }
 
 /** Remove the row whose package is `name`. */
 function removeRow(editor: HTMLElement, name: string) {
-  const i = nameInputs(editor).findIndex((el) => el.value === name);
+  const i = nameBoxes(editor).findIndex((el) => el.textContent === name);
   expect(i, name).toBeGreaterThanOrEqual(0);
   fireEvent.click(within(editor).getAllByRole('button', { name: 'Remove dependency' })[i]);
+}
+
+/** Type a package id into a row's name box and take it as typed (`Use “id”`). */
+function typePackage(box: HTMLElement, id: string) {
+  fireEvent.click(box);
+  fireEvent.change(screen.getByPlaceholderText('Search or type a package id…'), { target: { value: id } });
+  fireEvent.click(screen.getByRole('option', { name: new RegExp(`^Use .*${id}`) }));
 }
 
 /** Append a row. */
 function addRow(editor: HTMLElement, name: string, range: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Add dependency' }));
-  const names = nameInputs(editor);
-  fireEvent.change(names[names.length - 1], { target: { value: name } });
+  const names = nameBoxes(editor);
+  typePackage(names[names.length - 1], name);
   const ranges = within(editor).getAllByLabelText('Version range');
   fireEvent.change(ranges[ranges.length - 1], { target: { value: range } });
 }
 
+/** The requests that write: the editor also reads the package list for its suggestions. */
+const writes = () => calls.filter((c) => c.init.method === 'PATCH');
+
 function sentBody(): Record<string, unknown> {
-  expect(calls).toHaveLength(1);
-  expect(calls[0].url).toBe('/api/v1/packages/com.acme.crm');
-  expect(calls[0].init.method).toBe('PATCH');
-  return JSON.parse(calls[0].init.body as string);
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0].url).toBe('/api/v1/packages/com.acme.crm');
+  return JSON.parse(writes()[0].init.body as string);
 }
 
 beforeEach(() => {
@@ -129,7 +140,7 @@ describe('PackageFormDialog edit — `dependencies` is editable and sent on chan
     stubFetch(200, OK);
     const { onSaved } = openEdit();
     const editor = await dependenciesEditor();
-    expect(nameInputs(editor)[0].readOnly).toBe(false);
+    expect(nameBoxes(editor)[0]).toBeEnabled();
     removeRow(editor, 'com.acme.billing');
     setRange(editor, 'com.acme.core', '^2.0.0');
     fireEvent.click(screen.getByTestId('package-form-submit'));
@@ -179,7 +190,7 @@ describe('PackageFormDialog edit — `dependencies` is editable and sent on chan
     const editor = await dependenciesEditor();
     removeRow(editor, 'com.acme.core');
     removeRow(editor, 'com.acme.billing');
-    expect(nameInputs(editor)).toHaveLength(0);
+    expect(nameBoxes(editor)).toHaveLength(0);
     fireEvent.click(screen.getByTestId('package-form-submit'));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(sentBody()).toEqual({ name: 'Acme CRM', description: 'old', version: '1.0.0', dependencies: {} });
@@ -240,6 +251,6 @@ describe('PackageFormDialog edit — CONTROL: the other immutable rows stay lock
     for (const id of ['mdf-name', 'mdf-version']) {
       expect((document.getElementById(id) as HTMLInputElement).readOnly, id).toBe(false);
     }
-    for (const input of nameInputs(editor)) expect(input.readOnly).toBe(false);
+    for (const box of nameBoxes(editor)) expect(box).toBeEnabled();
   });
 });

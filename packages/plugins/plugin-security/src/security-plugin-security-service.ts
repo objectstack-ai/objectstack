@@ -194,7 +194,7 @@ export function registerSecurityService(
       // from "not permitted" — which is how the analytics raw-SQL path served
       // a row count for an object whose `/data` door answers 403. Exposed
       // here so every door that bypasses the middleware asks BOTH halves.
-      canReadObject: (object: string, context?: any) => this.canReadObject(object, context),
+      canReadObject: (object: string, context?: any, question?: { readonly byGrant?: boolean }) => this.canReadObject(object, context, question),
       // [#3547] Readable-field projection for a context — the authoritative
       // column set for a read-derived export (`export ⊆ list`, #3391).
       // Same field mask as the read middleware (no drift). The REST export
@@ -431,6 +431,7 @@ export function registerSecurityService(
             scopes: [],
             placeableBusinessUnitIds: [],
             assignablePositions: [],
+            removableAssignments: [],
           };
         }
         // The caller's context, not just their sets: the gate resolves every
@@ -470,7 +471,8 @@ export function registerSecurityService(
       // the optional `ISecurityService.canWriteObject`: a flow dry run asks it
       // for each simulated write, and plugin-audit's thread resolution door
       // asks it as its posting gate. The same method the engine's write-gate
-      // probe calls; ⛔ not a second decision.
+      // probe calls; ⛔ not a second decision. It completes a context without a
+      // zone itself, for both callers, so it is not wrapped in `zoned` here.
       canWriteObject: (object: string, operation: 'insert' | 'update', context?: any, data?: unknown) =>
         this.canWriteObject(object, operation, context, data),
       // [#21729] The ownership-floor alternate seam — how a plugin that

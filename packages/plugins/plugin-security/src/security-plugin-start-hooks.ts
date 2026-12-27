@@ -74,6 +74,12 @@ import { AGENT_CEILING_PLAN_SERVICE, createAgentCeilingPlanService } from './acc
 import { reportExternalGrantsWithoutRowRule, type ExternalRowRuleReportHost } from './external-row-rule-report.js';
 import { reportUpgradeImpact, SETTINGS_SERVICE, type SettingsManifestReader } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
+import {
+  ADMINISTRATOR_NOTICE_SERVICE,
+  deliverUpgradeReport,
+  type AdministratorNoticeService,
+  type UpgradeReportNotifier,
+} from './upgrade-report-delivery.js';
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
 import { reportPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
 import { registerObjectPostureGate } from './object-posture-gate.js';
@@ -733,6 +739,25 @@ export function registerStartHooks(
   } else {
     void runOrgAdminBackfill();
   }
+
+  // [#45484] The upgrade reports' delivery as a service, for a package that may
+  // not depend on this one: service-job tells the administrators through it that
+  // a job keeps failing. Messaging and the posture are read at every call.
+  ctx.registerService(ADMINISTRATOR_NOTICE_SERVICE, {
+    deliver: (notice) => {
+      let messaging: Partial<UpgradeReportNotifier> | undefined;
+      try {
+        messaging = ctx.getService<Partial<UpgradeReportNotifier>>('messaging') ?? undefined;
+      } catch {
+        // No messaging service: the delivery says so in the log.
+      }
+      return deliverUpgradeReport(ql as any, {
+        messaging: typeof messaging?.emit === 'function' ? (messaging as UpgradeReportNotifier) : undefined,
+        walled: postureEnforcesWall(this.tenancyPosture),
+        logger: ctx.logger,
+      }, notice);
+    },
+  } satisfies AdministratorNoticeService);
 
   // The two upgrade reports' topics, registered for the topic pickers. On
   // `kernel:ready`, where every service is registered, and feature-detected:

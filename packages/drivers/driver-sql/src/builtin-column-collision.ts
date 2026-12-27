@@ -106,6 +106,7 @@ export const FIELD_KEY_STORAGE_CLASS: Readonly<Record<string, FieldKeyClass>> = 
   rows: 'presentation',       // inline multiline-editor height (objectui#6140) — read by objectui's TextAreaField/RichTextField, never by the DDL (a rows-sized editor surface, not a column shape)
   useGrouping: 'presentation',
   percentDisplay: 'presentation', // a percent field's read-only face (bar or plain), never read by the DDL
+  nullLabel: 'presentation',  // the word an empty value reads on screen; the column still holds NULL
   options: 'presentation',    // select values: validation + UI, no DDL
   picklist: 'presentation',   // names the shared option list the server resolves into `options` — validation + UI, no DDL
   accept: 'presentation',     // upload validation
@@ -127,6 +128,7 @@ export const FIELD_KEY_STORAGE_CLASS: Readonly<Record<string, FieldKeyClass>> = 
   readonlyWhen: 'presentation',
   uiReadonlyWhen: 'presentation', // the hand lock's CEL predicate (#36806) — read by the console, never by `createColumn`
   requiredWhen: 'presentation',
+  requiredParts: 'presentation', // the parts an address value must carry — judged on the write, never by `createColumn`
   // `conditionalRequired` (the pre-17 spelling of `requiredWhen`) was a row
   // here while the spec carried its tombstone; the tombstone aged out of
   // `FieldSchema` at spec 18.2 (objectstack#25767, ADR-0087 one major on), and

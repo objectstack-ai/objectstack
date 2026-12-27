@@ -10,6 +10,7 @@
 import type { Collection, Db, CreateIndexesOptions, Document, IndexSpecification } from 'mongodb';
 
 import { StandardErrorCode } from '@objectstack/spec/api';
+import { SystemFieldName } from '@objectstack/spec/system';
 
 /**
  * Every BSON type a unique key part is constrained under: all of them except
@@ -88,6 +89,231 @@ function nullDistinctUniqueOps(
   if (readName !== uniqueName) ops.push({ spec: spec as IndexSpecification, options: { name: readName } });
   ops.push({ spec: spec as IndexSpecification, options: { ...nullDistinctUniqueOptions(fields), name: uniqueName } });
   return ops;
+}
+
+/** The platform's column that names a record's company (ADR-0117). */
+const COMPANY_KEY_COLUMN: string = SystemFieldName.OWNING_COMPANY_ID;
+
+/** One `unique: 'company'` declaration, as the collection carries it. */
+interface CompanyUnique {
+  name: string;
+  /** The author's columns. */
+  listed: string[];
+  /** The index key: {@link listed} with the company part, first unless the author placed it. */
+  key: string[];
+  /** The author's own index name: it cannot be rebuilt beside itself. */
+  named: boolean;
+}
+
+/**
+ * The company-scoped uniques of an object (ADR-0120 D1, the note of
+ * 2026-12-27): one holder per company the record names, on a field
+ * (`unique: 'company'`) and on a declared index.
+ *
+ * The organization is no key part, as nowhere in this driver: it serves one
+ * organization (#3724). The company is, and it is the one part whose empty value
+ * does not exempt the record: it stays OUT of the partial filter, and MongoDB
+ * indexes a missing field and an explicit `null` as the same key value, so the
+ * records without a company are one group and need no literal. Every other part
+ * keeps the NULL-distinct rule ({@link nullDistinctUniqueOptions}).
+ */
+function companyUniquesOf(schema: ObjectDef): CompanyUnique[] {
+  const out: CompanyUnique[] = [];
+  const add = (listed: string[], name?: string): void => {
+    const key = listed.includes(COMPANY_KEY_COLUMN) ? listed : [COMPANY_KEY_COLUMN, ...listed];
+    out.push({ name: name ?? `idx_${key.join('_')}_unique`, listed, key, named: name !== undefined });
+  };
+  for (const [name, field] of Object.entries(schema.fields ?? {})) {
+    if (field?.unique === 'company') add([name]);
+  }
+  for (const idx of schema.indexes ?? []) {
+    if (idx?.unique !== 'company') continue;
+    const listed = (idx.fields ?? []).filter((f) => typeof f === 'string' && f.length > 0);
+    if (listed.length > 0) add(listed, typeof idx.name === 'string' && idx.name.trim() ? idx.name : undefined);
+  }
+  return out;
+}
+
+/** Every refused build leaves the older index alone, and its line says so. */
+const KEPT = 'Until then an index that an earlier scope of this declaration built stays in place and goes on refusing what it refused.';
+
+/** The unique index of one company-scoped declaration. */
+function companyUniqueOp(u: CompanyUnique): { spec: IndexSpecification; options: CreateIndexesOptions } {
+  const spec: Record<string, 1> = {};
+  for (const f of u.key) spec[f] = 1;
+  const others = u.key.filter((f) => f !== COMPANY_KEY_COLUMN);
+  const options: CreateIndexesOptions = others.length > 0 ? nullDistinctUniqueOptions(others) : { unique: true };
+  return { spec: spec as IndexSpecification, options: { ...options, name: u.name } };
+}
+
+/**
+ * Is `existing` a unique index this driver built for `u`? Its key and its
+ * filter are compared, so an index of the same name with the company in the
+ * filter (an earlier scope over the same listed columns) is not taken for it.
+ */
+function isCompanyUniqueBuilt(existing: Document | undefined, u: CompanyUnique): boolean {
+  if (!existing || existing.unique !== true || existing.sparse === true || !sameKey(existing, u.key)) return false;
+  const others = u.key.filter((f) => f !== COMPANY_KEY_COLUMN);
+  return others.length === 0
+    ? existing.partialFilterExpression === undefined
+    : isNullDistinctFilter(existing.partialFilterExpression, others);
+}
+
+/**
+ * Build the company-scoped uniques and retire what an earlier scope of the same
+ * declaration built.
+ *
+ * This driver has no plan and apply step, so a changed scope is carried here, at
+ * the sync, new index first:
+ *
+ *  - `true`, `'organization'` or `'global'` to `'company'` is a relaxation. Once
+ *    the company index is confirmed present, the driver's own unique over the
+ *    listed columns is dropped, with one `warn` line. Until then it stays and
+ *    refuses what the old scope refused.
+ *  - The way back builds the wider unique in the ordinary create loop. Existing
+ *    records of two companies that share a value make the server refuse it
+ *    (`E11000`), and the sync throws, as for any declared unique. Once it
+ *    stands, {@link retireCompanyUniques} drops the company index.
+ *  - An index whose name stays the same (the author named it, or the author
+ *    lists the company column) cannot be built beside the old one. It is not
+ *    dropped first: that would leave the rule unenforced while the new index is
+ *    built, or for good when existing records violate it. The old index stays,
+ *    and an `error` line says which scope is in force and what to run: here on
+ *    the way in, {@link reportCompanyIndexInTheWay} on the way back.
+ *
+ * Nothing is passed over in silence, and nothing here stops the sync: a unique
+ * that could not be built is said at `error` as not enforced, with its cause.
+ */
+async function syncCompanyUniques(
+  collection: Collection,
+  collectionName: string,
+  schema: ObjectDef,
+  uniques: readonly CompanyUnique[],
+  wanted: ReadonlySet<string>,
+  logger: SchemaSyncLogger,
+): Promise<void> {
+  if (uniques.length === 0) return;
+  const report = (u: CompanyUnique, why: string, error?: any): void => {
+    const meta = { collection: collectionName, index: u.name, key: u.key, code: error?.code, error: error ? String(error?.message ?? error) : undefined };
+    const message = `[driver-mongodb] ${collectionName}: the unique-per-company index '${u.name}' on (${u.key.join(', ')}) was NOT built, ` +
+      `so one holder per company is NOT enforced. ${why}`;
+    if (logger.error) logger.error(message, meta);
+    else logger.warn(message, meta);
+  };
+  for (const u of uniques) {
+    if (!schema.fields || !Object.prototype.hasOwnProperty.call(schema.fields, COMPANY_KEY_COLUMN)) {
+      report(u, `The object has no '${COMPANY_KEY_COLUMN}' column: the platform writes a company only on records with a user owner. ` +
+        `Declare the unique 'organization' or 'global' instead.`);
+      continue;
+    }
+    const { spec, options } = companyUniqueOp(u);
+    try {
+      await collection.createIndex(spec, options);
+    } catch (error: any) {
+      const pipeline = [
+        ...(options.partialFilterExpression ? [{ $match: options.partialFilterExpression }] : []),
+        { $group: { _id: Object.fromEntries(u.key.map((f) => [f, { $ifNull: ['$' + f, null] }])), documents: { $sum: 1 } } },
+        { $match: { documents: { $gt: 1 } } },
+      ];
+      if (error?.code === 11000) {
+        report(u, 'Existing documents violate it; documents without a company count as one group. Resolve the duplicates, listed by ' +
+          `db.${collectionName}.aggregate(${JSON.stringify(pipeline)}), then restart. ` + KEPT, error);
+      } else if (error?.code === 85 || error?.code === 86) {
+        report(u, 'An index of that name or key already stands with another definition, and it is what is enforced until it is gone. ' +
+          `Inspect db.${collectionName}.getIndexes(). If it is the one an earlier scope of this declaration built, run ` +
+          `db.${collectionName}.dropIndex(${JSON.stringify(u.name)}), then restart.`, error);
+      } else {
+        report(u, 'Fix the cause the server gave, then restart. ' + KEPT, error);
+      }
+    }
+  }
+
+  const byName = new Map((await collection.indexes()).map((i) => [i.name as string, i]));
+  for (const u of uniques) {
+    if (u.named || u.listed.includes(COMPANY_KEY_COLUMN) || !isCompanyUniqueBuilt(byName.get(u.name), u)) continue;
+    const oldName = `idx_${u.listed.join('_')}_unique`;
+    const old = byName.get(oldName);
+    if (wanted.has(oldName) || !old || !isDriverBuiltUnique(old, u.listed)) continue;
+    await dropIndexIfPresent(collection, oldName);
+    byName.delete(oldName);
+    logger.warn(
+      `[driver-mongodb] ${collectionName}: retired unique index '${oldName}' on (${u.listed.join(', ')}): the declaration now ` +
+        `asks for one holder per company, and '${u.name}' on (${u.key.join(', ')}) was confirmed present first.`,
+      { collection: collectionName, retired: oldName, oldKey: u.listed, newKey: u.key },
+    );
+  }
+}
+
+/**
+ * Is the index that blocks `options.name` one an earlier `'company'` scope built
+ * under the same name? Then the wider scope asked for now cannot be built beside
+ * it, and the company index stays: said at `error`, with what to run. Any other
+ * conflict is not answered here.
+ */
+async function reportCompanyIndexInTheWay(
+  collection: Collection,
+  collectionName: string,
+  spec: IndexSpecification,
+  options: CreateIndexesOptions,
+  logger: SchemaSyncLogger,
+): Promise<boolean> {
+  const existing = (await collection.indexes()).find((i) => i.name === options.name);
+  const key = Object.keys(existing?.key ?? {});
+  if (!existing || !key.includes(COMPANY_KEY_COLUMN)) return false;
+  if (!isCompanyUniqueBuilt(existing, { name: existing.name as string, listed: key, key, named: true })) return false;
+  const message = `[driver-mongodb] ${collectionName}: unique index '${options.name}' on (${Object.keys(spec).join(', ')}) was NOT built: ` +
+    `an earlier declaration's unique-per-company index on (${key.join(', ')}) holds that name and is what is enforced. ` +
+    `Check for duplicates of the new key first, then run db.${collectionName}.dropIndex(${JSON.stringify(options.name)}) and restart.`;
+  const meta = { collection: collectionName, index: options.name, enforcedKey: key };
+  if (logger.error) logger.error(message, meta);
+  else logger.warn(message, meta);
+  return true;
+}
+
+/**
+ * The way back: drop the company index of a declaration that asks for a wider
+ * scope again, once that wider unique stands. Left in place it would refuse
+ * nothing the wider one admits, but it would cost every write.
+ */
+async function retireCompanyUniques(
+  collection: Collection,
+  collectionName: string,
+  schema: ObjectDef,
+  wanted: ReadonlySet<string>,
+  logger: SchemaSyncLogger,
+): Promise<void> {
+  if (!schema.fields || !Object.prototype.hasOwnProperty.call(schema.fields, COMPANY_KEY_COLUMN)) return;
+  const wider: string[][] = Object.entries(schema.fields)
+    .filter(([, f]) => f?.unique && f.unique !== 'company')
+    .map(([name]) => [name]);
+  for (const idx of schema.indexes ?? []) {
+    if (!idx?.unique || idx.unique === 'company' || (typeof idx.name === 'string' && idx.name.trim())) continue;
+    const listed = (idx.fields ?? []).filter((f) => typeof f === 'string' && f.length > 0);
+    if (listed.length > 0 && !listed.includes(COMPANY_KEY_COLUMN)) wider.push(listed);
+  }
+  if (wider.length === 0) return;
+  const byName = new Map((await collection.indexes()).map((i) => [i.name as string, i]));
+  for (const listed of wider) {
+    const [old] = companyUniquesOf({ name: schema.name, indexes: [{ fields: listed, unique: 'company' }] });
+    if (!old || wanted.has(old.name) || !isCompanyUniqueBuilt(byName.get(old.name), old)) continue;
+    const now = byName.get(`idx_${listed.join('_')}_unique`);
+    if (!now || !isDriverBuiltUnique(now, listed)) continue;
+    await dropIndexIfPresent(collection, old.name);
+    logger.warn(
+      `[driver-mongodb] ${collectionName}: retired unique-per-company index '${old.name}' on (${old.key.join(', ')}): the ` +
+        `declaration asks for the wider unique (${listed.join(', ')}), which was confirmed present first.`,
+      { collection: collectionName, retired: old.name, oldKey: old.key, newKey: listed },
+    );
+  }
+}
+
+/** Drop an index; one that is already gone (`IndexNotFound`, 27: a second process syncing at once) is no failure. */
+async function dropIndexIfPresent(collection: Collection, name: string): Promise<void> {
+  try {
+    await collection.dropIndex(name);
+  } catch (error: any) {
+    if (error?.code !== 27 && error?.codeName !== 'IndexNotFound') throw error;
+  }
 }
 
 /**
@@ -399,8 +625,11 @@ interface FieldDef {
    * it to over-constrain. Should row-level tenancy ever land here (option A of
    * that issue), this must adopt the same scoping rule as
    * `SqlDriver.uniqueIndexesFromFields`.
+   *
+   * `'company'` is the exception, with a key part of its own: see
+   * {@link companyUniquesOf}.
    */
-  unique?: boolean | 'global';
+  unique?: boolean | 'global' | 'organization' | 'company';
   required?: boolean;
   /**
    * [#13222] ⛔ A REJECTED ALIAS of `reference`, declared here so the door in
@@ -461,7 +690,7 @@ interface FieldDef {
 interface IndexDef {
   name?: string;
   fields?: string[];
-  unique?: boolean | 'global' | 'organization';
+  unique?: boolean | 'global' | 'organization' | 'company';
 }
 
 /**
@@ -498,6 +727,11 @@ interface IndexDef {
  * keyed on exactly that — the narrower key {@link retireWidenedUniques} asks a
  * guard of — over the connections naming no package
  * (`connector-connection-packageless-index.ts` on SQL keys it per organization).
+ *
+ * `sys_user_position` is the same case on the position assignment (#44073): its
+ * key `(user_id, position, business_unit_id, organization_id)` gained the
+ * nullable unit, so an assignment without one is kept to one per `(user_id,
+ * position, organization_id)` (`user-position-unitless-index.ts` on SQL).
  *
  * Keyed by collection name, never a generic rule: it widens nothing any other
  * collection declares.
@@ -541,6 +775,21 @@ const RUNTIME_OWNED_UNIQUES: Readonly<Record<string, ReadonlyArray<{ spec: Index
         partialFilterExpression: {
           connector_name: { $type: [...NON_NULL_BSON_TYPES] },
           connector_package: null,
+        },
+      },
+    },
+  ],
+  sys_user_position: [
+    {
+      spec: { user_id: 1, position: 1, organization_id: 1 },
+      options: {
+        name: 'uniq_sys_user_position_unitless',
+        unique: true,
+        partialFilterExpression: {
+          user_id: { $type: [...NON_NULL_BSON_TYPES] },
+          position: { $type: [...NON_NULL_BSON_TYPES] },
+          organization_id: { $type: [...NON_NULL_BSON_TYPES] },
+          business_unit_id: null,
         },
       },
     },
@@ -683,6 +932,8 @@ function refuseRejectedReferenceAlias(collectionName: string, fieldName: string)
  * - Creates the object's DECLARED `indexes[]` (#6810)
  * - Retires a unique an earlier declaration built whose key the declaration
  *   has since widened, create-before-drop ({@link retireWidenedUniques})
+ * - Builds the uniques scoped per company and carries a change to or from that
+ *   scope ({@link syncCompanyUniques})
  */
 export async function syncCollectionSchema(
   db: Db,
@@ -728,7 +979,11 @@ export async function syncCollectionSchema(
   // Field-level indexes
   if (schema.fields) {
     for (const [fieldName, field] of Object.entries(schema.fields)) {
-      if (field.unique) {
+      if (field.unique === 'company') {
+        // The unique itself is built after the loop below ({@link syncCompanyUniques}).
+        // Lookups by the field keep the plain index every unique field gets.
+        indexOps.push({ spec: { [fieldName]: 1 }, options: { name: `idx_${fieldName}` } });
+      } else if (field.unique) {
         // NULL-distinct (#29278) — see {@link NON_NULL_BSON_TYPES}.
         indexOps.push(...nullDistinctUniqueOps([fieldName], `idx_${fieldName}_unique`));
       }
@@ -792,14 +1047,22 @@ export async function syncCollectionSchema(
   // unlike `SqlDriver`'s `buildIndexName`, which is why neither driver takes a
   // name from the declaration when the author left it out).
   //
-  // Every `unique` scope materializes the columns VERBATIM, `'organization'`
-  // included. That is the same call `FieldDef.unique` documents above and for
+  // Every `unique` scope but `'company'` materializes the columns VERBATIM,
+  // `'organization'` included. That is the same call `FieldDef.unique` documents above and for
   // the same reason: this driver implements no row-level tenancy at all and
   // refuses to boot into a multi-tenant deployment (#3724), so prepending a
   // tenant key part would advertise an isolation it does not deliver.
   for (const idx of schema.indexes ?? []) {
     const fields = (idx.fields ?? []).filter((f) => typeof f === 'string' && f.length > 0);
     if (fields.length === 0) continue;
+    if (idx.unique === 'company') {
+      // As for a field: the read index here, the unique after the loop.
+      const spec: Record<string, 1> = {};
+      for (const f of fields) spec[f] = 1;
+      const read = `idx_${fields.join('_')}`;
+      if (read !== idx.name) indexOps.push({ spec: spec as IndexSpecification, options: { name: read } });
+      continue;
+    }
     const unique = Boolean(idx.unique);
     const name = idx.name ?? `idx_${fields.join('_')}${unique ? '_unique' : ''}`;
     if (unique) {
@@ -836,6 +1099,7 @@ export async function syncCollectionSchema(
         && await rebuildLegacySparseUnique(collection, spec, options)) {
         continue;
       }
+      if (conflict && options.unique && await reportCompanyIndexInTheWay(collection, collectionName, spec, options, logger)) continue;
       // [#32164 SF8] A runtime-owned unique is reported at `error`, whatever
       // refused it, and the sync goes on. See {@link reportRuntimeOwnedUniqueFailure}.
       if (runtimeOwned.has(options.name as string)) {
@@ -850,6 +1114,12 @@ export async function syncCollectionSchema(
     }
   }
 
+  const wanted = new Set(indexOps.map((o) => o.options.name as string));
+  const companyUniques = companyUniquesOf(schema);
+  for (const u of companyUniques) wanted.add(u.name);
+  await syncCompanyUniques(collection, collectionName, schema, companyUniques, wanted, logger);
+  await retireCompanyUniques(collection, collectionName, schema, wanted, logger);
+
   // A unique an earlier declaration built, now widened — retired only after the
   // loop above, and only once the wider key (and, for a nullable gained field,
   // its guard) is confirmed present. See {@link retireWidenedUniques}.
@@ -857,7 +1127,7 @@ export async function syncCollectionSchema(
     collection,
     collectionName,
     schema,
-    new Set(indexOps.map((o) => o.options.name as string)),
+    wanted,
     logger,
   );
 }

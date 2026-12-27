@@ -21,7 +21,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { judgeExtensionSignUp, SIGN_UP_ROWS } from '@objectstack/metadata-protocol';
-import { validateInsertValues } from '@objectstack/objectql';
+import { evaluateValidationRules, validateInsertValues } from '@objectstack/objectql';
 import {
   APP, AUTH_PLUGIN_ID, cel, identityObject, index, startServer, user, useSignUpServers, type Extension,
 } from './extension-sign-up.testkit.js';
@@ -37,6 +37,11 @@ const judge = (extensions: readonly unknown[], packageId = APP, hooks?: unknown)
     return definition && { packageId: AUTH_PLUGIN_ID, definition };
   },
   checkValues: validateInsertValues,
+  checkRules: evaluateValidationRules,
+});
+
+const rule = (condition: string) => ({
+  validations: [{ type: 'script', name: 'acme_rule', message: 'Refused by acme', condition: cel(condition) }],
 });
 
 /** Signs two people up on a server that serves `extensions` as written, and answers what happened. */
@@ -72,6 +77,9 @@ describe('a setting the judge refuses stops sign-ups (#42788)', () => {
     ['the same, per organization', 'unique', user({ defaultValue: 'x' }, index(['acme_code'], 'organization')), [200, 422]],
     ['a unique index over the platform\'s role', 'unique', [{ extend: 'sys_user', ...index(['role']) }], [200, 422]],
     ['a unique index over the platform\'s email_verified', 'unique', [{ extend: 'sys_user', ...index(['email_verified']) }], [200, 422]],
+    ['a validation rule that asks for an added field', 'validation', user({}, rule('record.acme_code == null')), [400, 400]],
+    ['a validation rule that refuses the added field\'s default', 'validation',
+      user({ defaultValue: 'unset' }, rule("record.acme_code != 'x'")), [400, 400]],
     ['the platform\'s name, declared again shorter', 'redeclared-owner-field',
       [{ extend: 'sys_user', fields: { name: { type: 'text', label: 'Name', required: true, maxLength: 3 } } }], [400, 400]],
     ['required on sys_session', 'required',
@@ -115,6 +123,7 @@ describe('a setting the judge admits signs people up (#42788)', () => {
         { name: 'acme_pair_ix', fields: ['acme_literal', 'email'], unique: 'global' },
         { name: 'acme_empty_ix', fields: ['acme_unique', 'role'], unique: 'global' },
       ],
+      ...rule("record.acme_unique != null && record.acme_literal != 'x'"),
     }];
     expect(judge(extensions)).toEqual({ refusals: [], warnings: [] });
     expect((await signUpTwo(extensions)).statuses).toEqual([200, 200]);
@@ -130,6 +139,15 @@ describe('a setting the judge admits signs people up (#42788)', () => {
     expect(verdict.refusals).toEqual([]);
     expect(verdict.warnings.map((w) => w.rule)).toEqual([rule]);
     expect((await signUpTwo(extensions, (row) => { row.acme_code = 'x'; })).statuses).toEqual([200, 200]);
+  }, 30_000);
+
+  // Why such a rule is not refused: it decides who may sign up.
+  it('a validation rule that reads the address refuses only some people: a warning', async () => {
+    const extensions = user({}, rule("!record.email.startsWith('owner')"));
+    const verdict = judge(extensions);
+    expect(verdict.refusals).toEqual([]);
+    expect(verdict.warnings.map((w) => w.rule)).toEqual(['validation']);
+    expect((await signUpTwo(extensions)).statuses).toEqual([200, 400]);
   }, 30_000);
 
   // The declared hook above is a warning. One that code registers is on no

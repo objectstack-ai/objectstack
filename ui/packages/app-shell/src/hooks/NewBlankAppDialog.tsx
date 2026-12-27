@@ -57,6 +57,7 @@ import {
   Input,
   Label,
 } from '@object-ui/components';
+import { errorCodeIs } from '@object-ui/types';
 import {
   apiJson,
   deriveCreatePackageId,
@@ -172,12 +173,13 @@ export function NewBlankAppDialog({
           { door: 'publish', type: 'app', name: appName, rule: NEW_APP_SEED_FINDING },
           () => step.create(packageId, appName, label),
         );
-        toast.success(t('home.build.blankApp.created', { name: label }));
       } catch (e) {
         app = null;
         toast.error(t('home.build.blankApp.appFailed', { name: label, reason: reasonOf(e) }));
       }
       await onCreated({ packageId, app });
+      // Said once the app is open: this dialog reads "Creating" until then.
+      if (app) toast.success(t('home.build.blankApp.created', { name: label }));
     } catch (e) {
       setError(refusalText(e, t));
     } finally {
@@ -251,13 +253,14 @@ function reasonOf(e: unknown): string {
 /**
  * The refusal of a create, in the reader's language. A sentence the producer
  * marked for the end user is shown as written (the New Package form's rule,
- * objectui#8051); an unmarked `403` and `409` are said by this dialog;
- * anything else carries its reason.
+ * objectui#8051); an unmarked `403`, and an unmarked `409` or `422
+ * NAMESPACE_CONFLICT` (the name is taken, objectstack#44947), are said by this
+ * dialog; anything else carries its reason.
  */
 function refusalText(e: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
   const err = e as { status?: unknown; userMessage?: unknown } | null;
   if (err && typeof err.userMessage === 'string' && err.userMessage !== '') return err.userMessage;
   if (err?.status === 403) return t('home.build.noCapability');
-  if (err?.status === 409) return t('home.build.blankApp.nameTaken');
+  if (err?.status === 409 || errorCodeIs(e, 'NAMESPACE_CONFLICT')) return t('home.build.blankApp.nameTaken');
   return t('home.build.blankApp.failed', { reason: reasonOf(e) });
 }

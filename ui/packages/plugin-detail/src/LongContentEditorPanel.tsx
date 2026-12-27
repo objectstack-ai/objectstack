@@ -39,7 +39,7 @@
  */
 
 import * as React from 'react';
-import { Button, FullscreenEditor, cn, type FullscreenEditorAria } from '@object-ui/components';
+import { Button, FullscreenEditor, cn } from '@object-ui/components';
 import { getCellRenderer, RichTextField, RichTextSourceField } from '@object-ui/fields';
 import type { FieldMetadata } from '@object-ui/types';
 import { Maximize2 } from 'lucide-react';
@@ -72,8 +72,10 @@ export interface LongContentWriteFaceProps {
   autoFocus?: boolean;
   /** Drawn in the fullscreen dialog: fill its height. */
   fill?: boolean;
-  /** The dialog's accessible name and validation state, in the dialog only. */
-  aria?: FullscreenEditorAria;
+  /** The server's reason for refusing the value: the editor is marked invalid. */
+  error?: string;
+  /** The editor's accessible name and refusal text: the row's, or the dialog's own in the dialog. */
+  aria?: React.AriaAttributes;
 }
 
 const toText = (next: unknown) => (typeof next === 'string' ? next : String(next ?? ''));
@@ -83,7 +85,7 @@ const toText = (next: unknown) => (typeof next === 'string' ? next : String(next
  * over the stored markdown or HTML. In the fullscreen dialog it fills the
  * dialog's body down to its footer (`fill`).
  */
-function SourceWriteFace({ field, value, onChange, autoFocus, fill, aria }: LongContentWriteFaceProps) {
+function SourceWriteFace({ field, value, onChange, autoFocus, fill, error, aria }: LongContentWriteFaceProps) {
   return (
     <RichTextSourceField
       field={field as unknown as FieldMetadata}
@@ -91,6 +93,7 @@ function SourceWriteFace({ field, value, onChange, autoFocus, fill, aria }: Long
       onChange={(next: unknown) => onChange(toText(next))}
       autoFocus={autoFocus}
       fill={fill}
+      error={error}
       className={fill ? undefined : 'min-h-44 resize-y'}
       {...(aria ?? {})}
     />
@@ -105,7 +108,7 @@ function SourceWriteFace({ field, value, onChange, autoFocus, fill, aria }: Long
  * (objectstack#40474). Mounting that widget, never a copy of it, is what keeps
  * the page and the form on one editor.
  */
-function FormattedWriteFace({ field, value, onChange, autoFocus, fill, aria }: LongContentWriteFaceProps) {
+function FormattedWriteFace({ field, value, onChange, autoFocus, fill, error, aria }: LongContentWriteFaceProps) {
   return (
     <RichTextField
       field={field as unknown as FieldMetadata}
@@ -113,6 +116,7 @@ function FormattedWriteFace({ field, value, onChange, autoFocus, fill, aria }: L
       onChange={(next: unknown) => onChange(toText(next))}
       autoFocus={autoFocus}
       fill={fill}
+      error={error}
       {...(aria ?? {})}
     />
   );
@@ -212,6 +216,7 @@ function LongContentBody({
   onChange,
   mode,
   fill,
+  error,
   aria,
 }: {
   type: string;
@@ -220,7 +225,8 @@ function LongContentBody({
   onChange: (next: string) => void;
   mode: LongContentMode;
   fill?: boolean;
-  aria?: FullscreenEditorAria;
+  error?: string;
+  aria?: React.AriaAttributes;
 }) {
   const face = faceFor(type);
   if (face.preview && mode === 'preview') {
@@ -233,7 +239,7 @@ function LongContentBody({
     );
   }
   const Write = face.Source && mode === 'source' ? face.Source : face.Write;
-  return <Write field={field} value={value} onChange={onChange} autoFocus fill={fill} aria={aria} />;
+  return <Write field={field} value={value} onChange={onChange} autoFocus fill={fill} error={error} aria={aria} />;
 }
 
 export interface LongContentEditorPanelProps {
@@ -259,6 +265,10 @@ export interface LongContentEditorPanelProps {
   onSave: () => void;
   onExpand: () => void;
   saving?: boolean;
+  /** The server's reason for refusing the value; its text is drawn by the host. */
+  error?: string;
+  /** The row's label and refusal text, for the editor (`LongContentWriteFaceProps`). */
+  aria?: React.AriaAttributes;
 }
 
 export function LongContentEditorPanel({
@@ -276,6 +286,8 @@ export function LongContentEditorPanel({
   onSave,
   onExpand,
   saving = false,
+  error,
+  aria,
 }: LongContentEditorPanelProps) {
   const { t } = useDetailTranslation();
   const face = faceFor(type);
@@ -298,7 +310,7 @@ export function LongContentEditorPanel({
         </Button>
       </div>
       <div className={cn(CONTENT_AREA_CLASS, 'p-2')}>
-        <LongContentBody type={type} field={field} value={value} onChange={onChange} mode={mode} />
+        <LongContentBody type={type} field={field} value={value} onChange={onChange} mode={mode} error={error} aria={aria} />
       </div>
       <div className="flex items-center justify-between gap-2 border-t px-3 py-1.5">
         {confirmingDiscard ? (
@@ -395,7 +407,7 @@ export function LongContentFullscreen({
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-auto">
-            <LongContentBody type={type} field={field} value={draft} onChange={setDraft} mode={mode} fill aria={aria} />
+            <LongContentBody type={type} field={field} value={draft} onChange={setDraft} mode={mode} fill error={error} aria={aria} />
           </div>
         </div>
       )}

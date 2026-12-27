@@ -419,7 +419,7 @@ describe('the override reads are typed, and the band can FAIL (#6425)', () => {
     // The positive control, same query shape: an adjudicated key reads clean.
     expect(authored.currency).toBeUndefined();
     // @ts-expect-error objectui#6425 — unadjudicated key; the read itself is refused.
-    const unadjudicated = authored.scale;
+    const unadjudicated = authored.precision;
     expect(unadjudicated).toBeUndefined();
   });
 });

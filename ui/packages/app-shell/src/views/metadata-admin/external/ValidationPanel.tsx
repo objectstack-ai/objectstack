@@ -111,7 +111,7 @@ export function ValidationPanel({ datasource }: ValidationPanelProps) {
           ) : (
             <PlayCircle className="h-3.5 w-3.5" />
           )}
-          <span className="ml-1.5">{tr('engine.externalDatasource.check.run', locale)}</span>
+          <span className="ms-1.5">{tr('engine.externalDatasource.check.run', locale)}</span>
         </Button>
       </div>
 
@@ -176,7 +176,7 @@ function ResultRow({ result, locale }: { result: SchemaValidationResult; locale:
         )}
         <span className="font-mono text-xs font-medium">{result.object}</span>
         {!result.ok && (
-          <span className="ml-auto text-[11px] text-muted-foreground">
+          <span className="ms-auto text-[11px] text-muted-foreground">
             {tFormat(
               result.diffs.length === 1
                 ? 'engine.externalDatasource.check.diffsOne'

@@ -7,8 +7,8 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
-import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
+import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope, useRelatedRecordActions, RelatedRecordActionsProvider } from '@object-ui/react';
+import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -67,6 +67,16 @@ export interface ObjectGalleryProps {
      * node key reaches it.
      */
     rowOpensRecord?: boolean;
+}
+
+/**
+ * Whether a middle click landed on a link or a control the card holds (or on a
+ * surface it portals out): that one answers for itself, the card does not.
+ */
+function onOwnControl(e: React.MouseEvent): boolean {
+    const target = e.target as Element;
+    return !e.currentTarget.contains(target)
+        || !!target.closest('a, button, input, select, textarea, label, video, audio, [role="button"], [role="link"], [contenteditable="true"]');
 }
 
 const GRID_CLASSES: Record<NonNullable<GalleryConfig['cardSize']>, string> = {
@@ -357,6 +367,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         objectName: schema.objectName,
         onRowClick: props.onRowClick ?? props.onCardClick,
     });
+    // The host's record address: what a card's title links to and what a click
+    // for a new tab opens. A host that publishes none leaves both to its click.
+    const recordHost = useRelatedRecordActions();
 
     // Resolve GalleryConfig with backwards-compatible fallbacks
     const gallery = schema.gallery;
@@ -715,10 +728,14 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         return () => { cancelled = true; };
     }, [dataSource, groupTargetsKey]);
     const heldTargetDefs = groupTargetDefs?.key === groupTargetsKey ? groupTargetDefs.defs : undefined;
+    // [#45140] The words the grid's group heading draws a yes/no value with. They
+    // are `grid.*` and not `common.*`: the two pairs differ in Korean.
+    const yesWord = t('grid.yes', { defaultValue: 'Yes' });
+    const noWord = t('grid.no', { defaultValue: 'No' });
 
     const groupedItems = useMemo(() => {
         if (!isGrouped || !groupingFields) return [];
-        const map = new Map<string, { label: string; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
+        const map = new Map<string, { keys: string[]; labels: string[]; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
         const keyOrder: string[] = [];
         // [#38794, #40807] Only a reference field's cell is a referenced record:
         // keyed by its id and named by the target's `displayField` / `nameField`
@@ -738,6 +755,16 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // drawn in the header by the field's own cell renderer.
         // The empty section is DRAWN as the level's `nullLabel` where it declares
         // one; it sorts by `(empty)` either way, so naming it moves no section.
+        const optionsOf: Record<string, Array<{ value: string; label: string }> | undefined> =
+            Object.fromEntries(groupingFields.map((f) => [f.field, buildEnrichedField(f.field).options]));
+        // A yes/no value as the grid's group heading reads one: a real boolean,
+        // or its text on a boolean field.
+        const yesNoWord = (field: string, val: unknown): string | undefined => {
+            if (typeof val !== 'boolean' && objectDef?.fields?.[field]?.type !== 'boolean') return undefined;
+            if (val === true || val === 'true') return yesWord;
+            if (val === false || val === 'false') return noWord;
+            return undefined;
+        };
         const segment = (level: (typeof groupingFields)[number], val: unknown): { key: string; label: string; node?: React.ReactNode } => {
             const field = level.field;
             const r = ref(field, val);
@@ -749,14 +776,21 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 const CellRenderer = getCellRenderer(resolveCellRendererType(enriched) || enriched.type || 'text');
                 return { key: json, label: json, node: <CellRenderer value={val} field={enriched as CellRendererProps['field']} /> };
             }
-            return { key: String(val), label: String(val) };
+            // [#44918] A choice is DRAWN by its option's label, translated as the
+            // card's cell draws it, and a yes/no value by its word (#45140); a code
+            // the options do not list stays as it is. Both key and sort by the
+            // stored value, so naming it moves no section.
+            const code = String(val);
+            const option = optionsOf[level.field]?.find((o) => o.value === code);
+            return { key: code, label: code, node: option?.label ?? yesNoWord(field, val) };
         };
         for (const item of items) {
             const parts = groupingFields.map((f) => segment(f, item[f.field]));
             const key = parts.map((p) => p.key).join(' / ');
             if (!map.has(key)) {
                 map.set(key, {
-                    label: parts.map((p) => p.label).join(' / '),
+                    keys: parts.map((p) => p.key),
+                    labels: parts.map((p) => p.label),
                     segments: parts.map((p) => p.node ?? p.label),
                     items: [],
                 });
@@ -764,22 +798,43 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             }
             map.get(key)!.items.push(item);
         }
-        const primaryOrder = groupingFields[0]?.order ?? 'asc';
+        // [#44921] The sections are placed level by level, each in its own
+        // `order`, as the grid's nested groups are. [#43735] A level on a
+        // single-choice field follows the order its options are declared, the
+        // empty section last. Any other level goes by its label, the empty
+        // section first ascending and last descending.
+        const ranks = groupingFields.map((f) => optionRanksOf(singleChoiceOptions(objectDef?.fields?.[f.field])));
+        // Two groups of one level can compare equal (two records of one name):
+        // the one met first goes first, so the sections of each stay together.
+        const metAt = groupingFields.map(() => new Map<string, number>());
+        for (const key of keyOrder) map.get(key)!.keys.forEach((k, i) => { if (!metAt[i].has(k)) metAt[i].set(k, metAt[i].size); });
+        const byLabel = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
         keyOrder.sort((a, b) => {
-            const cmp = map.get(a)!.label.localeCompare(map.get(b)!.label, undefined, { numeric: true, sensitivity: 'base' });
-            return primaryOrder === 'desc' ? -cmp : cmp;
+            const left = map.get(a)!;
+            const right = map.get(b)!;
+            for (const [i, level] of groupingFields.entries()) {
+                const [leftKey, rightKey] = [left.keys[i], right.keys[i]];
+                if (leftKey === rightKey) continue;
+                const order = level.order ?? 'asc';
+                const rank = ranks[i];
+                const cmp = rank
+                    ? compareByOptionOrder(getSortValue(left.items[0][level.field]), getSortValue(right.items[0][level.field]), rank, order)
+                    : (order === 'desc' ? -1 : 1) * (leftKey === '' ? -1 : rightKey === '' ? 1 : byLabel(left.labels[i], right.labels[i]));
+                return cmp || metAt[i].get(leftKey)! - metAt[i].get(rightKey)!;
+            }
+            return 0;
         });
         return keyOrder.map((key) => {
             const entry = map.get(key)!;
             const collapsed = key in collapsedGroups ? collapsedGroups[key] : defaultCollapsed;
-            return { key, label: entry.label, segments: entry.segments, items: entry.items, collapsed };
+            return { key, segments: entry.segments, items: entry.items, collapsed };
         });
-    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField, displayLocale]);
+    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField, displayLocale, yesWord, noWord]);
     // Each level's own heading, drawn before its value in every section header;
     // `segments` holds one value per level, in this order.
     const groupCaptions = (groupingFields ?? []).map((level) => groupingLevelLabel(level, displayLocale));
 
-    if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">Loading Gallery...</div>;
+    if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">{t('list.loading')}</div>;
     // objectui#12217 — the empty state `ListView` draws for a grid, through the
     // one shared component. Under `ListView` this branch is not reached: the
     // view draws it itself, with the view's authored `emptyState` and the
@@ -931,6 +986,43 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // A card the host says opens nothing looks like nothing to open: no
         // pointer and no hover lift (objectstack#33548).
         const cardOpens = props.rowOpensRecord !== false;
+        const clickOpens = !!(props.onRowClick ?? props.onCardClick)
+            || (!!schema.navigation && navigation.mode !== 'none' && !schema.navigation.preventNavigation);
+        const recordId = (item.id ?? item._id) as string | number | null | undefined;
+        const href = cardOpens && clickOpens && schema.objectName && recordId != null && recordId !== ''
+            ? recordHost?.recordHref?.(schema.objectName, recordId) ?? null
+            : null;
+        const openCard = (e: React.MouseEvent) => {
+            if (href && (e.metaKey || e.ctrlKey || e.button === 1)) window.open(href, '_blank');
+            else navigation.handleClick(item, e);
+        };
+        // The middle button sends `auxclick`, never `click`. Its `mousedown` is
+        // kept from the browser's autoscroll, which would take the gesture.
+        const cardMouse = {
+            onClick: openCard,
+            ...(cardOpens ? {
+                onMouseDown: (e: React.MouseEvent) => { if (e.button === 1 && !onOwnControl(e)) e.preventDefault(); },
+                onAuxClick: (e: React.MouseEvent) => { if (e.button === 1 && !onOwnControl(e)) openCard(e); },
+            } : {}),
+        };
+        // A real link, so the browser's own menu and keys work on it. A plain
+        // click goes on to the card, which opens the record as the view is set
+        // up; any other click is the browser's. The value inside is drawn under
+        // a host with no record address, so it puts no second link in this one.
+        const heading = href && recordHost ? (
+            <a
+                href={href}
+                className="focus-visible:underline focus-visible:outline-none"
+                onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) e.stopPropagation();
+                    else e.preventDefault();
+                }}
+            >
+                <RelatedRecordActionsProvider value={{ ...recordHost, recordHref: undefined, openRecord: undefined, anticipateRecordOpen: undefined }}>
+                    {titleContent}
+                </RelatedRecordActionsProvider>
+            </a>
+        ) : titleContent;
         const cardClass = cn(
             'group relative overflow-hidden border-border/60 bg-card',
             'transition-all duration-200 ease-out',
@@ -947,7 +1039,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
 
         if (isAppCard) {
             return (
-                <Card key={id} role="listitem" className={cardClass} onClick={(e) => navigation.handleClick(item, e)}>
+                <Card key={id} role="listitem" className={cardClass} {...cardMouse}>
                     <div
                         aria-hidden
                         className={cn('absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r', placeholder.bg)}
@@ -957,7 +1049,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                             <GalleryIconTile imageUrl={imageUrl} title={title} placeholder={placeholder} />
                             <div className="min-w-0 flex-1">
                                 <h3 className="font-medium tracking-tight truncate text-sm leading-tight text-foreground" title={title}>
-                                    {titleContent}
+                                    {heading}
                                 </h3>
                                 {renderFields(item)}
                             </div>
@@ -968,7 +1060,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         }
 
         return (
-            <Card key={id} role="listitem" className={cardClass} onClick={(e) => navigation.handleClick(item, e)}>
+            <Card key={id} role="listitem" className={cardClass} {...cardMouse}>
                 {/* Top accent strip: only for text-only cards (no cover area). */}
                 {!showCoverArea && (
                     <div
@@ -986,7 +1078,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 />
                 <CardContent className={cn('p-3', showCoverArea && 'border-t border-border/60')}>
                     <h3 className="font-medium tracking-tight truncate text-sm leading-tight text-foreground" title={title}>
-                        {titleContent}
+                        {heading}
                     </h3>
                     {renderFields(item)}
                 </CardContent>
@@ -1012,7 +1104,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                         <div key={group.key} className="border rounded-md">
                             <button
                                 type="button"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-sm font-medium text-left bg-muted/50 hover:bg-muted transition-colors"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-sm font-medium text-start bg-muted/50 hover:bg-muted transition-colors"
                                 onClick={() => toggleGroup(group.key)}
                             >
                                 {group.collapsed
@@ -1023,13 +1115,13 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                                         <React.Fragment key={i}>
                                             {i > 0 && ' / '}
                                             {groupCaptions[i] && (
-                                                <span className="mr-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
+                                                <span className="me-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
                                             )}
                                             {part}
                                         </React.Fragment>
                                     ))}
                                 </span>
-                                <span className="ml-auto text-xs text-muted-foreground">{group.items.length}</span>
+                                <span className="ms-auto text-xs text-muted-foreground">{group.items.length}</span>
                             </button>
                             {!group.collapsed && renderGrid(group.items)}
                         </div>
@@ -1039,7 +1131,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 renderGrid(items)
             )}
             {navigation.isOverlay && (
-                <NavigationOverlay {...navigation} title="Gallery Item">
+                <NavigationOverlay {...navigation} title={t('detail.recordDetail')}>
                     {(record) => {
                         // objectui#13458 — the same payload the grid, tree, kanban,
                         // calendar and gantt overlays mount, in place of a raw

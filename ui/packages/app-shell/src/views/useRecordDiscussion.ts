@@ -449,12 +449,15 @@ const DISCUSSION_READ_MAX_PAGES = 100;
  * caller records `declined`, never the rows read so far passed off as the
  * thread. Any other later `400` (a reason no retry changes) ends the paging,
  * and the pages read stand; so does reaching {@link DISCUSSION_READ_MAX_PAGES},
- * said once on the console. A FIRST page the row budget declines rejects too.
+ * said once on the console. `onCut` is called when the paging ends in one of
+ * these two ways, with rows left unread. A FIRST page the row budget declines
+ * rejects too.
  */
 async function readEveryPage(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
   object: string,
   $filter: Record<string, unknown>,
+  onCut?: () => void,
 ): Promise<Array<Record<string, unknown>>> {
   type Answer = Awaited<ReturnType<typeof dataSource.find>>;
   const query = { $filter, $orderby: { created_at: 'asc' as const, id: 'asc' as const } };
@@ -468,6 +471,7 @@ async function readEveryPage(
       console.warn(
         `[record discussion] ${object}: stopped after ${pages} pages (${rows.length} rows) with the server still answering hasMore`,
       );
+      onCut?.();
       break;
     }
     let page: Answer;
@@ -475,7 +479,10 @@ async function readEveryPage(
       page = await readPage(pageSize);
     } catch (err) {
       const verdict = feedReadVerdictOf(err);
-      if (verdict === 'answered') break;
+      if (verdict === 'answered') {
+        onCut?.();
+        break;
+      }
       if (verdict !== 'declined') throw err;
       // The row budget refused this page: `$skip + $top` is past it. Find the
       // largest `$top` it answers (`answeredTop`); `refusedTop` is the
@@ -577,12 +584,16 @@ async function readCommentReactionRows(
  * comment, including the newest and every thread that starts past the
  * deployment's first page (a surface that opens a thread by its id judges it
  * gone from these rows), read page by page as {@link readEveryPage} says.
+ * `cut` when the paging ended before the last comment: a comment missing from
+ * such an answer may still exist.
  */
 async function readRecordComments(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
   threadId: string,
-): Promise<{ data: unknown[] }> {
-  return { data: await readEveryPage(dataSource, COMMENT_OBJECT, { thread_id: threadId }) };
+): Promise<{ data: unknown[]; cut: boolean }> {
+  let cut = false;
+  const data = await readEveryPage(dataSource, COMMENT_OBJECT, { thread_id: threadId }, () => { cut = true; });
+  return { data, cut };
 }
 
 /**
@@ -760,6 +771,13 @@ export function useRecordDiscussion({
    * by the read, and by each create and delete as it answers.
    */
   const ownReactionRowsRef = useRef(new Map<string, Map<string, string>>());
+  /**
+   * The comments the newest answered read of each record held, and that read's
+   * number: one a later read no longer holds was removed on the server
+   * (objectstack#45464). One this page posted and no read has held yet stays.
+   */
+  const readCommentIdsRef = useRef(new Map<string, { run: number; ids: ReadonlySet<string> }>());
+  const commentsRunRef = useRef(0);
 
   /**
    * Read this record's comments into its slice: from `served` (the page
@@ -773,6 +791,7 @@ export function useRecordDiscussion({
   const readComments = (served: Promise<RecordPageComments> | null): Promise<void> | null => {
     if (!dataSource || !objectName || !pureRecordId) return null;
     const threadId = `${objectName}:${pureRecordId}`;
+    const run = ++commentsRunRef.current;
     // An answered read clears a refusal or a failure, so a grant the member
     // receives, or a server that recovered, shows on the next read. Returning
     // `prev` for an unchanged verdict keeps the map's identity when nothing
@@ -818,6 +837,20 @@ export function useRecordDiscussion({
     return commentsRead
       .then(async (res: any) => {
         recordVerdict('answered');
+        const last = readCommentIdsRef.current.get(threadId);
+        if (!last || last.run < run) {
+          const ids = new Set<string>((res?.data ?? []).map((c: { id: unknown }) => String(c.id)));
+          // An answer that ended early removes nothing.
+          if (res?.cut) last?.ids.forEach((id) => ids.add(id));
+          readCommentIdsRef.current.set(threadId, { run, ids });
+          const removed = new Set(Array.from(last?.ids ?? []).filter((id) => !ids.has(id)));
+          if (removed.size > 0) {
+            setFeedItemsByRecord(prev => ({
+              ...prev,
+              [threadId]: (prev[threadId] ?? EMPTY_FEED).filter((item) => item.type !== 'comment' || !removed.has(String(item.id))),
+            }));
+          }
+        }
         if (!res?.data?.length) return;
         // The `records` store (objectui#12078): ONE batched read of the
         // comments' reaction rows (split past REACTION_READ_COMMENT_IDS ids,

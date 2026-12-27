@@ -56,7 +56,7 @@ import { viewTabLabel } from './viewTabLabel.js';
 import type { buildViewTabs } from './objectViewTabs.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 import { FOOTER_ITEM, ObjectViewSwitcherMenu, type SwitcherCreateOptions } from './objectViewSwitcherMenu.js';
-import { useCreateViewInPlace } from './objectViewViewCrud.js';
+import { useCreateViewInPlace, viewHoldsConditions } from './objectViewViewCrud.js';
 import type { CapabilityAudience } from './capabilityAudience.js';
 
 type TFn = ReturnType<typeof useObjectTranslation>['t'];
@@ -269,7 +269,7 @@ export function ObjectViewTitleSwitcher({
                             // view bar (objectstack#35548): type icon, label, count, caret.
                             // It clips what it has no room for: its count is never
                             // drawn over the control beside it (objectstack#42808).
-                            'inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-sm font-medium leading-none max-sm:min-h-11 max-sm:min-w-11',
+                            'inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-start text-sm font-medium leading-none max-sm:min-h-11 max-sm:min-w-11',
                             // Inset: the title clips what overflows it (`truncate`), an outer ring included.
                             'hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                             open && 'bg-muted',
@@ -423,6 +423,7 @@ export function useObjectViewTitleSwitcher({
             canCreatePersonal: create.canCreatePersonal,
             canCreateShared: create.canCreateShared,
             hasUnsavedConditions: create.hasUnsavedConditions,
+            hasOwnConditions: viewHoldsConditions(create.activeView),
             shownFields: shownFieldsOf(create.activeView),
             onCreate: createInPlace,
             loadAudience: create.canCreateShared ? create.loadAudience : undefined,

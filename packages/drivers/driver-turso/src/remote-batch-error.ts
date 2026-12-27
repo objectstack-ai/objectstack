@@ -26,6 +26,14 @@ export function asSingleStatementError(error: unknown): unknown {
   return new LibsqlErrorClass(withoutCode(withoutCode(error.message, error.code), error.code), error.code, error.extendedCode, error.rawCode, error.cause);
 }
 
+/**
+ * [#44244] The place of the refused statement in its batch, or `undefined` when
+ * the error names none: a lost connection, a timeout, a refused `BEGIN`.
+ */
+export function failedStatementIndex(error: unknown): number | undefined {
+  return isLibsqlBatchError(error) ? error.statementIndex : undefined;
+}
+
 interface LibsqlBatchErrorLike extends Error {
   code?: string;
   extendedCode?: string;

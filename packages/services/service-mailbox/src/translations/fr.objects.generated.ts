@@ -70,11 +70,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "L’en-tête Message-ID, chevrons retirés"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "En réponse à",
         help: "L’en-tête In-Reply-To : les identifiants des messages auxquels celui-ci répond, séparés par des espaces"
       },
       reference_ids: {
-        label: "References",
+        label: "Références",
         help: "L’en-tête References : les identifiants des messages du fil, séparés par des espaces"
       },
       from_address: {
@@ -86,7 +86,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Le nom affiché de la première adresse From"
       },
       sender_address: {
-        label: "Sender",
+        label: "Expéditeur réel",
         help: "L’en-tête Sender, lorsque le message en porte un"
       },
       reply_to: {

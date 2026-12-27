@@ -21,6 +21,7 @@ export * from './responsive.zod';
 export * from './app.zod';
 export * from './ai-chat-nav-params.zod';
 export * from './app-nav-group-renamed-from';
+export { navItemRecordIdDataNeedsDataSource } from './app-nav-record-id-data';
 // [#42813] The places a `record:quick_actions` bar can name, as plain values; the enum over
 // them is `RecordQuickActionsLocationSchema` (`./action.zod.ts`).
 export { RECORD_QUICK_ACTIONS_LOCATIONS } from './action-locations';
@@ -80,11 +81,13 @@ export {
 export {
   ACTION_TARGET_CONTEXT_MEMBERS,
   ACTION_TARGET_CONTEXT_DESCRIPTIONS,
+  isBrowserTimeZoneName,
   misspeltBrowserTimeZoneHole,
   type ActionTargetContextMember,
 } from './action-target-context';
 // Action-param value validation (ADR-0104 D2)
 export * from './action-params.zod';
+export type { ActionBodyContext, ActionContext, ActionRecordContext, ActionUser } from './action-context';
 export * from './page.zod';
 export * from './widget.zod';
 export * from './component.zod';

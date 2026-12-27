@@ -7,7 +7,7 @@
  * incomplete ones got wrong.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi, type MockInstance } from 'vitest';
 import { ActionRunner } from '@object-ui/core';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
 import { ApiErrorSchema, FlowFailureDetailsSchema } from '@objectstack/spec/api';
@@ -266,14 +266,12 @@ describe('interpretFlowResponse — paused is not a failure', () => {
         expect(out).toMatchObject({ kind: 'paused', runId: 'run-7', screen });
     });
 
-    it('does NOT treat a pause as terminal — a screen-less pause falls through to done', () => {
-        // `status: 'paused'` with no `screen` is a non-screen suspension (an
-        // approval / wait node). There is nothing for the runner to render, so
-        // it must not be reported as a screen pause.
-        const out = interpretFlowResponse(ok, {
-            success: true, data: { success: true, status: 'paused', runId: 'run-8' },
-        }, 'Flow "x"');
-        expect(out.kind).toBe('done');
+    it('answers a pause with no screen as waiting, never as done (objectstack#44726)', () => {
+        // A `wait`, an approval, a call answered later: there is nothing for
+        // the runner to render, and the run has not completed either.
+        const data = { success: true, status: 'paused', runId: 'run-8', flowLabel: 'Renewal' };
+        const out = interpretFlowResponse(ok, { success: true, data }, 'Flow "x"');
+        expect(out).toEqual({ kind: 'waiting', data, flowLabel: 'Renewal' });
     });
 });
 
@@ -424,6 +422,15 @@ describe('judgeFlowLaunch → ActionRunner — the onSuccess hop follows a compl
             success: true, data: { success: true, status: 'paused', runId: 'run-9', screen },
         });
         expect(judged.followUp).toMatchObject({ kind: 'screen', runId: 'run-9' });
+        expect(result.success).toBe(true);
+        expect(navigated).toEqual([]);
+    });
+
+    it.each([undefined, 'Renewal sent for approval'])('paused with no screen (action copy %s): the run goes on later, so no hop (objectstack#44726)', async (actionSuccessMessage) => {
+        const { judged, result, navigated } = await run({
+            success: true, data: { success: true, status: 'paused', runId: 'run-9', flowLabel: 'Renewal' },
+        }, actionSuccessMessage);
+        expect(judged.result.handedOff).toBe(true);
         expect(result.success).toBe(true);
         expect(navigated).toEqual([]);
     });
@@ -871,5 +878,85 @@ describe('apiActionFailureMessage — an api action whose service is not compose
     it('a refusal that is not about an absent service keeps its own sentence (control)', () => {
         const missingRecord = { success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Quote q_1 was not found.' } };
         expect(apiActionFailureMessage({ status: 404 }, missingRecord, 'HTTP 404', 'zh-CN')).toBe('Quote q_1 was not found.');
+    });
+});
+
+describe('apiActionFailureMessage — a crashed target reads what to do, not the server\'s fixed phrase (objectstack#45504)', () => {
+    registerBuiltInLocales();
+    let warn: MockInstance<typeof console.warn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const crash = (error: Record<string, unknown> = {}) => ({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Internal server error', httpStatus: 500, ...error },
+    });
+
+    it('reads the sentence a crashed script action reads, in the host\'s language', () => {
+        expect(apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'zh-CN')).toBe(builtInLocales['zh-Hans'].actions.serverFault);
+        expect(apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'en')).toBe(builtInLocales.en.actions.serverFault);
+        expect(builtInLocales['zh-Hans'].actions.serverFault).toBe('服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。');
+    });
+
+    it('the data store\'s withheld fault reads the same sentence', () => {
+        // The envelope, and the flat body the data routes answer.
+        for (const body of [
+            crash({ code: 'DATABASE_ERROR', message: 'Internal data error' }),
+            { code: 'DATABASE_ERROR', error: 'Internal data error' },
+        ]) {
+            expect(apiActionFailureMessage({ status: 500 }, body, 'HTTP 500', 'zh-CN')).toBe(builtInLocales['zh-Hans'].actions.serverFault);
+        }
+    });
+
+    it('a locale the registry does not carry falls back to the English sentence', () => {
+        expect(apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'xx-YY')).toBe(builtInLocales.en.actions.serverFault);
+    });
+
+    it('keeps the technical text for developers, in the console', () => {
+        apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'zh-CN');
+        expect(warn).toHaveBeenCalledTimes(1);
+        const line = warn.mock.calls[0]!.join(' ');
+        expect(line).toContain('500');
+        expect(line).toContain('INTERNAL_ERROR');
+        expect(line).toContain('Internal server error');
+    });
+
+    it('CONTROL: a sentence the server wrote under the same code, or marked for the person, is kept', () => {
+        const sentence = 'The action ran out of time after 5 seconds.';
+        expect(apiActionFailureMessage({ status: 500 }, crash({ message: sentence }), 'HTTP 500', 'zh-CN')).toBe(sentence);
+        expect(apiActionFailureMessage({ status: 500 }, crash({ userMessage: '已保存，但通知没有发出。' }), 'HTTP 500', 'zh-CN')).toBe('已保存，但通知没有发出。');
+        const flat = { code: 'INTERNAL_ERROR', error: 'Internal server error', userMessage: '已保存，但通知没有发出。' };
+        expect(apiActionFailureMessage({ status: 500 }, flat, 'HTTP 500', 'zh-CN')).toBe('已保存，但通知没有发出。');
+        expect(warn).not.toHaveBeenCalled();
+    });
+});
+
+describe('interpretFlowResponse — a door that crashed reads what to do, not the server\'s fixed phrase (objectstack#45504)', () => {
+    registerBuiltInLocales();
+    let warn: MockInstance<typeof console.warn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const crash = (error: Record<string, unknown> = {}) => ({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Internal server error', httpStatus: 500, ...error },
+    });
+    const read = (json: unknown, locale: string) => interpretFlowResponse({ ok: false, status: 500 }, json, 'Flow "convert_lead"', locale);
+
+    it('reads the sentence every crashed action reads, in the host\'s language, and may be sent again', () => {
+        expect(read(crash(), 'zh-CN')).toEqual({ kind: 'failed', error: builtInLocales['zh-Hans'].actions.serverFault, retryable: true });
+        expect(read(crash(), 'en')).toEqual({ kind: 'failed', error: builtInLocales.en.actions.serverFault, retryable: true });
+        expect(warn.mock.calls[0]!.join(' ')).toContain('INTERNAL_ERROR: Internal server error');
+    });
+
+    it('CONTROL: a sentence the server wrote under the same code, or marked for the person, is kept', () => {
+        const sentence = 'The flow ran out of time after 30 seconds.';
+        expect(read(crash({ message: sentence }), 'zh-CN')).toMatchObject({ error: sentence, retryable: true });
+        expect(read(crash({ userMessage: '流程正在维护。' }), 'zh-CN')).toMatchObject({ error: '流程正在维护。', retryable: true });
+        expect(warn).not.toHaveBeenCalled();
     });
 });

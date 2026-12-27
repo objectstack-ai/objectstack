@@ -29,6 +29,7 @@ import {
   Button,
   Input,
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
   GroupingEditor,
@@ -56,6 +57,7 @@ import {
 } from 'lucide-react';
 import { TOOLBAR_TEXT_TRIGGER } from '../listToolbarRow';
 import { ViewSwitcherFaceContext } from '../ViewSwitcher';
+import { ExportGrantNotice, type ExportGrantLink } from '../exportGrant';
 import { FieldList, type FieldListItem, type RelatedFieldGroup } from '../conditions/FieldList';
 
 /**
@@ -241,6 +243,22 @@ export interface ViewSettingsKanban {
   };
 }
 
+/**
+ * objectstack#45521 — creating a field of the object from 「Add column」. The
+ * host passes it only to a reader who may create one: the level then ends with
+ * a fixed row, `label` marked with `note` (the field is everyone's, where the
+ * rest of the level is this view's). Pressing it asks the host (`onStart`,
+ * which enters the mode shared changes are made in; `false` keeps the level)
+ * and opens the host's form in place.
+ */
+export interface ViewSettingsFieldCreation {
+  label: string;
+  note: string;
+  onStart: () => boolean;
+  /** The form, on a level of its own; `close` closes the whole panel. */
+  renderForm: (controls: { close: () => void }) => React.ReactNode;
+}
+
 export interface ViewSettingsPopoverProps {
   t: (key: string, opts?: any) => string;
   allFields: ViewSettingsField[];
@@ -330,6 +348,18 @@ export interface ViewSettingsPopoverProps {
    */
   relatedFields?: readonly RelatedFieldGroup[];
   onFieldsOpen?: () => void;
+  fieldCreation?: ViewSettingsFieldCreation;
+  /**
+   * objectstack#45521 — open the panel on 「Add column」 against this button
+   * (the table's own 「+」) instead of against the trigger; `null` or absent,
+   * the trigger opens it. A new object for each press: one while the panel is
+   * open turns it to 「Add column」, unless a field is being created in it.
+   * `onAddColumnFromClose` says it closed.
+   */
+  addColumnFrom?: { readonly button: HTMLElement } | null;
+  onAddColumnFromClose?: () => void;
+  /** The list whose table ends with that 「+」: a press of it is not one outside the open panel. */
+  addColumnWithin?: React.RefObject<HTMLElement | null>;
 
   /**
    * How many of the settings above differ from the view's own. Drawn as the
@@ -357,11 +387,13 @@ export interface ViewSettingsPopoverProps {
   onExport?: (format: string) => void;
   exportBusy?: boolean;
   exportError?: string | null;
+  /** objectstack#44901 — given: the footer draws Export disabled, with the reason and this link. */
+  exportGrantLink?: ExportGrantLink;
 }
 
 /** The second levels of the menu; `root` is the menu itself. */
 type MenuPage =
-  | 'root' | 'layout' | 'fields' | 'group' | 'color' | 'rowHeight'
+  | 'root' | 'layout' | 'fields' | 'newField' | 'group' | 'color' | 'rowHeight'
   // objectstack#36370 — a board's second levels.
   | 'laneField' | 'lanes' | 'cardFields' | 'laneSummary';
 
@@ -391,7 +423,7 @@ function MenuRow({
       )}
     >
       <span className="shrink-0 text-foreground">{label}</span>
-      <span className="ml-auto flex min-w-0 items-center gap-1 text-muted-foreground" data-testid={`${testId}-value`}>
+      <span className="ms-auto flex min-w-0 items-center gap-1 text-muted-foreground" data-testid={`${testId}-value`}>
         {value != null && <span className="min-w-0 truncate">{value}</span>}
         <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </span>
@@ -431,7 +463,7 @@ function SubPage({
           <ChevronLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{title}</span>
         </button>
-        {action && <div className="ml-auto pr-1">{action}</div>}
+        {action && <div className="ms-auto pe-1">{action}</div>}
       </div>
       {children}
     </div>
@@ -676,16 +708,22 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     onExport,
     exportBusy,
     exportError,
+    exportGrantLink,
     kanban,
+    fieldCreation,
+    addColumnFrom,
   } = props;
 
   // The panel opens on its first level every time: the content unmounts
   // with the panel that holds it.
-  const [page, setPage] = React.useState<MenuPage>('root');
+  const [page, setPage] = React.useState<MenuPage>(addColumnFrom ? 'fields' : 'root');
+  React.useEffect(() => {
+    if (addColumnFrom) setPage((open) => (open === 'newField' ? open : 'fields'));
+  }, [addColumnFrom]);
   const back = () => setPage('root');
 
   const hasExport = !!onExport && !!exportFormats && exportFormats.length > 0;
-  const hasFooter = !!onSave || !!onReset || hasExport;
+  const hasFooter = !!onSave || !!onReset || hasExport || !!exportGrantLink;
 
   const fieldLabel = (name: string) => allFields.find((f) => f.name === name)?.label || name;
   const groupLevelLabel = (name: string) => groupFieldLabel?.(name) || fieldLabel(name);
@@ -763,7 +801,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     >
       <span className="shrink-0 text-foreground">{label}</span>
       <Switch
-        className="ml-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4"
+        className="ms-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4 rtl:[&>span[data-state=checked]]:-translate-x-4"
         checked={toggle.value}
         onCheckedChange={(next) => toggle.onChange(next === true)}
         aria-label={label}
@@ -954,7 +992,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
             )}
           >
             <span className="shrink-0">{titles.rowHeight}</span>
-            <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
+            <span className="ms-auto flex items-center gap-1.5 text-muted-foreground">
               <DensityIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {rowHeightLabel(t, density.mode)}
             </span>
@@ -1117,6 +1155,32 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
           relatedFields={relatedFields}
           onOpen={onFieldsOpen}
         />
+        {/* objectstack#45521 — outside the list, so a long one never scrolls it away. */}
+        {fieldCreation && (
+          <div className="border-t p-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (fieldCreation.onStart()) setPage('newField');
+              }}
+              data-testid="options-new-field"
+              className={cn(
+                'flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted max-sm:min-h-11',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              )}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate">{fieldCreation.label}</span>
+              <span className="ms-auto shrink-0 ps-2 text-xs text-muted-foreground">{fieldCreation.note}</span>
+            </button>
+          </div>
+        )}
+      </SubPage>
+    );
+  } else if (page === 'newField' && fieldCreation) {
+    body = (
+      <SubPage title={fieldCreation.label} onBack={() => setPage('fields')} testId="options-page-new-field">
+        {fieldCreation.renderForm({ close: closeMenu })}
       </SubPage>
     );
   } else if (page === 'group' && showGroup && setGroupingConfig) {
@@ -1225,7 +1289,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               }}
               data-testid="display-save-button"
             >
-              <Save className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              <Save className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('common.save', { defaultValue: 'Save' })}
             </Button>
           )}
@@ -1238,7 +1302,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               onClick={onReset}
               data-testid="display-reset-button"
             >
-              <Undo2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              <Undo2 className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('list.optionsMenu.restoreDefaults', { defaultValue: 'Restore defaults' })}
             </Button>
           )}
@@ -1260,13 +1324,14 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
                   data-testid={`display-export-${format}`}
                 >
                   {exportBusy
-                    ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    : <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                    ? <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    : <Download className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />}
                   {t('list.exportAs', { format: format.toUpperCase(), defaultValue: `Export as ${format.toUpperCase()}` })}
                 </Button>
               ))}
             </div>
           )}
+          {exportGrantLink && <ExportGrantNotice link={exportGrantLink} t={t} className="basis-full" />}
           {exportError && (
             <div className="basis-full px-1 pt-1 text-xs text-destructive" role="alert">
               {exportError}
@@ -1278,13 +1343,35 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
   );
 }
 
+/** Whether `target` is in the 「+」 of the table inside `list` (`GridFieldAuthoring`). */
+function isAddColumnButton(target: EventTarget | null, list: HTMLElement | null | undefined): boolean {
+  return target instanceof Element && !!list?.contains(target) && target.closest('[data-grid-add-column]') !== null;
+}
+
 export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
-  const { t, changedCount = 0 } = props;
-  const [open, setOpen] = React.useState(false);
+  const { t, changedCount = 0, addColumnFrom, onAddColumnFromClose, addColumnWithin } = props;
+  const [openedHere, setOpenedHere] = React.useState(false);
+  const open = openedHere || !!addColumnFrom;
   const belowSm = useBelowSm();
+  const setOpen = (next: boolean) => {
+    setOpenedHere(next && !addColumnFrom);
+    if (!next && addColumnFrom) onAddColumnFromClose?.();
+  };
   // Closing through the controlled state lets Radix return focus to the
   // trigger, as Escape and an outside click do.
-  const closeMenu = React.useCallback(() => setOpen(false), []);
+  const closeMenu = () => setOpen(false);
+  // The button the panel was last opened from, held while it closes: its
+  // closing frames stay where it was, and the focus goes back to it.
+  const anchor = React.useRef<HTMLElement | null>(null);
+  if (addColumnFrom) anchor.current = addColumnFrom.button;
+  else if (openedHere) anchor.current = null;
+  // Closed by a click or a focus elsewhere: the focus stays there.
+  const leftOutside = React.useRef(false);
+  // 「+」 pressed while the panel is open: the focus it took goes on into the panel.
+  const content = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (addColumnFrom) content.current?.focus();
+  }, [addColumnFrom]);
   // 「视图设置」, beside the view's name (objectstack#35878).
   const triggerLabel = t('list.viewSettings', { defaultValue: 'View settings' });
 
@@ -1319,17 +1406,32 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
           )}
         </Button>
       </PopoverTrigger>
+      {anchor.current && <PopoverAnchor virtualRef={anchor as React.RefObject<HTMLElement>} />}
       {/* Below `sm` the panel takes the phone's width, as Filter and Sort do. */}
       <PopoverContent
-        align="start"
+        ref={content}
+        align={anchor.current ? 'end' : 'start'}
         collisionPadding={belowSm ? PHONE_POPOVER_GUTTER : undefined}
         className="w-[calc(100vw-2rem)] sm:w-72 p-0"
         data-testid="view-settings-content"
         // The panel opens on itself, not in the view name's field: a key
         // pressed after opening must not start renaming the view.
         onOpenAutoFocus={(event) => {
+          leftOutside.current = false;
           event.preventDefault();
           (event.currentTarget as HTMLElement | null)?.focus?.();
+        }}
+        onInteractOutside={(event) => {
+          // The table's 「+」 turns the open panel to its columns; it does not close it.
+          if (isAddColumnButton(event.detail.originalEvent.target, addColumnWithin?.current)) event.preventDefault();
+          else leftOutside.current = true;
+        }}
+        onCloseAutoFocus={(event) => {
+          // Opened from the table's 「+」: the focus goes back to it.
+          const from = anchor.current;
+          if (!from?.isConnected || leftOutside.current) return;
+          event.preventDefault();
+          from.focus();
         }}
       >
         <ViewSettingsContent {...props} closeMenu={closeMenu} />

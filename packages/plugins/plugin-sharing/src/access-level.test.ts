@@ -19,10 +19,20 @@ import {
   normalizeAccessLevel,
   normalizeStoredAccessLevel,
 } from './access-level.js';
+import { accessLevelRank } from './share-grant-row.js';
 
 describe('access-level vocabulary', () => {
   it('offers exactly read and edit for authoring', () => {
     expect([...ACCESS_LEVELS]).toEqual(['read', 'edit']);
+  });
+
+  it('has one level a grant can be lowered to: the lowest', () => {
+    // A rule pass lowers a grant without reading its level again
+    // (`SharingRuleService.lowerGrants`). That cannot raise one while the only
+    // level with another above it is the lowest. A third level needs that write
+    // to select on the stored level as well.
+    const lowerable = ACCESS_LEVELS.filter((level) => ACCESS_LEVELS.some((other) => accessLevelRank(other) > accessLevelRank(level)));
+    expect(lowerable).toEqual([ACCESS_LEVELS[0]]);
   });
 
   it('keeps the write gate wider than the authorable set', () => {

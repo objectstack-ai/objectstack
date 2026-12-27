@@ -6,9 +6,10 @@
  *
  * Package `crm` ships X in code. Package `hr`, of another namespace, stores its
  * own item X. The environment stores its own customization of X, a row bound
- * to no package. The registry holds hr's stored row only when that row was
+ * to no package. The registry held hr's stored row only when that row was
  * hydrated before crm registered (`shipped last`), so a judgment counting the
- * registry's holders alone moved with the order.
+ * registry's holders alone moved with the order. Since #44110 it holds that
+ * row in both orders.
  *
  * ## FROM (`main` 6abe06bf over this file's composition, `dashboard` and `report`)
  *
@@ -43,7 +44,15 @@
  * with crm registered first, and beside `null` with crm registered last. A
  * save sending that version back was refused `409 METADATA_CONFLICT` in the
  * first order, and in the second it created a second row, bound to crm. The
- * draft read answered a version for a draft the draft save is refused at.
+ * draft read answered a version for a draft the draft save was refused at.
+ *
+ * ## The same doors beside hr's hidden rows (FROM: `main` b3d02b5c51)
+ *
+ * [#43184] The draft read gave `null` beside hr's row or draft, and the draft
+ * save was refused `409 RESOURCE_CONFLICT`. Now they answer as with hr's rows
+ * not stored. The save beside hr's row alone creates a row bound to crm, before
+ * and after (epic ruling 6781691009): never one of no package. The draft save
+ * there binds its draft to crm too, one stored under no package included.
  *
  * ## CONTROLs, the same before and after
  *
@@ -202,8 +211,8 @@ describe('[#43283] crm ships X, hr stores its own X, the environment stores its 
           for (const order of ORDERS) {
             it(`${type} · ${kernel} · ${name} · disabled: ${disabled.map(short).join(' and ') || 'none'} · ${order}`, async () => {
               const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled });
-              // The premise the order moves: the registry holds hr's row only when crm registered last.
-              expect(p.holders()).toEqual(order === 'shipped first' ? [CRM] : [CRM, HR]);
+              // [#44110] The registry holds hr's row in both orders. Until then it held it only when crm registered last.
+              expect(p.holders()).toEqual([CRM, HR]);
 
               const addresses = [undefined, CRM, HR];
               const answers: string[] = [];
@@ -232,7 +241,7 @@ describe('[#43283] crm ships X, hr stores its own X, the environment stores its 
   }
 });
 
-describe('[#43283] the draft read beside a disabled package\'s draft gives no version: a draft save naming no package is refused there and writes neither draft', () => {
+describe('[#43283, #43184] the draft read beside a disabled package\'s draft gives the served draft\'s version, and the draft save naming no package that sends it writes that draft alone', () => {
   const BESIDE: ReadonlyArray<readonly [name: string, rows: readonly Stored[]]> = [
     ['beside the environment\'s published row and hr\'s', ACTIVE],
     ['beside hr\'s published row alone', [[HR, 'active']]],
@@ -240,7 +249,7 @@ describe('[#43283] the draft read beside a disabled package\'s draft gives no ve
   for (const type of TYPES) {
     for (const [name, active] of BESIDE) {
       for (const order of ORDERS) {
-        it(`${type} · ${name} · ${order}: version null; the draft save, pinned to it or not, is refused 409 RESOURCE_CONFLICT and both drafts stay`, async () => {
+        it(`${type} · ${name} · ${order}: the disabled package's version is refused 409 METADATA_CONFLICT; the version read, and none, save the environment's draft`, async () => {
           const p = await compose({ type, environmentId: 'env_qa', ships: [[CRM, order]], rows: [...active, [null, 'draft']] });
           // Saved through the door, so the draft carries a version.
           await p.protocol.saveMetaItem({ type, name: X, packageId: HR, mode: 'draft', item: bodyOf(type, 'hr draft') });
@@ -249,17 +258,17 @@ describe('[#43283] the draft read beside a disabled package\'s draft gives no ve
           p.engine.registry.disablePackage(HR);
 
           const served = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
-          expect([served.item.label, served.version]).toEqual([ENV_DRAFT, null]);
-          // [#42826] The save's address is hr's draft, so the door refuses it before any version is compared.
-          for (const pin of [{}, { parentVersion: served.version }, { parentVersion: hrDraft.version }]) {
-            await expect(p.protocol.saveMetaItem({
-              type, name: X, mode: 'draft', item: bodyOf(type, 'written over'), ...pin,
-            }), JSON.stringify(pin)).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-          }
+          expect([served.item.label, served.version]).toEqual([ENV_DRAFT, await p.protocol.receiptVersion(checksumOf([null, 'draft']))]);
+          const save = (label: string, pin: Row = {}) => p.protocol.saveMetaItem({ type, name: X, mode: 'draft', item: bodyOf(type, label), ...pin });
+          // [#43184] The save's address is the draft the read serves: hr's draft counts for neither while hr is off.
+          await expect(save('written over', { parentVersion: hrDraft.version })).rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+          await save('pinned', { parentVersion: served.version });
+          await save('edited');
+          // Beside hr's published row alone the save binds that draft to crm, which ships X (epic ruling 6781691009).
 
           const drafts = (await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } })) as any[];
           const labelIn = (metadata: unknown) => (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as Row).label;
-          expect(drafts.map((r) => [r.package_id ?? null, labelIn(r.metadata)]).sort()).toEqual([[HR, 'hr draft'], [null, ENV_DRAFT]].sort());
+          expect(drafts.map((r) => [r.package_id ?? null, labelIn(r.metadata)]).sort()).toEqual([[HR, 'hr draft'], [active.length === 1 ? CRM : null, 'edited']].sort());
         }, 60_000);
       }
     }
@@ -525,16 +534,17 @@ describe('hr switched off: the read naming no package gives the version of the r
           expect(await rowsOf(p, 'active')).toEqual(after(rows, [null, 'active'], EDITED));
         }, 60_000);
 
-        it(`${type} · ${kernel} · ${order} · a draft save after the save is refused naming no package, as before the save, and accepted naming crm`, async () => {
+        it(`${type} · ${kernel} · ${order} · a draft save naming no package writes the environment's draft, before the save and after it, and one naming crm writes crm's`, async () => {
           const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: ACTIVE, disabled: [HR] });
           const save = (mode: 'draft' | 'publish', at: Row = {}) => p.protocol.saveMetaItem({ type, name: X, mode, item: bodyOf(type, EDITED), ...at });
-          const refused = { code: 'RESOURCE_CONFLICT', status: 409 };
-          await expect(save('draft')).rejects.toMatchObject(refused);
+          await save('draft');
+          expect(await rowsOf(p, 'draft')).toEqual([`environment: ${EDITED}`]);
           await save('publish');
-          await expect(save('draft')).rejects.toMatchObject(refused);
-          expect(await rowsOf(p, 'draft')).toEqual([]);
+          await save('draft');
+          expect(await rowsOf(p, 'draft')).toEqual([`environment: ${EDITED}`]);
           await save('draft', { packageId: CRM });
-          expect(await rowsOf(p, 'draft')).toEqual([`crm: ${EDITED}`]);
+          expect(await rowsOf(p, 'draft')).toEqual([`crm: ${EDITED}`, `environment: ${EDITED}`]);
+          expect(await rowsOf(p, 'active')).toEqual([`environment: ${EDITED}`, 'hr: hr active']);
         }, 60_000);
 
         // A first write: `parentVersion: null` is `If-None-Match: *` over REST.
@@ -586,17 +596,15 @@ describe('hr switched off: the read naming no package gives the version of the r
         }, 60_000);
 
         for (const [name, rows] of [['hr\'s row', [HR_ROW]], ['the environment\'s row and hr\'s', ACTIVE]] as const) {
-          it(`${type} · ${kernel} · ${order} · the environment's draft beside ${name}: version null, as the draft save naming no package is refused; the discard removes that draft`, async () => {
+          it(`${type} · ${kernel} · ${order} · the environment's draft beside ${name}: its version, which the draft save and the discard naming no package accept`, async () => {
             const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [...rows, [null, 'draft']], disabled: [HR] });
             const draft = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
-            expect([draft.item.label, draft.version]).toEqual([ENV_DRAFT, null]);
-            for (const pin of [{}, { parentVersion: draft.version }]) {
-              await expect(p.protocol.saveMetaItem({ type, name: X, mode: 'draft', item: bodyOf(type, EDITED), ...pin }))
-                .rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-            }
-            expect(await rowsOf(p, 'draft')).toEqual([`environment: ${ENV_DRAFT}`]);
-            await p.protocol.deleteMetaItem({ type, name: X, state: 'draft', parentVersion: draft.version });
-            expect(await rowsOf(p, 'draft')).toEqual([]);
+            expect([draft.item.label, draft.version]).toEqual([ENV_DRAFT, await p.protocol.receiptVersion(checksumOf([null, 'draft']))]);
+            const receipt = await p.protocol.saveMetaItem({ type, name: X, mode: 'draft', item: bodyOf(type, EDITED), parentVersion: draft.version });
+            // Beside hr's row alone the draft is crm's customization, so the save binds it to crm (epic ruling 6781691009).
+            expect(await rowsOf(p, 'draft')).toEqual([`${rows.length === 1 ? 'crm' : 'environment'}: ${EDITED}`]);
+            await p.protocol.deleteMetaItem({ type, name: X, state: 'draft', parentVersion: receipt.version });
+            expect([await rowsOf(p, 'draft'), await rowsOf(p, 'active')]).toEqual([[], rows.map((r) => `${short(r[0])}: ${labelOf(r)}`).sort()]);
           }, 60_000);
         }
 

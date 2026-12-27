@@ -82,7 +82,7 @@ export type { TranslateFn } from '@object-ui/i18n';
  * precisely the dependency that has to stay out of this module.
  */
 export interface SaveAdvisorySink {
-  warning(title: string, options?: { description?: string; duration?: number }): void;
+  warning(title: string, options?: { description?: string; descriptionClassName?: string; duration?: number }): void;
 }
 
 /**
@@ -93,6 +93,13 @@ export interface SaveAdvisorySink {
  * alike.
  */
 const ADVISORY_TOAST_MS = 10_000;
+
+/**
+ * How many findings one toast writes out. One save can raise dozens (a
+ * permission set that fifty approval flows need), and a toast that long covers
+ * the screen. The title keeps the count of all of them.
+ */
+const FINDINGS_SHOWN = 5;
 
 /**
  * Render one finding as a line.
@@ -113,6 +120,14 @@ function formatFinding(f: MetadataSaveAdvisoryEvent['advisories'][number]): stri
   const head = f.where ? `[${f.rule}] ${f.where}` : `[${f.rule}]`;
   const hint = f.hint ? ` ${f.hint}` : '';
   return `${head} — ${f.message}${hint}`;
+}
+
+/** The toast's body: the first {@link FINDINGS_SHOWN} findings, a line each, then how many more there are. */
+function advisoryBody(advisories: MetadataSaveAdvisoryEvent['advisories'], t: TranslateFn): string {
+  const lines = advisories.slice(0, FINDINGS_SHOWN).map(formatFinding);
+  const more = advisories.length - lines.length;
+  if (more > 0) lines.push(t('console.saveAdvisoryMore', { count: more, defaultValue: '… and {{count}} more' }));
+  return lines.join('\n');
 }
 
 /**
@@ -187,6 +202,7 @@ export function emitSaveAdvisories(
   if (ev.advisories.length === 0) return;
   if (heldBack(ev, t, sink)) return;
 
+  for (const watch of watches) if (watch.type === ev.type && watch.name === ev.name) watch.announced = true;
   if (listedBeforePublish(ev)) {
     sink.warning(advisoryTitle(ev, t), { duration: ADVISORY_TOAST_MS });
     return;
@@ -194,10 +210,41 @@ export function emitSaveAdvisories(
   sink.warning(
     advisoryTitle(ev, t),
     {
-      description: ev.advisories.map(formatFinding).join('\n'),
+      description: advisoryBody(ev.advisories, t),
+      // Without it the toast runs the findings together into one paragraph.
+      descriptionClassName: 'whitespace-pre-line',
       duration: ADVISORY_TOAST_MS,
     },
   );
+}
+
+/** One item's save in flight, and whether its findings were toasted ({@link watchingAdvisories}). */
+interface AdvisoryWatch {
+  readonly type: string;
+  readonly name: string;
+  announced: boolean;
+}
+
+const watches = new Set<AdvisoryWatch>();
+
+/**
+ * Run the save of one item and say whether this module toasted findings for it
+ * (objectstack#42846). That toast says the save landed ("Published — …"), so an
+ * editor that says the same of a save without findings then stays silent: one
+ * toast per save.
+ */
+export async function watchingAdvisories<T>(
+  item: { readonly type: string; readonly name: string },
+  save: () => Promise<T>,
+): Promise<{ result: T; announced: boolean }> {
+  const watch: AdvisoryWatch = { type: item.type, name: item.name, announced: false };
+  watches.add(watch);
+  try {
+    const result = await save();
+    return { result, announced: watch.announced };
+  } finally {
+    watches.delete(watch);
+  }
 }
 
 /**
@@ -319,8 +366,9 @@ interface HeldAdvisories {
  */
 export interface HeldStep {
   /**
-   * Whether the rest of the save, once landed, makes `finding` untrue: it is
-   * then never announced. Every other finding is.
+   * Whether the rest of the save, once landed, makes `finding` untrue, or the
+   * screen that saves has said it already (Studio's sync wizard): it is then
+   * never announced. Every other finding is.
    */
   readonly resolves: (finding: MetadataSaveAdvisoryEvent['advisories'][number]) => boolean;
 }

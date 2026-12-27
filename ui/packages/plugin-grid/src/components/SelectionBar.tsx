@@ -37,6 +37,7 @@ import {
   orderSelectionMenuItems,
   useBulkActionDisabled,
   useBulkActionItems,
+  type BulkRecordVerdicts,
   type OrderedBulkItem,
 } from './BulkActionBar';
 import { SelectionActionMenuEntries } from './RowContextMenu';
@@ -404,15 +405,17 @@ const BulkActions: React.FC<{
   actionDefs?: BulkActionDef[];
   pinned?: readonly string[];
   objectFields?: unknown;
+  recordVerdicts?: BulkRecordVerdicts;
+  allMatchingSelected?: boolean;
   onAction?: (action: string, selectedRows: any[]) => void;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
   fit: number;
   onCount: (n: number) => void;
   /** Where the drawn actions are reported (objectstack#43809); absent off a list page. */
   sink?: RecordHeaderDrawnActions;
-}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, onAction, onActionDef, fit, onCount, sink }) => {
+}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, recordVerdicts, allMatchingSelected, onAction, onActionDef, fit, onCount, sink }) => {
   const { t } = useObjectTranslation();
-  const items = useBulkActionItems({ selectedRows, actions, actionDefs, objectFields });
+  const items = useBulkActionItems({ selectedRows, actions, actionDefs, objectFields, recordVerdicts, allMatchingSelected });
   const ordered: OrderedBulkItem[] = orderSelectionMenuItems(items);
   const { exposed, rest } = pinned
     ? planPinnedEntries(ordered, pinned, fit)
@@ -568,6 +571,12 @@ export interface BulkActionBarProps {
    * relational COLUMN is an object (see `toPredicateRecord`).
    */
   objectFields?: unknown;
+  /**
+   * objectstack#45546 — the grid's per-record edit answers, the ones its row
+   * menu reads. A field update (`operation: 'update'`) is withheld when no
+   * selected record may be edited. Absent, it is offered on every record.
+   */
+  recordVerdicts?: BulkRecordVerdicts;
   /** Callback when a legacy string-id bulk action button is clicked */
   onAction?: (action: string, selectedRows: any[]) => void;
   /** Callback when a rich-def bulk action button is clicked. */
@@ -620,6 +629,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   actionDefs,
   pinned,
   objectFields,
+  recordVerdicts,
   onAction,
   onActionDef,
   onClearSelection,
@@ -673,7 +683,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   return (
     <div
       ref={attachBar}
-      className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover pl-3 pr-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
+      className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover ps-3 pe-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
       role="region"
       aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
       data-testid="bulk-actions-bar"
@@ -749,6 +759,8 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           actionDefs={actionDefs}
           pinned={pinned}
           objectFields={objectFields}
+          recordVerdicts={recordVerdicts}
+          allMatchingSelected={allMatchingSelected}
           onAction={onAction}
           onActionDef={onActionDef}
           fit={fit}

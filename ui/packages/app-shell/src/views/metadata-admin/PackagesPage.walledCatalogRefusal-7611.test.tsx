@@ -91,7 +91,7 @@ function serve(refusal: () => Response) {
         writes.push({ method, url: String(input) });
         return refusal();
       }
-      if (String(input) === '/api/v1/packages') return json(200, { success: true, data: { packages: [PKG] } });
+      if (String(input) === '/api/v1/packages/summary') return json(200, { success: true, data: { packages: [PKG] } });
       if (String(input).startsWith('/api/v1/meta/_drafts')) return json(200, { success: true, data: { drafts: [] } });
       return json(200, { success: true, data: {} });
     }),

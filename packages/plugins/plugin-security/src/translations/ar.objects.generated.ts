@@ -41,8 +41,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "المؤسسة التي ينتمي إليها هذا المنح."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "تطبيق مجموعة الأذونات",
+        help: "التطبيق الذي تأتي منه مجموعة الأذونات. يذكره المنح للاختيار بين تطبيقات توفّر مجموعة بالاسم نفسه؛ وإلا فتملؤه المنصة. يكون فارغًا عندما تكون المجموعة منشأة هنا، أو عندما يوفّر أكثر من تطبيق مجموعة بهذا الاسم ولا يذكر المنح أيًا منها."
       },
       granted_by: {
         label: "مَن منحه",

@@ -44,7 +44,7 @@ function registryWith(h: Holdings) {
     const namespaces = h.namespaces ?? { [CRM]: 'crm', [HR]: 'hr' };
     const holdersOf = (type: string, name: string) => packages[`${type}:${name}`] ?? [];
     return {
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
         packageScopedHoldersOf: (type: string, name: string) => holdersOf(type, name),
         getPackageScopedItem: (type: string, name: string, packageId: string) =>
             (holdersOf(type, name).includes(packageId) ? { name, _packageId: packageId } : undefined),

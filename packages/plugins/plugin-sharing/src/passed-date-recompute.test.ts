@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.setSystemTime(START);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   await t?.close();
 });
@@ -393,38 +394,99 @@ describe('the plugin', () => {
     expect(jobs.cancel).toHaveBeenCalledWith(PASSED_DATES_JOB_NAME);
   });
 
-  it('answers the job service with an unfinished run and its count, and with nothing once a run is complete', async () => {
-    await deployment();
-    let tick: (() => Promise<unknown>) | undefined;
+  /** The plugin on a job service whose schedule the test ticks. */
+  async function ticking() {
+    let handler: (() => Promise<unknown>) | undefined;
     const { plugin } = await started({
-      schedule: vi.fn(async (_name: string, _schedule: unknown, handler: () => Promise<unknown>) => { tick = handler; }),
+      schedule: vi.fn(async (_name: string, _schedule: unknown, given: () => Promise<unknown>) => { handler = given; }),
       cancel: vi.fn(async () => undefined),
     });
+    /** One scheduled run: what a run that throws is recorded with, or what it answered. */
+    const tick = () => handler!().catch((err: Error) => ({ failed: err.message }));
+    return { plugin, tick };
+  }
+
+  /** `reconcileRuleForUser` fails for `users`; every one of them, unless told. */
+  function failFor(...users: string[]) {
+    const real = SharingRuleService.prototype.reconcileRuleForUser;
+    return vi.spyOn(SharingRuleService.prototype, 'reconcileRuleForUser')
+      .mockImplementation(async function (this: SharingRuleService, rule, user) {
+        if (users.length === 0 || users.includes(user)) throw new Error(`deadlock on ${user}`);
+        return real.call(this, rule, user);
+      });
+  }
+
+  it('fails the job run while dates wait, with since when and for how many people, and succeeds once they are applied', async () => {
+    await deployment();
+    const { plugin, tick } = await ticking();
     vi.setSystemTime(START + HOUR);
 
     // Two people fail, one of them through a unit and through a position.
     await t.assignment('p4', 'u_ends', 'p_post', { valid_until: at(HOUR) });
-    const real = SharingRuleService.prototype.reconcileRuleForUser;
-    const failing = vi.spyOn(SharingRuleService.prototype, 'reconcileRuleForUser')
-      .mockImplementation(async function (this: SharingRuleService, rule, user) {
-        if (user === 'u_ends' || user === 'u_low_ends') throw new Error('deadlock');
-        return real.call(this, rule, user);
-      });
-    expect(await tick!()).toEqual({
-      outcome: 'degraded',
-      reason: 'people who could not be recomputed: 2. The next run repeats what is left.',
-    });
+    const failing = failFor('u_ends', 'u_low_ends');
+    const waiting = { failed: expect.stringMatching(/^Waiting for 2 people since 2026-03-02 09:00 \(UTC\): /) };
+    const said = await tick();
+    expect(said).toEqual(waiting);
+    expect(JSON.stringify(said)).not.toMatch(/u_ends|u_low_ends|deadlock/); // the log names them
+    // Days later it is the same date that waits.
+    vi.setSystemTime(START + 3 * DAY);
+    expect(await tick()).toEqual(waiting);
     failing.mockRestore();
 
-    const unread = vi.spyOn(SharingRuleService.prototype, 'listEveryRule').mockRejectedValue(new Error('connection reset'));
-    const unfinished = await tick!() as { outcome: string; reason: string };
-    expect(unfinished.outcome).toBe('degraded');
-    expect(unfinished.reason).toMatch(/^the run did not finish \(dated rows read: [1-9]\d*\)\. The next run repeats what is left\.$/);
-    unread.mockRestore();
-
-    expect(await tick!()).toBeUndefined();
+    expect(await tick()).toBeUndefined();
     expect(await t.sharedWith('u_ends')).toEqual([]);
     await plugin.destroy();
+  });
+
+  it('counts everybody when every person fails', async () => {
+    await deployment();
+    const { plugin, tick } = await ticking();
+    vi.setSystemTime(START + HOUR);
+    const failing = failFor();
+    expect(await tick()).toEqual({ failed: expect.stringMatching(/^Waiting for 6 people since 2026-03-02 09:00 \(UTC\): /) });
+    failing.mockRestore();
+    expect(await tick()).toBeUndefined();
+    await plugin.destroy();
+  });
+
+  it('a run that could not finish says since when, and does not guess how many', async () => {
+    await deployment();
+    const { plugin, tick } = await ticking();
+    vi.setSystemTime(START + HOUR);
+    const unread = vi.spyOn(SharingRuleService.prototype, 'listEveryRule').mockRejectedValue(new Error('connection reset'));
+    expect(await tick()).toEqual({ failed: expect.stringMatching(/^Waiting since 2026-03-02 08:00 \(UTC\): the run could not finish\. /) });
+    unread.mockRestore();
+    expect(await tick()).toBeUndefined();
+    await plugin.destroy();
+  });
+
+  it('on a first run that fails, says the date where one passed and none where none has', async () => {
+    t = await bootDatedUnits();
+    await t.member('m1', 'u_future', 'bu_mid', { effective_from: at(DAY) });
+    const { plugin, tick } = await ticking();
+    const failing = failFor();
+    expect(await tick()).toEqual({ failed: expect.stringMatching(/^Waiting for 1 person: /) });
+    await t.member('m2', 'u_ended', 'bu_mid', { effective_to: at(-DAY) });
+    expect(await tick()).toEqual({ failed: expect.stringMatching(/^Waiting for 2 people since 2026-03-01 08:00 \(UTC\): /) });
+    failing.mockRestore();
+    const unread = vi.spyOn(SharingRuleService.prototype, 'listEveryRule').mockRejectedValue(new Error('connection reset'));
+    expect(await tick()).toEqual({ failed: expect.stringMatching(/^Waiting: the run could not finish\. /) });
+    unread.mockRestore();
+    expect(await tick()).toBeUndefined();
+    await plugin.destroy();
+  });
+
+  it('a run that the stopping server ended is not a failure of the job', async () => {
+    await deployment();
+    const { plugin, tick } = await ticking();
+    vi.setSystemTime(START + HOUR);
+    const run = tick();
+    await plugin.destroy();
+    expect(await run).toEqual({
+      outcome: 'degraded',
+      reason: expect.stringMatching(/^Waiting since 2026-03-02 08:00 \(UTC\): the server stopped during the run\. /),
+    });
+    expect(await watermark()).toBe(START);
   });
 
   it('says so when there is no job service to schedule it on', async () => {

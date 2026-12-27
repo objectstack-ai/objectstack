@@ -155,7 +155,7 @@ export function panelItemCelStamp(draft: Record<string, unknown>, tab: CelPanelT
 }
 
 /** The data-source writes the Form tab's Preview refuses (objectui#12515). */
-const PREVIEW_REFUSED_WRITES = new Set<PropertyKey>(['create', 'update', 'delete', 'bulk', 'bulkUpdate', 'bulkDelete']);
+const PREVIEW_REFUSED_WRITES = new Set<PropertyKey>(['create', 'update', 'delete', 'bulk', 'bulkUpdate', 'bulkDelete', 'updateRecords']);
 
 /**
  * objectui#12515 — the data source the Form tab's Preview hands the runtime

@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
-import { openTransactionKind, runInSavepoint } from './open-transaction.js';
+import { canRunInSavepoint, openTransactionKind, runInSavepoint } from './open-transaction.js';
 
 function engineWith(ambient: unknown, closed: unknown[] = []) {
   return {
@@ -129,5 +129,17 @@ describe('a write in a savepoint of the open transaction', () => {
     await t.engine.transaction(() => runInSavepoint(t.engine, () => t.insert('sp_row')));
     expect(t.written.map((w) => w.handle)).toEqual([undefined, 'main']);
     expect(await runInSavepoint({}, async () => 'ran')).toBe('ran');
+  });
+
+  it('says beforehand whether a write would get a savepoint', async () => {
+    const nesting = await boot();
+    expect(canRunInSavepoint(nesting.engine)).toBe(false);
+    await nesting.engine.transaction(async () => {
+      expect(canRunInSavepoint(nesting.engine)).toBe(true);
+      await runInSavepoint(nesting.engine, async () => { expect(canRunInSavepoint(nesting.engine)).toBe(true); });
+    });
+    const flat = await boot(false);
+    await flat.engine.transaction(async () => { expect(canRunInSavepoint(flat.engine)).toBe(false); });
+    expect(canRunInSavepoint({})).toBe(false);
   });
 });

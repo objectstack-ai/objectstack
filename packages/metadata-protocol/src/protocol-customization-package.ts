@@ -116,6 +116,7 @@ import type {
 } from '@objectstack/spec/api';
 import {
     MAX_CUSTOMIZATION_BASE_NAMESPACE_LENGTH,
+    ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
     customizationBasePackageId,
     customizationPackageId,
     customizationDependencyRange,
@@ -402,10 +403,10 @@ export function customizationPairEnsureRefusal(
     // the served-override read never ask this door).
     const kernelScope = options.judgeKernel === false ? undefined : kernelPackageScopeOf(base);
     if (kernelScope !== undefined) {
-        return refusal(409, `Package '${baseId}' is a kernel package (scope '${kernelScope}'): kernel objects are not `
-            + `customizable in this version, so '${baseId}' has no paired customization package and '${pairId}' is `
-            + 'not ensured. A pair an earlier version created stays installed, and the overrides in it stay served '
-            + '(ADR-0146 D3).');
+        return refusal(409, `Package '${baseId}' is a kernel package (scope '${kernelScope}'), which has no paired `
+            + `customization package: '${pairId}' is not ensured. Fields of users and organizations, and shared views of the `
+            + `platform's own objects, go into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}'. A pair an earlier version `
+            + 'created stays installed, and the overrides in it stay served (ADR-0146 D3).');
     }
     // ADR-0070 D2's one predicate. A writable base is the customer's own and
     // takes their changes directly; the pair exists for a base the customer

@@ -60,7 +60,7 @@ import {
   type SinglePermission,
 } from './positionsModel.js';
 import {
-  ADJUST_IO,
+  useAdjustIo,
   SourceBadge,
   positionLabelOf,
   setLabelOf,
@@ -109,7 +109,7 @@ export function AddPermissionSetDialog({ positionLabel, candidates, holders, onA
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-add-set-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('pick.title', { position: positionLabel })}</DialogTitle>
         </DialogHeader>
         <Input
@@ -154,7 +154,7 @@ export function AddPermissionSetDialog({ positionLabel, candidates, holders, onA
           </button>
         )}
         {administrator && <AdministratorCapabilityNotice />}
-        {holders !== null && holders > 0 && <p className="text-xs text-muted-foreground">{c('pick.effect', { n: holders })}</p>}
+        {holders !== null && holders > 0 && <p className="text-xs text-muted-foreground">{c('pick.effect', { count: holders })}</p>}
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="position-add-set-error">
             {error}
@@ -261,7 +261,7 @@ export function AddSinglePermissionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-single-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('single.title', { position: positionLabel })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 text-sm">
@@ -414,6 +414,7 @@ export function SinglePermissionFlow({
   const { data } = usePositionsContext();
   const { c } = usePositionsCopy();
   const client = useMetadataClient();
+  const adjustIo = useAdjustIo();
   const { items } = useMetadataType('object');
   const hierarchyEnforced = useHierarchyScopesEnforced(true);
   const label = positionLabelOf(position);
@@ -469,7 +470,7 @@ export function SinglePermissionFlow({
             );
             await data.refresh();
           };
-          const outcome = await addSinglePermission(client, ADJUST_IO, {
+          const outcome = await addSinglePermission(client, adjustIo, {
             position: position.name,
             appPackageId,
             set,
@@ -488,7 +489,7 @@ export function SinglePermissionFlow({
           // Write (1) landed: the page re-reads, so the set's card is honest, and offers write (2) again.
           await data.refresh();
           const retry = async (): Promise<string | null> => {
-            const again = await attachSupplementalSet(client, ADJUST_IO, { position: position.name, appPackageId, set });
+            const again = await attachSupplementalSet(client, adjustIo, { position: position.name, appPackageId, set });
             if (again.kind === 'published') {
               await done();
               return null;

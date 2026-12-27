@@ -34,6 +34,7 @@ import {
   buildPagePrintStylesheet,
   PRINT_PAGE_ATTRIBUTE,
   PRINT_PLAIN_BADGE_ATTRIBUTE,
+  PRINT_RECORD_LINK_ATTRIBUTE,
   PRINT_RUNNING_ATTRIBUTE,
 } from '../renderers/layout/page-print';
 
@@ -86,6 +87,23 @@ describe('the print stylesheet prints the page on white, links and select badges
     ]) {
       expect(body).toContain(declaration);
     }
+  });
+
+  it('leaves equal-width figures out, which a saved PDF maps to private codes (objectstack#44866)', () => {
+    expect(buildPagePrintStylesheet({})).toContain(`${PAGE}, ${PAGE} * { font-variant-numeric: normal !important; }`);
+  });
+
+  it('gives the platform’s own record link no box, so a saved PDF has no link into the console, and leaves every other link (objectstack#44866)', () => {
+    const boxless = rulesOf(buildPagePrintStylesheet({})).filter(([, body]) => body.includes('display: contents'));
+    expect(boxless).toEqual([[`${PAGE} a[${PRINT_RECORD_LINK_ATTRIBUTE}]`, 'display: contents !important;']]);
+    const { container } = render(
+      <div {...{ [PRINT_PAGE_ATTRIBUTE]: '' }}>
+        <a data-record-link="" href="/apps/a/customer/record/1">Brightwater Cafe</a>
+        <a href="/apps/a/terms">our terms</a>
+        <a href="https://example.com">example.com</a>
+      </div>,
+    );
+    expect([...container.querySelectorAll(boxless[0][0])].map((a) => a.textContent)).toEqual(['Brightwater Cafe']);
   });
 
   it('every rule sits inside `@media print` and names the print page, so the screen and every other page are untouched', () => {

@@ -485,6 +485,80 @@ describe('ADR-0143 D4 — a borrowed token refused at tool discovery is its conn
     });
 });
 
+/**
+ * What Setup → Connector connections tells "still checking" from "accepted"
+ * by (`checkStoredConnection` in `ui/packages/app-shell/src/views/setup/connectorConnections.ts`):
+ * the connection reads `connected` from the moment it is stored, and only the
+ * instance's registry state moves when the vendor has answered.
+ */
+describe('ADR-0143 D5 — a stored connect reads `connected` while the vendor is still being asked', () => {
+    const descriptorOf = (engine: AutomationEngine) => {
+        const d = engine.getConnectorDescriptors().find((c) => c.name === 'notion')!;
+        return { state: d.state, degradedReason: d.degradedReason };
+    };
+    const statusOf = async (engine: AutomationEngine) =>
+        (await engine.getConnectorConnection({ connector: 'notion', context: ADMIN_A as never })).status;
+    /** Complete a connect whose listing waits for `answer(status)`; reads what the page can read meanwhile. */
+    const connectSlowly = async (booted: Awaited<ReturnType<typeof boot>>) => {
+        const { engine, provider, connect } = booted;
+        let release!: () => void;
+        const released = new Promise<void>((r) => { release = r; });
+        let asked!: () => void;
+        const asking = new Promise<void>((r) => { asked = r; });
+        provider.state.beforeListingAnswer = async () => {
+            provider.state.beforeListingAnswer = undefined;
+            asked();
+            await released;
+        };
+        const before = descriptorOf(engine);
+        const done = (await connect()).done();
+        await asking;
+        const during = { status: await statusOf(engine), descriptor: descriptorOf(engine) };
+        return {
+            before,
+            during,
+            answer: async (status: number) => {
+                provider.state.listingAnswers.push(status);
+                release();
+                await done;
+                return { status: await statusOf(engine), descriptor: descriptorOf(engine) };
+            },
+        };
+    };
+
+    it('a first connect: the instance stays held as before until the vendor accepts, then it is ready', async () => {
+        const { before, during, answer } = await connectSlowly(await boot([notion()], { lists: true }));
+        expect(before.state).toBe('degraded');
+        expect(during).toEqual({ status: 'connected', descriptor: before });
+        expect(await answer(200)).toEqual({ status: 'connected', descriptor: { state: 'ready', degradedReason: undefined } });
+    });
+
+    it('a reconnect after a refusal: the same, and a second refusal moves the connection', async () => {
+        const booted = await boot([notion()], { lists: true });
+        booted.provider.state.listingAnswers.push(403);
+        await (await booted.connect()).done();
+        await vi.waitFor(async () => expect(await statusOf(booted.engine)).toBe('reconnect_required'));
+
+        const refusedAgain = await connectSlowly(booted);
+        expect(refusedAgain.before.state).toBe('degraded');
+        expect(refusedAgain.during).toEqual({ status: 'connected', descriptor: refusedAgain.before });
+        expect((await refusedAgain.answer(403)).status).toBe('reconnect_required');
+
+        const accepted = await connectSlowly(booted);
+        expect(accepted.during).toEqual({ status: 'connected', descriptor: accepted.before });
+        expect(await accepted.answer(200)).toMatchObject({ status: 'connected', descriptor: { state: 'ready' } });
+    });
+
+    it('a reconnect of a connection that works: the vendor is not asked again, and the instance stays ready', async () => {
+        const { engine, provider, connect } = await boot([notion()], { lists: true });
+        await (await connect()).done();
+        expect(provider.state.listedWith).toHaveLength(1);
+        await (await connect()).done();
+        expect(provider.state.listedWith).toHaveLength(1);
+        expect({ status: await statusOf(engine), ...descriptorOf(engine) }).toMatchObject({ status: 'connected', state: 'ready' });
+    });
+});
+
 describe('ADR-0143 D2.1 — the pre-registered clientId form', () => {
     it('a declared clientId is used as is: no registration, the exchange authenticates with the declared secret', async () => {
         const { connect, ql } = await boot([notion({ clientId: 'hubspot-app', credentialRef: 'HUBSPOT_CLIENT_SECRET' })]);

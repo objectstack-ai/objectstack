@@ -2,8 +2,8 @@
  * Português (pt-BR) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/pt-BR.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -68,6 +68,14 @@ const pt = {
       validateHint: "Verificar cada linha no servidor antes de importar.",
       validatePassed: "Todas as {{ok}} linhas são válidas.",
       validateFailed: "{{ok}} válidas, {{errors}} com erros.",
+      validateAppMayFill: "O aplicativo pode preencher estes campos vazios ao salvar: {{fields}}. Uma linha em que algum continue vazio não é importada.",
+      documentTemplate: "Baixar modelo: {{name}}",
+      documentRowsNote: "Cada linha do arquivo é um item ({{lines}}). As linhas de um mesmo registro de “{{object}}” são importadas juntas, ou nenhuma é.",
+      documentReplaceNote: "Se um registro de “{{object}}” do arquivo já está salvo, os itens do arquivo substituem todos os itens salvos dele. Se não tem itens no arquivo, mantém os que já tem.",
+      documentOutcome: "O que a importação vai fazer:",
+      documentsRefused: "{{number}} sem importar",
+      linesDeleted: "Exclusões: {{number}}",
+      documentWithRows: "{{document}} (linhas {{from}}–{{to}})",
       errorRowPrefix: "Linha {{row}}: ",
       referenceNotFound: "Nenhum registro corresponde a \"{{value}}\"",
       referenceAmbiguous: "\"{{value}}\" corresponde a mais de um registro — use um valor único ou o id do registro",
@@ -106,12 +114,15 @@ const pt = {
       errorCount_other: "{{count}} erros",
       undoImport: "Desfazer a importação",
       undoing: "Desfazendo…",
+      undoingProgress: "Desfazendo {{processed}} de {{total}}…",
+      undoInterrupted: "A operação de desfazer foi interrompida em {{processed}} de {{total}} linhas. Ao desfazer novamente, ela continua com as linhas restantes.",
       undoConfirm: "Desfazer esta importação? Os registros criados serão excluídos e os registros atualizados voltarão aos valores anteriores.",
       reverted: "Desfeita",
       undoPartial: "{{count}} linhas não foram desfeitas. Ao desfazer novamente, só essas linhas serão tentadas de novo.",
       undoPartial_one: "{{count}} linha não foi desfeita. Ao desfazer novamente, só essa linha será tentada de novo.",
       undoPartial_many: "{{count}} de linhas não foram desfeitas. Ao desfazer novamente, só essas linhas serão tentadas de novo.",
       undoPartial_other: "{{count}} linhas não foram desfeitas. Ao desfazer novamente, só essas linhas serão tentadas de novo.",
+      undoUnrecorded: "A importação foi desfeita na medida do possível. Ela foi interrompida enquanto gravava as linhas {{from}} a {{to}} do arquivo, por isso os registros dessas linhas ainda podem conter os valores importados. Verifique-os.",
       jobStatus: {
         pending: "Pendente",
         running: "Em execução",
@@ -193,11 +204,14 @@ const pt = {
       rowsCorrected_many: "{{count}} de linhas corrigidas",
       rowsCorrected_other: "{{count}} linhas corrigidas",
       clickToFix: "— clique em uma célula destacada para editar em linha.",
+      cellForRow: '{{field}} da linha {{row}}',
       showingRows: "Mostrando {{shown}} de {{total}} linhas",
       importing: "Importando… {{progress}}%",
       importComplete: "Importação concluída",
       importPartial: "Importação concluída com erros",
       importFailed: "Falha na importação",
+      importInterrupted: "A importação foi interrompida antes de terminar. Pelo menos {{processed}} de {{total}} linhas foram processadas. As linhas já gravadas permanecem; as seguintes podem não ter sido importadas.",
+      importInterruptedUndo: "Você pode desfazer esta importação: abra esta caixa de diálogo novamente, escolha “Histórico” e depois “Desfazer a importação”.",
       imported: "{{count}} importado(s)",
       skippedCount: "{{count}} pulado(s)",
       moreErrors: "…e {{count}} erro(s) a mais",
@@ -216,6 +230,53 @@ const pt = {
       requiredMark: "*",
       required: "Obrigatório",
       invalidType: "{{type}} inválido",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "Configuração de acesso para usuários importados",
+      policy: {
+        auto: "Automático (recomendado)",
+        invite: "Enviar convites",
+        temporary: "Senhas temporárias",
+        none: "Sem senha (apenas identidade)",
+      },
+      policyHint: {
+        auto: "Usuários acessíveis recebem um convite (e-mail ou SMS); quem não puder ser contatado recebe uma senha de uso único, exibida UMA ÚNICA VEZ na tela de resultados. Funciona com ou sem serviço de e-mail/SMS.",
+        invite: "Cada usuário criado recebe um e-mail para definir a senha (ou um SMS de convite nas linhas apenas com telefone). Requer um serviço de e-mail/SMS configurado — linhas inacessíveis falham.",
+        temporary: "Para implantações sem e-mail/SMS: cada usuário criado recebe uma senha de uso único, exibida UMA ÚNICA VEZ na tela de resultados. O primeiro acesso exige a troca.",
+        none: "Os usuários entram primeiro com um OTP por telefone, um link mágico ou um link de redefinição, e depois definem a própria senha.",
+      },
+      passwordsNote: "Senhas temporárias — exibidas uma única vez, nunca armazenadas. Salve-as agora; cada usuário deve trocar a sua no primeiro acesso.",
+      passwordsMore: "Demais entradas omitidas — use o download.",
+      positionsHint: "Cargos: mapeie uma coluna com nomes de máquina de cargos, vários separados por \";\". Cada um é atribuído como no Setup; um nome que não existe, ou que você não pode atribuir, é informado na linha, e o usuário é criado mesmo assim.",
+      businessUnitHint: "Unidade de negócios: mapeie uma coluna com o código ou o nome da unidade de negócios de cada usuário. O usuário entra nela, e os cargos da linha são ocupados ali. Uma unidade que não existe, ou à qual várias unidades correspondem, é informada na linha sem atribuir a unidade nem os cargos, e o usuário é criado mesmo assim.",
+      managerHint: "Gestor: mapeie uma coluna com o gestor de cada usuário, pelo endereço de e-mail (ou número de telefone quando o login por telefone está ativo). Os gestores são vinculados depois que todas as linhas entram, então um gestor mais abaixo no arquivo também conta; um gestor que não é encontrado, ou não pode ser vinculado, é informado na linha, e o usuário é criado mesmo assim.",
+      passwordsDownload: "Baixar CSV",
+      deliveryTitle: "Como cada usuário criado faz login",
+      delivery: {
+        email: "Convite por e-mail",
+        sms: "Convite por SMS",
+        temporary: "Senha de uso único",
+      },
+      notSavedTitle: "Importado, mas parte da linha não foi salva",
+      notSaved: {
+        fields: "Campos",
+        businessUnit: "Unidade de negócios",
+        positions: "Cargos",
+        manager: "Gestor",
+        notAllowed: "você não pode alterá-lo",
+        duplicate: "o valor já está em uso",
+        notFound: "não encontrado",
+        ambiguous: "várias unidades de negócios correspondem",
+        switchedOff: "a unidade de negócios está desativada",
+        membershipEnded: "o usuário já fez parte dela e essa participação terminou; altere o campo “Vigente até” para incluí-lo novamente",
+        unitNotAssigned: "a unidade de negócios não foi atribuída",
+        heldElsewhere: "já ocupado em outra unidade de negócios",
+        heldWithoutUnit: "já ocupado, sem unidade de negócios",
+        unreadable: "não foi possível ler a célula",
+      },
+      ignoredTitle: "Colunas que a importação não salvou e quantas linhas tinham valor",
     },
   },
 };

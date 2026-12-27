@@ -19,7 +19,7 @@ export function AppShell({
       {header && <div className="app-shell-header">{header}</div>}
       <div className="app-shell-body flex flex-1 overflow-hidden">
         {sidebar && (
-          <div className="app-shell-sidebar border-r">{sidebar}</div>
+          <div className="app-shell-sidebar border-e">{sidebar}</div>
         )}
         <main className="app-shell-main flex-1 overflow-auto">
           {children}

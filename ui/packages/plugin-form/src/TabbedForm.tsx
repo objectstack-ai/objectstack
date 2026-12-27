@@ -15,13 +15,14 @@
 
 import React, { useState, useCallback, useRef, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
-import { cn, toast } from '@object-ui/components';
+import { cn, toast, ComputedDefaultsContext } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { SchemaRenderer, useSafeFieldLabel } from '@object-ui/react';
 import { buildSectionFields as buildSectionFieldsShared } from './sectionFields';
 import { seedCreateValues } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
@@ -325,6 +326,8 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   // field opens on in create mode.
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   // Upload-in-flight gate (objectui#10166): a `file`/`image` value is only its
   // fileId once the presigned upload settles, so a save during that window
   // stored the record WITHOUT the attachment and reported success.
@@ -885,7 +888,9 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
       {created != null && (
         <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
       )}
-      <SchemaRenderer key={entry} schema={tabbedFormSchema} />
+      <ComputedDefaultsContext.Provider key={entry} value={computedDefaults}>
+        <SchemaRenderer schema={tabbedFormSchema} />
+      </ComputedDefaultsContext.Provider>
       <UploadInFlightNotice gate={uploadGate} />
       {conflictDialog}
     </div>

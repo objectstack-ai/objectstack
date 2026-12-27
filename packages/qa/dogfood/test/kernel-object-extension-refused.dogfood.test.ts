@@ -3,7 +3,9 @@
 // [ADR-0146 D3; ruling 7652307414, Q2] A customization cannot add fields to an
 // object a kernel package owns.
 //
-// No kernel object is customizable in this version. The `object_extension`
+// Users and Organizations take fields from the organization customization
+// package only (`organization-customization-added-fields.dogfood.test.ts`), and
+// no other kernel object takes any. The `object_extension`
 // doors judged an extension against the written package's dependency closure,
 // which holds every platform object, so any installed app's `.custom` pair
 // could add a column to `sys_user`: measured on this stack before the change,
@@ -85,7 +87,7 @@ describe('[ADR-0146 D3] dogfood: a customization cannot add fields to a kernel o
       expect(codeOf(answer), key).toBe('VALIDATION_ERROR');
       expect(String(errorOf(answer)), key).toContain(
         `Object extension '${USER}' in package '${PAIR}': object '${USER}' is a kernel object (package '${AUTH}', `
-        + `scope 'system'), and no kernel object takes fields or rules from another package in this version.`,
+        + `scope 'system'), which takes fields and rules from package 'com.objectstack.organization-customization' only. Save it there,`,
       );
     }
     // Nothing reached the served object.

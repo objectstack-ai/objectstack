@@ -57,7 +57,7 @@ describe('ObjectMap', () => {
         
         // Wait for loading to finish
         await waitFor(() => {
-            expect(screen.queryByText('Loading map...')).toBeNull();
+            expect(screen.queryByText('Loading map…')).toBeNull();
         });
 
         // Check if map is rendered
@@ -96,7 +96,7 @@ describe('ObjectMap', () => {
 
         // Wait for loading to finish
         await waitFor(() => {
-            expect(screen.queryByText('Loading map...')).toBeNull();
+            expect(screen.queryByText('Loading map…')).toBeNull();
         });
         
         // Verify dataSource.find was called

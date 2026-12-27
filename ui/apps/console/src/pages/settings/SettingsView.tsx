@@ -76,6 +76,9 @@ const CLIENT_ADDRESS_ROUTES: ReadonlyMap<string, JudgedClientAddressRoute> = new
 ]);
 const CLIENT_ADDRESS_KEY = 'allowed_ip_ranges';
 
+/** The settings namespace of the organization's access policy page. */
+const ACCESS_POLICY_NAMESPACE = 'access_policy';
+
 /** The judged-address route of `namespace`, or undefined when its page draws no address. */
 function clientAddressRouteOf(namespace: string | undefined): JudgedClientAddressRoute | undefined {
   return namespace === undefined ? undefined : CLIENT_ADDRESS_ROUTES.get(namespace);
@@ -485,7 +488,7 @@ export function SettingsView() {
    * sign-in already read, so this asks no new request. The read goes through a
    * ref so the effect keys on the namespace alone (AGENTS.md #10).
    */
-  const { getAuthConfig, refreshAuthConfig } = useAuth();
+  const { getAuthConfig, refreshAuthConfig, refreshSession } = useAuth();
   // The first-run checklist keeps what it read; a save here has it read that row again.
   const checklist = useFirstRunChecklistEntry();
   const getAuthConfigRef = useRef(getAuthConfig);
@@ -596,7 +599,7 @@ export function SettingsView() {
     return (
       <div className="p-6 max-w-3xl">
         <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+          <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
         </Button>
         <Card className="mt-3" data-testid="settings-platform-managed">
           <CardContent className="py-8 text-center text-sm">
@@ -617,7 +620,7 @@ export function SettingsView() {
     return (
       <div className="p-6 max-w-3xl">
         <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+          <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
         </Button>
         <Card className="mt-3">
           <CardContent className="py-8 text-center text-sm text-destructive">
@@ -641,6 +644,18 @@ export function SettingsView() {
     namespace === LOCALIZATION_NAMESPACE
       ? calendarZoneMismatch(values[TIMEZONE_KEY]?.value, defaultCalendar)
       : null;
+
+  /**
+   * `access_policy` holds the screen watermark's switch, and the server states
+   * the mark on the session. Read it again after a save, so the page of the
+   * administrator who turned the switch shows the result at once.
+   */
+  const rereadSession = () => {
+    if (namespace !== ACCESS_POLICY_NAMESPACE) return;
+    void Promise.resolve(refreshSession?.()).catch(() => {
+      // Keep the session the console holds; the next load reads again.
+    });
+  };
 
   /**
    * Read the namespace again after a successful save or action and take the
@@ -727,6 +742,7 @@ export function SettingsView() {
       toast.success(t('console.settingsView.saved'));
       checklist?.settingsSaved(namespace);
       void reread(namespace);
+      rereadSession();
     } catch (err: any) {
       const apiError = err?.payload?.error;
       if (apiError?.code === 'SETTINGS_LOCKED') {
@@ -822,6 +838,7 @@ export function SettingsView() {
       toast.success(t('console.settingsView.savedCleared'));
       checklist?.settingsSaved(namespace);
       void reread(namespace);
+      rereadSession();
     } catch (err: any) {
       // The pin itself never refuses a clear, so a refusal here is something
       // else (a lock a stored row carries, a 403): the server's sentence says
@@ -874,7 +891,7 @@ export function SettingsView() {
       }
       subtitle={description}
       breadcrumb={
-        <span className="mr-1.5 inline-flex items-center gap-1 align-top">
+        <span className="me-1.5 inline-flex items-center gap-1 align-top">
           <button
             type="button"
             className="hover:text-foreground hover:underline"
@@ -1025,10 +1042,10 @@ export function SettingsView() {
                 }}
                 disabled={saving}
               >
-                <RotateCcw className="h-4 w-4 mr-1" /> {t('console.settingsView.discard')}
+                <RotateCcw className="h-4 w-4 me-1" /> {t('console.settingsView.discard')}
               </Button>
               <Button onClick={onSave} disabled={saving}>
-                {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
+                {saving ? <Loader2 className="h-4 w-4 me-1 animate-spin" /> : null}
                 {t('console.settingsView.saveChanges')}
               </Button>
             </div>

@@ -115,26 +115,59 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
 
   /**
    * Lock the rows a read returns against concurrent writers until the
-   * `transaction` it runs in ends (SQL `SELECT … FOR UPDATE`).
+   * `transaction` it runs in ends (SQL `SELECT … FOR UPDATE`; on PostgreSQL
+   * `FOR NO KEY UPDATE`, which lets a foreign key check through).
    *
    * A request on the rows a read returns (`find()`, `findOne()`), and only
    * with `transaction` set: a read outside a transaction has nothing to hold
    * the lock to. A driver honours it only when it declares
    * `DriverCapabilities.lockRows`. The engine never answers a request it
-   * cannot honour as if the rows were locked: its read and delete verbs do not
-   * take the key from a caller, and any other option bag that carries it to
-   * the engine -> driver hop is refused there, before any driver runs:
-   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit,
+   * cannot honour as if the rows were locked: no query takes the key (a caller
+   * asks through a read's trailing options, `ReadLockOptions`), and a bag that
+   * carries it to the engine -> driver hop where it cannot hold is refused
+   * there, before any driver runs:
+   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit or the
+   * object is on a datasource no engine transaction covers,
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
    *
-   * The engine's one sender is a predicate delete whose target is referenced by
-   * delete-family lookups: it reads the matched ids, walks the cascade, then
-   * deletes those rows by id. Under the lock a concurrent writer cannot move a
-   * matched row out of the caller's predicate between that read and the
-   * delete and still see the row deleted, so a guard such as "delete only if
-   * still pending" holds for the whole unit of work.
+   * The engine sends it for a caller's held read, and on its own account for
+   * the rows of some writes. One such is a predicate delete whose target is
+   * referenced by delete-family lookups: it reads the matched ids, walks the
+   * cascade, then deletes those rows by id. Under the lock a concurrent writer
+   * cannot move a matched row out of the caller's predicate between that read
+   * and the delete and still see the row deleted, so a guard such as "delete
+   * only if still pending" holds for the whole unit of work.
    */
-  lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (SELECT … FOR UPDATE); honoured only by a driver declaring supports.lockRows'),
+  lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (a SQL row lock); honoured only by a driver declaring supports.lockRows'),
+
+  /**
+   * With `lockRows`: do not wait for a row another transaction holds. Leave it
+   * out of the answer, and lock and return the rest (a
+   * SQL row lock with `SKIP LOCKED`).
+   *
+   * It changes only what a locked read does when it meets a held row, so it is
+   * a request beside `lockRows` and never without it, and it needs the
+   * `transaction` that `lockRows` needs. A driver honours it only when it
+   * declares `DriverCapabilities.skipLockedRows`. A request that cannot be kept
+   * is refused, never answered by waiting: `NOT_IMPLEMENTED` (501) when the
+   * database or the server behind the driver cannot skip a row,
+   * `PRECONDITION_REQUIRED` (428) without `lockRows` or without a transaction.
+   *
+   * For code that calls a driver's `find()` itself. The engine takes the key on
+   * no verb and refuses it before any driver runs, `NOT_IMPLEMENTED` (501),
+   * whatever the driver declares: its own writes read their rows under a lock,
+   * and a held row left out there would pass for a row that is gone.
+   *
+   * How to read the answer. A held row is missing, and nothing says so. Ask for
+   * rows by id and compare: an id that did not come back is held, or is gone,
+   * or no longer matches the rest of `where`, and a plain read tells which. Ask
+   * without a `limit`: a limited read fills up with other rows past the held
+   * ones.
+   *
+   * It skips ROW locks. A lock on the whole table (a schema change) is still
+   * waited for.
+   */
+  skipLockedRows: z.boolean().optional().describe('With lockRows: leave out a row another transaction holds instead of waiting for it (a SQL row lock with SKIP LOCKED); refused without lockRows, and honoured only by a driver declaring supports.skipLockedRows'),
 }));
 
 /**
@@ -180,6 +213,11 @@ const capRemoved = (key: string, mechanism: string) =>
  * - `transactionsUnsupported` — opt-OUT of `beginTransaction()` for a
  *   transport that inherits the method from a base class it cannot honour;
  *   the engine ANDs its negation with method presence.
+ * - `shortTransactions` — opt-IN for `beginShortTransaction()`: the engine
+ *   opens one for the cross-object batch, `batchData` with `atomic` and
+ *   `ctx.api.transaction` when the bit is set and the driver has no ordinary
+ *   transaction. A bit and not method presence, because it is switched on per
+ *   database.
  * - `aggregationFilter` — opt-IN for a per-measure `aggregations[].filter` on
  *   `aggregate()`: the engine ANDs it with method presence, because a driver
  *   can carry `aggregate()` without compiling that key (and a subclass can
@@ -187,11 +225,14 @@ const capRemoved = (key: string, mechanism: string) =>
  * - `lockRows` — opt-IN for `DriverOptions.lockRows` on `find()`: the engine
  *   sends the lock request on a predicate delete's matched-row read only when
  *   the bit is set and the read runs inside a transaction.
+ * - `skipLockedRows` — opt-IN for `DriverOptions.skipLockedRows`: code that
+ *   calls a driver's `find()` itself reads it first. The engine passes the
+ *   request on to no driver, and reads the bit to say in its refusal whether
+ *   the driver could keep it. A bit of its own, because a driver can hold a row
+ *   lock and still have no way to skip one.
  * - `atomicIncrement` — opt-IN for `incrementById()`: the engine sends an
- *   update's `increment` option there, on a driver that declares `lockRows` as
- *   well and in a transaction that reaches it, and otherwise refuses it:
- *   `NOT_IMPLEMENTED` / 501, or, inside a transaction of another datasource,
- *   the answers `UpdateIncrementOptions` lists. A bit and not method presence,
+ *   update's `increment` option there when the bit is set, and refuses it
+ *   (`NOT_IMPLEMENTED` / 501) when it is not. A bit and not method presence,
  *   because one class serves databases that can and databases that cannot.
  * - `zonedDateBucketing` — opt-IN for a non-UTC reference zone on a date
  *   bucket of `aggregate()` (ADR-0053 Phase 2 D2 as amended): the engine ANDs
@@ -329,6 +370,23 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
   transactionsUnsupported: z.boolean().optional().describe('Transport cannot honour transactions even though `beginTransaction` is inherited (absence = false)'),
 
   /**
+   * This driver opens a SHORT write transaction for one save
+   * (`IDataDriver.beginShortTransaction`), beside `transactionsUnsupported`.
+   *
+   * It is not the ordinary transaction and does not answer
+   * `driverSupportsTransactions()`: it holds the database's one write lock and
+   * ends by itself after a few seconds. The engine opens it for three callers
+   * only, each of which has all its data at hand (ADR-0119 D4): the
+   * cross-object batch, `batchData` with `atomic`, and
+   * `ctx.api.transaction`. Everything else keeps the answer of
+   * `transactionsUnsupported`.
+   *
+   * Read through `driverSupportsShortTransactions()`, which ANDs it with method
+   * presence. Optional; absence means `false`.
+   */
+  shortTransactions: z.boolean().optional().describe('Driver opens a short write transaction for one save where it has no ordinary ones (absence = false)'),
+
+  /**
    * This driver's `aggregate()` evaluates a per-measure filter
    * (`aggregations[].filter`, `AggregationNodeSchema.filter`) itself.
    *
@@ -412,7 +470,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * successful write of the transaction over the changed row.
    *
    * Measured for `driver-sql` on three dialects. PostgreSQL 16 and MySQL 8.0
-   * take row locks (`FOR UPDATE`): the writer waits. SQLite has no row locks
+   * take row locks (`FOR NO KEY UPDATE` and `FOR UPDATE`): the writer waits. SQLite has no row locks
    * and needs none: `driver-sql`'s pool holds one connection, so a second
    * writer through the same driver waits for it, and a writer on another
    * connection meets the database lock: in WAL mode (the file default) it
@@ -450,13 +508,50 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
   lockRows: z.boolean().optional().describe('`find()` honours `DriverOptions.lockRows` inside a transaction: no other writer changes a returned row behind the transaction (it waits, or one side fails) (absence = false: the engine sends no lock request)'),
 
   /**
+   * This driver's `find()` honours `DriverOptions.skipLockedRows` beside
+   * `lockRows` inside a transaction.
+   *
+   * The promise: the read does not wait for a row another transaction holds. It
+   * leaves that row out, and every row it does answer is locked as `lockRows`
+   * promises, with the values last committed. The transaction can go on after
+   * it, also when nothing came back. A read that could not keep this is
+   * refused: it neither waits nor answers rows it did not lock.
+   *
+   * Measured for `driver-sql` (MariaDB by hand, the others by its tests):
+   *
+   * - PostgreSQL 16, MySQL 8.0, MariaDB 10.6: `SKIP LOCKED`, row by row. On
+   *   MySQL and MariaDB another transaction's foreign key check on a row holds
+   *   it too, so that row is left out; on PostgreSQL it is not.
+   * - SQLite has one write lock for the whole file. The read takes it first,
+   *   without waiting: while another connection is writing ANY row, everything
+   *   counts as held and the answer is empty. A transaction that read before
+   *   another connection's commit cannot lock anything any more (WAL mode): it
+   *   is refused, `LOCK_CONFLICT` (409), and has to start anew.
+   *
+   * SQL Server, Oracle and SQLite through `node-sqlite3` do not declare it.
+   *
+   * On MySQL the bit speaks for the driver, not for the server behind it, which
+   * a driver knows only once connected. The first such read asks the server for
+   * its version, and one that cannot do it (MySQL before 8.0.1, MariaDB before
+   * 10.6, TiDB) is refused `NOT_IMPLEMENTED` (501), as every later one is.
+   *
+   * A driver without the bit ignores the key when it is called directly, as
+   * with `lockRows`: a direct caller reads this bit first.
+   *
+   * Optional; absence means `false`, like `batchSchemaSync`.
+   */
+  skipLockedRows: z.boolean().optional().describe('`find()` honours `DriverOptions.skipLockedRows` beside `lockRows` inside a transaction: a row another transaction holds is left out instead of waited for, and every answered row is locked (absence = false: a direct caller must not send it; the engine passes it to no driver)'),
+
+  /**
    * This driver's `incrementById()` changes a number by an amount, and checks
    * the bounds, as ONE atomic change: no other writer comes in between.
    *
    * The bit speaks for the member alone. For an update's `increment` the engine
-   * also locks the row, so that hooks and rules judge the number that is stored:
-   * it needs {@link lockRows} on this driver and a transaction that reaches it,
-   * the caller's or one the engine opens. Without them it refuses the update.
+   * also keeps the number that hooks and rules judge the one that is stored. It
+   * locks the row where the driver declares {@link lockRows} and a transaction
+   * reaches it, the caller's or one the engine opens. Elsewhere it hands the
+   * judged number to `incrementById()` as a `where`, so the member must compare
+   * and write in the same atomic change.
    *
    * ⛔ Not a way to say "the method exists": a class that serves several
    * databases inherits the method where it refuses (SQL Server and Oracle on
@@ -466,7 +561,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * Optional; absence means `false`: an update carrying `increment` is refused,
    * never turned into a read and a write.
    */
-  atomicIncrement: z.boolean().optional().describe('`incrementById()` changes a number by an amount, with bounds, as one atomic change. An update with `increment` also needs `lockRows` and a transaction (absence = false: the engine refuses that update, NOT_IMPLEMENTED / 501)'),
+  atomicIncrement: z.boolean().optional().describe('`incrementById()` changes a number by an amount, with bounds and a condition, as one atomic change. The engine locks the row as well where `lockRows` and a transaction allow it, and otherwise compares (absence = false: an update with `increment` is refused, NOT_IMPLEMENTED / 501)'),
 
   /**
    * `aggregate()` buckets a date `groupBy` item on the calendar of a named
@@ -538,8 +633,8 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
   /**
    * [ADR-0155 D4, O1 as ruled] The fixed-read leaves this driver's filter
    * compiler evaluates exactly, by name (`FIXED_READ_LEAF_NAMES`,
-   * `./fixed-read-leaf.ts`): `SharedRecordIds` today, and ADR-0147's leaf on
-   * the card that adds it. A fixed-read leaf is a branded `$in` comparand that
+   * `./fixed-read-leaf.ts`): `SharedRecordIds` and `UnitSharedRecordIds`
+   * (ADR-0170 D3) today, and ADR-0147's leaf on the card that adds it. A fixed-read leaf is a branded `$in` comparand that
    * arrives composed and denotes `field IN (SELECT column FROM table WHERE
    * <bound predicates> AND column IS NOT NULL AND column <> '')` under system
    * authority (`fixedInnerReadOf`).
@@ -1002,7 +1097,10 @@ export const DriverInterfaceSchema = lazySchema(() => z.object({
    * receive `options.transaction` declares `transactionsUnsupported` above,
    * and the engine never calls this on it.
    *
-   * @param options - Isolation level and other settings.
+   * @param options - `isolationLevel`: the level the transaction runs at, or a
+   *   stricter one where the database has only that. A level the driver cannot
+   *   give is refused (`NOT_IMPLEMENTED`), never replaced by a weaker one.
+   *   Without it the database's own default applies.
    * @returns A transaction handle to be passed to subsequent operations via `options.transaction`.
    */
   beginTransaction: z.function()
@@ -1167,4 +1265,23 @@ export function driverSupportsTransactions(
 ): boolean {
   if (typeof driver?.beginTransaction !== 'function') return false;
   return driver.supports?.transactionsUnsupported !== true;
+}
+
+/**
+ * Can the engine open a SHORT write transaction on this driver, for one save?
+ *
+ * The sibling of {@link driverSupportsTransactions}, and never a substitute for
+ * it: a driver may answer `false` there and `true` here. Only the three callers
+ * of ADR-0119 D4 ask this.
+ */
+export function driverSupportsShortTransactions(
+  driver:
+    | {
+        beginShortTransaction?: unknown;
+        supports?: { shortTransactions?: boolean | undefined } | undefined;
+      }
+    | null
+    | undefined,
+): boolean {
+  return typeof driver?.beginShortTransaction === 'function' && driver.supports?.shortTransactions === true;
 }

@@ -168,10 +168,11 @@ import {
 // off the schema at first use, never restated here.
 import { EvalUserSchema } from '@objectstack/spec/identity';
 
-import { collectFlowVariableNames, collectScreenFieldNames, shadowedFieldReads, shadowedFieldMessage } from './flow-variable-scope.js';
+import { collectFlowVariableNames, collectScreenFieldNames, createRecordItemNames, shadowedFieldReads, shadowedFieldMessage } from './flow-variable-scope.js';
 import {
   flowCelEntrances,
   flowCelRootScope,
+  flowCelRootScopeWith,
   perWriteSnapshotEntrance,
   unboundFlowCelRoots,
   unboundFlowCelRootMessage,
@@ -179,7 +180,7 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
-import { enclosingGuardKeys, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
+import { enclosingGuardKeys, enclosingOptionalTests, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
 import type { EnclosingWhen } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
@@ -670,6 +671,9 @@ interface FlowBareNames {
  *   by design (ADR-0138 D1, ADR-0142 D3).
  * - `owning_business_unit_id`: nothing stamps it yet (ADR-0117 D1), so it is
  *   `NULL` on every row, both tiers that carry it, every writer.
+ * - `owning_company_id`: a create stores the record's company where one
+ *   answers (ADR-0117), and `NULL` where none does; a system-context insert and
+ *   a row from before the stamp hold `NULL`.
  * - `queue`: `NULL` until a queue write names one (ADR-0142 D3); a REST create
  *   naming none stores `NULL`.
  * - `organization_id`: every stored row on driver-sql carried it, a
@@ -703,7 +707,7 @@ function isPlatformStampedColumn(obj: AnyRec, fname: string, def: AnyRec): boole
  * declared `required: false` fields with no default, so the null-guard gate
  * reads `created_at` / `updated_at` as nullable there, while `os build`
  * (declared fields only) never judges them. The nullable index keeps them;
- * {@link isStampedComparisonFinding} says which of its findings the door
+ * {@link isStampedOperandFinding} says which of its findings the door
  * leaves out.
  */
 function buildPlatformStampedIndex(objects: AnyRec[]): Map<string, Set<string>> {
@@ -721,37 +725,47 @@ function buildPlatformStampedIndex(objects: AnyRec[]): Map<string, Set<string>> 
 }
 
 /**
- * [#33246] The null-guard verdicts the door leaves out: an ORDERING comparison
- * (`<`, `<=`, `>`, `>=`) whose operand is a platform-stamped column of the
- * CURRENT row, spelled bare (a record-triggered flow's flattened trigger
- * record) or `record.<column>`, which a stored row never holds `null` in.
- * Every other finding keeps its verdict:
+ * [#33246] The null-guard verdicts both doors leave out: an ORDERING comparison
+ * (`<`, `<=`, `>`, `>=`), or [#41981] a binary `+` or `-`, whose operand is a
+ * platform-stamped column of the CURRENT row, spelled bare (a record-triggered
+ * flow's flattened trigger record) or `record.<column>`, which a stored row
+ * never holds `null` in. Every other finding keeps its verdict:
  *
- * - an arithmetic operand (`+`, `-`, `*`, `/`, `%`): at a record-triggered
- *   flow's `record.` read the null guard is the only refusal date arithmetic
- *   on the column meets (the flattened site type-checks only the bare
- *   spelling);
+ * - `*`, `/`, `%` and a unary `-`: the runtime holds the column as its
+ *   ISO-8601 text, which none of them takes, so they fault on every row. No
+ *   type verdict refuses the unary minus, so this one has to;
  * - a `previous.<column>` operand: an insert binds `previous` itself to
  *   `null`, so the read faults there whatever the column holds, and the
  *   finding's message names the full guard (`PREVIOUS_GUARD_CLAUSE`).
+ *
+ * [#41981] Leaving out `+` and `-` says only that the operand is not null.
+ * Whether the operation has an overload is the type verdict's question, and it
+ * judges these two columns as it judges a declared `required` datetime:
+ * `now() - record.created_at > duration('1h')` evaluates and is accepted (it
+ * was refused before, for a null the row cannot hold), while
+ * `record.updated_at - record.created_at` subtracts one text from another,
+ * faults on every row, and stays refused as date arithmetic, a null guard or
+ * none. Measured on an `afterUpdate` hook over sqlite.
  */
-const STAMPED_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(['<', '<=', '>', '>=']);
-function isStampedComparisonFinding(stamped: ReadonlySet<string> | undefined, finding: NullGuardFinding): boolean {
-  if (!stamped || !stamped.has(finding.field) || !STAMPED_COMPARISON_OPERATORS.has(finding.operator)) return false;
+const STAMPED_OPERAND_OPERATORS: ReadonlySet<string> = new Set(['<', '<=', '>', '>=', '+', '-']);
+function isStampedOperandFinding(stamped: ReadonlySet<string> | undefined, finding: NullGuardFinding): boolean {
+  if (!stamped || !stamped.has(finding.field)) return false;
+  if (!STAMPED_OPERAND_OPERATORS.has(finding.operator) || finding.negated) return false;
   return finding.operand === finding.field || finding.operand === 'record.' + finding.field;
 }
 
 /**
  * [#33246] The hook events on which a hook condition reads a STORED row the
  * platform has already stamped: `record` is the stored row (overlaid with the
- * write's payload) after the stamp on an `afterInsert`, and the prior row on
- * an update or a delete. Not here: `beforeInsert`, judged by the hook's
+ * write's payload) after the stamp on an `afterInsert`, the prior row on
+ * an update or a delete, and the deleted row, stamped when it was first
+ * stored, on a recycle-bin restore. Not here: `beforeInsert`, judged by the hook's
  * priority ({@link hookRunsBeforeStamp}); `beforeFind` / `afterFind`, which
  * carry no record at all. A hook keeps every stamped-column verdict unless
  * each of its events reads a stamped row.
  */
 const STAMPED_ROW_HOOK_EVENTS: ReadonlySet<string> = new Set([
-  'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
+  'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete', 'beforeRestore', 'afterRestore',
 ]);
 function hookReadsStampedRow(hookEvents: unknown, hookPriority: unknown): boolean {
   const afterStamp = !hookRunsBeforeStamp(['beforeInsert'], hookPriority);
@@ -857,11 +871,11 @@ function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>>
  * and the door judges them so over the served objects.
  *
  * [#34194] One that runs after it is judged as the door judges a stamped row:
- * the columns stay in its index and only an ordering over the current row's
- * column is left out ({@link isStampedComparisonFinding}), over the objects
- * the platform provisions storage for (`provisionedOnly`), as
- * {@link buildPlatformStampedIndex} reads them at the door. So arithmetic on
- * either column and a `previous.` read keep the door's verdict at the build.
+ * the columns stay in its index and only an ordering, a `+` or a `-` over the
+ * current row's column is left out ({@link isStampedOperandFinding}), over the
+ * objects the platform provisions storage for (`provisionedOnly`), as
+ * {@link buildPlatformStampedIndex} reads them at the door. So a `previous.`
+ * read keeps the door's verdict at the build.
  *
  * [#41856] Read at every flow and hook condition site, whatever the hook's
  * events: the door judges both columns at all of them over the served objects
@@ -2775,8 +2789,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // reads the served objects), and the indexes re-derive the injected columns
   // themselves, as they do at the build. Every other runtime door keeps the
   // served objects, so its type verdicts on an injected column stand; only an
-  // ordering comparison over the two platform-stamped timestamps leaves the
-  // null-guard verdicts (#33246, {@link buildPlatformStampedIndex}).
+  // ordering, a `+` or a `-` over the two platform-stamped timestamps leaves
+  // the null-guard verdicts (#33246, {@link buildPlatformStampedIndex}).
   if (extensionWrite) stack = { ...stack, objects: recordsOf(stack.objects).map((o) => stripInjectedSystemColumns(o)) };
   const objects = recordsOf(stack.objects);
   // [#30471] The field indexes read the objects as the registry SERVES them,
@@ -2794,10 +2808,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
   const fieldIndex = buildFieldIndex(servedObjects);
   const attachedOnReadIndex = buildAttachedOnReadIndex(objects);
-  // [#41977] Every reader but two types the injected columns, as the door does.
-  // The hook traversal index joins them itself, and a sharing rule reads the
-  // declared fields alone because #41977 does not narrow a sharing rule: a
-  // scope line, not a claim that the rule is sound there.
+  // [#41977] Every reader but one types the injected columns, as the door does:
+  // the hook traversal index joins them itself.
   const declaredFieldTypeIndex = buildFieldTypeIndex(typedObjects);
   const fieldTypeIndex = buildFieldTypeIndex(typedObjects, servedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
@@ -3097,8 +3109,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     outcome: NullGuardOutcome = 'fail-closed',
     // [#29026] A flow's flattened bare names and its start condition's proofs.
     scope: Pick<NullGuardOptions, 'bareFields' | 'presumed'> = {},
-    // [#33246] At a runtime door, leave out an ordering comparison over a
-    // platform-stamped column ({@link isStampedComparisonFinding}). A caller
+    // [#33246] At a runtime door, leave out an ordering, a `+` or a `-` over a
+    // platform-stamped column ({@link isStampedOperandFinding}). A caller
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
     // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
@@ -3107,10 +3119,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // ({@link buildPreStampIndex}), as the door judges them over the served
     // objects; first a hook whose events include `beforeInsert`, [#41856] now
     // every flow and hook site. [#34194] Where the row is stamped
-    // (`stampedComparisons`), an ordering over them is left out as the door
-    // leaves it out.
+    // (`rowIsStamped`), an ordering, a `+` or a `-` over them is left out as
+    // the door leaves it out.
     {
-      stampedComparisons = true,
+      rowIsStamped = true,
       nullable = nullableIndex,
       stampedColumns = false,
       // [#44269] The operands an enclosing `conditional`'s `when` proves
@@ -3119,8 +3131,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // insert that faults on `previous.<f>` faults there, and that read is
       // the one finding.
       enclosingProofs,
+      // [#44585] The operands an enclosing `when` tests on the optional read: no proof, and the message says so.
+      optionalTests,
     }: {
-      stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean; enclosingProofs?: ReadonlySet<string>;
+      rowIsStamped?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean; enclosingProofs?: ReadonlySet<string>;
+      optionalTests?: ReadonlySet<string>;
     } = {},
     // [#41996] The operands it judged unguarded in this predicate, for the
     // insert-time `previous` passes, which judge an ordering operand of
@@ -3135,19 +3150,24 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (nullableFields.size === 0) return reported;
     const source = celSourceOf(raw);
     if (!source) return reported;
-    const stamped = stampedComparisons
+    const stamped = rowIsStamped
       ? new Set([
         ...(platformStampedIndex.get(objectName) ?? []),
         ...(stampedColumns ? preStampProvisionedIndex.get(objectName) ?? [] : []),
       ])
       : undefined;
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
-      if (isStampedComparisonFinding(stamped, finding)) continue;
+      if (isStampedOperandFinding(stamped, finding)) continue;
       reported.push(finding.operand);
       if (enclosingProofs?.has(finding.operand)) continue;
       issues.push({
         where,
-        message: nullGuardMessage(subject, objectName, finding, outcome),
+        message: nullGuardMessage(
+          subject,
+          objectName,
+          optionalTests?.has(finding.operand) ? { ...finding, optionalTest: true } : finding,
+          outcome,
+        ),
         source,
         severity: 'error',
       });
@@ -3241,8 +3261,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * evaluated as CEL (a sharing rule's `condition`), handed to the shared
      * validator as `ExprSchemaHint.filterCompiled`, so the `list-equality`
      * prescription is the membership spelling that lowers there
-     * (`record.<field>.contains(…)`). [#41977] It also types the declared fields
-     * alone, not the injected columns: that card does not narrow a sharing rule.
+     * (`record.<field>.contains(…)`).
      * Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
@@ -3266,7 +3285,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // Field types feed the #1928 tier-4 soundness check, at both scopes: the
       // `record.<field>` read at a `record` site; the bare name and its
       // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
-      fieldTypes: objectName ? (filterCompiled ? declaredFieldTypeIndex : fieldTypeIndex).get(objectName) : undefined,
+      fieldTypes: objectName ? fieldTypeIndex.get(objectName) : undefined,
       // [#36167] The list-valued fields, so a list compared with a scalar is refused.
       multiValueFields: objectName ? multiValueFieldIndex.get(objectName) : undefined,
     });
@@ -3595,12 +3614,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      *   refused here is withdrawn ({@link isFlattenedNearMissFor}).
      * @param role a `value` slot's plain string is a literal, so only its CEL
      *   envelope is read; a predicate slot is CEL as a string too.
+     * @param nodeNames what the node binds for this slot alone
+     *   ({@link createRecordItemNames}).
      */
-    const refuseUnboundRoots = (where: string, raw: unknown, from: number, role: 'predicate' | 'value'): void => {
+    const refuseUnboundRoots = (where: string, raw: unknown, from: number, role: 'predicate' | 'value', nodeNames: readonly string[] = []): void => {
       if (role === 'value' && !(raw && typeof raw === 'object' && (raw as AnyRec).dialect === 'cel')) return;
       const source = celSourceOf(raw);
       if (!source) return;
-      const unbound = unboundFlowCelRoots(source, rootScope);
+      const scope = flowCelRootScopeWith(rootScope, nodeNames);
+      const unbound = unboundFlowCelRoots(source, scope);
       if (unbound.length === 0) return;
       const refused = unbound.map((unboundRoot) => unboundRoot.root);
       for (let i = issues.length - 1; i >= from; i--) {
@@ -3608,7 +3630,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         if (issue.severity === 'warning' && isFlattenedNearMissFor(issue.message, refused)) issues.splice(i, 1);
       }
       for (const unboundRoot of unbound) {
-        issues.push({ where, message: unboundFlowCelRootMessage(unboundRoot, rootScope), source, severity: 'error' });
+        issues.push({ where, message: unboundFlowCelRootMessage(unboundRoot, scope), source, severity: 'error' });
       }
     };
 
@@ -3706,8 +3728,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const checkFlowNullGuards = (where: string, raw: unknown, afterStart: boolean): void => {
       if (!nullGuardObject) return;
       // [#41856] The two stamped columns too: the door judges them at every
-      // flow site over the served object, leaving out only an ordering over
-      // the current row's column. [#41980] A `record-before-create` flow is no
+      // flow site over the served object, leaving out only an ordering, a `+` or
+      // a `-` over the current row's column. [#41980] A `record-before-create` flow is no
       // exception: the trigger registers its hook with no priority, so it runs
       // after the stamp, and the condition read both columns valued on a
       // member, a system and a context-less write. A bare spelling is not added to
@@ -3934,8 +3956,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           // design — there is no field reading to displace.
           if (found.entry.role === 'value') {
             const from = issues.length;
+            // A `create_record` over a list computes `fields` per item, with the
+            // item bound; its `collection` is evaluated before there is one.
+            const nodeNames = found.path.startsWith('fields.') ? createRecordItemNames(node) : [];
             if (!checkDeclaredValue(slotWhere, found.value, valueEnvelopeFieldTypes).refused) {
-              refuseUnboundRoots(slotWhere, found.value, from, 'value');
+              refuseUnboundRoots(slotWhere, found.value, from, 'value', nodeNames);
             }
             continue;
           }
@@ -4355,7 +4380,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       first = issues.length;
       const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, {
         nullable: ruleSiteNullableIndex,
-        enclosingProofs: enclosingGuardKeys(p.enclosing, { plainReads: true }),
+        enclosingProofs: enclosingGuardKeys(p.enclosing),
+        optionalTests: enclosingOptionalTests(p.enclosing),
       });
       // [#42000] An unguarded `previous` read on a rule that runs on insert,
       // where `previous` is null; an ordering operand the null guard just
@@ -4377,7 +4403,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (!source) continue;
       const at = p.depth > 0 ? `${locus} · ${p.label}` : p.slot === 'when' ? `${where} when` : where;
       first = issues.length;
-      for (const hop of findUnguardedNullableHops(source, { nullableReferences: hopRefs!, presumed: enclosingGuardKeys(p.enclosing) })) {
+      for (const hop of findUnguardedNullableHops(source, {
+        nullableReferences: hopRefs!,
+        presumed: enclosingGuardKeys(p.enclosing),
+        optionalTests: enclosingOptionalTests(p.enclosing),
+      })) {
         const message = nullableHopMessage(p.label, objectName, hop, ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed');
         issues.push({ where: at, message, source, severity: 'error' });
       }
@@ -5229,16 +5259,16 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   for (const [hookIndex, hook] of (objectWrite ? [] : recordsOf(stack.hooks)).entries()) {
     const hookName = (hook.name as string) ?? '?';
     // [#33246] Only a hook whose every event reads a stamped stored row may
-    // leave out an ordering over `created_at` / `updated_at`
+    // leave out an ordering, a `+` or a `-` over `created_at` / `updated_at`
     // ({@link hookReadsStampedRow}): not on `beforeFind`, `afterFind` or,
     // [#34194], a `beforeInsert` below the stamp's priority.
-    const stampedComparisons = hookReadsStampedRow(hook.events, hook.priority);
+    const rowIsStamped = hookReadsStampedRow(hook.events, hook.priority);
     // [#33435] …and every hook judges the injected columns a stored row can
     // hold `null` in, and, [#41856] on every event, the stamped timestamps
-    // too, as the door does: arithmetic and a `previous.` read on an
-    // after-stamp hook were accepted at the build and refused at the door.
+    // too, as the door does: a `previous.` read on an after-stamp hook was
+    // accepted at the build and refused at the door.
     const hookNullGuards = {
-      stampedComparisons,
+      rowIsStamped,
       nullable: flowHookNullableIndex,
       stampedColumns: true,
     };

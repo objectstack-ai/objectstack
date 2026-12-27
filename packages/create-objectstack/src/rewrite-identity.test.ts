@@ -405,18 +405,18 @@ describe('the bundled blank template', () => {
   });
 
   it('its whole src/, rewritten as a scaffold rewrites it, keeps no template namespace, id or name', () => {
-    // The real tree, translations included: every key the bundle files under
-    // the template's namespace and its package entry move, and the two stale
-    // checks the scaffolder throws on read clean.
+    // The real tree, translations included: the bundle's package entry moves,
+    // and the two stale checks the scaffolder throws on read clean. The Blank
+    // declares nothing under its namespace, so there is no such name to move
+    // here: the Starter's are read in starter-compose.test.ts.
     const blank = path.join(path.dirname(fileURLToPath(import.meta.url)), 'templates', 'blank');
     fs.cpSync(path.join(blank, 'src'), path.join(dir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(blank, 'objectstack.config.ts'), path.join(dir, 'objectstack.config.ts'));
     const identity = readTemplatePackageIdentity(dir);
     expect(identity).toEqual({ id: 'com.example.blank', name: 'Blank' });
     const src = path.join(dir, 'src');
-    // Vacuity guard: the bundle really carries unquoted keys and the package entry.
+    // Vacuity guard: the bundle really carries the package entry.
     const ja = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
-    expect(ja).toMatch(/^ {4}blank_app: \{/m);
     expect(ja).toContain("'com.example.blank': { name: 'Blank' }");
     const to = { id: 'com.example.tasks-app', name: 'Tasks App' };
     rewriteObjectNamePrefix(src, 'blank', 'tasks_app');
@@ -424,7 +424,6 @@ describe('the bundled blank template', () => {
     expect(findStaleNamespacePrefixes(src, 'blank', 'tasks_app')).toEqual([]);
     expect(findStalePackageIdentity(src, { id: identity.id!, name: identity.name }, to)).toEqual([]);
     const after = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
-    expect(after).toMatch(/^ {4}tasks_app_app: \{/m);
     expect(after).toContain("'com.example.tasks-app': { name: 'Tasks App' }");
   });
 });

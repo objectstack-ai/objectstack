@@ -205,7 +205,7 @@ export function DeploymentNotice({ placement }: DeploymentNoticeProps) {
                   })}
                 </p>
               )}
-              <ul className="list-disc space-y-1 pl-5" data-testid="deployment-notice-findings">
+              <ul className="list-disc space-y-1 ps-5" data-testid="deployment-notice-findings">
                 {high.map((f) => (
                   <li key={f.id} data-finding={f.id}>
                     {findingText(f, t)}{' '}
@@ -234,9 +234,9 @@ export function DeploymentNotice({ placement }: DeploymentNoticeProps) {
                 {variables && (
                   <Button size="sm" variant="outline" onClick={copy} data-testid="deployment-notice-copy">
                     {copied ? (
-                      <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                      <Check className="me-1.5 h-4 w-4" aria-hidden="true" />
                     ) : (
-                      <Copy className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                      <Copy className="me-1.5 h-4 w-4" aria-hidden="true" />
                     )}
                     {copied
                       ? t('deploymentNotice.copied', { defaultValue: 'Copied' })

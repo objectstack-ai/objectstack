@@ -20,7 +20,7 @@
  *    organizations they are in, and marking read is bounded the same way.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysNotification } from '@objectstack/platform-objects';
@@ -47,6 +47,7 @@ const knexOf = (ql: ObjectQL): any => (drivers.get(ql) as any).knex;
 
 let engine: ObjectQL | undefined;
 afterEach(async () => {
+    vi.useRealTimers();
     try { await engine?.destroy(); } catch { /* noop */ }
     engine = undefined;
 });
@@ -80,6 +81,8 @@ async function boot(members: ReadonlyArray<readonly [string, string]>, opts: { w
 /** Leave the row `id` of `object` naming no organization, as a database of an earlier release may hold one. */
 const unown = (ql: ObjectQL, object: string, id: string) => knexOf(ql)(object).where({ id }).update({ organization_id: null });
 
+const CLAIM_TTL = 60_000;
+
 /** The outbox, one recording channel per id, and a dispatcher ticked by hand on a movable clock. */
 function delivery(ql: ObjectQL, reads: { fail?: boolean } = {}) {
     const sent: Array<{ channel: string; recipient: string; title: string }> = [];
@@ -108,7 +111,7 @@ function delivery(ql: ObjectQL, reads: { fail?: boolean } = {}) {
     const channels = ['inbox', 'email', 'slack'].map(channel);
     const outbox = new SqlNotificationOutbox(ql as any, { partitionCount: 1 });
     const dispatcher = new NotificationDispatcher({
-        nodeId: 'node-test', outbox, partitionCount: 1, intervalMs: 10_000, claimTtlMs: 1,
+        nodeId: 'node-test', outbox, partitionCount: 1, intervalMs: 10_000, claimTtlMs: CLAIM_TTL,
         channels: { getChannel: (id) => channels.find((c) => c.id === id) },
         channelContext: { logger: { info() {}, warn() {}, error() {} } } as never,
         recipients: new RecipientResolver({ getData: () => data, logger: { warn: (m) => warnings.push(String(m)) } }),
@@ -207,7 +210,7 @@ describe('a queued delivery is sent to a current member of the organization it n
         expect(d.warnings.join('\n')).toContain('could not be read');
 
         reads.fail = false;
-        await new Promise((r) => setTimeout(r, 10)); // past the claim's timeout
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + CLAIM_TTL + 1 }); // past the claim's timeout
         await d.dispatcher.tick();
         expect(d.sent.map((s) => s.recipient).sort()).toEqual(['u_leaves', 'u_stays']);
         expect((await d.rows()).find((r) => r.recipient_id === 'u_stays')).toMatchObject({ status: 'success', attempts: 1 });

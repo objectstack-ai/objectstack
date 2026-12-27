@@ -495,17 +495,17 @@ export async function backfillStoredPermissionSetPackagesAtBoot(
   if (boot.bareNameHoldersAreSealed !== true) return undefined;
   const holderOf = permissionSetHolderOf(registry);
   const reports: StoredReferenceBackfillReport[] = [];
-  for (const reference of STORED_PERMISSION_SET_REFERENCES) {
+  // Side by side: each reference has its own table, and a start waits for this.
+  const runs = await Promise.all(STORED_PERMISSION_SET_REFERENCES.map(async (reference): Promise<StoredReferenceBackfillReport | undefined> => {
     let carried = false;
     try {
       carried = Boolean(boot.getObject?.(reference.object));
     } catch {
       carried = false; // a registry that cannot answer is not an answer
     }
-    if (!carried) continue;
-    let report: StoredReferenceBackfillReport;
+    if (!carried) return undefined;
     try {
-      report = await backfillStoredPermissionSetPackages(engine as StoredReferenceBackfillEngine, reference, holderOf);
+      return await backfillStoredPermissionSetPackages(engine as StoredReferenceBackfillEngine, reference, holderOf);
     } catch (e: unknown) {
       logger.warn(
         `[security] the ${reference.object}.${reference.packageColumn} backfill did not finish: rows that name no package ` +
@@ -513,8 +513,11 @@ export async function backfillStoredPermissionSetPackagesAtBoot(
           'and the next boot tries again.',
         { error: e instanceof Error ? e.message : String(e) },
       );
-      continue;
+      return undefined;
     }
+  }));
+  for (const report of runs) {
+    if (!report) continue;
     reports.push(report);
     logStoredReferenceBackfill(report, logger);
   }

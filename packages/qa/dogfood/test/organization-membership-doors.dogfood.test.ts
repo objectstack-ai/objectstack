@@ -435,9 +435,13 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
       if (as !== 'agent') {
         for (const [route, path] of Object.entries(RUN_DOORS)) {
           const answer = await http(as, route.split(' ')[0], path(runs[as]), { inputs: { comment: 'go' } });
-          expect(answer.status, `${as} ${route}: ${answer.text}`).toBe(403);
-          // The key of the organization ended with the membership; every other credential is judged by it.
-          expect(answer.body?.error?.code, `${as} ${route}`).toBe(as === 'key of the organization' ? 'API_KEY_REVOKED' : 'PERMISSION_DENIED');
+          // The key of the organization ended with the membership; every other
+          // credential is judged by it, and answered as for an unknown id.
+          const refused = as === 'key of the organization' ? [403, 'API_KEY_REVOKED']
+            : [404, route.endsWith('/screen') ? 'RESOURCE_NOT_FOUND' : 'RUN_NOT_FOUND'];
+          expect([answer.status, answer.body?.error?.code], `${as} ${route}: ${answer.text}`).toEqual(refused);
+          const unknown = await http(as, route.split(' ')[0], path('run_unknown'), { inputs: { comment: 'go' } });
+          expect(answer.text.split(runs[as]).join('ID'), `${as} ${route}`).toBe(unknown.text.split('run_unknown').join('ID'));
         }
         for (const route of Object.keys(RUN_READ_DOORS)) {
           const { status, id, text } = await servedRun(as, route, runs[as]);

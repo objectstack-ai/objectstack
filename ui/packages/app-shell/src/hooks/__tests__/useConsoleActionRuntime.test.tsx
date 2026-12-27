@@ -562,16 +562,18 @@ describe('useConsoleActionRuntime — authenticated handlers', () => {
 describe('modalActionHandler — a modal action is CLIENT-SIDE ONLY (objectstack#3959)', () => {
   it('opens the resolved target client-side and never POSTs to /actions', async () => {
     resolveTargetSpy.mockResolvedValue({ content: { name: 'log_call', type: 'utility' } });
+    // The runner's context rides along: the opened page reads its record off it (objectstack#45410).
+    const context = { objectName: 'crm_call', record: { id: 'c1' } };
     const { result } = renderHook(() =>
       useConsoleActionRuntime({ dataSource: {}, objects: [], objectName: 'crm_call' }),
     );
 
     await act(async () => {
-      await result.current.modalActionHandler({ name: 'log_call', type: 'modal', target: 'log_call' } as any);
+      await result.current.modalActionHandler({ name: 'log_call', type: 'modal', target: 'log_call' } as any, context);
     });
 
     expect(resolveTargetSpy).toHaveBeenCalledWith('log_call');
-    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } });
+    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } }, context);
     expect(authFetchSpy).not.toHaveBeenCalled();
   });
 

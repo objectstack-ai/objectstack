@@ -39,6 +39,7 @@
  */
 
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
+import { askResumeJudges } from './resume-judges.js';
 import { readSuspendedRunFlows, type SuspendedRunFlowRead } from './suspended-run-flows.js';
 import type { SuspendedRunDelegation } from './run-resume-delegation.js';
 import type {
@@ -51,7 +52,7 @@ import type {
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { resume, resumeInternal, resolveResumeTarget } from './run-resume.js';
-import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
+import { ResumeGate, watchLateBranches } from './late-branch-watch.js';
 import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root-run.js';
 import { resumeInRecordChangeScope } from './record-change-chain.js';
 import type { ChildRunRefusal, FlowSuspendSignal } from './engine-signals.js';
@@ -86,12 +87,6 @@ export class SuspensionModule {
      * (`late-branch-watch.ts`) takes this same gate, waiting its turn.
      */
     private resuming = new ResumeGate();
-    /**
-     * [#38876] Failed descendants handed to an ancestor whose own pause was
-     * not stored yet when the late-branch watch's ancestor walk read it; its
-     * store step takes the entry (`late-branch-watch.ts`).
-     */
-    private pendingAncestorFailures = new Map<string, PendingAncestorFailure>();
     /** The parked runs and the durable store behind them. */
     private readonly parked: SuspendedRunsModule;
     /** The resume authority gate and the advance claim. */
@@ -132,7 +127,7 @@ export class SuspensionModule {
         resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'],
         releaseSuspension: ExtensionsModule['releaseSuspension'],
         private readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'],
-        private readonly executeNode: ExtensionsModule['executeNode'],
+        private readonly readExtensions: () => Pick<ExtensionsModule, 'executeNode' | 'readNodeExecutors' | 'isNodeTypeVocabularySealed'>,
     ) {
         this.parked = new SuspendedRunsModule(
             store,
@@ -173,6 +168,11 @@ export class SuspensionModule {
             recordLog,
             () => this.resuming,
             (runId) => this.admission.keepAdvance(runId),
+            (runId) => this.admission.storedUnderWay(runId),
+            (run) => this.admission.claimFailedAncestor(run),
+            (runId) => this.admission.releaseFailedAncestor(runId),
+            (runId) => this.evictConsumedSuspension(runId),
+            (...a) => this.resolveResumeTarget(...a),
         );
     }
 
@@ -283,26 +283,21 @@ export class SuspensionModule {
      * just stored: when one of them later suspends too, or ends in a branch or
      * region refusal, the parked run cannot carry it and is failed where it
      * waited (claimed as a resume claims it, its ancestors failed, every
-     * child run the suspensions parked cancelled), and a failed descendant
-     * left for this run by an ancestor walk that could not read its pause yet
-     * fails it too. Armed by the three places that store a pause, after they
-     * stored it, and never awaited, so it neither delays the pause nor waits
-     * on a branch that never settles; it never rejects: a fault in it is said
-     * at `error`.
+     * child run the suspensions parked cancelled). Armed by the three places
+     * that store a pause, after they stored it, and never awaited, so it
+     * neither delays the pause nor waits on a branch that never settles; it
+     * never rejects: a fault in it is said at `error`.
      */
     watchLateBranches(runId: string, signal: FlowSuspendSignal): Promise<void> {
         // The body lives in ./late-branch-watch.ts.
         const host: ThisParameterType<typeof watchLateBranches> = {
             resuming: this.resuming,
-            pendingAncestorFailures: this.pendingAncestorFailures,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            loadSuspendedRun: (...a) => this.parked.loadSuspendedRun(...a),
             claimMarkedAdvance: (...a) => this.admission.claimMarkedAdvance(...a),
             releaseAdvance: (...a) => this.admission.releaseAdvance(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            failSuspendedRun: (...a) => this.bubble.failSuspendedRun(...a),
-            consumedSuspensions: this.consumed.readConsumedSuspensions(),
+            failAncestors: (...a) => this.bubble.failAncestors(...a),
             recordLog: (...a) => this.recordLog(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
@@ -327,6 +322,7 @@ export class SuspensionModule {
         const host: ThisParameterType<typeof resume> = {
             refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
             resumeInternal: (...a) => this.engineResumeInternal(...a),
+            logger: this.logger,
         };
         return resume.call(host, runId, signal);
     }
@@ -407,6 +403,12 @@ export class SuspensionModule {
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
             resolveSuspensionChainForCancel: (...a) => this.admission.resolveSuspensionChainForCancel(...a),
             getRun: (...a) => this.getRun(...a),
+            askResumeJudges: (...a) => askResumeJudges.call({
+                nodeExecutors: this.readExtensions().readNodeExecutors(),
+                nodeTypeVocabularySealed: this.readExtensions().isNodeTypeVocabularySealed(),
+                loadSuspendedRun: (id) => this.parked.loadSuspendedRun(id),
+                logger: this.logger,
+            }, ...a),
             resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
             resolveResumeAuthority: (...a) => this.admission.resolveResumeAuthority(...a),
             resolveDeclaredResumeAuthority: (...a) => this.admission.resolveDeclaredResumeAuthority(...a),
@@ -417,7 +419,7 @@ export class SuspensionModule {
             keepUndelivered: (...a) => this.bubble.keepUndelivered(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            executeNode: (...a) => this.executeNode(...a),
+            executeNode: (...a) => this.readExtensions().executeNode(...a),
             traverseNext: (...a) => this.traverseNext(...a),
             recordLog: (...a) => this.recordLog(...a),
             bubbleToParent: (...a) => this.bubble.bubbleToParent(...a),
@@ -446,9 +448,13 @@ export class SuspensionModule {
         return this.parked.rekeyFlow(from, to);
     }
 
-    /** `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract. */
+    /**
+     * `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract.
+     * The run that waits for this one is marked first while it is under way here.
+     */
     persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        return this.parked.persistSuspendedRun(run);
+        const marked = this.admission.markParentUnderWay(run);
+        return marked ? marked.then(() => this.parked.persistSuspendedRun(run)) : this.parked.persistSuspendedRun(run);
     }
 
     /**
@@ -493,6 +499,11 @@ export class SuspensionModule {
         return this.parked.getSuspendedScreen(runId, options);
     }
 
+    /** `SuspendedRunsModule#isSuspendedRunReadyToContinue`; the method's docblock there is its contract. */
+    isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string): Promise<boolean> {
+        return this.parked.isSuspendedRunReadyToContinue(runId, screenNodeId);
+    }
+
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */
     suspendedMapParentOf(itemRunId: string): ReturnType<SuspendedRunsModule['suspendedMapParentOf']> {
         return this.parked.suspendedMapParentOf(itemRunId);
@@ -518,9 +529,9 @@ export class SuspensionModule {
         return this.parked.parkedRunsOf(flowNames);
     }
 
-    /** `ResumeAdmissionModule#claimAdvance`; the method's docblock there is its contract. */
-    claimAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        return this.admission.claimAdvance(run);
+    /** `ResumeAdmissionModule#claimMarkedAdvance`; the method's docblock there is its contract. */
+    claimMarkedAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
+        return this.admission.claimMarkedAdvance(run);
     }
 
     /** `ResumeAdmissionModule#resolveSuspendedNodeType`; the method's docblock there is its contract. */

@@ -548,7 +548,9 @@ that body, the two declaration lines and the [Human Minimum](#human-minimum) che
   questions and ideas
 - **[GitHub Issues](https://github.com/objectstack-ai/objectstack/issues)** — bug reports
   and feature requests
-- **[Documentation](https://objectstack.ai/docs)** — the published docs site
+- **[Documentation](https://objectstack.ai/docs)** — the published docs site. It describes the
+  latest release; a docs change on `main` is there after the next release, and until then in
+  [`content/docs`](./content/docs)
 
 This repository is the one public issue tracker for every ObjectOS edition: Community
 (the code in this repository), Cloud and Enterprise. Say which edition you run when you

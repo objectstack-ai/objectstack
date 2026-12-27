@@ -25,8 +25,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "该分配记录的 UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the permission set assigned to them (computed on read)"
+        label: "标题",
+        help: "记录标题：用户及分配给该用户的权限集（读取时计算）"
       },
       user_id: {
         label: "用户",
@@ -81,7 +81,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
+        message: "“失效时间”必须晚于“生效时间”。授权从“生效时间”起生效，到“失效时间”为止（不含该时间），因此在开始之时或之前就结束的时段不会授予任何权限。“生效时间”留空则立即生效。"
       }
     }
   },
@@ -95,8 +95,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "用户-岗位分配的 UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the position they hold (computed on read)"
+        label: "标题",
+        help: "记录标题：用户及其担任的岗位（读取时计算）"
       },
       user_id: {
         label: "用户",
@@ -151,7 +151,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       reserved_identity_position: {
-        message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+        message: "'position' 不能使用框架保留的内置身份名称（platform_admin、org_owner、org_admin、org_member、org_external）。这些名称是内置身份：平台从各自的权威来源将它们投射到 current_user.positions，写有这类名称的行并不等于分配了该身份。请换一个名称。"
       }
     }
   },

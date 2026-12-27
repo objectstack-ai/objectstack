@@ -63,7 +63,7 @@ export type SyncPurgeSource = (request: SyncPurgeRequest) => Promise<SyncPurgeSt
 export class ConnectorDoorsModule {
     /** [#20790] The write-only flow credential channel — see `AutomationEngine#setFlowCredentialSource`. */
     private flowCredentialSource?: FlowCredentialSource;
-    /** Does any package's flow of this name hold the position? Asked only while a registration's slot is not known. */
+    /** Does any package's flow of this name hold the position? Asked only of a registration, whose slot is not known. */
     private heldForAnyPackage?: FlowCredentialSource['holds'];
     /** [#20281 stage ③] The connector sync executor — see `AutomationEngine#setConnectorPullSource`. */
     private connectorPullSource?: ConnectorPullSource;
@@ -385,9 +385,12 @@ export class ConnectorDoorsModule {
         }
         // A registration is judged by the bare name, before its slot is known.
         // Under a name two packages hold, that some package holds a secret lets
-        // it through; the slot's own arming asks again, for its package.
-        const slots = this.slots().readFlowSlots();
-        const holds = slots.slot(flowName) === undefined && slots.isShared(flowName) ? this.heldForAnyPackage! : source.holds;
+        // it through; the slot's own arming asks again, for its package. Also
+        // while only the first of the two has its slot, under the bare name:
+        // that slot is another flow's, so only the flow registered in it
+        // (known by its own `config`) is judged by what its package holds.
+        const registered = this.flows().get(flowName)?.nodes.some((node) => node.config === config) === true;
+        const holds = !registered && this.slots().readFlowSlots().isShared(flowName) ? this.heldForAnyPackage! : source.holds;
         if (literal === undefined && !holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return undefined;
         return async () => {
             if (literal !== undefined && !source.holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return literal;

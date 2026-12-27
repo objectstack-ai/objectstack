@@ -438,7 +438,15 @@ export class WasmSqliteConnection {
 
     const prev = this.flushChain;
     const step = (prev ?? Promise.resolve()).then(async () => {
-      if (!this.dirty || this.destroyed || this.inTransaction) return;
+      if (!this.dirty || this.destroyed) return;
+      // A transaction opened while this step was queued. Its end must run the
+      // flush, as for the check above: that transaction may write nothing
+      // itself, and then no later write would ask for one (#46217). The check
+      // and the mark share one tick, so it cannot close in between.
+      if (this.inTransaction) {
+        this.flushDeferred = true;
+        return;
+      }
       // Snapshot dirty=false before export so a concurrent write re-marks us
       // and is picked up by the next queued step.
       this.dirty = false;

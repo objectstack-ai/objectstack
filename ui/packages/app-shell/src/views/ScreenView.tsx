@@ -246,6 +246,11 @@ export function screenFields(screen: ScreenSpec): ScreenFieldSpec[] {
  * spelling resolves. A broken predicate **fails open** (field stays visible),
  * matching `resolveFieldRuleState`: hiding an input on a typo would silently
  * drop data the flow is waiting for.
+ *
+ * `today()`, `daysFromNow()` and `daysAgo()` name the day in the zone the
+ * screen was served with (`ScreenSpec.timezone`, objectstack#44540), never the
+ * browser's: the server judges the submit in that same zone. A screen that
+ * carries none names the UTC day.
  */
 export function visibleScreenFields(
   screen: ScreenSpec,
@@ -256,7 +261,7 @@ export function visibleScreenFields(
     f.visibleWhen
       ? evalFieldPredicate(f.visibleWhen, scope, true, undefined, scope, {
           context: `visibleWhen of screen field '${f.name}'`,
-        })
+        }, screen.timezone)
       : true,
   );
 }
@@ -440,6 +445,7 @@ export interface ScreenViewProps {
 }
 
 export function ScreenView({ screen, values, onValueChange, dataSource, objects, objectForm, errors, onRecordLinkFollow, className }: ScreenViewProps) {
+  const { t } = useObjectTranslation();
   if (isObjectFormScreen(screen)) {
     const objectDef = Array.isArray(objects) ? objects.find((o: any) => o?.name === screen.objectName) : undefined;
     // objectstack-ai/objectstack#36425 — the child collections the object's
@@ -479,7 +485,10 @@ export function ScreenView({ screen, values, onValueChange, dataSource, objects,
           />
         ) : (
           <div className="text-sm text-destructive py-4">
-            {objectForm?.noDataSourceMessage ?? 'This step renders an object form but no data source is available.'}
+            {objectForm?.noDataSourceMessage ??
+              t('flowRunner.noDataSource', {
+                defaultValue: 'This step renders an object form but no data source is available.',
+              })}
           </div>
         )}
       </div>
@@ -528,9 +537,9 @@ export function ScreenView({ screen, values, onValueChange, dataSource, objects,
                 </Label>
               </div>
               {helpId && (
-                <p id={helpId} className="text-xs text-muted-foreground ml-6">{f.inlineHelpText}</p>
+                <p id={helpId} className="text-xs text-muted-foreground ms-6">{f.inlineHelpText}</p>
               )}
-              {message && <div className="ml-6">{message}</div>}
+              {message && <div className="ms-6">{message}</div>}
             </div>
           );
         }
@@ -869,4 +878,17 @@ function RoutedRecordLink({
       {children}
     </Link>
   );
+}
+
+/**
+ * {@link RoutedRecordLink} where a router sits above, the bare children where
+ * none does: the record a flow's `object-form` step saved (`FlowRunner`,
+ * objectstack#44756). The router is asked here, in a component drawn only once
+ * there is a record to link, so a dialog that never links one never asks it.
+ */
+export function RecordLinkWhereRouted(props: React.ComponentProps<typeof RoutedRecordLink>) {
+  // Rules-of-hooks safe: whether a router sits above is a fact about the mount,
+  // and cannot change under it.
+  const routed = useInRouterContext();
+  return routed ? <RoutedRecordLink {...props} /> : <>{props.children}</>;
 }

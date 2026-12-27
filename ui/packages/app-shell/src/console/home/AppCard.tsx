@@ -92,7 +92,7 @@ export function AppCard({ app, onClick, isFavorite, index = 0 }: AppCardProps) {
         <Button
           variant="ghost"
           size="sm"
-          className="absolute top-2 right-2 z-20 h-8 w-8 p-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute top-2 end-2 z-20 h-8 w-8 p-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
           onClick={handleToggleFavorite}
           aria-label={isFavorite
             ? t('common.removeFromFavorites', { defaultValue: 'Remove from favorites' }) + ` — ${label}`

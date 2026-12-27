@@ -25,8 +25,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "UUID de la asignación."
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the permission set assigned to them (computed on read)"
+        label: "Título",
+        help: "Título del registro: el usuario y el conjunto de permisos que tiene asignado (calculado al leer)"
       },
       user_id: {
         label: "Usuario",
@@ -41,8 +41,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "La organización a la que pertenece esta asignación."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "Aplicación del conjunto de permisos",
+        help: "La aplicación de la que procede el conjunto de permisos. Una concesión la indica para elegir entre aplicaciones que proporcionan un conjunto con el mismo nombre; en los demás casos la rellena la plataforma. Vacío cuando el conjunto se creó aquí, o cuando más de una aplicación proporciona un conjunto con ese nombre y la concesión no indica ninguna."
       },
       granted_by: {
         label: "Concedido por",
@@ -81,7 +81,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
+        message: "«Válido hasta» debe ser posterior a «Válido desde». La concesión está activa desde «Válido desde» hasta «Válido hasta», sin incluirlo, así que un intervalo que termina cuando empieza, o antes, no concede nada. Deje «Válido desde» vacío para una concesión que empieza de inmediato."
       }
     }
   },
@@ -95,8 +95,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "UUID de la asignación usuario-puesto."
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the position they hold (computed on read)"
+        label: "Título",
+        help: "Título del registro: el usuario y el puesto que ocupa (calculado al leer)"
       },
       user_id: {
         label: "Usuario",
@@ -151,7 +151,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       reserved_identity_position: {
-        message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+        message: "'position' no puede usar el nombre de una identidad integrada reservada por el framework (platform_admin, org_owner, org_admin, org_member, org_external). Estos nombres son identidades integradas: la plataforma las proyecta en current_user.positions desde sus propias fuentes de referencia, y una fila que lleve uno de ellos no asigna esa identidad. Elija otro nombre."
       }
     }
   },

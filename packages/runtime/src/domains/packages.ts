@@ -53,6 +53,7 @@ import { authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
 import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
+import { standaloneActionOwnerKey } from '@objectstack/objectql';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
@@ -182,6 +183,7 @@ import { setPackageDisabled } from '../package-state-store.js';
 import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTALL_CLEANUP } from '../package-state-host-store.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
+import { announceMovedPositions, type MoveInAnswer } from './package-move-in-announce.js';
 import { answerPackageSummaries } from './package-summary-read.js';
 import {
     declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections, readDeclaredManifestKeys,
@@ -201,6 +203,8 @@ import {
     PackageInstallRequestSchema,
     PublishPackageDraftsRequestSchema,
     MoveIntoPackageRequestSchema,
+    RevertPackageCommitRequestSchema,
+    CommitRevertConfirmationDetailsSchema,
 } from '@objectstack/spec/api';
 // [#28640 ruling ③A] The export names each connector map the served read
 // withheld: the declaration of that list, and the redactor that decided it.
@@ -4052,15 +4056,46 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 if (packageIsUnknown(registry, id)) {
                     return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
                 }
+                // [ADR-0067 D3] The caller's choice for items changed since
+                // the commit (`RevertPackageCommitRequestSchema`). A body that
+                // is no object, and every member the schema does not declare,
+                // is read as before: not at all.
+                const choice = RevertPackageCommitRequestSchema.safeParse(
+                    body && typeof body === 'object' && !Array.isArray(body) ? body : {},
+                );
+                if (!choice.success) {
+                    const located = choice.error.issues
+                        .map((issue) => `${issue.path.map(String).join('.') || '(body)'}: ${issue.message}`)
+                        .join('; ');
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Invalid revert body — ${located}. Nothing was reverted: the body is `
+                            + '{ "laterEdits"?: "keep" | "replace", "findingSet"?: string }.',
+                            400,
+                        ),
+                    };
+                }
                 try {
                     const actor = resolvePackageWriteActor(_context);
                     const result = await protocol.revertCommit({
                         commitId,
                         packageId: id,
                         ...(actor !== undefined ? { actor } : {}),
+                        ...(choice.data.laterEdits !== undefined ? { laterEdits: choice.data.laterEdits } : {}),
+                        ...(choice.data.findingSet !== undefined ? { findingSet: choice.data.findingSet } : {}),
                     });
                     return { handled: true, response: deps.success(result) };
                 } catch (e: any) {
+                    // [ADR-0067 D3] The confirmation refusal, recognised by
+                    // its declared details BEFORE the generic catch: the
+                    // shared `resolveThrownHttpError` builds `details` from a
+                    // closed list and would drop the findings a caller chooses
+                    // by. `code` rides `details` into the promotion slot.
+                    const asks = e?.status === 409 ? CommitRevertConfirmationDetailsSchema.safeParse(e?.details) : undefined;
+                    if (asks?.success) {
+                        return { handled: true, response: deps.error(e.message, 409, { code: e.code, ...asks.data }) };
+                    }
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }
@@ -4188,7 +4223,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (unknownQuery !== undefined) {
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
-            return answerPackageSummaries(deps, qlService, registry, _context);
+            return answerPackageSummaries(deps, qlService, registry, _context, withServedVerdicts);
         }
 
         // GET /packages/:id/export → assemble a portable manifest from
@@ -4366,7 +4401,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     items: declared.data.items,
                     ...(declared.data.dryRun ? { dryRun: true } : {}),
                     ...(actor !== undefined ? { actor } : {}),
-                }) as { outcome?: string; refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
+                }) as MoveInAnswer & { refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
                 // A refused move left every item loose (what had moved was
                 // moved back), and answers as the save door answers the same refusal: 422 with the first item's own code
                 // in `error.code`. `error.details` is the whole move answer
@@ -4385,6 +4420,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                         ),
                     };
                 }
+                // Once for the whole move, now that its transaction has closed.
+                await announceMovedPositions(deps, _context, id, result);
                 return { handled: true, response: deps.success(result) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
@@ -4857,10 +4894,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 try {
                     const keepData = query?.keepData === 'true' || query?.keepData === '1';
                     const actor = resolvePackageWriteActor(_context);
+                    const userTextLocales = userTextLocalesOf(_context?.executionContext);
                     persisted = await protocol.deletePackage({
                         packageId: id,
                         ...(keepData ? { keepData: true } : {}),
                         ...(actor ? { actor } : {}),
+                        ...(userTextLocales.length > 0 ? { userTextLocales } : {}),
                     });
                 } catch (e: any) {
                     // [#21276] Nothing was touched on this path: the registry
@@ -5013,7 +5052,16 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // `packages-read-delete-response-conformance.test.ts` rather than
             // fixed by deleting live keys from a published payload, which is
             // not this card's to do.
-            return { handled: true, response: deps.success({ packageId: id, success: true, registryRemoved, persisted }) };
+            //
+            // [ADR-0153 D3] `advisories` is the declared key, so it leaves the
+            // verb's own receipt for it.
+            const { advisories, ...receipt } = persisted ?? {};
+            return {
+                handled: true,
+                response: deps.success({
+                    packageId: id, success: true, ...(advisories?.length ? { advisories } : {}), registryRemoved, persisted: persisted && receipt,
+                }),
+            };
         }
     } catch (e: any) {
         return { handled: true, response: deps.errorFromThrown(e, 500) };
@@ -5316,6 +5364,11 @@ function declaresOverrideOf(item: unknown, packageId: string): boolean {
  * none beside it, and dropped otherwise. The artifact is the registry's
  * prefer-local answer for the package (`getArtifactItem`), kept only when it is
  * the package's own (`_packageId`) and declares no override itself.
+ *
+ * [#44410, ADR-0150 D4] An action's slot is its object too: a package may ship
+ * one name on two objects, or on an object and on none, and those are two
+ * actions. The prefer-local read sees no object, so the shipped action of an
+ * override's object is read with `getPackageOwnActions`, never the name's one.
  */
 function ownDocumentsOf(items: any[], type: string, packageId: string, registry: any): any[] {
     // [#43792] One document per name, or per member of it for a type whose
@@ -5324,7 +5377,7 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
     // the package holds the name in another.
     const slotOf = (it: unknown) => {
         const name = (it as { name?: unknown } | null)?.name;
-        const member = itemDiscriminator(type, it);
+        const member = type === 'action' ? standaloneActionOwnerKey(it) : itemDiscriminator(type, it);
         return member === undefined ? name : `${String(name)}\u0000${member}`;
     };
     const own = new Set(items.filter((it) => !declaresOverrideOf(it, packageId)).map(slotOf));
@@ -5339,7 +5392,10 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         let artifact: unknown;
         try {
             const member = itemDiscriminator(type, it);
-            artifact = member === undefined
+            artifact = type === 'action'
+                ? (registry?.getPackageOwnActions?.(name, packageId) ?? [])
+                    .find((action: unknown) => standaloneActionOwnerKey(action) === standaloneActionOwnerKey(it))
+                : member === undefined
                 ? registry?.getArtifactItem?.(type, name, packageId)
                 : registry?.getArtifactItem?.(type, name, packageId, member);
         } catch {
@@ -5351,6 +5407,26 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         out.push(artifact);
     }
     return out;
+}
+
+/**
+ * [ADR-0146 D8 item 3] `object` with the actions its package ships on it: a
+ * served object carries a declared customization of one of its actions in that
+ * action's place, and that is the pair's document, never the package's, so the
+ * package's own artifact of the object answers for it, as {@link ownDocumentsOf}
+ * answers for a whole item. `object` itself when it carries none.
+ */
+function withShippedActions(object: any, packageId: string, registry: any): any {
+    const actions: unknown = object?.actions;
+    if (!Array.isArray(actions) || !actions.some((action) => declaresOverrideOf(action, packageId))) return object;
+    const shipped: unknown = registry?.getArtifactItem?.('object', object.name, packageId)?.actions;
+    const own = (Array.isArray(shipped) ? shipped : []).filter((action) => !declaresOverrideOf(action, packageId));
+    return {
+        ...object,
+        actions: actions.flatMap((action) => (declaresOverrideOf(action, packageId)
+            ? own.filter((each) => each?.name === action.name).slice(0, 1)
+            : [action])),
+    };
 }
 
 /**
@@ -5588,6 +5664,7 @@ context: HttpProtocolContext,
                 return owner === undefined || owner === null || owner === packageId;
             });
             if (items.length === 0) continue;
+            items = items.map((it) => withShippedActions(it, packageId, registry));
         }
         manifest[plural] = items.map(clean);
         total += items.length;

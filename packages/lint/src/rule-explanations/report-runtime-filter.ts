@@ -27,6 +27,24 @@ export const REPORT_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const REPORT_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'report-filter-field-virtual',
+  covers: 'why a report cannot filter on a formula field',
+  paragraphs: [
+    'A `formula` field is computed when a record is read and has no stored column, so the dataset query ' +
+      'refuses a filter that names one (`400 INVALID_FIELD`). A report\'s `runtimeFilter` is part of that ' +
+      'query on every open, so every reader sees the error and no numbers.',
+    'An error at `os validate`, `os build` and the runtime publish door. Judged wherever ' +
+      '`report-filter-field-unknown` judges a key that resolves: the report\'s own `runtimeFilter` and each ' +
+      'joined block\'s, a bare key and a dotted path ending on a related object\'s formula. A bare key names ' +
+      'the object\'s field first, so a dimension of the same name does not make it filterable. An object of ' +
+      'another package that this stack does not carry is not judged.',
+    'To fix it, filter on the stored fields the formula reads, or keep the value in a stored field written ' +
+      'when its sources change and filter on that. When a dimension of the same name reads a stored field, ' +
+      'write that field\'s path as the key (`batch.expires_on`).',
+  ],
+};
+
 // The pairing rule lives in `@objectstack/spec/kernel`'s `customization-package.ts`
 // (`customizationNamespace`, `MAX_CUSTOMIZATION_BASE_NAMESPACE_LENGTH`,
 // `CUSTOMIZATION_NAMESPACE_SUFFIX`); `rule-explanations.test.ts` holds the

@@ -284,16 +284,16 @@ export function assembleMetadataProtocol(
             // table's first DDL, so its package-less half must too
             // (`createConnectorConnectionGuardAtSchemaSync`).
             const ensureConnectionGuard = createConnectorConnectionGuardAtSchemaSync(ql, ctx.logger);
-            // [#42938] And the three runtime-owned indexes on `sys_setting`,
-            // `sys_notification_preference` and `sys_metadata_activation`,
+            // [#42938] And the runtime-owned indexes on `sys_setting`,
+            // `sys_notification_preference`, `sys_metadata_activation` and
+            // `sys_user_position` (#44073),
             // outside the gate for the same reason: the gate is off on every
             // one-shot CLI boot, so `os migrate apply` created the tables
             // without them (`createRuntimeIndexesAtSchemaSync`).
             const ensureRuntimeIndexes = createRuntimeIndexesAtSchemaSync(ql, ctx.logger);
             (ctx as any)?.hook?.('objectql:schema-synced', async () => {
-                await ensureGrantGuard();
-                await ensureConnectionGuard();
-                await ensureRuntimeIndexes();
+                // Three different sets of tables: together, so a remote database is asked once.
+                await Promise.all([ensureGrantGuard(), ensureConnectionGuard(), ensureRuntimeIndexes()]);
             });
 
             // The `kernel:ready` platform-table repairs this assembly arms: #8629

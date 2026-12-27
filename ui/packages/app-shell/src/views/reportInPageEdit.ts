@@ -56,17 +56,23 @@
 
 import * as React from 'react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { authoredBuffer, extractDraftBody, formatMetadataError, type AuthoredLayers } from '@object-ui/data-objectstack';
+import { formatMetadataError } from '@object-ui/data-objectstack';
 import {
   ensureInPlaceSaveTarget,
   inPlaceSaveBody,
-  resolveInPlaceEditTarget,
   saveInPlace,
-  type InPlaceEditTarget,
   type InPlaceSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
-import { inPlacePinFor, inPlacePublishAddress, publishedPinAt } from './inPlacePublishPin.js';
-import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
+import { inPlacePinFor } from './inPlacePublishPin.js';
+import {
+  openItemInPlace,
+  type InPlaceItemOpening,
+  type InPlaceItemOpenOptions,
+  type InPlaceItemReader,
+  type InPlaceItemRefusal,
+  type WritableInPlaceEditTarget,
+} from './inPlaceItemOpening.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
@@ -85,103 +91,32 @@ import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
-export type WritableReportEditTarget = Exclude<InPlaceEditTarget, { kind: 'refused' }>;
+export type WritableReportEditTarget = WritableInPlaceEditTarget;
 
 /** Why a report cannot be designed here. */
-export type ReportEditRefusal =
-  | { kind: 'refused'; reason: 'no-package'; detail?: string }
-  | { kind: 'refused'; reason: 'walled' }
-  /** `packageId`: where the draft is pending, `null` for a report that names no package. */
-  | { kind: 'refused'; reason: 'pending-draft'; packageId: string | null }
-  | { kind: 'refused'; reason: 'unserved' }
-  | { kind: 'refused'; reason: 'no-version'; base: string }
-  | { kind: 'refused'; reason: 'load-failed'; detail?: string };
+export type ReportEditRefusal = InPlaceItemRefusal;
 
 /** What opening a report for design found. */
-export type ReportEditOpening =
-  | {
-      kind: 'ready';
-      target: WritableReportEditTarget;
-      /** The report as its author wrote it: the buffer the editor opens on. */
-      body: Record<string, unknown>;
-      /** The layered read's published document, paired with the served copy for its served text. */
-      published: Record<string, unknown> | null;
-      /**
-       * objectstack#39372 — the published row at the address the commit
-       * publishes to, as read here: the pin its publish is sent with.
-       */
-      publishPin: DraftPin | null;
-    }
-  | ReportEditRefusal;
+export type ReportEditOpening = InPlaceItemOpening;
 
 /** The metadata client calls {@link openReportForEdit} makes. */
-export interface ReportEditReader {
-  getDraft(type: string, name: string, options?: { packageId?: string }): Promise<unknown>;
-  layered(type: string, name: string, options?: { packageId?: string }): Promise<unknown>;
-}
+export type ReportEditReader = InPlaceItemReader;
 
 /** What {@link openReportForEdit} is told besides the report. */
-export interface ReportEditOpenOptions {
-  doors?: Pick<InPlaceSaveTargetDoors, 'listPackages'>;
-  /** The ensure door refuses this caller on this deployment (`useCustomizeDoorWalled`). */
-  walled?: boolean;
-}
+export type ReportEditOpenOptions = InPlaceItemOpenOptions;
 
 /**
- * Open the report `name`, served from `packageId`, for design: where a save
- * would land, and the report as authored there (`authoredBuffer`, the reading
- * the Studio editors share). Reads only: the customization pair is never
- * created here. Refused where Studio's Customize would be, over a draft
- * already pending where the save would land (the served package, or a
- * customization pair the list names), when the authored document is a draft
- * this caller cannot read, and when there is nothing authored to read:
- * ⛔ never the served copy, the translated document the save must not store.
+ * Open the report `name`, served from `packageId`, for design
+ * ({@link openItemInPlace}): where a save would land, and the report as
+ * authored there.
  */
-export async function openReportForEdit(
+export function openReportForEdit(
   name: string,
   packageId: string | null,
   client: ReportEditReader,
   options: ReportEditOpenOptions = {},
 ): Promise<ReportEditOpening> {
-  const target = await resolveInPlaceEditTarget(packageId, options.doors);
-  if (target.kind === 'refused') return { kind: 'refused', reason: 'no-package', detail: target.reason };
-  if (target.kind === 'customization' && options.walled) return { kind: 'refused', reason: 'walled' };
-  const at = packageId ? { packageId } : {};
-  // A customization pair the list already names is probed for a pending
-  // draft of this report: the commit writes there.
-  const pairAt =
-    target.kind === 'customization' && target.pair && target.pair !== packageId ? { packageId: target.pair } : null;
-  try {
-    const [layers, servedDraft, pairDraft, pairLayers] = await Promise.all([
-      client.layered('report', name, at),
-      client.getDraft('report', name, at),
-      pairAt ? client.getDraft('report', name, pairAt) : Promise.resolve(null),
-      // objectstack#39372 — the published row where the commit publishes, when that is the pair.
-      pairAt ? client.layered('report', name, pairAt) : Promise.resolve(null),
-    ]);
-    const pending = extractDraftBody(servedDraft);
-    // A commit into the package the report is served from (or, naming none,
-    // where it lives) is refused over a draft pending there: refused here.
-    if (pending && target.kind !== 'customization') return { kind: 'refused', reason: 'pending-draft', packageId };
-    if (pairAt && extractDraftBody(pairDraft)) return { kind: 'refused', reason: 'pending-draft', packageId: pairAt.packageId };
-    const authored = authoredBuffer('report', layers as AuthoredLayers, pending);
-    if (authored.kind === 'unserved') return { kind: 'refused', reason: 'unserved' };
-    if (Object.keys(authored.body).length === 0) return { kind: 'refused', reason: 'load-failed' };
-    const body = authored.body as Record<string, unknown>;
-    if (target.kind === 'customization' && (await inPlaceSaveBody(body, target)) === null) {
-      return { kind: 'refused', reason: 'no-version', base: target.base };
-    }
-    const lay = layers as { effective?: unknown; code?: unknown } | null;
-    const published = (lay?.effective ?? lay?.code ?? null) as Record<string, unknown> | null;
-    // objectstack#39372 — the published row the commit's publish is pinned
-    // to, read at the address it publishes to: the served package (or none),
-    // the pair the list names, nothing yet where no pair is listed.
-    const publishAt = inPlacePublishAddress(target);
-    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(await loadDraftPinSchemas(), pairAt ? pairLayers : layers);
-    return { kind: 'ready', target, body, published, publishPin };
-  } catch (err) {
-    return { kind: 'refused', reason: 'load-failed', detail: formatMetadataError(err) };
-  }
+  return openItemInPlace('report', name, packageId, client, options);
 }
 
 /** Why a report cannot be designed here, in the viewer's language. */

@@ -12,6 +12,7 @@ import { Routes, Route, Navigate, matchRoutes, useNavigate, useLocation, usePara
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, useMemo, createElement, type ComponentType, type ReactNode } from 'react';
 import { useAssistant } from '../assistant/assistantBus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
+import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
@@ -49,7 +50,7 @@ import type { FormField, NavigationItem } from '@object-ui/types';
 import { ConsoleLayout } from '../layout/ConsoleLayout.js';
 import { CONSOLE_FULL_HEIGHT } from '../layout/chromeBannerHost.js';
 import { CommandPalette } from '../chrome/CommandPalette.js';
-import { ErrorBoundary } from '../chrome/ErrorBoundary.js';
+import { PageErrorBoundary } from '../chrome/PageErrorBoundary.js';
 import { LoadingScreen } from '../chrome/LoadingScreen.js';
 import { ConsoleBootShell, RouteMetadataSkeleton } from './ConsoleBootShell.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
@@ -1212,6 +1213,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // every object page. Closed, it drew nothing, yet its lazy chunk (the whole of
   // `@object-ui/plugin-form`) was fetched before a list's first screen.
   const recordFormMounted = useOpenedOnce(recordFormShown);
+  // objectstack#44504 — the form is on its way: asked for, and not drawn yet,
+  // because the registry still has to bring its object or its code still loads.
+  // An object the settled registry does not hold is not coming.
+  const [recordFormCodeDrawn, setRecordFormCodeDrawn] = useState(false);
+  const recordFormOnItsWay =
+    isDialogOpen && !genericCreateClosed && routeReadsSettled && routeSlotShown && recordDrawersOpening.size === 0 &&
+    (!!formObjectDef || !overlayRegistrySettled) &&
+    !(recordFormShown && recordFormCodeDrawn);
 
   // objectstack#27138 — the record the overlay edits may be held by a pending
   // approval that locks it. The record's field projection leaves that lock out
@@ -1290,7 +1299,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // the drawer over the still-intact list; a heavy one is the detail route.
   // `replace: true` swaps out the transient `?form=…` entry so Back returns
   // to the pre-create origin.
-  const handleRecordFormSuccess = useCallback(async (saved: any, outcome?: { createMore?: boolean }) => {
+  const handleRecordFormSuccess = useCallback(async (saved: any, outcome?: { createMore?: boolean; openSaved?: boolean }) => {
     // Child task (objectstack-ai/objectstack#2604 D3): the parent detail must stay EXACTLY as it was —
     // active tab, scroll, everything. So do NOT go through crud_success;
     // the child's open related lists refetch on their own via the
@@ -1311,10 +1320,12 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     // the form still shows the source, and is not a list to draw a drawer
     // over. Back returns to it; the back link names the object's list. One made
     // over the object's own list lands as any create from that list, below.
+    // So does 「Open saved version」 (objectstack#44545), wherever the form was:
+    // its record is what the person asked to see.
     const savedId = saved?.id ?? saved?._id;
     const baseUrl = appSegment ? `/apps/${appSegment}` : '';
     const copiedOffList = isChildFormTask || location.pathname.startsWith(`${baseUrl}/${formObjectDef?.name}/record/`);
-    if (overlayDuplicate && formObjectDef && savedId != null && savedId !== '' && copiedOffList) {
+    if (((overlayDuplicate && copiedOffList) || outcome?.openSaved) && formObjectDef && savedId != null && savedId !== '') {
       if (isChildFormTask) toastRecordSave(toast, recordSaveMessage(saved), feedback);
       else handleCrudSuccess(saved, feedback);
       navigate(`${baseUrl}/${formObjectDef.name}/record/${encodeURIComponent(String(savedId))}`, {
@@ -1854,7 +1865,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
         <KeyboardShortcutsDialog />
         <OnboardingWalkthrough />
         <DraftReviewNavigator appName={appName} />
-          <ErrorBoundary>
+          <PageErrorBoundary loading={<RouteMetadataSkeleton kind={routeSkeletonKind} />}>
             {/* objectstack#35981 — a route element whose chunk is still loading
                 draws the route's skeleton in the slot, not the full-screen
                 splash inside the chrome. It is the boot wait as that splash
@@ -1988,7 +1999,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 <RouteSlotShown onShownChange={setRouteSlotShown} />
               </RouteFader>
             </Suspense>
-          </ErrorBoundary>
+          </PageErrorBoundary>
+          {recordFormOnItsWay && (
+            <RecordFormOpening objectDef={formObjectDef} flow={editingRecord ? 'edit' : 'create'} onClose={closeRecordForm} />
+          )}
           {formObjectDef && recordFormMounted && (
             // objectstack#35403 — an edit draws the record's owner read-only,
             // with Change Owner beside it where the caller may transfer it.
@@ -2080,7 +2094,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 ...(formLockedFields ? { customFields: formLockedFields } : {}),
               }}
               dataSource={formDataSource ?? undefined}
-            />
+            >
+              <RouteSlotShown onShownChange={setRecordFormCodeDrawn} />
+            </LazyModalForm>
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
@@ -2551,6 +2567,8 @@ function withoutRecordFormParams(search: string): string {
 /**
  * objectstack#32685 — reports whether the route slot's element is shown: from
  * the commit that shows it until it is hidden (unmounted, or suspended).
+ * objectstack#44504 — and, inside the record form's boundary, whether the
+ * form's code is in.
  */
 function RouteSlotShown({ onShownChange }: { onShownChange: (shown: boolean) => void }) {
   useLayoutEffect(() => {

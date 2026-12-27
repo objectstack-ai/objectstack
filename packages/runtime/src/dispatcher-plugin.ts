@@ -1497,6 +1497,16 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // refusal-only mounts above as supported.
             domainDecidesEveryVerb('POST', `${prefix}/keys`);
 
+            // ── Background jobs (#45722) ────────────────────────────────
+            server.post(`${prefix}/jobs/run-again`, async (req: any, res: any) => {
+                try {
+                    const result = await dispatcher.dispatch('POST', '/jobs/run-again', deferRequestBody(req), req.query, { request: req });
+                    sendResult(result, res);
+                } catch (err: any) {
+                    errorResponse(err, res);
+                }
+            });
+
             // ── In-app notifications (ADR-0030) ─────────────────────────
             // The inbox list + receipt mark-read surface backed by the
             // messaging service. `handleNotification` + its discovery entry
@@ -1958,6 +1968,16 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 server!.post(`${base}/automation/_sync-run`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('POST', '/automation/_sync-run', deferRequestBody(req), req.query, { request: req });
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+
+                // The test read of a connector source, another such literal.
+                server!.post(`${base}/automation/_source-trial`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch('POST', '/automation/_source-trial', deferRequestBody(req), req.query, { request: req });
                         sendResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);

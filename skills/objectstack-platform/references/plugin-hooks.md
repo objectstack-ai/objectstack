@@ -2,6 +2,8 @@
 
 Complete guide for using kernel hooks and events in ObjectStack plugins.
 
+`check:skill-examples` skips the unmarked blocks, all `ctx` fragments.
+
 > **Scope.** The kernel hook bus carries **platform lifecycle** events only.
 > Record-level data lifecycle (`beforeInsert` / `afterUpdate` / …) is a
 > different system — see [Data lifecycle hooks live elsewhere](#data-lifecycle-hooks-live-elsewhere).
@@ -101,14 +103,6 @@ async init(ctx: PluginContext) {
 
 ## Hook Handler Patterns
 
-### Simple Handler
-
-```typescript
-ctx.hook('kernel:ready', async () => {
-  console.log('System ready');
-});
-```
-
 ### Handler with Payload
 
 ```typescript
@@ -126,8 +120,8 @@ Plugins that need a service which may be registered by a *later* plugin
 async init(ctx: PluginContext) {
   ctx.hook('kernel:ready', async () => {
     try {
-      const i18n = ctx.getService<any>('i18n');
-      await i18n.loadTranslations(myBundle);
+      const i18n = ctx.getService<II18nService>('i18n');
+      i18n.loadTranslations('en', myBundle);
     } catch {
       ctx.logger.debug('i18n service not available — skipping translations');
     }
@@ -156,7 +150,7 @@ ctx.hook('kernel:ready', async () => {
   try {
     await warmCache();
   } catch (error) {
-    ctx.logger.error('Cache warm-up failed', error);
+    ctx.logger.error('Cache warm-up failed', error as Error);
     // Don't rethrow — let boot continue
   }
 });
@@ -177,7 +171,7 @@ ctx.hook('data:beforeInsert', async (objectName, record) => {
 ```typescript
 async start(ctx: PluginContext) {
   const ql = ctx.getService<any>('objectql');
-  ql.on('beforeInsert', 'task', async (hookCtx: any) => {
+  ql.on('beforeInsert', 'task', async (hookCtx: HookContext) => {
     // ✅ Real engine hook — single HookContext argument
     // (see objectstack-data for the HookContext contract)
   });
@@ -188,7 +182,7 @@ async start(ctx: PluginContext) {
 
 ```typescript
 ctx.hook('kernel:ready', async () => {
-  await backfillFromSeededRows();  // ❌ Races the producer's own kernel:ready handler
+  await backfillFromSeededRows(); // ❌ Races the producer's own kernel:ready handler
 });
 ```
 
@@ -196,7 +190,7 @@ ctx.hook('kernel:ready', async () => {
 
 ```typescript
 ctx.hook('kernel:bootstrapped', async () => {
-  await backfillFromSeededRows();  // ✅ Every kernel:ready handler has settled
+  await backfillFromSeededRows(); // ✅ Every kernel:ready handler has settled
 });
 // For rows written by an over-budget background seed, subscribe app:seeded.
 ```
@@ -242,6 +236,7 @@ lifecycle phase does not begin until every handler settles.
 `kernel.context.trigger(...)`. Capture a `PluginContext` from a probe plugin
 and trigger through it:
 
+<!-- os:check -->
 ```typescript
 import { describe, it, expect } from 'vitest';
 import { LiteKernel } from '@objectstack/core';

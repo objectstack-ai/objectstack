@@ -67,12 +67,14 @@ import {
   createDispatcherPlugin,
   isHttpUrl,
   loadArtifactBundle,
+  readSeedSettlement,
   StoredPullJobsPlugin,
 } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
 import { AuthManager, AuthPlugin } from '@objectstack/plugin-auth';
+import type { DemoStaffParsed } from '@objectstack/spec/system';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SettingsServicePlugin, LocalCryptoProvider } from '@objectstack/service-settings';
@@ -84,7 +86,7 @@ import { AuditPlugin } from '@objectstack/plugin-audit';
 // verification — `@objectstack/organizations` above all — must be resolved from
 // THAT app, not from `packages/verify`'s own realpath inside this workspace.
 import { createHostImporter, hostImportFailureKind } from '@objectstack/types/node';
-import { materializeStackPlugin, resolveCapabilityArgument } from '@objectstack/core';
+import { materializeStackPlugin, resolveCapabilityArgument, type PluginContext } from '@objectstack/core';
 import { createHandle, type VerifyHandle } from './handle.js';
 import {
   createManagedDatasourceDriverGuard,
@@ -997,6 +999,8 @@ function claimConfiguration(config: unknown): ConfigurationClaim {
  * configuration the way `serve` builds it: the app's `analyticsCubes`, its
  * `email` / `sms` blocks with the `OS_EMAIL_*` / `OS_SMS_*` environment over
  * them, the `OS_STORAGE_LOCAL_ROOT` storage root (`./required-providers.ts`);
+ * the accounts its `demoStaff` declares, created before the seed that names
+ * them (a multi-tenant boot creates none, and runs no inline seed);
  * and the plugins in the app's own `plugins` array, by `serve`'s rule for an
  * entry — with {@link BootOptions.extraPlugins} taking precedence by
  * identity, and every app-relative path anchored to
@@ -1032,6 +1036,14 @@ function claimConfiguration(config: unknown): ConfigurationClaim {
  * `resolveCloudUrl()` (`@objectstack/cloud-connection`) then declines the
  * marketplace, the same switch a fully-offline `serve` uses.
  * `packages/qa/dogfood` sets it in its vitest config.
+ *
+ * ## The seed is in when it returns (#45202)
+ *
+ * However long the app's seed takes, the stack returned holds all of it: a seed
+ * past the budget a server gives it goes on while the kernel starts, and the
+ * boot waits for it at its end, saying so once in the log. It has no limit of
+ * its own; the caller's (a test's timeout) ends it. A seed that drops rows is
+ * reported by the seeder and by `readSeedOutcome`, and does not fail the boot.
  *
  * ## The instance rule: one live kernel per configuration, per process
  *
@@ -1070,6 +1082,93 @@ export async function bootStack(
   }
 }
 
+/**
+ * The hooks, actions and jobs whose `handler` is a function the build bundles
+ * into a `body` (#13718). The kernel runs no such function: an action and a job
+ * would do nothing, and a hook would run here, outside the sandbox and without
+ * its capability list, and pass a test that the shipped app fails.
+ */
+function unbundledHandlers(config: any): string[] {
+  const list = (value: unknown): any[] =>
+    (Array.isArray(value) ? value : Object.values(value ?? {})).filter((item) => item && typeof item === 'object');
+  const found = new Set<string>();
+  const add = (slot: string, items: unknown): void => {
+    for (const item of list(items)) {
+      if (typeof item.handler !== 'function' || item.body !== undefined) continue;
+      if (slot !== 'hook' || item.capabilities !== undefined) found.add(`${slot} '${item.name}'`);
+    }
+  };
+  for (const stack of [config, ...list(config?.packages).map((entry) => entry.manifest)]) {
+    add('hook', stack?.hooks);
+    add('job', stack?.jobs);
+    add('action', stack?.actions);
+    for (const object of list(stack?.objects)) add('action', object.actions);
+  }
+  return [...found];
+}
+
+/** How often {@link seedsLanded} reads the kernel again while it waits. */
+const SEED_WAIT_TICK_MS = 250;
+/** How long {@link seedsLanded} gives the `app:seeded` handlers once every row is in. */
+const SEED_FOLLOW_UP_MS = 10_000;
+
+/**
+ * Wait until every seed this boot started has landed (#45202).
+ *
+ * `AppPlugin` races an app's inline seed against a budget and past it lets the
+ * kernel start, with the seed going on in the background. A server wants that;
+ * a test that got the stack then would read a seed with its last rows missing.
+ * So the boot goes on past the budget here too, and this waits at its end.
+ *
+ * What it reads is the kernel's `seed-settlement` tally, never the rows: only a
+ * source still writing is waited for, so a boot with no seed, a seed inside its
+ * budget and a suppressed one (multi-tenant) all return at once, and several
+ * sources are waited for together. A seed that fails settles as well; its report
+ * stays the seeder's own.
+ *
+ * Settling is not yet the end: the platform hands the seeded rows to their owner
+ * and binds seeded members on `app:seeded`. The handler added here is the last
+ * of that hook's, so it runs when those have finished. One that throws ends the
+ * hook before it, which is why that part of the wait has a limit.
+ *
+ * There is no limit on the seed itself: the log says once what the boot waits
+ * for, and the caller's own limit (a test's timeout) ends it. A kernel that
+ * stops meanwhile will not finish its seed, so the boot fails with that reason.
+ */
+async function seedsLanded(kernel: ObjectKernel, label: string): Promise<void> {
+  const writing = () => readSeedSettlement(kernel)?.inFlight ?? 0;
+  if (writing() === 0) return;
+  const { context } = kernel as unknown as { context: PluginContext };
+  context.logger.warn(
+    `[verify] bootStack waits for the seed of ${label} to finish (${writing()} source(s) still writing), `
+      + 'and returns the stack then.',
+  );
+  let tick: ReturnType<typeof setInterval> | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      context.hook('app:seeded', () => {
+        if (writing() === 0) resolve();
+      });
+      let settledFor = 0;
+      tick = setInterval(() => {
+        if (!kernel.isRunning()) {
+          reject(new Error(`verify: the kernel of ${label} stopped while bootStack waited for its seed to finish.`));
+          return;
+        }
+        settledFor = writing() === 0 ? settledFor + SEED_WAIT_TICK_MS : 0;
+        if (settledFor < SEED_FOLLOW_UP_MS) return;
+        context.logger.warn(
+          `[verify] the seed of ${label} is in, but an \`app:seeded\` handler failed or did not finish within `
+            + `${SEED_FOLLOW_UP_MS / 1000} s; bootStack returns without it.`,
+        );
+        resolve();
+      }, SEED_WAIT_TICK_MS);
+    });
+  } finally {
+    clearInterval(tick);
+  }
+}
+
 /** {@link bootStack}'s boot, under a claim the caller holds and releases on failure. */
 async function bootClaimed(
   config: any,
@@ -1082,6 +1181,17 @@ async function bootClaimed(
   // composed, naming each one (`./managed-datasource-stand-in.ts`). No switch.
   const unstandable = unstandableManagedDatasources(config);
   if (unstandable.length > 0) throw new Error(unstandableManagedDatasourceRefusal(unstandable));
+
+  const unbundled = opts.artifact === undefined ? unbundledHandlers(config) : [];
+  if (unbundled.length > 0) {
+    throw bootRefusal(
+      `verify: ${configurationLabel(config)} holds \`handler\` functions that only a build turns into scripts: `
+        + `${unbundled.join(', ')}. Run \`os build\` and boot what it wrote: `
+        + "bootStack(config, { artifact: 'dist/objectstack.json' }).",
+      'INVALID_REQUEST',
+      400,
+    );
+  }
 
   process.env.NODE_ENV = 'development';
 
@@ -1306,8 +1416,18 @@ async function bootClaimed(
   // closed, and a stack's declared `position` / `permission` names are
   // positions, not org roles. `membership-role-vocabulary.dogfood.test.ts`
   // boots through this harness and asserts exactly that.
+  //
+  // [#45083] The stack's `demoStaff`, handed over as `serve` hands it over:
+  // the accounts exist before the seed runs, so a seed row that names one of
+  // these people lands here as it does under `os dev`. plugin-auth creates
+  // them only behind a loopback base URL, so this boot names its own default;
+  // `baseUrlDefaulted` says that nobody configured it.
+  const demoStaff = (config as { demoStaff?: readonly DemoStaffParsed[] }).demoStaff;
   await kernel.use(new AuthPlugin({
     secret: opts.authSecret ?? harnessAuthSecret(),
+    ...(Array.isArray(demoStaff) && demoStaff.length > 0
+      ? { demoStaff, baseUrl: 'http://localhost:3000', baseUrlDefaulted: true }
+      : {}),
   }));
 
   // ADR-0062 — datasource connection service (registers 'datasource-connection'),
@@ -1609,6 +1729,15 @@ async function bootClaimed(
     }
   } catch {
     /* no engine / no crypto support — secret fields will fail closed, as in prod */
+  }
+
+  // [#45202] After the crypto provider is wired, as a server wires it beside a
+  // seed that is still writing; before anything below reads a row.
+  try {
+    await seedsLanded(kernel, configurationLabel(config));
+  } catch (e) {
+    restoreTenancyPosture();
+    throw e;
   }
 
   const httpServer = await kernel.getServiceAsync<{ getRawApp(): InjectableApp; close?(): Promise<void> }>(

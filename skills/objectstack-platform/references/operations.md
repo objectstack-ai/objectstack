@@ -3,7 +3,7 @@
 ## Daily-loop commands
 
 | Command | What it does |
-|:--------|:-------------|
+|:--|:--|
 | `os init` | Scaffold a new project (alternative to `npx create-objectstack`) |
 | `os dev` | Start the dev server with hot metadata reload. `--seed-admin` (default **on** for plain `os dev`) seeds a loginable dev admin **in-process via the runtime** (env vars `OS_SEED_ADMIN*`) with **no login** yet (default `admin@objectos.ai` / `admin123`; override with `--admin-email` / `--admin-password`; disable with `--no-seed-admin`). `--fresh` = ephemeral clean OS_HOME/DB, implies `--seed-admin`. |
 | `os dev --ui` | Also mount the bundled Console portal at `/_console/` (there is no separate `os studio` command) |
@@ -15,7 +15,7 @@
 ## Build & runtime
 
 | Command | What it does |
-|:--------|:-------------|
+|:--|:--|
 | `os build` | Compile TS metadata, bundle, and produce `dist/` |
 | `os compile` | Compile to portable JSON artifact (for runtime hydration) |
 | `os serve` | Serve a compiled stack in production mode |
@@ -106,19 +106,22 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 ## Mobile push
 
-`requires: ['push']` reads the top-level `push` key (`PushServiceConfigSchema`).
-Served today: `transport: 'direct'` only, one block per vendor, at least one:
+`requires: ['push']` reads the `push` key (`PushServiceConfigSchema`).
+No key or `{}` is the hosted relay under the server's cloud binding (unbound,
+the server boots and sends nothing); boot refuses it only when `OS_CLOUD_URL`
+is `off`, `none`, `local` or `disabled`. White-label: `transport: 'direct'`,
+one block per vendor, at least one:
 
+<!-- os:check -->
 ```ts
-push: { transport: 'direct',
-  apns: { teamId, keyId, topic: 'com.acme.app', environment: 'production', credentialRef: 'APNS_P8_KEY' },
-  fcm: { projectId, credentialRef: 'FCM_SA_JSON' } },
+import { defineStack } from '@objectstack/spec';
+export default defineStack({ requires: ['push'], push: { transport: 'direct',
+  apns: { teamId: 'A1B2C3D4E5', keyId: 'K1L2M3N4P5', topic: 'com.acme.app', environment: 'production', credentialRef: 'APNS_P8_KEY' },
+  fcm: { projectId: 'acme', credentialRef: 'FCM_SA_JSON' } } });
 ```
 
-`credentialRef` names each secret (the `.p8` key, the service-account JSON; an
-env-var name in the open tier), never holds it: `privateKey`, `serviceAccount` or
-a PEM/JSON value is refused. The relay transport (also what `{}` or no key reads
-as) is refused at boot until its sender ships.
+`credentialRef` names each secret (an env-var name in the open tier); an inline
+`privateKey`, `serviceAccount` or PEM/JSON value is refused.
 
 ## Shipping a plugin
 
@@ -158,7 +161,7 @@ Memory and MongoDB may loudly refuse a query capability SQL serves.
 ### Wiring a driver yourself
 
 `plugins:` is for plugins the CLI cannot infer (connector executors, your
-own plugins), never a driver. Construct `DriverPlugin` yourself only when
+own plugins). Construct `DriverPlugin` yourself only when
 **you** own the runtime — embedding via `Runtime` / `ObjectKernel`, or a test
 that boots a kernel directly:
 `new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`
@@ -169,15 +172,15 @@ that boots a kernel directly:
 
 | Package | Export | Use When |
 |:--------|:-------|:---------|
-| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server: embed ObjectStack routes in your own Hono app. |
-| `@objectstack/plugin-hono-server` | `HonoServerPlugin` | ObjectStack owns the server: a kernel plugin that hosts the Hono app and opens the listening socket. |
+| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server |
+| `@objectstack/plugin-hono-server` | `HonoServerPlugin` | ObjectStack owns the socket |
 
 To integrate another framework, mount the Hono app (a web-standard `fetch`
 handler) or call the dispatcher yourself. `createHonoApp` creates an
 `HttpDispatcher`, mounts explicit routes for auth and discovery, and delegates
 everything else to it. The auth service's `basePath` defaults to
-`/api/v1/auth` (`AuthPlugin`); when a `prefix` it is not inside refuses the
-boot, the refusal names both values.
+`/api/v1/auth` (`AuthPlugin`); a `prefix` it is not inside refuses the boot,
+naming both.
 Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, maxRequests } }`
 (without `enabled: true`: unmetered, no warning); `server.security.rateLimit` reaches only the CLI's own server.
 
@@ -202,7 +205,7 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
   `GET /ready` under the API prefix.
 - **Logs:** plugins log via `ctx.logger`. Logger config is a **kernel
   construction** option (`new ObjectKernel({ logger })`), not a `defineStack` key.
-- **Metrics:** use the kernel's built-ins — `kernel.getPluginMetrics()`
+- **Metrics:** the kernel's built-ins — `kernel.getPluginStartupDurations()`
   and `await kernel.checkAllPluginsHealth()`.
   There is no `metrics` service and no `@objectstack/plugin-prometheus`.
 

@@ -7,7 +7,6 @@
 '@object-ui/layout': patch
 '@object-ui/plugin-designer': patch
 '@object-ui/plugin-detail': patch
-'@object-ui/runner': patch
 ---
 
 fix(ui): in Arabic, the controls inside an input box stand at the end of the text

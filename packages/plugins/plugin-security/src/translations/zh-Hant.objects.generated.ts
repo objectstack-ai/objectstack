@@ -62,7 +62,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       reason: {
         label: "原因",
-        help: "此人為何需要這個權限集。直接將權限集指派給個人時必須填寫。指派給 AI 代理時，請寫明它為哪項工作取得存取權。"
+        help: "此人為何需要這個權限集。直接將權限集指派給個人時必須填寫。指派給 AI 智慧體時，請寫明它為哪項工作取得存取權。"
       },
       last_certified_at: {
         label: "最近認證時間",

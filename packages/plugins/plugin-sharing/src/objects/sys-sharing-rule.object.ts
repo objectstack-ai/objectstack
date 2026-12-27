@@ -23,6 +23,13 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * simple `{field, op, value}` style filters; CEL predicates are a
  * follow-up.
  *
+ * The record's title (`nameField`) is `label`, as on `sys_queue`: the save
+ * message, the record page heading and every place that names a rule read the
+ * name an administrator typed. The API name stays the rule's identity: the All
+ * list carries it as a column, the record page shows it as a field, and search
+ * finds it in every list. Both columns are required, so no write leaves a rule
+ * untitled.
+ *
  * @namespace sys
  */
 export const SysSharingRule = ObjectSchema.create({
@@ -39,10 +46,13 @@ export const SysSharingRule = ObjectSchema.create({
   // baselines, but admins can safely create/edit/delete from the UI.
   userActions: { create: true, edit: true, delete: true, import: false },
   description: 'Grants a group of people access to the records that match a condition.',
-  displayNameField: 'name',
-  nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-  highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active'],
+  displayNameField: 'label',
+  nameField: 'label', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
+  // `name` last: a list card on a phone draws the first three under the label.
+  highlightFields: ['object_name', 'recipient_type', 'recipient_id', 'access_level', 'active', 'name'],
 
+  // An administrator works with the label, so only All carries the API name, and
+  // after `active`: what the rule does stays in the first screenful at 1280 px.
   listViews: {
     active: {
       type: 'grid',
@@ -83,7 +93,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'all_rules',
       label: 'All',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active', 'updated_at'],
+      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active', 'name', 'updated_at'],
       sort: [{ field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
     },

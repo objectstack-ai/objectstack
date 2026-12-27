@@ -40,7 +40,7 @@ import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { unrecognisedMetaTypeRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { TranslationBundle } from '@objectstack/spec/system';
-import { deepMerge, engineCanRollBack, readAuthoredTranslationLayer } from '@objectstack/core';
+import { deepMerge, engineCanSaveWhole, engineStoresSaveOnce, readAuthoredTranslationLayer } from '@objectstack/core';
 import { restoreTranslatedEchoes } from './protocol-translated-echo.js';
 import type { RestoredTranslatedSlot } from './protocol-translated-echo.js';
 import {
@@ -146,7 +146,7 @@ export class ProtocolDiscoveryAndBasesFacet {
                     retryAfterMs?: number | undefined;
                 } | undefined;
             }>;
-            capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
+            capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "idempotentBatch" | "websockets" | "hierarchyScopes", {
                 enabled: boolean;
                 features?: Record<string, boolean> | undefined;
                 description?: string | undefined;
@@ -509,7 +509,14 @@ export class ProtocolDiscoveryAndBasesFacet {
             // (`protocol.discovery-transactional-batch-honesty.test.ts` pins both
             // directions, and the driver clause is skipped where the registry is
             // not inspectable, so a test double keeps its old answer).
-            transactionalBatch: engineCanRollBack(host.engine),
+            //
+            // [#44544] Now `engineCanSaveWhole`, the predicate `batchData` asks:
+            // `engineCanRollBack`, or a driver that opens a short transaction for
+            // one save. `updateMany` and `deleteMany` still ask the narrower one.
+            transactionalBatch: engineCanSaveWhole(host.engine),
+            // [#44544] ⛔ Only where the receipt is really written. A client sends
+            // the same save again by itself when this is true.
+            idempotentBatch: engineStoresSaveOnce(host.engine),
 
             // ── Joined the vocabulary with ruling A (#5672) ───────────────────
             // These six used to be the runtime dispatcher's half of the split.

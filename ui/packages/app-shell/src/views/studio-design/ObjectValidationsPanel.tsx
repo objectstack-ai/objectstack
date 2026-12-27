@@ -48,7 +48,7 @@
  * guard is non-empty (for `conditional`, its `then` rule's guard too). It is
  * listed and editable like any rule, marked as not saved, and the editor shows
  * the line the Data pillar uses for an edit it holds (objectui#11786,
- * `engine.studio.held.line`) plus that hold's input hint under the guard. The
+ * `engine.studio.held.lineExplicit`) plus that hold's input hint under the guard. The
  * first edit that gives it a guard writes it to the draft; from then on it is an
  * ordinary rule.
  *
@@ -901,7 +901,11 @@ function RuleTypeFields({
               disabled={disabled}
               onPick={(v) => patch({ format: v || undefined })}
               className={PICKER_FULL}
-              options={BUILTIN_FORMATS.map((f) => ({ value: f, label: f || t('engine.studio.rules.formatNone', locale) }))}
+              options={BUILTIN_FORMATS.map((f) => ({
+                value: f,
+                // A built-in format is the field type of the same name, so it wears that type's words.
+                label: t(f ? `engine.fieldType.${f}` : 'engine.studio.rules.formatNone', locale),
+              }))}
             />
           </label>
           <PatternField
@@ -1340,7 +1344,7 @@ export function ObjectValidationsPanel({
     <button
       ref={headerNewRef}
       type="button"
-      className="ml-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+      className="ms-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
     >
       <Plus className="h-3 w-3" /> {t('engine.studio.new', locale)}
       <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -1401,7 +1405,7 @@ export function ObjectValidationsPanel({
               addPreset(preset, plan);
               setAddOpen(false);
             }}
-            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-start hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
           >
             <span id={`${presetIds}-${preset.id}-label`} className="text-[12px]">
               {t(preset.labelKey, locale)}
@@ -1418,7 +1422,7 @@ export function ObjectValidationsPanel({
           // Names the list only while it is on the page.
           aria-controls={advancedOpen ? `${presetIds}-advanced` : undefined}
           onClick={() => setAdvancedOpen((v) => !v)}
-          className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground hover:bg-muted"
+          className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-start text-[12px] text-muted-foreground hover:bg-muted"
         >
           {advancedOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           {t('engine.studio.rules.advanced', locale)}
@@ -1437,7 +1441,7 @@ export function ObjectValidationsPanel({
                   addRule(rt.value);
                   setAddOpen(false);
                 }}
-                className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-muted"
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-start text-[12px] hover:bg-muted"
               >
                 {t(rt.labelKey, locale)}
               </button>
@@ -1512,7 +1516,7 @@ export function ObjectValidationsPanel({
                 setNameTaken(null);
               }}
               className={
-                'flex w-full items-start gap-2 border-b px-3 py-2 text-left text-[12px] ' +
+                'flex w-full items-start gap-2 border-b px-3 py-2 text-start text-[12px] ' +
                 (effectiveSelected === keyOf(r) ? 'bg-muted' : 'hover:bg-muted/50')
               }
             >
@@ -1567,7 +1571,7 @@ export function ObjectValidationsPanel({
                 role="status"
                 className="rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
               >
-                {tFormat('engine.studio.held.line', locale, {
+                {tFormat('engine.studio.held.lineExplicit', locale, {
                   clause: tFormat(MISSING_WORDING[selMissing].clause, locale, { rule: sel.label || sel.name || '' }),
                 })}
               </p>
@@ -1688,8 +1692,8 @@ export function ObjectValidationsPanel({
                   className="h-6 w-auto gap-1.5 px-1.5 py-0.5 text-[12px]"
                   options={[
                     { value: 'error', label: t('engine.studio.rules.severityError', locale) },
-                    { value: 'warning', label: 'warning' },
-                    { value: 'info', label: 'info' },
+                    { value: 'warning', label: t('engine.inspector.pageBlock.option.severity.warning', locale) },
+                    { value: 'info', label: t('engine.inspector.pageBlock.option.severity.info', locale) },
                   ]}
                 />
               </label>
@@ -1719,7 +1723,7 @@ export function ObjectValidationsPanel({
                   type="button"
                   data-testid="rule-delete"
                   onClick={() => removeRule(sel.name!)}
-                  className="ml-auto inline-flex items-center gap-1 rounded border border-destructive/40 px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10"
+                  className="ms-auto inline-flex items-center gap-1 rounded border border-destructive/40 px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10"
                 >
                   <Trash2 className="h-3 w-3" /> {t('engine.studio.rules.delete', locale)}
                 </button>

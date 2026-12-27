@@ -131,6 +131,8 @@ one quantity identically. The pieces:
   `code`-mode field's own value), its label and its display decimal places, reading `sys_unit` and
   `sys_standard_unit_setting` through the `SchemaRendererContext` data source once per adapter. A refused
   read leaves the code bare.
+- `QuantityFace` draws a quantity in a unit the caller already knows and reads nothing. The shared-record page
+  uses it: its server names the unit, because its visitor may not read the units.
 - `formatQuantity(value, field, unit, locale)` is the one formatter. It returns `{ text, number, unit,
   hidden }`; `hidden` says the stored value has more places than are shown. The field's `scale` caps the
   unit's places.
@@ -138,16 +140,20 @@ one quantity identically. The pieces:
   pure and lives in `@object-ui/core`.
 
 A cell or widget only sees a `record`-mode quantity's code when its host hands it the row
-(`dependentValues`). The grid, list, detail and form hosts do.
+(`dependentValues`). The grid, list, board, tree, hover card, detail, form, record picker, approval,
+dashboard record and timesheet hosts do. `quantityUnitCellCensus-44732.test.ts` lists every direct call
+of `getCellRenderer` and how it carries the unit; a new caller is declared there.
 
 A host draws a unit code field by its unit's name too, whether the field declares `unitMode: 'code'` or a
 quantity of the same object points at it: `withObjectUnitCode(field, name, objectFields)` in `@object-ui/core`
-answers which, and hands the cell a field that says so. It is for drawing; editors keep the declared field.
+answers which, and hands the cell, or its editor, a field that says so.
 
 A unit code field is chosen, not typed: `TextField` draws `UnitCodeField`, a searchable picker over
 `unitPickerOptions` (the organization's non-retired units, then the standard codes, by name and limited to
 the `unitDimension`), for a `text` field declaring `unitMode: 'code'` and for the `unitField` a quantity on
-the same form points at (the form stamps that pointer with `withUnitCodePointer`). It stores the code; read-only,
+the same object points at (a record form, a list cell, the record page and the fill-in dialog ask
+`withObjectUnitCode` of all the object's fields, a read-only quantity included; a standalone `form` stamps the
+pointers of its own fields with `withUnitCodePointer`). It stores the code; read-only,
 it shows the unit's name. The line grid's cell opens the same list (`UnitCodeList`) under the cell, on a click,
 Enter or a typed letter, for the same fields: `@object-ui/plugin-form` carries the child field's `unitConfig`
 onto its column.
@@ -255,12 +261,24 @@ const resolved = resolveActionParams(params, {
 
 - `resolveActionParam(param, ctx)` / `resolveActionParams(params, ctx)` — a
   field-backed param inherits the field's type, label, options, placeholder,
-  help text, default and picker config. Inline keys on the param override the
-  field. A param whose field is not in `ctx.objects` comes back with
+  help text, default, picker config and control settings (see
+  `borrowedFieldSettings`). Inline keys on the param override the field. A param whose field is not in `ctx.objects` comes back with
   `unresolvedField: '<object>.<field>'`, and both dialogs refuse it rather than
   drawing an input.
 - `withKnownObjects(supplied, stored)` — unions two object lists by `name`,
   the caller's first.
+- `missingParamOwners(params, objectName, held)` — the names of the objects the
+  params borrow fields from that are not in `held`: what a dialog asks for by
+  name before it resolves, so a param works in an app that does not list the
+  object.
+- `borrowedFieldSettings(source)` — the field settings a param keeps because
+  they change what its control stores, accepts or shows: `min`, `max`, `scale`,
+  `step`, `minLength`, `maxLength`, `rows`, `language`, `currencyConfig`,
+  `unitConfig`, `valueDomain`. A dialog that maps a resolved param onto a widget
+  field copies them with this function. A param that names a `type` of its own,
+  different from the field's, takes none of them, except that one number type
+  drawn as another keeps `min`, `max`, `scale` and `step`. A percent field with `max: 100` stores a
+  typed 13 as 13; without its `max` the widget would store 0.13.
 - `resolveParamWidgetType(type)` — the param-type fold (`checkbox`,
   `reference`, `datetime-local` aliases) onto `resolveFormWidgetType`.
 - `RESOLVED_ONLY_PARAM_KEYS` — keys of the resolved shape an author may not
@@ -449,6 +467,13 @@ opens it under the cell, over the table, and the row keeps its height:
   into as before, and the calendar opens under the cell when the cell is
   entered, with Today, Tomorrow, Next week and Clear. A day writes the value (a
   date-time keeps its time of day) and the cell keeps the focus.
+- **Address** — the cell shows the address on one line, and the panel holds the
+  record form's own address inputs. A click, Enter, Space, F2 or Alt+ArrowDown
+  opens it. Tab moves from input to input and leaves for the next cell after the
+  last; Enter or a click outside writes the address as one object; Esc writes
+  nothing. A part the child field lists in `requiredParts` carries the mark, and
+  Enter with one left blank keeps the panel open and says which. A cell whose
+  address lacks one is marked, and its message names the missing parts.
 - **Text** — while the cell has the focus and its text is longer than the
   column, the input floats right over the neighbouring cells instead of
   scrolling its text out of sight.

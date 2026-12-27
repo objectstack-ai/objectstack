@@ -20,10 +20,10 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-const { perms } = vi.hoisted(() => ({ perms: { isLoaded: true, denied: [] as string[] } }));
+const { perms } = vi.hoisted(() => ({ perms: { isLoaded: true, denied: [] as string[], capabilities: undefined as string[] | undefined } }));
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
   return {
@@ -31,6 +31,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
     usePermissions: () => ({
       ...actual.usePermissions(),
       isLoaded: perms.isLoaded,
+      systemPermissions: perms.capabilities,
       checkField: (object: string, field: string) => !perms.denied.includes(`${object}.${field}`),
     }),
   };
@@ -40,7 +41,7 @@ import { registerAllFields } from '@object-ui/fields';
 import { I18nProvider } from '@object-ui/i18n';
 import { ActionProvider, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
 import { ObjectGrid } from '../ObjectGrid';
-import { RelatedColumnCell, awaitRelatedRecords, type RelatedColumnFace } from '../relatedColumns';
+import { RelatedColumnCell, awaitRelatedRecords, useRelatedColumns, type RelatedColumnFace } from '../relatedColumns';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
 
 registerAllFields();
@@ -56,6 +57,7 @@ beforeAll(() => {
 beforeEach(() => {
   perms.isLoaded = true;
   perms.denied = [];
+  perms.capabilities = undefined;
   __clearRecordCrudVerdictCache();
   vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
     const ids: string[] = init?.body ? JSON.parse(String(init.body)).recordIds ?? [] : [];
@@ -239,6 +241,34 @@ describe('what a related column says before and without the related definition',
     expect(cell('Shelves', 'Account › Old field').textContent).toBe(cell('No customer', 'Account › Old field').textContent);
   });
 
+  it('says to a reader who may edit the list that the field is gone, in their language, on every spelling of the columns', async () => {
+    perms.capabilities = ['manage_metadata'];
+    renderGrid(['name', 'account.old_field'], { language: 'zh' });
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Old field（字段已不存在）']));
+    cleanup();
+    renderGrid([{ field: 'name' }, { field: 'account.old_field', label: 'Old' }], { language: 'en' });
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Old (field no longer exists)']));
+  });
+
+  it('never calls a field gone that a switched-off package withholds, nor the id its object does not list', async () => {
+    perms.capabilities = ['manage_metadata'];
+    const { id: _id, ...fields } = ACCOUNT.fields;
+    const dataSource = dataSourceOf({
+      getObjectSchema: vi.fn(async (name: string) => structuredClone(name === 'account'
+        ? { ...ACCOUNT, fields, _withheldFields: { old_field: { packageId: 'com.vendor.accounts' } } }
+        : DEAL)),
+    });
+    renderGrid(['name', 'account.old_field', 'account.id', 'account.share'], { dataSource });
+    await waitFor(() => expect(cell('Shelves', 'Account › Share').textContent).toBe('25%'));
+    expect(headers()).toEqual(['Deal', 'Account › Id', 'Account › Share']);
+  });
+
+  it('draws no column of a gone field for a reader who may not edit the list', async () => {
+    perms.capabilities = [];
+    renderGrid(['name', 'account.old_field', 'account.share']);
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Share']));
+  });
+
   it('leaves a value the host joined under the dotted name as the host sent it', async () => {
     const rows = [{ id: 'd1', name: 'Shelves', account: 'a1', 'account.industry': 'joined value' }];
     renderGrid(['name', 'account.industry'], { schema: { data: { provider: 'value', items: rows } } });
@@ -287,6 +317,19 @@ describe('a related column in an editable grid', () => {
     const catcher = container.querySelector('[data-slot="cell-type-catcher"]') ?? target;
     fireEvent.keyDown(catcher, { key: 'c', ctrlKey: true });
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('1200'));
+  });
+
+  it('copies an option by the label the cell shows', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { container } = renderGrid(['name', 'account.industry'], {
+      schema: { editable: true }, props: { cellSelection: true }, dataSource: dataSourceOf({ update: vi.fn() }),
+    });
+    await screen.findByText('Retail');
+    const target = cell('Shelves', 'Account › Industry');
+    fireEvent.click(target);
+    fireEvent.keyDown(container.querySelector('[data-slot="cell-type-catcher"]') ?? target, { key: 'c', ctrlKey: true });
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Retail'));
   });
 });
 
@@ -348,8 +391,8 @@ describe('the rows after a save', () => {
 
   it('a row just pointed at another record draws nothing, not a refusal, until it is read again', () => {
     const face: RelatedColumnFace = {
-      lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry',
-      def: { name: 'industry', type: 'text' }, declared: true, targetFields: {},
+      lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry', header: () => 'Account › Industry', shortLabel: 'Industry', offered: true,
+      def: { name: 'industry', type: 'text' }, declared: true, targetFields: {}, targetListed: true,
     };
     const saved = { id: 'd1', account: 'a9' };
     awaitRelatedRecords(saved, ['account']);
@@ -362,5 +405,41 @@ describe('the rows after a save', () => {
     expect(container.textContent).toBe('');
     rerender(<RelatedColumnCell face={face} row={{ ...saved }} />);
     expect(container.textContent).toBe('No access');
+  });
+});
+
+// objectstack#43834: one answer for 「Add column」, the filter panel and the column menu.
+describe('whether a field picker may offer a related column', () => {
+  it.each([
+    ['a field', 'account.industry', [], true],
+    ['a field declared hidden', 'account.margin', [], false],
+    ['a field that is a reference itself', 'account.parent', [], false],
+    ['a field the object does not declare', 'account.gone', [], false],
+    ['a lookup declared hidden', 'agent.industry', [], false],
+    ['a field the reader may not read', 'account.industry', ['account.industry'], false],
+    ['a lookup the reader may not read', 'account.industry', ['deal.account'], false],
+    ['an object the reader may not read', 'account.industry', ['account.id'], false],
+  ])('%s', async (_name, column, denied, offered) => {
+    perms.denied = denied;
+    const target = {
+      ...ACCOUNT,
+      fields: { ...ACCOUNT.fields, margin: { type: 'number', hidden: true }, parent: { type: 'lookup', reference: 'account' } },
+    };
+    const args = {
+      dataSource: { getObjectSchema: vi.fn(async () => target) },
+      objectName: 'deal',
+      fields: { ...DEAL.fields, agent: { type: 'lookup', label: 'Agent', reference: 'account', hidden: true } },
+      columns: [column],
+    };
+    const { result } = renderHook(() => useRelatedColumns(args));
+    expect(result.current.relatedColumn(column)).toMatchObject({ status: 'pending', offered: false });
+    await waitFor(() => expect(result.current.relatedColumn(column)?.status).toBe('ready'));
+    expect(result.current.relatedColumn(column)!.offered).toBe(offered);
+  });
+
+  it('carries the field\'s own label beside the whole one', async () => {
+    const args = { dataSource: { getObjectSchema: vi.fn(async () => ACCOUNT) }, objectName: 'deal', fields: DEAL.fields, columns: ['account.industry'] };
+    const { result } = renderHook(() => useRelatedColumns(args));
+    await waitFor(() => expect(result.current.relatedColumn('account.industry')).toMatchObject({ label: 'Account › Industry', shortLabel: 'Industry' }));
   });
 });

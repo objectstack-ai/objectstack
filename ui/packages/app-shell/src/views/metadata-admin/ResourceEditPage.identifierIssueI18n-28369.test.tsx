@@ -26,12 +26,19 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// First loads of the source's dynamic imports, paid at collection
+// (`check:test-source-alias`).
+import '@object-ui/plugin-detail';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { z } from 'zod';
 import { getMetadataCreateSeed, getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
-import { SnakeCaseIdentifierSchema, SystemIdentifierSchema } from '@objectstack/spec/shared';
+import { MetadataItemNameSchema, SnakeCaseIdentifierSchema, SystemIdentifierSchema } from '@objectstack/spec/shared';
 // The zh rows live in `@object-ui/i18n`'s `studio` namespace, whose `zh`
 // catalogue is fetched on demand; resident before any case.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
@@ -178,6 +185,13 @@ describe('the spec’s identifier grammars are rendered by code and pattern (obj
     const asIssue = ({ message, ...detail }: (typeof parsed)[number]) => ({ message, detail });
     expect(parsed.map((i) => translateSchemaIssue(asIssue(i), 'zh-CN'))).toEqual([ZH_TOO_SHORT, zhFormat]);
     expect(parsed.map((i) => translateSchemaIssue(asIssue(i), 'en-US'))).toEqual(parsed.map((i) => i.message));
+  });
+
+  it('MetadataItemNameSchema, parsed live: the zh row in zh, the spec’s message in en (objectstack#39767)', () => {
+    const [{ message, ...detail }, ...rest] = specIssues(MetadataItemNameSchema);
+    expect(rest).toEqual([]);
+    expect(translateSchemaIssue({ message, detail }, 'zh-CN')).toBe(ZH_SYSTEM);
+    expect(translateSchemaIssue({ message, detail }, 'en-US')).toBe(message);
   });
 
   it('an issue without a code keeps the existing message path', () => {

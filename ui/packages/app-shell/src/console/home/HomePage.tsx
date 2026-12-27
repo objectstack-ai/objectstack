@@ -274,7 +274,7 @@ function NoAppsAddActions() {
           className="max-sm:h-11"
         >
           <Link to={entry.to} onClick={addAppEntryClick(entry)} data-testid={`home-no-apps-${entry.key}`}>
-            <entry.icon className="mr-2 h-4 w-4" />
+            <entry.icon className="me-2 h-4 w-4" />
             {entry.label}
           </Link>
         </Button>
@@ -328,7 +328,7 @@ export function HomeAiActions({
         className={buttonClass}
         data-testid="home-ask-ai"
       >
-        <AssistantIcon className="mr-2 h-4 w-4" />
+        <AssistantIcon className="me-2 h-4 w-4" />
         {t('home.askAI', { defaultValue: 'Ask AI' })}
       </Button>
     </div>

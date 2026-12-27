@@ -307,7 +307,7 @@ describe('PIN: a FORCED replay sends', () => {
 describe('PIN: a throwing run leaves a FAILED claim that a plain replay() re-runs', () => {
     it('records the throw on the claim instead of leaving the run indistinguishable from a delivered one', async () => {
         const r = await rig({ throws: true });
-        await r.tick();
+        await expect(r.tick()).rejects.toThrow('digest render blew up');
 
         const key = scheduleDispatchKey(FLOW, computeTickWindow(CRON.schedule as any, IN_WINDOW)!);
         await expect(r.store.read(key)).resolves.toMatchObject({ outcome: 'failed' });
@@ -315,10 +315,11 @@ describe('PIN: a throwing run leaves a FAILED claim that a plain replay() re-run
 
     it('a plain replay() of that window re-runs it — no force needed, no refusal', async () => {
         const r = await rig({ throws: true });
-        await r.tick();
+        await expect(r.tick()).rejects.toThrow('digest render blew up');
         expect(r.runs).toHaveLength(1);
 
-        await expect(r.replayThroughGuard()).resolves.toBeUndefined();
+        // The replay RAN: it rejects with the flow's own error, not `refused:`.
+        await expect(r.replayThroughGuard()).rejects.toThrow('digest render blew up');
         expect(r.runs).toHaveLength(2);
     });
 
@@ -330,7 +331,7 @@ describe('PIN: a throwing run leaves a FAILED claim that a plain replay() re-run
         const key = scheduleDispatchKey(FLOW, computeTickWindow(CRON.schedule as any, IN_WINDOW)!);
 
         const bad = await rig({ store, throws: true });
-        await bad.tick();
+        await expect(bad.tick()).rejects.toThrow('digest render blew up');
         await expect(store.read(key)).resolves.toMatchObject({ outcome: 'failed' });
 
         // A fresh binding over the same ledger, this time with a flow that works.
@@ -353,7 +354,7 @@ describe('PIN: a throwing run leaves a FAILED claim that a plain replay() re-run
 
         // The operator forces a re-send and the flow blows up this time.
         const bad = await rig({ store, throws: true });
-        await expect(bad.replayThroughGuard(true)).resolves.toBeUndefined();
+        await expect(bad.replayThroughGuard(true)).rejects.toThrow('digest render blew up');
         expect(bad.runs).toHaveLength(1);
 
         // The claim still says delivered, so an UNFORCED replay is still refused.
@@ -373,15 +374,13 @@ describe('PIN: a throwing run leaves a FAILED claim that a plain replay() re-run
     });
 });
 
-describe('PIN: the ticker survives the throw — the error isolation must NOT regress', () => {
+describe('PIN: the job service is told of the throw, and the schedule goes on', () => {
     // ⚠ These assert on the handler the trigger REGISTERS, not on a fire routed
-    // through `DbJobAdapter.trigger()`. Measured on `origin/main`: the adapter
-    // chain swallows too — `IntervalJobAdapter.executeJob` catches every handler
-    // rejection and records it as a `failed` execution — so a fire driven
-    // through the adapter resolves whether or not the trigger's own catch
-    // exists, and a pin written that way would be green against a trigger that
-    // rethrows. The property the ruling protects is the trigger's, so it is
-    // pinned where it lives.
+    // through `DbJobAdapter.trigger()`. Rejecting is how a `JobHandler` says
+    // `failed`; the adapters catch it, record it and go on ticking
+    // (`IntervalJobAdapter.executeJob` and its siblings), so a fire driven
+    // through one resolves whether or not the trigger rejected, and a pin
+    // written that way would be green against a trigger that swallows.
     function bareJobService() {
         const jobs = new Map<string, (c: { jobId: string }) => Promise<void>>();
         const service: JobServiceSurface = {
@@ -404,17 +403,17 @@ describe('PIN: the ticker survives the throw — the error isolation must NOT re
         return { fire: bare.fire, runs, warn, setNow: (d: Date) => { clock = d; } };
     }
 
-    it('a throwing flow never rejects out of the handler the trigger registered', async () => {
+    it('a throwing flow rejects out of the handler the trigger registered', async () => {
         const r = await throwingRig(IN_WINDOW);
-        await expect(r.fire()).resolves.toBeUndefined();
+        await expect(r.fire()).rejects.toThrow('digest render blew up');
         expect(r.warn).toHaveBeenCalledWith(expect.stringContaining('execution failed: digest render blew up'));
     });
 
     it('and the next window still fires — one bad run does not stop the schedule', async () => {
         const r = await throwingRig(IN_WINDOW);
-        await expect(r.fire()).resolves.toBeUndefined();
+        await expect(r.fire()).rejects.toThrow('digest render blew up');
         r.setNow(NEXT_WINDOW);
-        await expect(r.fire()).resolves.toBeUndefined();
+        await expect(r.fire()).rejects.toThrow('digest render blew up');
         expect(r.runs).toHaveLength(2);
     });
 

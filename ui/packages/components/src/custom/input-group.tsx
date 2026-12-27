@@ -27,7 +27,7 @@ const InputGroup = React.forwardRef<HTMLDivElement, InputGroupProps>(
         {...props}
       >
         {startContent && (
-          <div className="flex items-center px-3 text-muted-foreground bg-muted/50 border-r h-full self-stretch rounded-l-md">
+          <div className="flex items-center px-3 text-muted-foreground bg-muted/50 border-e h-full self-stretch rounded-s-md">
             {startContent}
           </div>
         )}
@@ -38,7 +38,7 @@ const InputGroup = React.forwardRef<HTMLDivElement, InputGroupProps>(
         </div>
 
         {endContent && (
-          <div className="flex items-center px-3 text-muted-foreground bg-muted/50 border-l h-full self-stretch rounded-r-md">
+          <div className="flex items-center px-3 text-muted-foreground bg-muted/50 border-s h-full self-stretch rounded-e-md">
             {endContent}
           </div>
         )}

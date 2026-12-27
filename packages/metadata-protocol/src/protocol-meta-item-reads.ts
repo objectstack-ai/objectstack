@@ -29,7 +29,7 @@ import {
 } from '@objectstack/core';
 import { isPairOf, isSecurityCatalogType, isTenantAuthored, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isOwnPackageItem, isOwnViewRow } from './protocol-own-package-item.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -58,6 +58,7 @@ import {
 import { packagelessContentPackage } from './protocol-environment-rows.js';
 import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { servedVersionToken } from './protocol-stored-overlay-reads.js';
 import { readEffectiveForms, type FormReadHost } from './protocol-form-reads.js';
 import { PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
 import {
@@ -836,7 +837,7 @@ export interface PrereadActiveRows {
     readonly rows: readonly StoredOverlayRow[];
 }
 
-export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'convertStoredItem' | 'declinesStoredRow' | 'draftPublishJudgement' | 'engine' | 'findPairAddedMemberRow' | 'findServedOverlayRow' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'isArtifactBacked' | 'isStoredEntryOfDeclinedName' | 'isStoredFlowEntryOfShippedName' | 'lookupArtifactItem' | 'overlayLockLayerAt' | 'packagelessAddress' | 'readItemActiveRows' | 'readItemFromMetadataService' | 'readVersionToken' | 'registryMemberServedAt' | 'resolveAppPackageIdKey' | 'resolveCascadeDeleteObjects' | 'resolveDisabledActionsReader' | 'resolveFlowRegistrationReader' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'servedLockState' | 'shippedArtifactsOf' | 'strictDraftReadAddress' | 'throwMetadataServiceUnavailable'>, request: {
+export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'convertStoredItem' | 'declinesStoredRow' | 'draftPublishJudgement' | 'engine' | 'findPairAddedMemberRow' | 'findServedOverlayRow' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'isArtifactBacked' | 'isStoredEntryOfDeclinedName' | 'isStoredFlowEntryOfShippedName' | 'lookupArtifactItem' | 'overlayLockLayerAt' | 'packagelessAddress' | 'readItemActiveRows' | 'readItemFromMetadataService' | 'readVersionToken' | 'receiptVersion' | 'registryMemberServedAt' | 'resolveAppPackageIdKey' | 'resolveCascadeDeleteObjects' | 'resolveDisabledActionsReader' | 'resolveFlowRegistrationReader' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'servedLockState' | 'shippedArtifactsOf' | 'strictDraftReadAddress' | 'throwMetadataServiceUnavailable'>, request: {
         type: string, name: string, packageId?: string, state?: 'active' | 'draft', previewDrafts?: boolean,
         member?: string,
         /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
@@ -1209,13 +1210,14 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 && declinesPackageLessRowAt(host, request.type, request.name, draftRec as ServedOverrideRow)) {
                 draftRec = undefined;
             }
+            // [ADR-0168 D4.7] A pair adjustment draft whose body cannot be read
+            // previews as unreadable, as the strict draft read serves it.
+            const draftType = String(draftRec?.type ?? request.type);
+            const pairDraft = draftRec && isPairAdjustmentType(draftType) ? readStoredPairRowBody(draftType, draftRec.metadata) : undefined;
             const draftItem = draftRec
-                ? host.convertStoredItem(
-                    String(draftRec.type ?? request.type),
-                    typeof draftRec.metadata === 'string'
-                        ? JSON.parse(draftRec.metadata)
-                        : draftRec.metadata,
-                ) as any
+                ? (pairDraft?.readable === false
+                    ? unreadablePairRowItem(draftType, request.name, (draftRec as { package_id?: string | null }).package_id ?? undefined, pairDraft.reason)
+                    : host.convertStoredItem(draftType, storedRowDocument(draftRec))) as any
                 : undefined;
             // ADR-0160 D7: the stored seam yields no item of a draft row of the
             // retired action type, so there is no draft to preview and the
@@ -1343,7 +1345,18 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // the name declines: a shipped flow name's declared override, the
         // row {@link findServedOverlayRow} serves first, is the packaged
         // flow, served as the list's slot serves it ({@link declinesStoredRow}).
-        if (record && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
+        // [ADR-0150 D4] …and at an exact address for the row the address
+        // declines ({@link declinesPackageLessRowAt}) under a name that does
+        // not: an environment's action on the key of an action a package
+        // ships inside its own object. It is no item of the package's.
+        // [ADR-0150 D4] …and with no address, the same row on that key: the
+        // name does not decline, the row does, as at the address. What runs
+        // there is the package's action, which is no item of its own.
+        const declinedAtAddress = isPackageLessRow(record) && (exactAddress !== undefined
+            ? declinesPackageLessRowAt(host, request.type, request.name, record as ServedOverrideRow)
+            : readState === 'active' && request.type === 'action' && !storedRowDeclined
+                && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow));
+        if (record && !declinedAtAddress && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
             // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read
             // is served as unreadable ({@link unreadablePairRowItem}), never a
             // failed read and never as the body it cannot read.
@@ -1764,10 +1777,15 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // (crm, the shipper, disabled) asked the artifact lookup at hr, whose
     // by-name fallback answers crm's artifact; the item went out under crm's
     // `_packageId` and the served face withheld it as a disabled package's.
+    // [#44111] …and a package's own published `view` ({@link isOwnViewRow}),
+    // whose literal name keeps it out of {@link isOwnPackageItem}: the read
+    // naming hr served hr's own view under crm's stamp, where the list naming
+    // hr serves it under hr's.
     const ownItemPackage = exactAddress === undefined ? storedItemPackageId(item) : undefined;
     const envelopeArtifact = artifactItem !== undefined && ownItemPackage !== undefined
         && (artifactItem as { _packageId?: unknown } | null)?._packageId !== ownItemPackage
-        && isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+        && (isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+            || isOwnViewRow(host.engine, request.type, request.name, { package_id: ownItemPackage, metadata: item }))
         ? undefined
         : artifactItem;
     // [#21738] The lock is the one item-lock resolution's, over the layers
@@ -1875,7 +1893,8 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         editable: lockState.editable,
         deletable: lockState.deletable,
         resettable: lockState.resettable,
-        // [#22114] The active row's version token ({@link readVersionToken}).
+        // [#22114] The active row's version token ({@link readVersionToken}),
+        // [#44842] on the API faces made of the rows read above ({@link servedVersionToken}).
         // No row was found at any candidate this read consults — which
         // include the save's own address — so `null` needs no second read.
         // [#43523] …nor where another body is served in place of the row found.
@@ -1887,7 +1906,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             ? {}
             : {
                 version: storedRowServed && !servesInPlaceOfDeclinedRow
-                    ? await host.readVersionToken({ ...request, member }, 'active', packagelessBinding)
+                    ? await servedVersionToken(host, { ...request, member }, packagelessBinding, opts.face === undefined ? undefined : activeRows)
                     : null,
             }),
         ...trailers,

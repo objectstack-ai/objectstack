@@ -9,7 +9,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { isVirtualSearchField, percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { Dataset } from '@objectstack/spec/ui';
+import type { Dataset, DatasetMeasure } from '@objectstack/spec/ui';
 // [#6761] The ONE shared `I18nLabel → string` resolver (#6765, maintainer
 // ruling B). Imported, never re-implemented: a private twin here is exactly the
 // fork the ruling exists to prevent — it would render the same authored map
@@ -60,6 +60,7 @@ import {
   assertNamedFieldsReadable,
   assertCallerMembersJudgeable,
   fieldReadUnjudgeableError,
+  mayTellOfField,
   type QueryableFieldsProvider,
   type NamedField,
   type NamedRead,
@@ -122,17 +123,23 @@ import {
   expandSelectedMeasures,
   resolveDimensionGranularity,
   resolveSelectionTokens,
+  type ComparisonReadRequest,
   type DateGranularityValue,
 } from './dataset-executor.js';
+import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
+  answerFilterOptionLabels,
+  answerNotAnOption,
   withLabelFetchCache,
   withServedLabelTargets,
   type DimensionLabelDeps,
+  type FilterOptionLabelRequest,
+  type NotAnOptionRequest,
 } from './dimension-labels.js';
 import { evaluateAnalyticsQueryOverRows, lowerPreviewRowFilters } from './preview-evaluator.js';
 import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.js';
@@ -1645,6 +1652,13 @@ export interface AnalyticsServiceConfig {
      */
     unitField?: string;
     max?: number;
+    /**
+     * The field's decimal places, as `resolveFieldScale`
+     * (`@objectstack/spec/data`) answers them; `undefined` when the field
+     * states none. One reader: what counts as zero in a sum over it, for a
+     * selection that leaves zero rows out (`zero-rows.ts`).
+     */
+    scale?: number;
   } | undefined;
   /**
    * [#15684] The SQL dialect of the datasource backing `object` — `'sqlite'`,
@@ -3929,12 +3943,17 @@ export class AnalyticsService implements IAnalyticsService {
    * [#42678] `options.rowRestriction` asks whether a row-level restriction
    * applied to what the answer was computed from (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
+   *
+   * [#45042] `options.filterOptionLabels` asks for the option labels of fields
+   * the selection's filter names (`dimension-labels.ts`), answered once the
+   * query ran, for the fields this caller may be told of. [#45413] So does
+   * `options.notAnOption`, for the filter's values that are none of their field's options.
    */
   async queryDataset(
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
     // The deployment's read limits judge the selection's own window — the
     // one a report or dashboard asked for — before anything runs (see
@@ -3963,7 +3982,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
     // The generic-exit gate's object half, then the read admission, on every
     // object the dataset declares, before it is judged or compiled and before
@@ -4178,7 +4197,9 @@ export class AnalyticsService implements IAnalyticsService {
             );
           },
         } as IAnalyticsService;
-        const previewResult = await new DatasetExecutor(previewService).execute(previewed, bound.selection, context);
+        const previewResult = await new DatasetExecutor(
+          previewService, undefined, this.zeroDecimals(dataset, selection, context),
+        ).execute(previewed, bound.selection, context);
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
         // `label` / `format` / `currency` / `percentScale` / `builtinAggregate` /
@@ -4277,14 +4298,16 @@ export class AnalyticsService implements IAnalyticsService {
     // reported as "no data", with no exception, no 4xx, no 5xx, just a warn and
     // a confident empty chart. See {@link hasDeclaredErrorEnvelope}.
     let result: AnalyticsResult;
+    // [#45463] Told by the executor which records each row's comparison counted.
+    const comparison: ComparisonReadRequest = {};
     try {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
       const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
-      const executor = new DatasetExecutor(scoped, orderLabels);
-      result = options?.groupCount
-        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options.groupCount })
+      const executor = new DatasetExecutor(scoped, orderLabels, this.zeroDecimals(dataset, selection, context));
+      result = options?.groupCount || selection.compareTo
+        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison })
         : await executor.execute(bound.compiled, bound.selection, context);
     } catch (err) {
       // The producer answered the classification question — the route's
@@ -4411,44 +4434,63 @@ export class AnalyticsService implements IAnalyticsService {
     // query's own steps (`drill-window.ts`), never re-derived. Tokens resolve
     // as the executor resolves them, in the same serialisation as the buckets.
     const windowTokens = filterTokenContextFrom(context, new Date());
-    const windowDims: Array<{ name: string; field: string; gte: string; lt: string }> = [];
-    for (const td of selection.timeDimensions ?? []) {
-      if (td.dateRange == null) continue;
-      const d = dataset.dimensions?.find((dim) => dim.name === td.dimension);
-      if (!d?.field) continue;
-      const instant = instantOf(d.field);
-      if (instant === undefined) continue;
-      const window = drillWindowBounds(resolveFilterTokens(td.dateRange, windowTokens), rangeTz, instant ? 'datetime' : 'date');
-      if (window) windowDims.push({ name: d.name, field: d.field, ...window });
-    }
+    type DrillWindow = { name: string; field: string; gte: string; lt: string };
+    const windowOf = (name: string, dateRange: string | readonly unknown[]): DrillWindow | undefined => {
+      const d = dataset.dimensions?.find((dim) => dim.name === name);
+      const instant = d?.field ? instantOf(d.field) : undefined;
+      if (!d?.field || instant === undefined) return undefined;
+      const window = drillWindowBounds(resolveFilterTokens(dateRange, windowTokens), rangeTz, instant ? 'datetime' : 'date');
+      return window && { name: d.name, field: d.field, ...window };
+    };
+    const windowed = (selection.timeDimensions ?? []).flatMap((td) => (td.dateRange == null ? [] : [{ name: td.dimension, dateRange: td.dateRange }]));
+    const windowDims = windowed.map((w) => windowOf(w.name, w.dateRange)).filter((w): w is DrillWindow => !!w);
+    const dayBound = (ymd: string, instant: boolean): string =>
+      instant ? new Date(zonedDateStartToUtcMs(ymd, rangeTz)).toISOString() : ymd;
+    const rangesOf = (row: Record<string, unknown>, windows: readonly DrillWindow[]) => {
+      const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
+      for (const { d, granularity, instant } of rangeDims) {
+        // A row in the empty bucket carries `null` here (#3839) and yields no
+        // range, so that row simply gets no drill bound — the superset.
+        const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
+        if (cal) {
+          ranges[d.name] = { field: d.field as string, gte: dayBound(cal.start, instant), lt: dayBound(cal.end, instant) };
+        }
+      }
+      // A window on a field a bucket above already bounds narrows that
+      // entry: an edge bucket can be wider than the window, and a drill
+      // filter keys by FIELD, so a second entry on it would replace the
+      // bucket's bound rather than meet it. One field, one form, so the
+      // bounds order as text. Any other window is an entry of its own.
+      for (const w of windows) {
+        const same = Object.values(ranges).filter((r) => r.field === w.field);
+        if (same.length === 0) ranges[w.name] = { field: w.field, gte: w.gte, lt: w.lt };
+        for (const r of same) {
+          if (w.gte > r.gte) r.gte = w.gte;
+          if (w.lt < r.lt) r.lt = w.lt;
+        }
+      }
+      return ranges;
+    };
     if ((rangeDims.length || windowDims.length) && result.rows.length) {
-      const bound = (ymd: string, instant: boolean): string =>
-        instant ? new Date(zonedDateStartToUtcMs(ymd, rangeTz)).toISOString() : ymd;
-      result.drillRanges = result.rows.map((row) => {
-        const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
-        for (const { d, granularity, instant } of rangeDims) {
-          // A row in the empty bucket carries `null` here (#3839) and yields no
-          // range, so that row simply gets no drill bound — the superset.
-          const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
-          if (cal) {
-            ranges[d.name] = { field: d.field as string, gte: bound(cal.start, instant), lt: bound(cal.end, instant) };
-          }
-        }
-        // A window on a field a bucket above already bounds narrows that
-        // entry: an edge bucket can be wider than the window, and a drill
-        // filter keys by FIELD, so a second entry on it would replace the
-        // bucket's bound rather than meet it. One field, one form, so the
-        // bounds order as text. Any other window is an entry of its own.
-        for (const w of windowDims) {
-          const same = Object.values(ranges).filter((r) => r.field === w.field);
-          if (same.length === 0) ranges[w.name] = { field: w.field, gte: w.gte, lt: w.lt };
-          for (const r of same) {
-            if (w.gte > r.gte) r.gte = w.gte;
-            if (w.lt < r.lt) r.lt = w.lt;
-          }
-        }
-        return ranges;
-      });
+      result.drillRanges = result.rows.map((row) => rangesOf(row, windowDims));
+    }
+    // [#45463] The same bounds for the row's `__compare` numbers: the shifted
+    // window in place of the current one, and the bucket the comparison counted
+    // in place of the row's. Every window needs a range here: a host lists by
+    // these INSTEAD of its own windows, so a missing one would list more
+    // records than the number counted.
+    const compared = comparison.outcome;
+    if (compared && result.rows.length) {
+      const windows = windowed.map((w) => windowOf(w.name, w.name === compared.dimension ? compared.dateRange : w.dateRange));
+      const bucketed = rangeDims.some(({ d }) => d.name === compared.dimension);
+      const grouped = (selection.dimensions ?? []).includes(compared.dimension);
+      if (windows.every((w): w is DrillWindow => !!w) && bucketed === grouped) {
+        result.compareDrillRanges = result.rows.map((row) => {
+          const group = compared.groupOf(row);
+          if (!group) return {};
+          return rangesOf(group.bucket === undefined ? row : { ...row, [compared.dimension]: group.bucket }, windows);
+        });
+      }
     }
 
     // [#30526] The MEASURE drill scope: what each number counted beyond the
@@ -4511,6 +4553,19 @@ export class AnalyticsService implements IAnalyticsService {
       }
     }
 
+    const mayTell = mayTellOfField(
+      (path) => fieldsOfColumnSql(compiled.cube, dataset.object, path, 'predicate', this.hopReference),
+      [this.readableFieldsProvider, this.queryableFieldsProvider],
+      context,
+      this.logger,
+    );
+    if (labelDeps && options?.filterOptionLabels) {
+      await answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+    }
+    if (labelDeps && options?.notAnOption) {
+      await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+    }
+
     this.enrichResultColumns(result, dataset, selection, context);
     return result;
   }
@@ -4525,6 +4580,48 @@ export class AnalyticsService implements IAnalyticsService {
     return (selection.dimensions ?? [])
       .map((name) => dataset.dimensions?.find((d) => d.name === name))
       .filter((d): d is NonNullable<typeof d> => !!d);
+  }
+
+  /**
+   * The currency chain of one measure column, whose rules the comment above its
+   * call in {@link enrichResultColumns} states: `currency`, one code for the
+   * column, or `currencyField`, the selected dimension that holds each row's
+   * code. Neither for a measure that is not money.
+   */
+  private measureCurrency(
+    m: DatasetMeasure,
+    dataset: Dataset,
+    selection: DatasetSelection,
+    currencies: ReturnType<typeof measureCurrencyResolver>,
+    context: ExecutionContext | undefined,
+  ): { currency?: string; currencyField?: string } {
+    const declared = (m as { currency?: string }).currency;
+    const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
+    const amount = AMOUNT_AGGREGATES.has(m.aggregate ?? '');
+    if (meta?.currencyField !== undefined) {
+      const column = amount
+        ? this.selectedDimensions(dataset, selection).find((d) => d.field === meta.currencyField)?.name
+        : undefined;
+      return { currencyField: column };
+    }
+    const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
+    const monetary = !!declared || (amount && amountCurrencyOf(meta) !== undefined)
+      || derivedCode !== undefined || currencies.inTenantCurrency(m);
+    return { currency: monetary ? declared ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency : undefined };
+  }
+
+  /** The decimal places each measure is zero at (`zero-rows.ts`), for a selection that leaves zero rows out. */
+  private zeroDecimals(
+    dataset: Dataset,
+    selection: DatasetSelection,
+    context: ExecutionContext | undefined,
+  ): ZeroDecimals | undefined {
+    if (!selection.hideZeroRowsBy) return undefined;
+    const currencies = measureCurrencyResolver(dataset, this.declaredCurrency);
+    return zeroDecimalsFor(dataset.measures, {
+      scaleOf: (field) => this.sourceFieldMeta?.(dataset.object, field)?.scale,
+      currencyOf: (m) => this.measureCurrency(m, dataset, selection, currencies, context),
+    });
   }
 
   /**
@@ -4672,23 +4769,10 @@ export class AnalyticsService implements IAnalyticsService {
         // record's currency or a `count`) is monetary only by its own
         // `currency`, as before.
         const fc = f as { currency?: string; currencyField?: string };
-        const mc = m as { currency?: string };
         const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
-        const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
-        const derivedTenant = currencies.inTenantCurrency(m);
-        if (meta?.currencyField !== undefined) {
-          const codeColumn = AMOUNT_AGGREGATES.has(m.aggregate ?? '')
-            ? this.selectedDimensions(dataset, selection).find((d) => d.field === meta.currencyField)?.name
-            : undefined;
-          if (fc.currencyField == null && codeColumn !== undefined) fc.currencyField = codeColumn;
-        } else if (fc.currency == null) {
-          const fieldAmount = AMOUNT_AGGREGATES.has(m.aggregate ?? '') ? amountCurrencyOf(meta) : undefined;
-          const monetary = !!mc.currency || fieldAmount !== undefined || derivedCode !== undefined || derivedTenant;
-          if (monetary) {
-            const resolved = mc.currency ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency;
-            if (resolved) fc.currency = resolved;
-          }
-        }
+        const money = this.measureCurrency(m, dataset, selection, currencies, context);
+        if (fc.currencyField == null && money.currencyField !== undefined) fc.currencyField = money.currencyField;
+        if (fc.currency == null && money.currency) fc.currency = money.currency;
         // Percent scale chain (objectui#3136) — the currency chain's sibling.
         // A `%` format says how to PRINT a number, not what scale it is on, and
         // the two readings collide at exactly 1 ("100%" vs "1%"). Both answers

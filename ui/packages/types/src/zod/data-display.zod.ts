@@ -522,6 +522,9 @@ export const DataTableSchema = BaseSchema.extend({
   // supplier is `ObjectGrid` (`@object-ui/plugin-grid`). A function is not
   // JSON, so authored data is refused by name.
   onColumnHide: handlerKeyRefusal('onColumnHide', 'runtime-slot', 'Column hide handler'),
+  // RUNTIME SLOT (objectstack#43834): the column menu's "Filter by this column",
+  // supplied by `ObjectGrid` as `onColumnHide` is.
+  onColumnFilter: handlerKeyRefusal('onColumnFilter', 'runtime-slot', 'Column filter handler'),
   // ⭐ `75fca9669` — seven keys the REGISTERED `data-table` renderer reads off
   // the authored document while this arm declared none of them. `BaseSchema` is
   // `.passthrough()`, so an undeclared key is NOT refused: it stops being judged
@@ -608,6 +611,12 @@ export const DataTableSchema = BaseSchema.extend({
   // record-grained write verdict. A function is not JSON, so authored data is
   // refused by name.
   isRowEditable: handlerKeyRefusal('isRowEditable', 'runtime-slot', 'Host-supplied per-row inline-edit verdict'),
+  // RUNTIME SLOT (ADR-0148 D2): `data-table` reads `schema.isRowDeletable` and
+  // calls it per row before offering the built-in Delete; its supplier is
+  // `RelatedList` (`@object-ui/plugin-detail`), for a caller who may delete
+  // only the rows they own. A function is not JSON, so authored data is
+  // refused by name.
+  isRowDeletable: handlerKeyRefusal('isRowDeletable', 'runtime-slot', 'Host-supplied per-row Delete verdict'),
   // RUNTIME SLOT (objectstack#28434): `data-table` reads
   // `schema.renderRowContextMenu` and calls it when a row's context menu opens;
   // its supplier is `ObjectGrid` (`@object-ui/plugin-grid`), drawing the row's
@@ -622,7 +631,7 @@ export const DataTableSchema = BaseSchema.extend({
     + 'TypeScript type checker across all 24 registering packages, no renderer read consumes `body` or '
     + '`children` for this node, and `SchemaRenderer` strips both out of the props bag it spreads. An '
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
-    + 'What it renders instead: `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
+    + 'What it renders instead: `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
     + '`onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`, `onRowDelete`, '
     + '`onRowEdit`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
     + '`rowDeletePredicates`, `rowEditPredicates`.',
@@ -632,7 +641,7 @@ export const DataTableSchema = BaseSchema.extend({
     + 'TypeScript type checker across all 24 registering packages, no renderer read consumes `body` or '
     + '`children` for this node, and `SchemaRenderer` strips both out of the props bag it spreads. An '
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
-    + 'What it renders instead: `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
+    + 'What it renders instead: `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`, '
     + '`onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`, `onRowDelete`, '
     + '`onRowEdit`, `onRowSave`, `onSelectionChange`, `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`, '
     + '`rowDeletePredicates`, `rowEditPredicates`.',

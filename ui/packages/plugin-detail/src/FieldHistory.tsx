@@ -53,6 +53,7 @@ import { History, Loader2 } from 'lucide-react';
 import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource } from '@object-ui/types';
+import { formatDateTime, toDisplayDate } from '@object-ui/core';
 import { resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import { FieldChangeItem } from './FieldChangeItem';
 import { useFieldChangeWording } from './fieldChangeText';
@@ -319,14 +320,10 @@ export function fieldHistoryOffered(
   return true;
 }
 
+/** When, in the face a `datetime` cell of the same record draws: the display zone, the declared locale. */
 function formatWhen(at: string, locale: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return at;
-  try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-  } catch {
-    return date.toISOString();
-  }
+  const date = toDisplayDate(at);
+  return Number.isNaN(date.getTime()) ? at : formatDateTime(date, { locale, style: 'compact' });
 }
 
 export interface FieldHistoryCardProps {

@@ -641,6 +641,14 @@ describe('Data actions, email, dataset query, external datasources (#3587 gap cl
         expect(typeof (res as any).json).toBe('function');
     });
 
+    it('[#46199] data.export carries fileNamePrefix, in the address and in the body', async () => {
+        const { client, fetchMock } = createMockClient({});
+        await client.data.export('lead', { format: 'csv', fileNamePrefix: '账单 & tax' });
+        expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('fileNamePrefix')).toBe('账单 & tax');
+        await client.data.export('lead', { filter: ['id', 'in', ['x'.repeat(7000)]], fileNamePrefix: '账单' });
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body).fileNamePrefix).toBe('账单');
+    });
+
     it('[#44103] data.export sends a filter too long for an address to POST /data/:object/export', async () => {
         const { client, fetchMock } = createMockClient({});
         const filter = ['id', 'not in', Array.from({ length: 1000 }, (_, i) => `usr_${String(i).padStart(28, '0')}`)];
@@ -1630,6 +1638,17 @@ describe('ObjectStackClient.automation', () => {
             }),
         );
         expect(result.success).toBe(true);
+    });
+
+    it('should send the screen the inputs answer, and only when the caller names it', async () => {
+        const { client, fetchMock } = createMockClient({ success: true, data: { success: true } });
+        const answer = { inputs: { note: 'ok' }, screenNodeId: 'ask' };
+        const bodyOf = (call: number) => JSON.parse(String((fetchMock.mock.calls[call] as any[])[1].body));
+
+        await client.automation.resume('my_flow', 'run_1', answer);
+        await client.environment('proj-123').automation.resume('my_flow', 'run_1', answer);
+        await client.automation.resume('my_flow', 'run_1', { inputs: { note: 'ok' } });
+        expect([0, 1, 2].map(bodyOf)).toEqual([answer, answer, { inputs: { note: 'ok' } }]);
     });
 
     it('should resume with an approval branch label and node output', async () => {
@@ -2912,6 +2931,16 @@ describe('data.batchTransaction', () => {
         // server 400s on `atomic: false` (BATCH_NOT_ATOMIC).
         expect(body.atomic).toBe(true);
         expect(res.results).toEqual([{ id: 'p1' }, { id: 't1' }]);
+    });
+
+    it('[#44544] sends `idempotencyKey` as the header, on both clients, and no header without one', async () => {
+        for (const on of [(client: any) => client, (client: any) => client.environment('proj-1')]) {
+            const { client, fetchMock } = createMockClient({ results: [] });
+            await on(client).data.batchTransaction(OPS, { idempotencyKey: 'order-form-1' });
+            await on(client).data.batchTransaction(OPS);
+            const keys = fetchMock.mock.calls.map(([, init]: any) => new Headers(init.headers).get('Idempotency-Key'));
+            expect(keys).toEqual(['order-form-1', null]);
+        }
     });
 
     it('serializes intra-batch { $ref } parent references verbatim', async () => {

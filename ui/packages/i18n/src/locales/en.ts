@@ -43,23 +43,7 @@ const en = {
       manage_sharing: 'Manage Sharing',
       view_all_audit_log: 'View All Audit Log',
     },
-    // objectstack#41608: what each curated platform capability permits, shown
-    // under its label on the permission-set system-functions tab. These mirror
-    // the registry's English descriptions (`PLATFORM_CAPABILITIES`), key for key.
-    description: {
-      manage_users: 'Create, edit, and deactivate users across the platform.',
-      manage_org_users: 'Manage members within the caller’s organization.',
-      manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
-      manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
-      setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
-      studio_access: 'Enter the App Studio metadata-design surfaces.',
-      manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
-      view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
-      manage_mailboxes: 'Administer inbound mailboxes: read the mailbox directory, and read every mirrored inbound message and its record associations in the holder’s organization past the mail read gates, the unassociated pool (messages no record matched) included. Without it a message is served only to its mailbox’s owner and to a caller who can read a record it is associated with.',
-      manage_connector_connections: 'Connect, reconnect and revoke the holder’s organization’s connection of an OAuth2 connector instance, and read its status. A connection authorizes the platform to call the vendor on the organization’s behalf; no token is ever shown to the holder.',
-      manage_knowledge_sources: 'Create, change and remove knowledge sources, together with Manage Metadata. A knowledge source sends the fields it lists, for every record it selects, to the embedding provider and starts an index build that may be billed.',
-    },
+    // `capability.description.*` is the lazy `capability-words` namespace, `../namespaces/capability-words/`.
   },
   lookup: {
     recentlyUsed: 'Recently used',
@@ -127,6 +111,7 @@ const en = {
     reset: 'Reset',
     confirm: 'Confirm',
     close: 'Close',
+    dismissNamed: 'Dismiss {{title}}',
     back: 'Back',
     next: 'Next',
     previous: 'Previous',
@@ -191,6 +176,13 @@ const en = {
     ungroupedSection: 'Other',
   },
   actions: {
+    // objectstack#44828 — a menu item whose action could not run.
+    nav: {
+      notConfigured: 'This menu item is not configured to run an action.',
+      loadFailed: 'Could not load action "{{name}}".',
+      notDefined: 'Action "{{name}}" is not defined.',
+      runFailed: 'Action "{{name}}" failed to run.',
+    },
     decisionOutput: {
       help: 'Handed to the flow as a decision output.',
     },
@@ -231,6 +223,9 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // An action that crashed on the server, whose answer says nothing more
+    // (objectstack#42846).
+    serverFault: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
     // A link action whose address reads a field of the page's record, pressed
     // while that record is still being read: nothing opens (objectstack#44417).
     recordStillLoading: 'This record is still loading. Try again in a moment.',
@@ -266,6 +261,9 @@ const en = {
   },
   validation: {
     required: '{{field}} is required',
+    // An address that lacks parts its field requires; `{{parts}}` is their
+    // `fields.address.*` names joined by `formInvalidJoiner`.
+    requiredParts: '{{field}} must include {{parts}}',
     minLength: '{{field}} must be at least {{min}} characters',
     maxLength: '{{field}} must be at most {{max}} characters',
     min: '{{field}} must be at least {{min}}',
@@ -303,6 +301,24 @@ const en = {
     // for a surface that saves an edit by itself and draws no Save button.
     environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
     environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    // objectstack#44545 — a save of several records whose answer was lost, or that the server refused for now.
+    // Read by `saveOutcomeMessage` (@object-ui/react) and the master-detail form.
+    saveOutcome: {
+      confirming: 'Confirming whether it was saved',
+      checkAgain: 'Check again',
+      openSaved: 'Open saved version',
+      closeTitle: 'Close without knowing whether it was saved?',
+      closeMessage: 'This may already have been saved. Before you enter it again, check the list.',
+      closeAnyway: 'Close anyway',
+      unconfirmed: 'The connection was lost, so it is not known yet whether this was saved. Everything you entered is still here. Press "{{button}}": if it was not saved, it will be saved now. It will not be saved twice.',
+      unconfirmedList: 'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      alreadySaved: 'This was already saved, without your latest changes. Note them down, then open the saved version and enter them again there.',
+      busy: 'Others are saving, so this was not saved. Please try again in a moment.',
+      interrupted: 'The save was interrupted, so this was not saved. Please try again.',
+      tooLarge: 'Too large to save in one go, so this was not saved. Save it with fewer lines, then add the rest.',
+      earlierAttempt: 'An earlier attempt may already have been saved.',
+    },
+    saveTooLarge: 'This save holds {{changes}} changes, and one save takes at most {{max}}. Nothing was saved, and everything you entered is still here. Undo at least {{over}} of the changes, save, then make them again.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -382,6 +398,7 @@ const en = {
       lineItem: 'Line item',
       rowTitle: '{{title}} — row {{row}}',
       applyRow: 'Apply',
+      openLineChanged: 'The open line has changes that are not applied. Choose {{apply}} or {{cancel}} there first.',
       editorDescription: 'Enter the record and its line items, then save.',
       // A collection's configuration hints (objectui#11160): no `childObject`
       // (the twin of `lineItems.noChildObject`, which names the panel), a
@@ -412,6 +429,7 @@ const en = {
       notLoaded: 'This record’s line items have not been loaded.',
       loadFailed: 'Failed to load line items',
       saveFailed: 'Failed to save line items',
+      totalNotSaved: 'The lines were saved, but the total could not be updated',
       // The notice after a save that skipped lines Add started on their
       // defaults and nobody edited (objectstack#35940): the master-detail
       // form and the record page's edit state. `{{count}}` is how many.
@@ -485,6 +503,23 @@ const en = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Complete required fields',
     requiredPromptDescription: 'This change makes the fields below required. Fill them in to save it.',
+    capabilitiesLoading: 'Loading capabilities…',
+    storedValue: { vector: '[Vector]', grid: '[Grid]' },
+    geolocation: {
+      locating: 'Getting location…',
+      useCurrent: 'Use Current Location',
+      viewOnMap: 'View on map',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Accuracy: ±{{meters}}m',
+    },
+    signature: {
+      clear: 'Clear',
+      none: 'No signature',
+      hint: 'Sign above',
+      alt: 'Signature',
+      captured: 'Signature captured',
+    },
     // objectstack#40331 — the working calendar create form's button under
     // Monday (`WorkCalendarWeekField`), and the hours it fills.
     workCalendarWeek: {
@@ -527,6 +562,10 @@ const en = {
       alt: 'QR code',
       tooLong: 'This value is too long for a QR code.',
       failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
+      placeholder: 'Enter text for QR code',
+      length: 'QR code contains: {{count}} characters',
+      length_one: 'QR code contains: {{count}} character',
+      length_other: 'QR code contains: {{count}} characters',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
@@ -584,6 +623,20 @@ const en = {
       previewFailed: 'A preview of this file could not be generated. Please download it.',
       converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
       retry: 'Try again',
+      print: 'Print',
+      printing: 'Preparing to print…',
+      printFailed: 'This file could not be printed.',
+      pageOf: 'Page {{current}} of {{total}}',
+      previousPage: 'Previous page',
+      nextPage: 'Next page',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      fitWidth: 'Fit to width',
+      find: 'Find in file',
+      findPrevious: 'Previous match',
+      findNext: 'Next match',
+      findClose: 'Close find',
+      findNone: 'No match',
     },
     image: {
       upload: 'Upload image',
@@ -933,11 +986,13 @@ const en = {
       noItemsAddHint: 'No items yet — click “{{label}}” to begin.',
       optionalColumns: 'Optional columns',
       computed: 'Computed',
+      totalAwaitsSave: 'Lines without an amount are added to the total when you save',
       openRow: 'Open row',
       duplicateRow: 'Duplicate row',
       removeRow: 'Remove row',
       columnHelp: 'Help',
       untouchedHint: 'Dimmed lines aren’t counted or saved until you edit them.',
+      refusedColumns: 'You don’t have permission to edit: {{columns}}.',
     },
   },
   table: {
@@ -950,7 +1005,10 @@ const en = {
     selectRow: 'Select row',
     selectAllRows: 'Select all rows',
     rowActions: 'Row actions',
+    filterByColumn: 'Filter by this column',
     hideColumn: 'Hide column',
+    moveColumnLeft: 'Move left',
+    moveColumnRight: 'Move right',
     pageInfo: 'Page {{current}} of {{total}}',
     firstPage: 'First page',
     previousPage: 'Previous page',
@@ -990,6 +1048,8 @@ const en = {
     clearCell: 'Clear',
     pasteNotValue: 'The copied text can\'t go in this cell.',
     pasteUnavailable: 'The browser didn\'t let the list read the clipboard. Select the cell and press Ctrl+V (⌘V) to paste.',
+    cellHasNoEmpty: 'This cell is either on or off, so it can\'t be left empty.',
+    rangeSelected: 'Selected {{rows}} rows by {{columns}} columns',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: 'Saving…',
     cellSaved: 'Saved',
@@ -1019,6 +1079,7 @@ const en = {
       confirm: 'Change',
       cancel: 'Cancel',
     },
+    // `grid.range.*` is the lazy `grid-range` namespace, `../namespaces/grid-range/`.
     actions: 'Actions',
     edit: 'Edit',
     delete: 'Delete',
@@ -1058,9 +1119,18 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    rowHeight: {
+      current: 'Row height: {{mode}}',
+      compact: 'Compact',
+      short: 'Short',
+      medium: 'Medium',
+      tall: 'Tall',
+      extraTall: 'Extra tall',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
+      fieldGone: '{{column}} (field no longer exists)',
       sortUnsupported: 'Sorting by a related field isn\'t supported yet',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1133,11 +1203,18 @@ const en = {
       confirmDefault: 'This will apply to {{count}} record(s).',
       confirmDefault_one: 'This will apply to {{count}} record.',
       confirmDefault_other: 'This will apply to {{count}} records.',
+      confirmDelete: '{{count}} record(s) will be deleted.',
+      confirmDelete_one: '{{count}} record will be deleted.',
+      confirmDelete_other: '{{count}} records will be deleted.',
       overLimit: 'Selection ({{count}}) exceeds the action limit ({{limit}}). Reduce the selection to proceed.',
       affectedRecords: 'Affected records ({{count}}):',
       skippedIneligible: '{{count}} selected record(s) are not eligible for this action and will be skipped.',
       skippedIneligible_one: '{{count}} selected record is not eligible for this action and will be skipped.',
       skippedIneligible_other: '{{count}} selected records are not eligible for this action and will be skipped.',
+      skippedNotOwned: '{{count}} selected record(s) are not owned by you and will be skipped.',
+      skippedNotOwned_one: '{{count}} selected record is not owned by you and will be skipped.',
+      skippedNotOwned_other: '{{count}} selected records are not owned by you and will be skipped.',
+      deleteNotOverAll: "Can't delete with all records selected: some may not be owned by you.",
       rowFallback: 'Row {{index}}',
       andMore: '\u2026 and {{count}} more',
       processed: '{{count}} / {{total}} processed',
@@ -1210,6 +1287,7 @@ const en = {
   },
   list: {
     loading: 'Loading records…',
+    notPermitted: 'Insufficient permissions to view list.',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
@@ -1232,6 +1310,14 @@ const en = {
     // objectui#13405 — the synthetic trailing tab a `showAllRecords` user-filter bar adds.
     userFilters: {
       allRecords: 'All records',
+      // objectstack#44828 — The tab bar's own words: the empty note, and adding or removing a tab.
+      noFields: 'No filter fields',
+      removeTab: 'Remove tab',
+      removeNamedTab: 'Remove tab {{label}}',
+      addFilterTab: 'Add filter tab',
+      addTabHint: 'Name this tab. It keeps the filters applied right now, and lives in this session only.',
+      tabName: 'Tab name',
+      addTab: 'Add tab',
     },
     search: 'Search',
     filter: 'Filter',
@@ -1250,6 +1336,9 @@ const en = {
     groupBy: 'Group By',
     export: 'Export',
     exportAs: 'Export as {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: 'Exporting needs its own permission. You can turn it on in a permission set.',
+    openPermissionSets: 'Open permission sets',
     color: 'Color',
     rowColor: 'Row Color',
     colorByField: 'Color by field',
@@ -1279,6 +1368,13 @@ const en = {
     loadErrorRejectedMessage: 'The server could not process this view’s filter or query options. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
     loadErrorUnknownColumnMessage: 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
     loadErrorUnknownFieldMessage: 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+    loadErrorConditionRefusedMessage: 'The condition on “{{field}}” cannot be used in this list. Remove it to see the list. If the view itself sets it, an administrator has to change the view.',
+    loadErrorRelatedLimitTitle: 'Too many related records match',
+    loadErrorRelatedLimitMessage: 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
+    loadErrorRelatedUnsupportedTitle: 'This list cannot be filtered by a related record’s field',
+    loadErrorRelatedUnsupportedMessage: 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
+    loadErrorRelatedClosedTitle: 'This list cannot be filtered by a field of “{{lookup}}”',
+    loadErrorRelatedClosedMessage: 'The records in “{{lookup}}” are not open to filtering. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
     loadErrorApiDisabledTitle: 'This object isn’t available through the API',
     loadErrorApiDisabledMessage: 'This page can’t load its records because the object is not exposed through the API. That is a setting on the object itself, not a permission — an administrator has to enable API access for it before this page can work.',
     refreshFailed: 'Couldn\u2019t refresh these records. They may be out of date.',
@@ -1332,6 +1428,7 @@ const en = {
     groupingUnstoredRemove: 'Remove from grouping',
     draftOnlyQueryDropped: 'Not filtered or sorted by {{fields}}: it exists only in the draft until you publish.',
     withheldFieldsLeftOut: 'Not shown, filtered, sorted or grouped by {{fields}}: the package that adds it is disabled. It comes back when the package is enabled.',
+    relatedConditionLeftOut: 'A field in this filter is not available. The list is shown without that condition.',
     inlineEditShort: 'Edit inline',
     inlineEditLabel: 'Edit records inline (click a cell to edit)',
     // The list's Options menu.
@@ -1374,6 +1471,11 @@ const en = {
     },
     readOnly: {
       short: 'Read-only',
+    },
+    synced: {
+      title: 'Synced from another system',
+      body: 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
+      note: 'Synced from another system, read-only here. Edit it there',
     },
     config: {
       short: 'Configured here',
@@ -1427,6 +1529,12 @@ const en = {
     dropBlocked: 'A card in {{from}} cannot be moved to {{to}}.',
     cardTitlePlaceholder: 'Enter card title…',
     uncategorized: 'Uncategorized',
+    // objectstack#44828 — the badge of a lane over its `limit`, the board's
+    // accessible names, and its failed load.
+    laneFull: 'Full',
+    boardLabel: 'Kanban board',
+    swimlaneBoardLabel: 'Kanban board with swimlanes',
+    loadError: 'Error loading kanban data: {{message}}',
     loadMore: 'Load more',
     columns: 'columns',
     requiredFieldsTitle: 'Complete required fields',
@@ -1477,8 +1585,14 @@ const en = {
     unconfigured: {
       noDateAxis: 'Timeline date axis required — this view declares no date field, and an object-bound timeline will not invent one. Declare one of: {{fields}}. The first is the spec spelling; the rest are legacy aliases.',
     },
+    // objectstack#44828 — the object timeline's loading and failure states, and
+    // its record drawer's heading.
+    loadError: 'Error loading timeline: {{message}}',
+    loading: 'Loading timeline…',
+    itemTitle: 'Timeline Item',
   },
   gantt: {
+    loading: 'Loading Gantt chart…',
     column: {
       taskName: 'Task Name',
       start: 'Start',
@@ -1609,6 +1723,7 @@ const en = {
   },
   view: {
     editViewConfig: 'Edit view config',
+    selectView: 'Select view',
     showViewConfig: 'View config',
     rename: 'Rename',
     duplicateView: 'Duplicate View',
@@ -1621,8 +1736,8 @@ const en = {
     addView: 'Add View',
     moreViews: '{{count}} more',
     manageViews: 'Manage views',
-    manageAllViews: 'Manage all views…',
-    manageViewsDescription: 'Reorder, rename, pin, or delete every view in this object.',
+    manageAllViews: 'Manage shared views…',
+    manageViewsDescription: 'Reorder, rename, pin, or delete the shared views of this object. Your own views are renamed and deleted in the view switcher, under “My views”.',
     searchViews: 'Search views',
     addNewView: 'Add new view',
     done: 'Done',
@@ -1675,6 +1790,18 @@ const en = {
     readonlyTooltip: 'System view — defined in code, read-only.',
     malformedFilter: 'This view’s filter is malformed, so no records are shown: the {{subject}} condition cannot be applied.',
     exportNotPermitted: 'You don\u2019t have permission to export these records. Contact your administrator if you think you should be able to.',
+    // An export of related columns: some of their objects may be read but not exported.
+    exportColumnsLeftOut: 'The exported file leaves out {{columns}}. You don\u2019t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+    exportColumnsNotPermitted: 'You don\u2019t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+    // The same, where the object's own settings switch its export off. Said with a file made and without one.
+    exportColumnsSwitchedOff: 'These columns can\u2019t be exported: {{columns}}. The records they come from are not open to export.',
+    // The same, where there is nothing to write: the related record has no such field any more, or it is one no export serves.
+    exportColumnsNotServed: 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove these columns to stop seeing this message.',
+    exportColumnsNothingToWrite: 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove them, show at least one other column, and export again.',
+    // Around the sentences above when no file was made. `reasons` is one or more of them.
+    exportNoFile: 'No file was exported. {{reasons}}',
+    exportFewerRecords: 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+    exportTooLarge: 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
     // objectui#11605 — an object-bound block whose node names its object in
     // neither place (no own key, no `dataSource.object`). `{{property}}` is the
     // block's object key (`objectName`), interpolated and never translated; the
@@ -1710,6 +1837,7 @@ const en = {
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
+    editWaitsForUpload: 'A file is still uploading. You can edit when it finishes.',
     writeStrippedTitle: 'Saved — but some fields did not take effect',
     writeWarningsTitle: 'Saved — with warnings',
     writeStrippedReadonly: 'Read-only, so it did not take effect: {{fields}}',
@@ -1893,6 +2021,7 @@ const en = {
     showEmptySections: 'Expand',
     hideEmptySections: 'Collapse',
     owner: 'Owner',
+    linkExisting: 'Link existing',
     relatedCardMenu: 'More for {{title}}',
     relatedCardEnlarge: 'Enlarge',
     relatedCardAllColumns: 'All columns',
@@ -1948,6 +2077,15 @@ const en = {
     panelToggles: 'Panels',
     history: 'History',
     historyEmpty: 'No history yet',
+    historyPopulated: '{{count}} fields populated',
+    historyPopulated_one: '{{count}} field populated',
+    historyPopulated_other: '{{count}} fields populated',
+    notPermitted: {
+      details: 'Insufficient permissions to view details.',
+      highlights: 'Insufficient permissions to view highlights.',
+      quickActions: 'Insufficient permissions to view quick actions.',
+      relatedList: 'Insufficient permissions to view related list.',
+    },
     editRow: 'Edit',
     deleteRow: 'Delete',
     deleteRowConfirmation: 'Are you sure you want to delete "{{name}}"?',
@@ -2090,6 +2228,7 @@ const en = {
     preview: 'Preview',
     submitComment: 'Submit (Ctrl+Enter)',
     sendComment: 'Send',
+    sendReply: 'Send reply',
     writeComment: 'Write a comment…',
     // Subscription
     subscribedTooltip: 'Subscribed — click to unsubscribe',
@@ -2236,6 +2375,11 @@ const en = {
     totals: 'Totals',
     subtotal: 'Subtotal',
     loading: 'Loading…',
+    // objectstack#42555 — a report with nothing to draw; no rows reads `common.noData`.
+    noMeasures: 'This report has no measures yet. Choose at least one measure to show it.',
+    chartTypeUnsupported: 'This report can’t draw the chart type “{{type}}”. Its table has the numbers.',
+    sourceUnsupported: 'This data source does not support reports.',
+    nothingToDisplay: 'No report to display',
     // objectui#12330 — the report's no-access state; its title is `dashboard.widgetForbiddenTitle`.
     forbiddenMessage: 'You don’t have permission to view the data behind this report.',
     // objectstack-ai/objectstack#25873 — the report period chip (`ReportSchema.dateRange`); its preset labels are `dashboard.filters.*`.
@@ -2245,6 +2389,7 @@ const en = {
       comparePrevious: 'Compare with previous period',
       datasetUnreadable: 'This report’s date range names no dimension, and the “{{dataset}}” dataset could not be read to find its date dimension ({{reason}}).',
       noSingleDateDimension: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
+      dimensionWithoutField: 'The “{{dataset}}” dataset names no field for its date dimension “{{dimension}}”, so the report can’t be limited to this period.',
     },
     aggregate: {
       count: 'Count',
@@ -2318,6 +2463,7 @@ const en = {
         placeholder: 'Choose a field',
         addLayer: 'Add another layer',
         removeLayer: 'Remove this layer',
+        hideZeroRows: 'Hide rows where every number is 0',
       },
       chart: {
         label: 'Chart',
@@ -2360,17 +2506,26 @@ const en = {
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',
     drillUnavailable: 'The records behind this value can’t be listed from here.',
     drillFailed: 'The records behind this value couldn’t be loaded. Try again later.',
+    // objectstack#44828 — a failed read that gave no message of its own.
+    dataLoadFailed: 'Failed to load data',
+    metricLoadFailed: 'Failed to load metric',
+    pivot: {
+      unsupportedAggregation: 'Unsupported aggregation “{{aggregation}}” — this pivot table renders {{supported}}.',
+      drillHeader: 'Drill into {{field}}: {{value}}',
+      drillCell: 'Drill into {{row}}, {{column}}',
+    },
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: 'No data yet',
-      message: 'This widget loaded successfully and its query returned no records yet.',
+      title: 'Nothing to show',
+      message: 'There is nothing here at the moment.',
       sourceLabel: 'Source:',
     },
     loading: 'Loading…',
@@ -2493,9 +2648,10 @@ const en = {
       vsLastWeek: 'vs last week',
       vsLastYear: 'vs last year',
       vsYesterday: 'vs yesterday',
+      vsPreviousMonth: 'vs previous month',
+      vsPreviousQuarter: 'vs previous quarter',
+      vsPreviousYear: 'vs previous year',
       vsPreviousPeriod: 'vs previous period',
-      vsThisMonth: 'vs this month',
-      vsThisQuarter: 'vs this quarter',
     },
     inPageEdit: {
       edit: 'Edit',
@@ -2764,6 +2920,7 @@ const en = {
     publishAdvisoryTitle: 'Published — the authoring check raised {{count}} advisory finding(s)',
     publishAdvisoryTitle_one: 'Published — the authoring check raised {{count}} advisory finding',
     publishAdvisoryTitle_other: 'Published — the authoring check raised {{count}} advisory findings',
+    saveAdvisoryMore: '… and {{count}} more',
     importMappingsUnavailable: 'Saved import mappings for {{object}} could not be loaded',
     importMappingsRefused: 'The server refused this request, so this list is empty because it could not be read — not because nothing is registered. Sign in again, or ask an administrator for access.',
     importMappingsUnreadable: 'This list is empty because it could not be read, not because nothing is registered. Try again, and report this if it keeps happening.',
@@ -3307,6 +3464,19 @@ const en = {
       recordWriteCancelReason: 'Cancelled from the card',
       recordWriteOpenFormReason: 'Opened the full form instead',
       recordWriteDropped: 'Not included',
+      recordWriteDropReason: {
+        unknown_field: 'no such field',
+        system_field: 'filled in by the system',
+        computed_field: 'calculated automatically',
+        readonly_field: 'read-only',
+        hand_locked_field: 'cannot be edited by hand',
+        unsupported_type: 'cannot be set from chat',
+        not_editable: 'you do not have permission to edit this field',
+        record_not_editable: 'you do not have permission to edit this record',
+        empty_value: 'no value was given',
+        invalid_value: 'the value does not fit this field',
+        lookup_unresolved: 'no matching record you can see',
+      },
       recordWriteUnnamedFileLabel: 'Attached file',
       recordWriteSubmitting: 'Writing…',
       recordWriteWritten: 'Written',
@@ -3410,7 +3580,7 @@ const en = {
       connectionStalled: 'Still working…',
       connectionOffline: 'Connection lost — reconnecting…',
       unavailableTitle: 'AI assistant unavailable',
-      unavailableDescription: "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
+      unavailableDescription: "This account can't use the AI assistant: an administrator hasn't given it access, or AI isn't enabled on this system. Everything else works as usual.",
       unavailableError: "Couldn't reach the AI service. It may be temporarily offline — try again, or head back home.",
       unavailableErrorDesktop: "Couldn't reach the AI service. It may be temporarily offline — try again, or go back to the app start page.",
       unavailableRetry: 'Try again',
@@ -3484,49 +3654,12 @@ const en = {
     },
     objectData: {
       badge: 'Data',
-      description: 'URL-defined data slice — not bound to any saved view.',
+      description: 'Shows only the records that match the filters below.',
       filteredBy: 'Filtered by',
       removeFilter: 'Remove filter {{field}}',
       saveAsView: 'Save as view',
       noAccessTitle: 'Access denied',
       noAccess: 'You do not have permission to view this data.',
-    },
-    identityImport: {
-      policyTitle: 'Sign-in setup for imported users',
-      policy: {
-        auto: 'Automatic (recommended)',
-        invite: 'Send invitations',
-        temporary: 'Temporary passwords',
-        none: 'No password (identity only)',
-      },
-      policyHint: {
-        auto: 'Reachable users get an invitation (email or SMS); anyone we can\'t reach gets a one-time password, shown ONCE on the result screen. Works with or without an email/SMS service.',
-        invite: 'Every created user gets a set-your-password email (or an invitation SMS for phone-only rows). Requires a configured email/SMS service — unreachable rows fail.',
-        temporary: 'For deployments without email/SMS: every created user gets a one-time password, shown ONCE on the result screen. First sign-in forces a change.',
-        none: 'Users first sign in with a phone OTP, magic link, or password-reset link, then set their own password.',
-      },
-      passwordsNote: 'Temporary passwords — shown once, never stored. Save them now; each user must change theirs at first sign-in.',
-      passwordsMore: 'More entries omitted — use the download.',
-      positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
-      managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
-      passwordsDownload: 'Download CSV',
-      deliveryTitle: 'How each created user signs in',
-      delivery: {
-        email: 'Email invitation',
-        sms: 'SMS invitation',
-        temporary: 'One-time password',
-      },
-      notSavedTitle: 'Imported, but part of the row was not saved',
-      notSaved: {
-        fields: 'Fields',
-        positions: 'Positions',
-        manager: 'Manager',
-        notAllowed: 'you may not change it',
-        duplicate: 'the value is already in use',
-        notFound: 'not found',
-        unreadable: 'the cell could not be read',
-      },
-      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3602,6 +3735,18 @@ const en = {
       gridOnly: 'To change the owner of several records at once, switch to a grid view.',
     },
     objectView: {
+      // objectstack#44746 — Setup → Work Queues, Assignment Rules, Sharing Rules: the installed apps' own.
+      installedItems: {
+        queue: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        queue_one: 'Installed apps have {{count}} work queue in force that is not in this list.',
+        queue_other: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        assignmentRule: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        assignmentRule_one: 'Installed apps have {{count}} assignment rule in force that is not in this list.',
+        assignmentRule_other: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        sharingRule: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+        sharingRule_one: 'Installed apps have {{count}} sharing rule in force that is not in this list.',
+        sharingRule_other: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
@@ -3652,6 +3797,7 @@ const en = {
         outsideMode: 'Shared views are changed in {{mode}}. Turn it on from the app menu to change this view.',
         viewPendingDraft: 'This view has unpublished changes in App Studio. Publish or discard them there, then change it here.',
         viewNotWritable: 'This view comes from a read-only package, so it cannot be changed here. Save the list as your own view instead.',
+        viewUnreadable: 'The view could not be read, so it cannot be changed now. Reload the page and try again.',
       },
       linkFilterRefused: 'This link’s filter was not applied. It names a field you can’t filter on here, so the list shows the view without it.',
       personalizedParts: {
@@ -3705,9 +3851,10 @@ const en = {
       delete: 'Delete',
       deleteViewTitle: 'Delete view',
       deleteViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This cannot be undone.',
+      deleteDefaultViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This list opens on it by default. Without it, the list opens on "{{next}}" for everyone who has not pinned another view. This cannot be undone.',
       restoreFactory: 'Restore',
       restoreFactoryTitle: 'Restore factory version',
-      restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and the name, pin and default changed here are removed.',
+      restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and everything changed here, such as its name, columns and filter, is removed.',
       restoreFactoryDone: 'Restored the factory version of "{{name}}"',
       bulkDeleteConfirm: 'Delete {{count}} selected records? This cannot be undone.',
       bulkDeleteConfirm_one: 'Delete {{count}} selected record? This cannot be undone.',
@@ -3896,6 +4043,7 @@ const en = {
       // `LoginForm`'s own default for that label, so an English session reads
       // the same with or without the pack.
       ssoButton: 'Sign in with SSO',
+      ssoNoProviderText: 'No SSO provider is configured for this email domain.',
       // Shown before any request when "Sign in with SSO" is pressed with no
       // email: single sign-on routes by the email's domain (objectstack#32087).
       ssoEmailRequiredText: "Enter your work email to sign in with SSO.",
@@ -4460,6 +4608,9 @@ const en = {
     unauthorized: 'You are not authorized to perform this action.',
     forbidden: 'Access denied.',
     unknown: 'An unexpected error occurred.',
+    // objectstack#44828 — What a block that threw while drawing leaves in its place.
+    blockFailed: 'Component failed to render',
+    namedBlockFailed: 'Component "{{type}}" failed to render',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4503,6 +4654,14 @@ const en = {
     docConflictTitle: 'Choose a package',
     docConflictDescription: 'More than one installed package provides a document named {{name}}. Open the one you want to read.',
     docConflictCandidates: 'Packages that provide this document',
+    docAccessDenied: 'You do not have access to this documentation',
+    docNotFoundTitle: 'Documentation not found',
+    docNotFoundDescription: 'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+    bookNotFoundTitle: 'Book not found',
+    bookNotFoundDescription: 'No book named {{name}} is installed.',
+    bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
+    bookEmpty: 'This book has no documents yet.',
+    appHasNoDocs: 'This app does not ship any documentation yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',
@@ -4797,6 +4956,33 @@ const en = {
       otherWays: 'Or start another way',
       setup: 'Finish setting up your organization in System Settings',
     },
+    // objectstack#39880 — the workbench's people directory (`WorkbenchPeoplePage.tsx`).
+    people: {
+      title: 'People',
+      search: 'Search name, department or email',
+      filterByUnit: 'Filter by department',
+      allUnits: 'All departments',
+      total: '{{count}} people',
+      total_one: '{{count}} person',
+      total_other: '{{count}} people',
+      name: 'Name',
+      unit: 'Department',
+      manager: 'Manager',
+      email: 'Email',
+      moreFailed: 'The next people could not be loaded.',
+      loadFailed: 'The directory could not be loaded.',
+      noMatch: 'Nobody matches “{{term}}”',
+      noMatchHint: 'Try another name, department or email address.',
+      empty: 'Nobody here yet',
+      notOffered: 'The directory is for colleagues only',
+      cardTitle: 'Colleague',
+      assignTask: 'Assign a task',
+      sendEmail: 'Send an email',
+      directReports: 'Direct reports',
+      reportsFailed: 'The direct reports could not be loaded.',
+      notListed: 'Not in the directory',
+      notListedHint: 'This person has left, or is not a colleague in this organization.',
+    },
     // objectstack#39942 — the 「All apps」 panel's group of the platform's own apps (Setup, Studio).
     allApps: {
       platform: 'Platform',
@@ -5086,6 +5272,10 @@ const en = {
     noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your system.',
     appNotAvailable: 'App not available',
     appNotAvailableDescription: 'This app is not available — try again in a moment.',
+    // objectstack#44828 — a menu item naming a screen nothing registered;
+    // `{{ref}}` and `{{call}}` are drawn as code.
+    componentNotRegistered: 'Component not registered',
+    componentNotRegisteredDescription: 'No component is registered for {{ref}}. Ensure the plugin that provides this surface is installed and has called {{call}}.',
     appNotFound: "This app can't be opened",
     appNotFoundDescription: 'The server did not return this app for your account.',
     appUnreachable: "Couldn't reach the server",
@@ -5360,6 +5550,20 @@ const en = {
       revertAction: 'Revert',
       reverted: 'Reverted — the change has been undone.',
       revertFailed: 'Revert failed',
+      revertPartial: 'The revert is incomplete. Reverted: {{reverted}}. Not reverted: {{failed}}.',
+      revertedKept: 'Reverted — the later edits were kept.',
+      keptAll: 'Nothing was reverted — the later edits were kept.',
+      changedSince: {
+        title: 'Later changes could be lost',
+        description:
+          'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
+        edited: 'Edited',
+        deleted: 'Deleted',
+        recreated: 'Deleted and created again',
+        unknown: 'Cannot tell whether it was changed',
+        replace: 'Revert everything',
+        keep: 'Keep the later edits',
+      },
       // The WRITE half of the same fact. Not "try again": the revert may have
       // landed before the 503, and re-issuing appends a second revert commit.
       revertUnavailable:
@@ -5371,11 +5575,11 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
-    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
+    placementIncomplete: 'Pick {{label}} too: positions need a business unit. To invite without a placement, clear the positions.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
-    carryOverHint: 'Carried over unchanged (read-only)',
+    carryOverHint: 'Read-only',
     // The declared preflight read (objectstack#31808): its panel above the
     // params, and the hint on a param it fills.
     preflight: {
@@ -5503,6 +5707,7 @@ const en = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Account menu',
+    unnamed: 'User',
     profile: 'Profile',
     connectAiAssistant: 'Connect an AI Assistant',
     setup: 'Setup',
@@ -5660,6 +5865,7 @@ const en = {
   shareDialog: {
     title: 'Share {{label}}',
     thisRecord: 'this record',
+    thisConversation: 'this conversation',
     description: 'Generate a link anyone (or selected people) can use to open this record. Links can be revoked at any time.',
     whoCanAccess: 'Who can access',
     audienceLinkOnly: 'Anyone with the link',
@@ -5711,6 +5917,7 @@ const en = {
     noMessages: 'This conversation has no messages yet.',
     sharedObject: 'Shared {{object}}',
     redactedFields: 'Some fields are hidden by the owner: {{fields}}',
+    readOnlyShared: 'Read-only · Shared via ObjectStack',
     linkedRecord: 'Linked record',
     linkedUser: 'Linked user',
   },
@@ -6545,6 +6752,7 @@ const en = {
   filterBuilder: {
     currency: 'Currency',
     currencyNeedsAnd: 'A currency amount is compared within the chosen currency only when every condition must match (AND).',
+    compareWithValue: 'Compare with a value',
     and: 'AND',
     or: 'OR',
     clearAll: 'Clear all',
@@ -6654,6 +6862,13 @@ const en = {
       between: 'between',
       before: 'before',
       after: 'after',
+    },
+    related: {
+      leavesOutEmpty: 'Records with no {{lookup}} are left out.',
+      onlyEmpty: 'Show only records with no {{lookup}}',
+      gone: 'Field not available',
+      goneValue: 'not applied',
+      goneHint: 'This field is not available, so the list leaves this condition out. You can remove it.',
     },
     sort: {
       advanced: 'All sort levels',
@@ -6825,6 +7040,7 @@ const en = {
     // Fallback dialog title, used only when the `screen` node declares none.
     title: 'Input',
     submitting: 'Submitting…',
+    noDataSource: 'This step renders an object form but no data source is available.',
     // The submit label of an `object-form` step: it saves a record AND advances
     // the run, so it is not the plain `common.submit`.
     saveAndContinue: 'Save & Continue',
@@ -6833,11 +7049,16 @@ const en = {
     // Terminal success, used only when the flow declares no `successMessage`
     // of its own.
     completed: 'Flow "{{flow}}" completed',
+    // The run paused with no screen to answer (a timer, a signal, an approval):
+    // it is not completed, and no time or cause is promised (objectstack#44726).
+    waiting: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     // A resume whose answer was lost had already gone through: the dialog now
     // shows the step the run waits on (objectstack#36831).
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // The run was restored and went on with the answers it already had (objectstack#45784).
+    answerNotUsed: 'The flow went on, but what you entered here was not used.',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.
     savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
@@ -7154,6 +7375,26 @@ const en = {
       retry: 'Try the map again',
       listLabel: 'Locations',
       listEmpty: 'No locations to list.',
+      // objectstack#44828 — the map's other words: MapLibre's own (`canvasLabel`,
+      // `closePopup`, `resetBearing`, `toggleAttribution`) go in through its
+      // `locale` option.
+      loading: 'Loading map…',
+      searchPlaceholder: 'Search locations…',
+      showMyLocation: 'Show my location',
+      yourLocation: 'Your location',
+      geolocationUnavailable: 'Geolocation is not available in this browser.',
+      locationFailed: 'Unable to retrieve location.',
+      detailsTitle: 'Location Details',
+      detailsLabel: 'Location details',
+      closeDetails: 'Close details',
+      untitledMarker: 'Marker',
+      clusterCount: '{{count}} markers',
+      clusterCount_one: '{{count}} marker',
+      clusterCount_other: '{{count}} markers',
+      canvasLabel: 'Map',
+      closePopup: 'Close popup',
+      resetBearing: 'Drag to rotate map, click to reset north',
+      toggleAttribution: 'Toggle attribution',
     },
     timeline: {
       sourceUnresolved: 'This timeline’s data source could not be resolved',
@@ -7167,9 +7408,20 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#45350 — what the person reads under `apiUnreadable`, by why the
+      // read failed, when the server marked no sentence for them.
+      apiUnauthorized: 'Your session has expired or you are signed out. Sign in again to view this data.',
+      apiForbidden: 'You don’t have permission to view this data.',
+      apiNotFound: 'This data doesn’t exist, or you don’t have access to it.',
+      apiUnreachable: 'This data can’t be reached right now. Check your connection and try again.',
       // objectstack#43572 — what the user of a published page reads where a
       // block of an unknown type stands.
       unavailable: 'This part of the page can’t be shown.',
+      // objectstack#44828 — what the person who BUILDS the page reads there.
+      // `{{type}}` and `{{suggestion}}` are drawn in bold.
+      unknownType: 'Unknown component type: {{type}}',
+      unknownTypeSuggestion: "Unknown component type: {{type}} — did you mean '{{suggestion}}'?",
+      pluginLoadFailed: 'Failed to load plugin: {{message}}',
     },
     // objectui#12910 — `element:metadata_viewer` (the ```metadata doc fence).
     // A `{{name}}`-style slot that the renderer draws as a `<code>` chip is
@@ -7216,25 +7468,6 @@ const en = {
     loading: 'Loading react runtime…',
     error: 'React page error',
   },
-  // The account app's Mobile App page (app-shell `MobileAppPage`): the QR code
-  // and link that connect the ObjectOS mobile app to this server.
-  mobileApp: {
-    title: "Mobile App",
-    subtitle: "Connect the ObjectOS mobile app to this server",
-    scanHint: "Open the ObjectOS mobile app and scan this code to connect it to this server.",
-    qrAlt: "QR code that connects the ObjectOS mobile app to this server",
-    linkLabel: "Connection link",
-    copy: "Copy link",
-    copied: "Link copied",
-    privacy: "The code holds only this server's address, never your account.",
-    loadFailed: "Could not read this server's public address. Reload the page to try again.",
-    unreachableTitle: "A phone cannot reach this server's address",
-    unreachableBody: "This server's address is {{address}}, a local or private address a phone cannot open, so no code is shown. Set {{setting}} on the server to its public address, for example {{example}}, and restart it.",
-    insecureTitle: "This server's address does not use HTTPS",
-    insecureBody: "This server's address is {{address}}. The mobile app signs in through it, so it must use HTTPS, and no code is shown. Serve this server over HTTPS, set {{setting}} to its https:// address, for example {{example}}, and restart it.",
-    unpublishedTitle: "This server does not publish its public address",
-    unpublishedBody: "No code is shown: this server does not offer its public address to the mobile app yet. Update the server to a version that does.",
-  },
   // objectstack#40048 — a notification channel by its id, wherever one is
   // named to a person (the notification settings columns, the template
   // form's channel list). A channel with no row here shows its id.
@@ -7244,85 +7477,6 @@ const en = {
     sms: "SMS",
     push: "Push",
     slack: "Slack",
-  },
-  notificationSettings: {
-    title: "Notification Settings",
-    subtitle: "Choose which notifications reach you, and on which channels",
-    loading: "Loading your notification settings…",
-    loadFailed: "Could not read your notification settings. Reload the page to try again.",
-    saveFailed: "The change was not saved: {{reason}}",
-    readOnly: "You can view these settings, but your access does not let you change them. An administrator of your organization can change them for you.",
-    general: "General",
-    generalWarning: "Changing your digest or quiet hours saves your own general setting. It then applies to every topic and channel you have not set yourself, in place of your organization's defaults.",
-    digest: "Digest",
-    digestNone: "No digest",
-    digestDaily: "Daily",
-    digestWeekly: "Weekly",
-    quietHours: "Quiet hours",
-    save: "Save",
-    matrix: "Topics and channels",
-    topic: "Topic",
-    allTopics: "All topics",
-    alwaysDelivered: "Always delivered",
-    notConfigured: "Not set up",
-    toggleLabel: "{{topic}} by {{channel}}",
-    sourceOwn: "Your setting",
-    sourceDefault: "Organization default",
-    sourceBuiltin: "Default",
-    sourceMandatory: "Required",
-    followOrganization: "Follow organization setting",
-    followOrganizationFor: "Follow organization setting for {{setting}}",
-  },
-  slackLink: {
-    title: "Slack direct messages",
-    loading: "Reading your Slack link…",
-    loadFailed: "Could not read your Slack link: {{reason}}",
-    notInstalled: "Slack is not installed for your organization. An administrator of your organization installs it in Setup before you can connect.",
-    revoked: "Slack refused the token of {{workspace}}, so no notification reaches you on Slack now. An administrator of your organization sets it again in Setup.",
-    notLinked: "Connect your Slack user in {{workspace}} to receive your notifications there as direct messages.",
-    connect: "Connect Slack",
-    noMatch: "Slack proposed no user in {{workspace}}. A link is proposed only for your verified email, to a Slack user of that workspace with the same email who is not linked to anyone else here.",
-    proposed: "Slack found a user in {{workspace}} with your verified email. Confirm to receive your notifications there as direct messages; the Slack user is named once you confirm.",
-    confirm: "Confirm",
-    cancel: "Cancel",
-    proposeAgain: "Ask for a new proposal",
-    linked: "Connected to {{workspace}} as {{slackUser}}.",
-    linkedAt: "Connected {{at}}",
-    disconnect: "Disconnect",
-  },
-  slackSetup: {
-    title: "Slack direct messages",
-    subtitle: "Install your organization's Slack app so notifications reach people as Slack direct messages, and manage who is connected.",
-    notAllowed: "Managing Slack needs the {{capability}} capability in your current organization, which its administrators hold.",
-    loading: "Reading Slack…",
-    install: "Installation",
-    workspace: "Installed in {{workspace}} ({{workspaceId}})",
-    statusActive: "Active",
-    statusRevoked: "Token refused",
-    notInstalled: "Slack is not installed for this organization.",
-    revokedHint: "Slack refused the token, so nothing is delivered on Slack. Set the token again to resume.",
-    token: "Bot token",
-    tokenReplace: "New bot token",
-    tokenHint: "Your Slack app's bot token. Slack checks it before it is saved; it is stored encrypted and never shown again.",
-    installAction: "Install",
-    saveToken: "Save token",
-    installed: "Slack accepted the token for {{workspace}}.",
-    uninstall: "Remove Slack",
-    uninstallTitle: "Remove Slack from this organization?",
-    uninstallBody: "Every link to {{workspace}} is removed, and each linked person is told by in-app message and email. Notifications stop reaching anyone on Slack.",
-    uninstalled: "Slack was removed from this organization.",
-    links: "Connected people",
-    noLinks: "No one is connected to Slack.",
-    linksCapped: "The server lists at most {{cap}} links, so this list may be incomplete.",
-    colPerson: "Person",
-    colSlackUser: "Slack user",
-    colLinkedAt: "Connected",
-    proposedLink: "Proposed, not confirmed yet",
-    remove: "Remove",
-    removeTitle: "Remove this Slack link?",
-    removeBody: "{{person}} is told by in-app message and email, and can connect again from their notification settings.",
-    linkRemoved: "The Slack link of {{person}} was removed.",
-    cancel: "Cancel",
   },
 } as const;
 

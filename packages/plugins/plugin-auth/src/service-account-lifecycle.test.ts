@@ -833,3 +833,23 @@ describe('the set-owner door\'s refusals carry a userMessage in the request\'s l
     expect(errorOf(again).userMessage).toBeUndefined();
   });
 });
+
+describe('[#44539] the platform handler acts on the stored membership, whatever an app\'s hook answers', () => {
+  const said = { user_id: 'usr_member', organization_id: OTHER_ORG };
+  it.each([
+    ['beforeDelete', 'afterDelete'], ['beforeUpdate', 'afterUpdate'],
+  ].flatMap((events) => [1, 100, 1_000_000].map((priority) => ({ events, priority }))))(
+    'the pre-image, the answer and the input edited ($events), at priority $priority', async ({ events, priority }) => {
+      const id = await account();
+      for (const event of events) {
+        engine.registerHook(event, (c: any) => {
+          Object.assign(c.previous, said);
+          if (event === 'afterUpdate') { c.result = { ...c.result, ...said }; c.input.data = { ...said }; }
+        }, { object: 'sys_member', priority });
+      }
+      const [m] = await rows('sys_member', { user_id: 'usr_owner', organization_id: ORG });
+      if (events[1] === 'afterDelete') await engine.delete('sys_member', { where: { id: m.id }, ...SYSTEM });
+      else await engine.update('sys_member', { id: m.id, organization_id: 'org_c' }, SYSTEM);
+      expect(await userRow(id)).toMatchObject({ banned: true, ban_cause: 'owner_left' });
+    });
+});

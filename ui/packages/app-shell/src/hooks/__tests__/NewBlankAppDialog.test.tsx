@@ -12,7 +12,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 const fetchMock = vi.fn();
@@ -93,7 +93,21 @@ describe('the name-only dialog creates the app and hands it back to open', () =>
       manifest: { id: 'com.acme.field-service', name: 'Field Service', namespace: 'field_service', version: '0.1.0', type: 'app' },
     });
     expect(step.create).toHaveBeenCalledWith('com.acme.field-service', 'field_service', 'Field Service');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  });
+
+  // objectstack#44777: the host's `onCreated` settles once the app has drawn.
+  it('stays busy until the app is open, and says "Created" only then', async () => {
+    const { onCreated } = renderDialog();
+    let opened: () => void = () => {};
+    onCreated.mockImplementation(() => new Promise<void>((resolve) => (opened = resolve)));
+    await typeAndCreate('Field Service');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(screen.getByTestId('new-blank-app-submit')).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+    await act(async () => opened());
     expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('new-blank-app-submit')).toBeEnabled();
   });
 
   it('a package whose app is refused is handed back without an app, and says why', async () => {
@@ -139,6 +153,42 @@ describe('a refusal is shown in the dialog, in the reader’s language', () => {
     renderDialog();
     await typeAndCreate('Field Service');
     expect(await screen.findByTestId('new-blank-app-error')).toHaveTextContent('This name is already taken');
+  });
+
+  // objectstack#44947 — the server answers a package whose namespace another
+  // package already holds with `422 NAMESPACE_CONFLICT`, not `409`: the same
+  // fact for the person (the name is taken), in their language, never the
+  // server's English diagnostic.
+  it.each([
+    ['en', 'This name is already taken'],
+    ['zh', '这个名称已被使用'],
+  ])('%s: an unmarked 422 NAMESPACE_CONFLICT says the name is taken, never the wire text', async (language, sentence) => {
+    fetchMock.mockImplementation(() =>
+      reply(422, {
+        success: false,
+        error: {
+          code: 'NAMESPACE_CONFLICT',
+          message: 'Namespace conflict: namespace "field_service" is already owned by package "com.other.field-service".',
+        },
+      }),
+    );
+    const { onCreated } = renderDialog(language);
+    await typeAndCreate('Field Service');
+    const error = await screen.findByTestId('new-blank-app-error');
+    expect(error).toHaveTextContent(sentence);
+    expect(error).not.toHaveTextContent('Namespace conflict');
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an unrelated 422 still carries the server reason', async () => {
+    fetchMock.mockImplementation(() =>
+      reply(422, { success: false, error: { code: 'WRITABLE_PACKAGE_REQUIRED', message: 'Pick a writable package.' } }),
+    );
+    renderDialog();
+    await typeAndCreate('Field Service');
+    const error = await screen.findByTestId('new-blank-app-error');
+    expect(error).toHaveTextContent('Pick a writable package.');
+    expect(error).not.toHaveTextContent('This name is already taken');
   });
 
   it('a taken app name refuses before anything is written', async () => {

@@ -44,10 +44,8 @@ by default** and turned on per deployment with the `OS_PAGE_REACT_ENABLED=true`
 env variable. Both tiers can embed the platform's real data components
 (`<ObjectTable>`, `<ObjectForm>`, charts, metrics).
 
-> **Learn more:** [ADR-0080](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0080-ai-authored-ui-jsx-source.md)
-> (the `html` tier — parse ≠ execute; the registry is the contract) and
-> [ADR-0081](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0081-trusted-react-page-tier.md)
-> (the trusted `react` tier). The rest of this page covers the structured mode.
+> In the `html` tier, parse ≠ execute, and the registry is the contract; the `react` tier is
+> the trusted one. The rest of this page covers the structured mode.
 
 ## Layout Hierarchy
 
@@ -290,9 +288,8 @@ A field's width is set on the field itself, inside the section's own `fields`
 list — there is no section-level `layout:` block. `span: full` resolves to the
 form grid's full column count (the explicit form `columns`, else the widest
 section's `columns`, else inferred from field count). Which container-query
-tiers emit that span is the renderer's: widest tier only at objectui
-`53ded82bf7` (objectstack#17328), one clamped class per tier since
-objectui#9253. Omitting `span` (`auto`) lets the renderer size the field from
+tiers emit that span is the renderer's: one clamped class per tier.
+Omitting `span` (`auto`) lets the renderer size the field from
 its widget type and the current column count.
 
 {/* os:check-yaml FormSectionSchema key=section */}
@@ -603,7 +600,7 @@ not a layout that quietly does nothing.
 
 Breakpoint-driven show/hide and per-breakpoint layout live one tier up, on a
 **page component**, and are expressed as scoped CSS through `responsiveStyles`
-([ADR-0065](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0065-sdui-styling-model.md)) — desktop-first buckets compiled to id-scoped CSS at
+— desktop-first buckets compiled to id-scoped CSS at
 render:
 
 {/* os:check-yaml ResponsiveStylesSchema key=responsiveStyles */}
@@ -631,7 +628,7 @@ CSS-property map with camelCase keys. Prefer design tokens
   them onto.
 
   Nor is `responsive.hiddenOn` the answer. That layout block was retired in
-  v17.x under [ADR-0049](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0049-no-unenforced-security-properties.md) D2 precisely because no renderer ever applied it;
+  v17.x precisely because no renderer ever applied it;
   `responsiveStyles` above is the only per-breakpoint channel that is.
 </Callout>
 
@@ -822,7 +819,7 @@ properties:
   deliver them. The third, `card_grid`, is **removed rather than implemented**:
   besides having no schema, its per-breakpoint `columns: { desktop, tablet,
   mobile }` map is the same breakpoint-map defect class removed from this page
-  before. Per-breakpoint layout is `responsiveStyles` (ADR-0065), documented
+  before. Per-breakpoint layout is `responsiveStyles`, documented
   above.
 </Callout>
 
@@ -894,7 +891,7 @@ interface Page {
   icon?: string;
   type?: 'record' | 'home' | 'app' | 'utility' | 'list';  // default 'record'
   // NOTE: dashboard / form / record_detail / record_review / overview / blank
-  // were removed from the live enum (ADR-0049 enforce-or-remove — no renderer
+  // were removed from the live enum (no renderer
   // ever shipped). They live in PAGE_TYPE_ROADMAP; authoring one now fails
   // validation. See page.zod.ts (PageTypeSchema / PAGE_TYPE_ROADMAP).
   object?: string;       // bound object for record pages
@@ -949,7 +946,7 @@ interface FormField {
 ### Visibility Rule
 
 Visibility is a single **CEL expression** string, not a structured rule object.
-Since [ADR-0089](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0089-unify-visibility-predicate-naming.md) the one canonical key is **`visibleWhen`** across every
+The one canonical key is **`visibleWhen`** across every
 layer — data fields, view form sections/fields, and page components — aligning with
 the `readonlyWhen` / `requiredWhen` family. The element is shown only when the
 expression evaluates truthy.
@@ -960,7 +957,7 @@ expression evaluates truthy.
 visibleWhen: "record.account_type == 'premium'"
 
 // e.g. on a view FormField or FormSection — `record`, `previous` and
-// `current_user` are all bound (objectui#6010, then #6110 + #6111):
+// `current_user` are all bound:
 visibleWhen: "record.status != 'closed'"
 ```
 
@@ -969,15 +966,15 @@ The predicate's **binding root** is set by the layer, not the key:
 | Layer | Predicate binds |
 |---|---|
 | Page components (`*.page.ts`) | `record` + `current_user` (plus `page.<var>`) |
-| Runtime record form **fields** (`*.view.ts`) | `record` + `previous` + `current_user` (objectui#6010) |
-| Runtime record form **sections** (`*.view.ts`) | `record` + `previous` + `current_user` (objectui#6110 + #6111) |
+| Runtime record form **fields** (`*.view.ts`) | `record` + `previous` + `current_user` |
+| Runtime record form **sections** (`*.view.ts`) | `record` + `previous` + `current_user` |
 | Metadata-editing forms (`*.metadata-form.ts`) | `data` — the row under edit |
 
-The two form rows were one row until objectui#6010 bound the host predicate scope
-on the SDUI form renderer's authored-predicate call sites — at that point only the
-field half moved. The section half has since caught up: objectui#6110 threads the
-host shell's scope into the console form renderer's `isSectionVisible`, where it
-used to pass `undefined`, and objectui#6111 stopped the object-view chain dropping
+The two form rows were one row in earlier releases, when only the field half bound
+the host predicate scope on the SDUI form renderer's authored-predicate call sites.
+The section half has since caught up: the console form renderer's `isSectionVisible`
+receives the host shell's scope, where it
+used to pass `undefined`, and the object-view chain no longer drops
 the key before an evaluator sees it — `ObjectForm` / `SplitForm` / `ModalForm` /
 `DrawerForm` copy an authored section `visibleWhen` onto the `section-divider`
 pseudo-field, whose predicate the renderer evaluates with the same scope bound.
@@ -1000,7 +997,7 @@ The legacy spellings `visibleOn` (view) and `visibility` (page) were removed in
 page rows written with the old key keep loading — rehydration renames it before
 the parse.
 
-Since `@objectstack/spec` 15 (ADR-0089 D3a) the form field/section and page
+Since `@objectstack/spec` 15 the form field/section and page
 component schemas are **strict**: a key they do not declare — a `visibleWhen`
 typo, a page-only `visibility` pasted onto a view field (or vice-versa), or a
 stale key — is now a **loud parse error** instead of being silently dropped. The
@@ -1008,7 +1005,7 @@ error names the offending key and, when it looks like a visibility predicate,
 points you back at `visibleWhen`.
 
 Breakpoint-based show/hide is handled separately via the component's
-`responsiveStyles` scoped CSS (ADR-0065), e.g. `xsmall: { display: 'none' }` —
+`responsiveStyles` scoped CSS, e.g. `xsmall: { display: 'none' }` —
 see `packages/spec/src/ui/responsive.zod.ts`. (The former `responsive.hiddenOn`
 layout key was retired in v17.x; no renderer ever applied it.)
 
@@ -1018,8 +1015,8 @@ There is **no `hasRole()`**: neither the CEL stdlib nor the
 [`EvalUser`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/eval-user.md) contract defines such a call —
 `EvalUser` exposes memberships as data, not as methods. Membership is tested
 against `current_user.positions`, the canonical `string[]` of
-[position](/docs/permissions/positions) names — ADR-0090 D3 retired the older
-vocabulary, and ADR-0068 D1 binds the same object under the `user` and `ctx.user`
+[position](/docs/permissions/positions) names — the older
+vocabulary is retired, and the same object is bound under the `user` and `ctx.user`
 aliases:
 
 {/* os:check */}
@@ -1038,13 +1035,13 @@ parse time — but a component tree handed straight to the renderer keeps the ba
 string, and objectui routes bare strings to its legacy expression evaluator,
 which has no `in` operator: the membership test above is rejected there
 (`Unexpected token "i" at position 16`) and then fails open. That routing is
-deliberate and documented (objectui#2661); the envelope is what makes one
+deliberate and documented; the envelope is what makes one
 predicate text mean one thing on every surface.
 
 Two limits come with it. **First, the binding is per surface, not per key.** A
-view form **field** predicate binds this scope since objectui#6010 and a form
-**section** predicate since objectui#6110 + #6111; an object-level field rule
-(`Field.*({ visibleWhen })`, ADR-0036) is the exception — that one is evaluated by
+view form **field** predicate binds this scope and so does a form
+**section** predicate; an object-level field rule
+(`Field.*({ visibleWhen })`) is the exception — that one is evaluated by
 the server as well as by the client, its write-path evaluator binds `record` (plus
 `previous`, `parent`) only, and naming `current_user` there is refused by
 `@objectstack/lint` at build time rather than faulting at runtime. **Second, `visibleWhen` is presentation, not
@@ -1161,8 +1158,7 @@ The Layout DSL has **no** performance surface. A section declares no
 a **parse failure** — a loud rejection, not a silent no-op.
 
 Nor is there an authorable virtual-scrolling switch anywhere else: since 17.0.0
-(#7176) the view-level boolean `virtualScroll` is retired too, under ADR-0049
-enforce-or-remove — every measured reader only copied the key forward and the
+the view-level boolean `virtualScroll` is retired too — every measured reader only copied the key forward and the
 grid renderer never applied it. Large datasets page via the view's `pagination`
 block. See
 [Widget Contract → Performance](/docs/protocol/objectui/widget-contract#performance).
@@ -1197,4 +1193,4 @@ block. See
 
 - [Page Reference](/docs/references/ui/page) - Page, region, and component schemas
 - [View Reference](/docs/references/ui/view) - Form, list, kanban, and calendar views
-- [Responsive Reference](/docs/references/ui/responsive) - Per-breakpoint scoped responsive styles (ADR-0065)
+- [Responsive Reference](/docs/references/ui/responsive) - Per-breakpoint scoped responsive styles

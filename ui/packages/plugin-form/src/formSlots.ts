@@ -48,8 +48,8 @@ export interface FormSlotRequest {
  * form is still loading — so a remounting header keeps the previous claim and
  * the collections do not jump below the form and back.
  *
- * `refusedKey()` names the collections the last refused save was refused on
- * (one id per line, `''` for none), and `subscribe` tells a layout that it
+ * `refusedKey()` names the collections the last refused save was refused on and
+ * the one whose open line holds the save (one id per line, `''` for none), and `subscribe` tells a layout that it
  * moved: a tabbed form marks the tab that holds such a collection, as it
  * marks the tab of a refused field.
  */
@@ -146,7 +146,7 @@ export function placeFormSlots<S>(
  */
 export type FormSlotRow = FormField & {
   slotRef: (el: HTMLElement | null) => void;
-  /** The last save was refused on this collection: its tab is marked. */
+  /** The last save was refused on this collection, or its open line holds one: its tab is marked. */
   slotRefused?: true;
 };
 
@@ -176,7 +176,9 @@ export class FormSlotStore implements FormSlotHost {
   private readonly elements = new Map<string, HTMLElement>();
   private readonly refs = new Map<string, (el: HTMLElement | null) => void>();
   private claimed: ReadonlySet<string> | null = null;
-  private refused = '';
+  private refused: readonly string[] = [];
+  private held: string | undefined;
+  private marked = '';
   private readonly listeners = new Set<() => void>();
   private version = 0;
 
@@ -207,13 +209,28 @@ export class FormSlotStore implements FormSlotHost {
    * field's.
    */
   refuse(ids: readonly string[]): void {
-    const key = [...new Set(ids)].sort().join('\n');
-    if (key === this.refused) return;
-    this.refused = key;
+    this.refused = ids;
+    this.mark();
+  }
+
+  /**
+   * The collection whose open line holds the save; `undefined` when none does.
+   * Kept apart from {@link refuse}: the end of a hold says nothing about what a
+   * save was refused on.
+   */
+  hold(id: string | undefined): void {
+    this.held = id;
+    this.mark();
+  }
+
+  private mark(): void {
+    const key = [...new Set([...this.refused, ...(this.held === undefined ? [] : [this.held])])].sort().join('\n');
+    if (key === this.marked) return;
+    this.marked = key;
     this.emit();
   }
 
-  refusedKey = (): string => this.refused;
+  refusedKey = (): string => this.marked;
 
   /**
    * Where the host draws collection `id`: `'inline'` (no layout has claimed

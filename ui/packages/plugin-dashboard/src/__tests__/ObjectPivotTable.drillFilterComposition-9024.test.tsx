@@ -86,10 +86,9 @@
  * ## Why the observation point is `openRecordList`
  *
  * `DrillDownDrawer`'s `target: 'navigate'` hands the composed filter to the host
- * verbatim — one spy, no DOM archaeology over a drilled table. The in-place
- * drawer arm is pinned through the same spy via its "Open in list" escape hatch,
- * which passes the drawer's own `filter` prop; the last case proves the two
- * agree rather than assuming it.
+ * verbatim — one spy, no DOM archaeology over a drilled table. The last case
+ * reads what the in-place drawer queries, and proves the two agree rather than
+ * assuming it.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -119,7 +118,9 @@ async function selectedIds(filter: unknown): Promise<string[]> {
 }
 
 /** A data source the drawer can hold without reaching the network. */
-const inertDataSource = () => ({ find: vi.fn(async () => ({ data: [] })) });
+const inertDataSource = () => ({
+  find: vi.fn(async (_object: string, _query: { $filter?: unknown }) => ({ data: [] })),
+});
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
@@ -131,6 +132,7 @@ afterEach(() => {
 
 function renderPivot(filter: unknown, drillDown: Record<string, unknown>) {
   const openRecordList = vi.fn();
+  const dataSource = inertDataSource();
   const utils = render(
     <DrillNavigationProvider value={{ openRecordList }}>
       <ObjectPivotTable
@@ -147,11 +149,11 @@ function renderPivot(filter: unknown, drillDown: Record<string, unknown>) {
           filter,
           drillDown,
         } as any}
-        dataSource={inertDataSource()}
+        dataSource={dataSource}
       />
     </DrillNavigationProvider>,
   );
-  return { openRecordList, ...utils };
+  return { openRecordList, dataSource, ...utils };
 }
 
 /** Click the `won x web` cell through the navigate arm; hand back the composed filter. */
@@ -286,18 +288,13 @@ describe('objectui#9024 — a TOTAL drill, where the click context is empty', ()
 });
 
 describe('objectui#9024 — the in-place drawer drills by the SAME composed filter', () => {
-  it("the drawer's 'Open in list' hands the host what the navigate arm hands it", async () => {
-    // Both arms read the one `merged` value this component computes. Pinning the
-    // drawer through the escape hatch keeps the assertion on the composed VALUE
-    // rather than on rows rendered by a table this file does not own.
-    const { openRecordList } = renderPivot([['region', '=', 'emea']], { enabled: true });
+  it('the drawer queries by what the navigate arm hands the host', async () => {
+    // Both arms read the one `merged` value this component computes.
+    const { dataSource } = renderPivot([['region', '=', 'emea']], { enabled: true });
     fireEvent.click(screen.getByLabelText('Drill into stage=won, source=web'));
 
-    await waitFor(() => expect(screen.getByTestId('drill-open-in-list')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('drill-open-in-list'));
-
-    await waitFor(() => expect(openRecordList).toHaveBeenCalled());
-    const composed = openRecordList.mock.calls[0][1];
+    await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
+    const composed = dataSource.find.mock.calls[0]![1].$filter;
     expect(await selectedIds(composed)).toEqual(['a']);
     expect(composed).toEqual({
       $and: [{ region: 'emea' }, { $and: [{ stage: 'won' }, { source: 'web' }] }],

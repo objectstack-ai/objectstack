@@ -523,7 +523,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
             disabled={refreshState.refreshing}
             aria-label={tt('dashboard.refreshDashboard', 'Refresh dashboard')}
           >
-            <RefreshCw className={cn('h-4 w-4 mr-2', refreshState.refreshing && 'animate-spin')} />
+            <RefreshCw className={cn('h-4 w-4 me-2', refreshState.refreshing && 'animate-spin')} />
             {refreshState.refreshing ? tt('dashboard.refreshing', 'Refreshing…') : tt('dashboard.refreshAll', 'Refresh All')}
           </Button>
           )}

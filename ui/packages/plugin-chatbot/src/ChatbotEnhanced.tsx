@@ -20,7 +20,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { useSafeTranslate } from '@object-ui/i18n';
-import { Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
+import { ChevronDown, Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
 import type { ChatStatus } from 'ai';
 import {
   isUnsentSendError,
@@ -76,11 +76,12 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { CitedAnswer } from './CitedAnswer';
-import { DraftReviewCard } from './chat/DraftReviewCard';
+import { HeldDraftReviewCard, type DraftPublishStates } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { ConversationWindowLine } from './chat/conversationWindow';
 import { lastAnswerEndedOnCredits, resumableTurnOf } from './chat/resumableTurn';
+import { useEmptyConversationAtTop } from './chat/useEmptyConversationAtTop';
 import type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedProps,
@@ -88,6 +89,7 @@ import type {
 import { ModelPicker } from './chat/ModelPicker';
 import { UserAttachments } from './chat/userAttachments';
 import { AssistantThinkingMessage, MessageAvatar, ThinkingDots } from './chat/liveness';
+import { SourcesUsed } from './chatWords';
 import {
   AnswerWritingIndicator,
   shouldRenderDetailedTool,
@@ -134,6 +136,7 @@ export type {
   ChatbotProcessVisibility,
   ChatbotSurface,
   ChatbotModelOption,
+  ToolDecisionSentence,
   ToolDecisionState,
   TurnLiveness,
 } from './chat/types';
@@ -241,8 +244,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onSendMessage,
       onClear,
       onStop,
-      onReload,
-      onResumeTurn,
+      onReload: reloadTurn,
+      onResumeTurn: resumeTurn,
       onUpgrade,
       creditAction,
       creditActionLabel,
@@ -297,6 +300,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       recordWriteCancelReason = 'Cancelled from the card',
       recordWriteOpenFormReason = 'Opened the full form instead',
       recordWriteDroppedLabel = 'Not included',
+      recordWriteDropReasonLabel = () => undefined,
       recordWriteUnnamedFileLabel = 'Attached file',
       recordWriteSubmittingLabel = 'Writing…',
       recordWriteWrittenLabel = 'Written',
@@ -340,10 +344,48 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // Last text submitted from the composer — used to RESTORE it when a send is
     // rejected before it reaches the model (rate-limit / network), so the user
     // never loses what they typed. Set on submit, read by the restore effect.
-    const lastSubmittedRef = React.useRef<string>('');
+    // `null`: the last request sent no message, so nothing is put back.
+    const lastSubmittedRef = React.useRef<string | null>('');
     // Guards the restore effect so it fires once per failure (not on every
     // re-render while the error sits in state).
     const restoredErrorRef = React.useRef<unknown>(null);
+    // What the last request was. A Retry or Regenerate (`rerun`) and a Continue
+    // (`resume`) send no message: refused, the thread is as it was, and nothing
+    // goes back in the composer (objectstack#45716).
+    const [lastRequest, setLastRequest] = React.useState<'message' | 'rerun' | 'resume'>('message');
+    // Set by those two controls until their request is seen to run. A request
+    // that starts without it is a message, one the host sent by itself included.
+    const ownRequestRef = React.useRef(false);
+    React.useEffect(() => {
+      if (!isLoading) return;
+      if (!ownRequestRef.current) {
+        setLastRequest('message');
+        lastSubmittedRef.current ??= '';
+      }
+      ownRequestRef.current = false;
+    }, [isLoading]);
+    const noteRequest = (request: 'rerun' | 'resume') => {
+      // Pressed while another request runs, it sends nothing.
+      if (isLoading) return;
+      ownRequestRef.current = true;
+      lastSubmittedRef.current = null;
+      setLastRequest(request);
+    };
+    const onReload =
+      reloadTurn &&
+      (() => {
+        noteRequest('rerun');
+        reloadTurn();
+      });
+    const onResumeTurn =
+      resumeTurn &&
+      ((turnId: string) => {
+        noteRequest('resume');
+        resumeTurn(turnId);
+      });
+    // The results of the draft review cards' Publish clicks: they outlive a
+    // redraw of the thread, which mounts a card anew (objectstack#45717).
+    const draftPublishes = React.useState<DraftPublishStates>({});
 
     // objectui#7254 — the pack lookup for every string this component owns.
     // `useSafeTranslate` is provider-safe: with no I18nProvider (tests,
@@ -460,6 +502,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
      * — a vendored ai-elements file — untouched.
      */
     const stickToBottomRef = React.useRef<StickToBottomContext | null>(null);
+    const targetScrollTop = useEmptyConversationAtTop(messages.length === 0, stickToBottomRef);
 
     /**
      * objectui#7480 — follow the thread to the bottom because the user just
@@ -685,6 +728,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       // was sent: what the composer last submitted may be only part of it,
       // and a suggestion chip's text the host held for a create that then
       // failed is the message that was not sent, not a stale one.
+      // A Retry, Regenerate or Continue sent no message, so not even that text.
+      if (lastSubmittedRef.current === null) return;
       const text = unsentText ?? lastSubmittedRef.current;
       if (!text) return;
       const textarea = promptInputWrapRef.current?.querySelector('textarea');
@@ -735,6 +780,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       recordWriteCreateTitle,
       recordWriteUpdateTitle,
       recordWriteDroppedLabel,
+      recordWriteDropReasonLabel,
       recordWriteUnnamedFileLabel,
       recordWriteSubmittingLabel,
       recordWriteWrittenLabel,
@@ -835,7 +881,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
             <a
               href={`#trace/${message.traceId}`}
               data-trace-id={message.traceId}
-              className="text-[10px] text-muted-foreground hover:text-foreground ml-1 underline"
+              className="text-[10px] text-muted-foreground hover:text-foreground ms-1 underline"
               title={L.viewTrace}
             >
               {L.trace}
@@ -1101,6 +1147,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // (and its mounted chart) once the text arrives.
                         // objectui#13032 — a long answer folds only once its
                         // stream has ended; the streaming flag tells it when.
+                        // objectstack#44703 — one that Continue added to stays
+                        // open: a fold would hide the text just asked for.
                         // objectui#13037 — a record link in the answer opens
                         // the record through the same host opener as the
                         // `open_record` card.
@@ -1117,13 +1165,13 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                                 <AnswerCharts key={i} charts={block.charts} />
                               ) : hasVisibleProse ? (
                                 <React.Fragment key={i}>
-                                  <MessageResponse isAnimating={Boolean(message.streaming)}>
+                                  <MessageResponse isAnimating={Boolean(message.streaming)} defaultExpanded={message.continued}>
                                     {block.text}
                                   </MessageResponse>
                                   {message.streaming && i === lastTextBlock ? (
                                     <span
                                       aria-hidden
-                                      className="ml-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
+                                      className="ms-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
                                     />
                                   ) : null}
                                 </React.Fragment>
@@ -1166,8 +1214,10 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       ) : null}
                       {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}
                       {!isUser && message.draftReview ? (
-                        <DraftReviewCard
+                        <HeldDraftReviewCard
                           review={message.draftReview}
+                          publishes={draftPublishes}
+                          turn={message.turnId ?? message.id}
                           onOpenReviewLink={onOpenReviewLink}
                           reviewLinkHref={reviewLinkHref}
                           onPublishDraft={onPublishDraft}
@@ -1175,7 +1225,12 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       ) : null}
                       {!isUser && sources.length > 0 ? (
                         <Sources>
-                          <SourcesTrigger count={sources.length} />
+                          <SourcesTrigger count={sources.length}>
+                            <p className="font-medium">
+                              <SourcesUsed count={sources.length} />
+                            </p>
+                            <ChevronDown className="h-4 w-4" />
+                          </SourcesTrigger>
                           <SourcesContent>
                             {sources.map((s, i) => (
                               <Source
@@ -1251,7 +1306,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
           </div>
         ) : null}
 
-        <Conversation className="flex-1 min-h-0" contextRef={stickToBottomRef}>
+        <Conversation
+          className="flex-1 min-h-0"
+          contextRef={stickToBottomRef}
+          targetScrollTop={targetScrollTop}
+        >
           <ConversationContent
             className={cn(
               'space-y-4',
@@ -1286,7 +1345,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     {suggestions.map((s) => (
                       <Suggestion
                         key={s}
-                        className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-full border-border/60 bg-background/80 px-3 py-1 text-left text-xs font-medium text-foreground/90 shadow-none hover:bg-muted/60"
+                        className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-full border-border/60 bg-background/80 px-3 py-1 text-start text-xs font-medium text-foreground/90 shadow-none hover:bg-muted/60"
                         suggestion={s}
                         onClick={handleSuggestionClick}
                       />
@@ -1353,19 +1412,27 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
             )}
           >
             {error ? (
-              // A never-sent failure (rate-limit / network) gets a friendly "your
-              // message is kept" notice — the input was restored above, so a
-              // "Response failed / Retry" banner (which regenerates the wrong turn
-              // after rollback) would mislead. Quota 429s still use ErrorBanner so
-              // its upgrade / top-up CTA shows; mid-stream failures keep Retry.
-              isUnsentSendError(error) && !parseAiQuotaError(error) ? (
+              // A message refused before it was sent (rate-limit / network) gets a
+              // friendly "your message is kept" notice: its text was put back in the
+              // input above, and it was rolled back, so a Retry would run the wrong
+              // turn. A refused Retry or Regenerate sent no message and left the
+              // thread as it was: it gets the "Response failed" banner, whose Retry
+              // runs that turn again. A refused Continue gets it without Retry, which
+              // would run the whole turn anew; Continue is still under the answer.
+              // Quota 429s use ErrorBanner for its upgrade / top-up CTA, and
+              // mid-stream failures for its Retry.
+              isUnsentSendError(error) && !parseAiQuotaError(error) && lastRequest === 'message' ? (
                 <SendErrorNotice
                   error={error}
                   rateLimitedLabel={L.sendFailedRateLimited}
                   genericLabel={L.sendFailedGeneric}
                 />
               ) : (
-                <ErrorBanner error={error} onReload={onReload} onUpgrade={onUpgrade} />
+                <ErrorBanner
+                  error={error}
+                  onReload={lastRequest === 'resume' && isUnsentSendError(error) ? undefined : onReload}
+                  onUpgrade={onUpgrade}
+                />
               )
             ) : null}
 

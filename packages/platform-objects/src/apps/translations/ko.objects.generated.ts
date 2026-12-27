@@ -132,7 +132,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ID 출처",
-        help: "이 ID가 만들어진 방식입니다. idp_provisioned(페더레이션 SSO JIT) 또는 env_native(로컬 가입 / 앱 최종 사용자)입니다. 시스템이 관리하므로 편집하지 마세요.",
+        help: "이 ID가 만들어진 방식입니다. ‘IdP에서 프로비저닝됨’(페더레이션 SSO JIT 또는 SCIM 디렉터리), ‘로컬 계정’(로컬 가입, 로컬 비밀번호 또는 앱 최종 사용자), ‘SSO 첫 로그인 대기’(관리형 환경에 추가되어 호스팅 조직의 ID 공급자를 통한 첫 로그인을 기다리는 상태) 중 하나입니다. 시스템이 관리하므로 편집하지 마세요.",
         options: {
           idp_provisioned: "IdP에서 프로비저닝됨",
           env_native: "로컬 계정",
@@ -191,11 +191,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "사업부",
-            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 직위는 비워 두어도 됩니다. 사람을 배치할 수 있는 사업부만 표시됩니다."
           },
           positions: {
             label: "직위",
-            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 직위에는 사업부도 필요합니다. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -830,11 +830,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "사업부",
-            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 직위는 비워 두어도 됩니다. 사람을 배치할 수 있는 사업부만 표시됩니다."
           },
           positions: {
             label: "직위",
-            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 직위에는 사업부도 필요합니다. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -861,7 +861,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "조직 나가기",
-        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다. 이 조직에서 사용하던 API 키, 캘린더 링크, 연결된 앱은 영구적으로 작동을 멈추며, 다시 가입하면 새로 설정해야 합니다.",
         successMessage: "조직에서 나갔습니다"
       }
     },
@@ -950,11 +950,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "사업부",
-            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 직위는 비워 두어도 됩니다. 사람을 배치할 수 있는 사업부만 표시됩니다."
           },
           positions: {
             label: "직위",
-            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 직위에는 사업부도 필요합니다. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -982,7 +982,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "구성원 제거",
-        confirmText: "이 구성원을 조직에서 제거하시겠습니까? 조직의 모든 리소스에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 구성원을 조직에서 제거하시겠습니까? 조직의 모든 리소스에 대한 액세스를 잃게 됩니다. 이 조직에서 사용하던 API 키, 캘린더 링크, 연결된 앱은 영구적으로 작동을 멈추며, 다시 추가되면 본인이 새로 설정해야 합니다.",
         successMessage: "구성원 제거됨"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "사업부",
-            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 직위는 비워 두어도 됩니다. 사람을 배치할 수 있는 사업부만 표시됩니다."
           },
           positions: {
             label: "직위",
-            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 직위에는 사업부도 필요합니다. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "유형",
-        help: "그룹화와 보고용일 뿐이며, 조직 내 사업부의 위치나 대상 범위를 바꾸지 않습니다.",
+        help: "새 레코드는 유형이 '회사'인 사업부에 속하며, 보통 소유자 위쪽에서 가장 가까운 회사입니다. 아래에 회사가 있는 최상위 사업부는 사용되지 않습니다. 유형이 '회사'인 사업부는 양식에서 회사 정보(법인명, 세금 번호, 주소, 은행 계좌번호, 로고)도 입력할 수 있습니다. 다른 유형은 그룹화와 보고용입니다. 유형은 조직 내 사업부의 위치나 대상 범위를 바꾸지 않습니다.",
         options: {
           company: "회사",
           division: "본부",
@@ -1304,6 +1304,30 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "소재지",
         help: "이 단위가 있는 성(도)과 시입니다. 예: 浙江省绍兴市. AI 어시스턴트는 도내·도외 출장비처럼 지역에 따라 달라지는 규정에 답할 때 이 값을 사용합니다. 비워 두면 상위 단위의 소재지를 사용합니다. 대화마다 한 번 읽으므로 변경 사항은 다음 대화부터 적용됩니다."
+      },
+      legal_name: {
+        label: "법인명",
+        help: "회사의 등록된 정식 명칭입니다. 계약서와 송장에 인쇄됩니다."
+      },
+      tax_id: {
+        label: "세금 번호",
+        help: "회사의 세금 또는 VAT 번호입니다. 송장에 인쇄됩니다."
+      },
+      registered_address: {
+        label: "등록 주소",
+        help: "회사의 등록 주소입니다. 인쇄될 모양 그대로 입력하세요."
+      },
+      bank_name: {
+        label: "은행",
+        help: "회사의 입금 계좌가 있는 은행과 지점입니다."
+      },
+      bank_account: {
+        label: "은행 계좌번호",
+        help: "고객이 입금하는 계좌입니다. 기본적으로 모든 내부 구성원이 볼 수 있고, 관리자만 변경할 수 있습니다."
+      },
+      logo: {
+        label: "로고",
+        help: "회사 문서에 인쇄되는 로고입니다."
       },
       parent_business_unit_id: {
         label: "상위 사업부",
@@ -1323,7 +1347,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "활성",
-        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다. 상위 사업부에서 사업부 단위 레코드 액세스를 가진 사람은 계속해서 그 구성원의 레코드를 볼 수 있습니다."
+        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다. 상위 사업부에서 사업부 단위 레코드 액세스를 가진 사람은 계속해서 그 구성원의 레코드를 볼 수 있습니다. 이 사업부에서 직위를 할당받은 사람은 그 직위의 권한을 그대로 유지합니다. 권한을 끝내려면 할당에 ‘유효 종료’를 설정하거나 할당을 제거하세요."
       },
       effective_from: {
         label: "유효 시작일",
@@ -1398,7 +1422,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "주 할당",
-        help: "사용자가 여러 사업부에 속한 경우, 보고용 기준 사업부를 표시합니다."
+        help: "이 사람의 주 사업부이며, 조직마다 한 사람당 최대 하나입니다. 그 조직에서 처음 소속된 사업부가 주 사업부가 됩니다. 주 사업부 소속이 종료된 경우에는 그다음에 소속된 사업부가 주 사업부가 됩니다. 여기에서 켜면 같은 조직에 있는 이 사람의 다른 사업부에서는 꺼집니다."
       },
       effective_from: {
         label: "유효 시작일",
@@ -3519,6 +3543,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "크기(바이트)"
       },
+      version_number: {
+        label: "버전",
+        help: "현재 파일이 몇 번째 버전인지 나타냅니다. 두 번째 버전을 업로드하기 전에는 비어 있습니다."
+      },
       uploaded_by: {
         label: "업로드한 사람"
       },
@@ -3848,11 +3876,30 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "실패 횟수"
       },
+      failures_in_a_row: {
+        label: "연속 실패 횟수",
+        help: "마지막 성공 이후 실패한 실행 수. 재시도가 있는 실행은 한 번으로 셉니다."
+      },
+      failing_since: {
+        label: "실패 시작 시각",
+        help: "마지막 성공 이후 처음 실패한 실행의 시작 시각. 작업이 정상인 동안에는 비어 있습니다."
+      },
+      failure_notice_at: {
+        label: "마지막 실패 알림 시각",
+        help: "이 작업이 계속 실패한다고 관리자에게 마지막으로 알린 시각"
+      },
       created_at: {
         label: "생성 시각"
       },
       updated_at: {
         label: "수정 시각"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.name }}을(를) 지금 다시 실행할까요? 마지막 실행({{ record.last_run_at | datetime }})은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
       }
     }
   },
@@ -3903,6 +3950,22 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "생성 시각"
+      }
+    },
+    _views: {
+      recent: {
+        label: "최근",
+        emptyState: {
+          title: "작업 실행 없음",
+          message: "아직 실행된 백그라운드 작업이 없습니다."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.job_name }}을(를) 지금 다시 실행할까요? {{ record.started_at | datetime }}의 실행은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
       }
     }
   },
@@ -4030,6 +4093,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "오류"
       },
+      document_counts: {
+        label: "문서와 명세 행",
+        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 중단된 가져오기에서는 비어 있을 수 있습니다. 위의 개수는 파일의 행 수입니다"
+      },
       write_mode: {
         label: "쓰기 모드",
         options: {
@@ -4049,6 +4116,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "실패 사유"
+      },
+      error_code: {
+        label: "실패 코드",
+        help: "실패 사유와 함께 표시되는 코드로, 가져오기가 중단되었을 때 설정됩니다(IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "행 결과(샘플)",
@@ -4984,6 +5055,37 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "저장 접수 기록",
+    pluralLabel: "저장 접수 기록",
+    description: "저장이 반영되었는지를 저장마다 한 행으로 나타냅니다. 같은 키로 다시 보낸 저장은 이 행으로 응답하며 두 번 저장되지 않습니다. 키의 사용자는 쓰기 권한의 기준이 되는 사용자입니다. API 키라면 소유자, 에이전트라면 대신하는 사람입니다.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "호출자의 키가 있으면 조직, 사용자, 해당 키의 해시. 없으면 임의의 ID."
+      },
+      state: {
+        label: "상태",
+        help: "저장이 반영되었는지 여부.",
+        options: {
+          done: "저장됨",
+          void: "저장되지 않음"
+        }
+      },
+      fingerprint: {
+        label: "지문",
+        help: "보낸 내용의 해시. 같은 키에 다른 내용은 거부됩니다."
+      },
+      result: {
+        label: "결과",
+        help: "저장으로 기록된 레코드를 개체, ID, 작업별로 JSON으로 나타냅니다. 필드 값은 없습니다."
+      },
+      created_at: {
+        label: "생성 일시",
+        help: "이 행이 기록된 시각."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "환율",
     pluralLabel: "환율",
@@ -5269,6 +5371,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "소스",
         help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
+      },
+      source_label: {
+        label: "소스 이름",
+        help: "작성자가 지정한 소스 자체의 레이블. 소스가 다른 레이블로 등록될 때마다 다시 기록됩니다."
       },
       package_id: {
         label: "패키지",

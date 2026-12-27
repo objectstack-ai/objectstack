@@ -14,6 +14,12 @@
  * (d) is the control: an unlabelled node falls back as the rule says.
  */
 
+// Reached on demand by the module under test: the first load is paid here, at
+// collection, never inside a case's clock (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
@@ -113,7 +119,7 @@ describe('flow designer names nodes by label (objectui#13143)', () => {
 
     const step = await screen.findByText('Check budget');
     expect(step.getAttribute('title')).toBe('node_1');
-    expect(step.nextElementSibling?.textContent).toBe('decision');
+    expect(step.nextElementSibling?.textContent).toBe('Decision');
     expect(screen.queryByText('node_1')).toBeNull();
     // A step whose node the flow no longer has reads as its id.
     expect(screen.getByText('gone')).toBeTruthy();

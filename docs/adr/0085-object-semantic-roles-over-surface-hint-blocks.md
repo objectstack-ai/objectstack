@@ -363,3 +363,14 @@ Maintainer ruling (2026-11-22, objectstack#36269, option (b), 「都能折叠，
 - **Every other surface keeps §4 as written**: on forms and in the designer preview `'none'` is always open with no toggle; an authored record page keeps its own faces; a print page draws every group open. The untitled ungrouped bucket has no toggle, and the fold state is not saved.
 - **§5 is unchanged**: `deriveFieldGroupLayout` still passes `collapse` through, and the synth still emits `collapsible` / `defaultCollapsed` from it. Only the record page's frameless face reads the result differently.
 - No key, value or default changes, so no ADR-0087 entry; the `collapse` description, the object form's help text and the docs say where the meanings differ.
+
+## Addendum (2026-12-26): on a phone, a table list's card follows that list's own columns
+
+§1 makes `highlightFields` the object's answer to "which fields matter most", and a phone card had read it for every list. A list that declares its own columns has already answered that question for itself, and its phone card showed other fields than its table.
+
+Maintainer ruling (2026-12-26, objectstack#45792, 「跟着列表自己的列」; records 8084129709 and 8084337707; it amends the first sentence of ruling 7235312203 on objectstack#37891, "phone cards follow the object's `highlightFields`", for lists that declare columns):
+
+- **A table list that declares columns draws its phone card from the columns it shows, in their order.**
+- **`highlightFields` are the card where the list declares none**, and for a related list whose relationship names no columns.
+- "No new key" of ruling 7235312203 stands, and §3's "No second "important fields" list" with it: a list's columns are that list's own statement, not a second list on the object.
+- No key, value or default changes, so no ADR-0087 entry.

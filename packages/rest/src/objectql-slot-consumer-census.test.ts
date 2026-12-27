@@ -166,6 +166,12 @@ const SLOT_FILES = [
     'meta-unit-code-backfill-route.ts',
     // [#35402] The Change Owner doors, single and bulk (the TENTH consumer).
     'change-owner-routes.ts',
+    // [#44086] The company doors, one site shared by the three routes.
+    'move-company-routes.ts',
+    // [#44963] The transaction of each document an import writes with its lines (the TWELFTH site).
+    'import-documents.ts',
+    // [#44963] No site of its own: its host carries the getter `import-documents.ts` reads, so a read written here is seen.
+    'data-action-routes.ts',
 ] as const;
 const SOURCES = new Map<string, string>(SLOT_FILES.map((file) => [
     file, file === 'rest-server.ts' ? SOURCE : readFileSync(resolve(HERE, file), 'utf8'),
@@ -249,11 +255,16 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // [ADR-0158 U7 R1] 9: the unit code backfill door, its one site in
         // `meta-unit-code-backfill-route.ts`. [#35402] 10: the Change Owner
         // doors, one site in `change-owner-routes.ts` shared by both routes.
+        // [#44544] 11: the per-object batch door's `atomic` branch, which reads
+        // the save's size limit and its receipt from the engine. The second
+        // site in `batch-routes.ts`.
+        // [#44086] 13: the company doors, one site in `move-company-routes.ts`
+        // shared by the three routes.
         const sites = censusInvocationSites('objectQLProvider');
         // The message carries the sites, so a failure here hands the next
         // reader the new census instead of a bare number.
         expect(sites.map((s) => `${s.file}:${s.line}: ${s.text}`).join('\n')).toBeTruthy();
-        expect(sites).toHaveLength(10);
+        expect(sites).toHaveLength(13);
     });
 
     it('⭐ [#18559] ALL FIVE consumers reach the slot through `wiredEngineOrLoud` — none reads it directly', () => {
@@ -269,7 +280,7 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // the site rather than a bare number.
         expect(direct.map((s) => `${s.file}:${s.line}: ${s.text}`).join('\n')).toBe('');
         expect(direct).toHaveLength(0);
-        expect(viaSeam).toHaveLength(10);
+        expect(viaSeam).toHaveLength(13);
 
         // ⭐ CONTROL for the window predicate itself, on BOTH axes. It reads a
         // WINDOW of source text, so "3 of 3" is only a reading if the same
@@ -320,9 +331,10 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // [#23050 slice 2] The one way the slot leaves `RestServer` for another
         // file: a moved registrar's host literal hands it on as a GETTER onto
         // the class's own field. One getter per censused module beyond
-        // `rest-server.ts`, so a slot handed to a module that never joined
+        // `rest-server.ts` (`import-documents.ts` reads the one of
+        // `data-action-routes.ts`), so a slot handed to a module that never joined
         // `SLOT_FILES` reds here instead of hiding its consumer from §1.
-        expect(SOURCE.match(/\bget objectQLProvider\(\)/g) ?? []).toHaveLength(SLOT_FILES.length - 1);
+        expect(SOURCE.match(/\bget objectQLProvider\(\)/g) ?? []).toHaveLength(SLOT_FILES.length - 2);
         // And the shipped closure reaches `RestServer` through exactly one
         // construction site, so `rest-api-plugin.ts` cannot be wiring a second
         // consumer this file never looked at.

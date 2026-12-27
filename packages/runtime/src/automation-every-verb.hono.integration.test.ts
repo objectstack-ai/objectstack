@@ -94,7 +94,7 @@ function fakeAuthPlugin(): Plugin {
                     ? [{ id: 'm_1', user_id: query.where.user_id, organization_id: 'org_1', role: 'member' }]
                     : []),
                 registry: {
-                    getNamespaceOwners: (ns: string) => Object.keys(NAMESPACES).filter((id) => NAMESPACES[id] === ns),
+                    getNamespaceAddressOwners: (ns: string) => Object.keys(NAMESPACES).filter((id) => NAMESPACES[id] === ns),
                     packageScopedHoldersOf: holdersOf,
                     getPackageScopedItem: (type: string, name: string, packageId: string) =>
                         (holdersOf(type, name).includes(packageId) ? { name, _packageId: packageId } : undefined),

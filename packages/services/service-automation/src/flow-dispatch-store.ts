@@ -31,6 +31,8 @@ import type { FlowDispatchStore, FlowDispatchOutcome, FlowDispatchClaim } from '
 
 const TABLE = 'sys_flow_dispatch';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+/** Keys per query of {@link ObjectStoreFlowDispatchStore.readMany}: a driver bounds what one statement binds. */
+const READ_MANY_KEYS = 500;
 
 /**
  * The exact ObjectQL slice this store needs: a keyed read, an insert, and —
@@ -238,6 +240,20 @@ export class ObjectStoreFlowDispatchStore implements FlowDispatchStore {
     });
     const row = Array.isArray(rows) ? rows[0] : undefined;
     return row ? toClaim(row) : null;
+  }
+
+  /** The claim rows among `keys`, by primary key, one query for each {@link READ_MANY_KEYS} of them. */
+  async readMany(keys: readonly string[]): Promise<FlowDispatchClaim[]> {
+    await this.held;
+    const claims: FlowDispatchClaim[] = [];
+    for (let at = 0; at < keys.length; at += READ_MANY_KEYS) {
+      const ids = keys.slice(at, at + READ_MANY_KEYS);
+      const rows = await this.engine.find(TABLE, {
+        where: { id: { $in: ids } }, limit: ids.length, context: SYSTEM_CTX,
+      });
+      if (Array.isArray(rows)) claims.push(...rows.map(toClaim));
+    }
+    return claims;
   }
 
   /**

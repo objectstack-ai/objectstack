@@ -142,15 +142,22 @@ import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave, type DetailPublishOutcome } from './detailSaveAtOnce.js';
-import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
+import { watchingAdvisories, withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
-import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
-import { publishCreated } from '../studio-design/studioSaveBar.js';
+import {
+  isOutsidePackageRule,
+  outsidePackageUse,
+  publishFailureOf,
+  publishRefusal,
+  type StudioRefusal,
+} from '../studio-design/metadataError.js';
+import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
+import { OutsidePackageRemedy } from '../studio-design/OutsidePackageRemedy.js';
 import {
   BUNDLE_MEMBER_PARAM,
   bundleMemberOf,
@@ -175,9 +182,11 @@ import { useRegisteredMetadataInspector } from './inspector-registry.js';
 import { useRegisteredMetadataDefaultInspector } from './default-inspector-registry.js';
 import { DisabledControlReason, InspectorReadOnlyReason } from './inspectors/_shared.js';
 import { isZhLocale, useMetadataLocale, t, tFormat, translateMetadataType, translateSchemaIssue, translateValidationMessage } from './i18n.js';
+import { missingValueDetail } from './missingValueDetail.js';
 import { useLocalizedCreateSchema } from './create-form-locale.js';
 import { JsonSourceEditor } from '../item-tools/JsonSourceEditor.js';
 import { validateMetadataDraft, hasClientValidator, type DraftMode } from './clientValidation.js';
+import { METADATA_ITEM_NAME_PATTERN, MetadataItemNameSchema } from '@objectstack/spec/shared';
 import {
   DraftVerdictContext,
   draftEnvelopeDiagnostics,
@@ -189,6 +198,7 @@ import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerpr
 import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { createDraftHoldsEdit } from './createDraftEdits.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
@@ -815,6 +825,10 @@ function MetadataResourceEditPageImpl({
   const [draft, setDraft] = React.useState<Record<string, unknown>>(() =>
     createMode ? { ...(config.createDefaults ?? {}), [identityField]: '' } : {},
   );
+  // objectstack#42846 — the create draft as nobody has touched it: the state
+  // above, plus the seed's defaults when they are folded in. What the draft
+  // holds beyond it is the author's (`createDraftHoldsEdit`).
+  const [untouchedCreateDraft, setUntouchedCreateDraft] = React.useState(draft);
   const { state: refsState, load: loadReferences } = useReferencesScan(client, type, name);
   const [loading, setLoading] = React.useState(!createMode);
   const [saving, setSaving] = React.useState(false);
@@ -921,14 +935,16 @@ function MetadataResourceEditPageImpl({
     if (!createMode || draftSeededRef.current || config.createBuildBody || !specCreateSeedForDraft) return;
     draftSeededRef.current = true;
     const defaults = seedStructuralDefaults(specCreateSeedForDraft, config.createSeedPlaceholders);
-    setDraft((prev) => {
+    const withDefaults = (prev: Record<string, unknown>) => {
       const missing = Object.keys(defaults).filter((key) => !(key in prev));
       if (missing.length === 0) return prev;
       const next = { ...prev };
       // A copy: the designer must never hold (and patch) the registry entry's own arrays.
       for (const key of missing) next[key] = structuredClone(defaults[key]);
       return next;
-    });
+    };
+    setDraft(withDefaults);
+    setUntouchedCreateDraft(withDefaults);
   }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
     null | Array<{ kind?: string; path?: string; message?: string }>
@@ -1111,8 +1127,25 @@ function MetadataResourceEditPageImpl({
     if (createSchema && identityField in props && !hasClientValidator(type, 'create') && unset(draft[identityField])) {
       out.push({ path: identityField, message: t('engine.validation.nameRequired', locale) });
     }
+    // objectstack#39767 — and a name typed there that the server's save door
+    // refuses for every type: judged by that door's own rule, on create alone
+    // (an item stored under an older name stays editable).
+    const typedName = draft[identityField];
+    if (
+      createMode && identityField in props && !hasClientValidator(type, 'create')
+      && typeof typedName === 'string' && !unset(typedName)
+    ) {
+      const refused = MetadataItemNameSchema.safeParse(typedName).error?.issues[0];
+      if (refused) {
+        out.push({
+          path: identityField,
+          message: refused.message,
+          detail: { code: 'invalid_format', format: 'regex', pattern: METADATA_ITEM_NAME_PATTERN.source },
+        });
+      }
+    }
     return out;
-  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createSchema, identityField, type]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createMode, createSchema, identityField, type]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -2541,9 +2574,11 @@ function MetadataResourceEditPageImpl({
       // objectstack#42980 — the draft write's advisories wait for the publish's
       // answer: told once the item is live, dropped when the publish is refused.
       // A create written live has no publish to wait for, so its toast is not held.
-      const written = createsLive
-        ? await writeItem()
-        : await withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published');
+      const { result: written, announced } = await watchingAdvisories({ type, name: savedName }, () =>
+        createsLive
+          ? writeItem()
+          : withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published'),
+      );
       if (written === 'reloaded') return;
       const wroteDraft = written !== 'live';
       if (written !== 'live') {
@@ -2579,10 +2614,23 @@ function MetadataResourceEditPageImpl({
           setPublishRefused(
             isPublishConflictKeptEditing(live.error)
               ? { message: live.error instanceof Error ? live.error.message : String(live.error) }
-              : publishRefusal(publishFailureOf(type, savedName, live.error), type, itemToSave as Record<string, unknown>, locale),
+              : publishRefusal(publishFailureOf(type, savedName, live.error), type, itemToSave as Record<string, unknown>, locale, activePackage),
           );
           return;
         }
+      }
+      // objectstack#42846 — the item is live: said once, in the words the object
+      // designer's Save says it in, before the re-reads below, whose failure is
+      // no refusal of this save. A save that landed with findings has said it:
+      // their toast opens with "Published".
+      if (!announced) {
+        const { label: savedLabel } = itemToSave as Record<string, unknown>;
+        toast.success(
+          tFormat('engine.studio.save.done', locale, {
+            items: typeof savedLabel === 'string' && savedLabel.trim() ? savedLabel.trim() : savedName,
+          }),
+          { id: STUDIO_SAVE_TOAST_ID },
+        );
       }
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
@@ -2735,10 +2783,12 @@ function MetadataResourceEditPageImpl({
       }
       // Map schema validation → inline field errors.
       else if (err?.status === 422 || errorCodeIsAnyOf(err, ['INVALID_METADATA', 'INVALID_PAYLOAD'])) {
-        let mapped: SchemaFormIssue[] = parsedIssues.map((x: any) => ({
-          path: Array.isArray(x.path) ? x.path.join('.') : String(x.path ?? ''),
-          message: translateValidationMessage(String(x.message ?? 'Invalid'), locale),
-        }));
+        let mapped: SchemaFormIssue[] = parsedIssues.map((x: any) => {
+          const path = Array.isArray(x.path) ? x.path.join('.') : String(x.path ?? '');
+          const message = String(x.message ?? 'Invalid');
+          const detail = missingValueDetail({ code: x.code, message }, draft, path === '' ? [] : path.split('.'));
+          return { path, message: translateSchemaIssue({ message, detail }, locale) };
+        });
         // Backend's invalid_metadata sometimes returns a flat string like
         // "<type>/<name> failed spec validation: <path>: <message>".
         // Parse it into a single inline issue + summary so users see the
@@ -2969,7 +3019,7 @@ function MetadataResourceEditPageImpl({
         setPublishRefused(
           isPublishConflictKeptEditing(err)
             ? { message: err instanceof Error ? err.message : String(err) }
-            : publishRefusal(publishFailureOf(type, name, err), type, refusalProbeBody(draft), locale),
+            : publishRefusal(publishFailureOf(type, name, err), type, refusalProbeBody(draft), locale, readActivePackageBinding()),
         );
         return;
       } finally {
@@ -3164,7 +3214,7 @@ function MetadataResourceEditPageImpl({
   // Used to surface an "unsaved" indicator next to the Save button.
   // Must be declared BEFORE any early returns to preserve hook order.
   const isDirty = React.useMemo(() => {
-    if (createMode) return Object.keys(draft).length > 0;
+    if (createMode) return createDraftHoldsEdit(draft, untouchedCreateDraft);
     const snap = draftSnapshotRef.current;
     if (!snap) return false;
     try {
@@ -3172,7 +3222,7 @@ function MetadataResourceEditPageImpl({
     } catch {
       return false;
     }
-  }, [draft, createMode]);
+  }, [draft, createMode, untouchedCreateDraft]);
 
   // objectstack#38833 — the item's draft state follows a change made outside
   // this tab. `hasDraft` (the header's "Unpublished draft" chip, the
@@ -3437,7 +3487,8 @@ function MetadataResourceEditPageImpl({
       <DraftVerdictContext.Provider value={serverDiagnostics}>
         {renderFrame(
           <div className="p-6 text-sm text-muted-foreground flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading {type}/{name}…
+            <Loader2 className="h-4 w-4 animate-spin" />{' '}
+            {tFormat('engine.edit.loadingItem', locale, { type, name })}
           </div>,
         )}
       </DraftVerdictContext.Provider>
@@ -3653,7 +3704,7 @@ function MetadataResourceEditPageImpl({
           - Truly read-only types (no allowEnvironmentOverlay): no buttons. */}
       {canWrite && !createMode && !editing && !PreviewComponent && !designerType && (
         <Button size="sm" onClick={() => setEditing(true)} className="h-7">
-          <Pencil className="h-3.5 w-3.5 mr-1" />
+          <Pencil className="h-3.5 w-3.5 me-1" />
           {t('engine.edit.edit', locale)}
         </Button>
       )}
@@ -3860,7 +3911,7 @@ function MetadataResourceEditPageImpl({
                       rel="noopener noreferrer"
                       className="mt-1 inline-flex items-center gap-1 text-amber-800 underline hover:text-amber-900 dark:text-amber-200 dark:hover:text-amber-100"
                     >
-                      {isZhLocale(locale) ? '查看文档' : 'View docs'} →
+                      <span>{isZhLocale(locale) ? '查看文档' : 'View docs'} <span className="rtl:inline-block rtl:-scale-x-100">→</span></span>
                     </a>
                   )}
                   {layered?.packageId && (
@@ -4087,7 +4138,7 @@ function MetadataResourceEditPageImpl({
                   ))}
                 </span>
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                  <Pencil className="h-3.5 w-3.5 mr-1" />
+                  <Pencil className="h-3.5 w-3.5 me-1" />
                   {t('engine.edit.edit', locale)}
                 </Button>
               </div>
@@ -4108,10 +4159,21 @@ function MetadataResourceEditPageImpl({
               const liveErrors = (hasClientValidator(type, draftMode)
                 ? withServerOnlyErrors(issues, diag?.errors)
                 : (diag?.errors ?? [])
-              ).map((i) => ({
-                path: i.path,
-                message: translateSchemaIssue(i, locale),
-              }));
+              ).map((i) => {
+                // objectstack#44714 — another package's object is said in the
+                // designer's words, with the way out under the list. Asked of
+                // the served entry: the load seeds `issues` without its rule id.
+                const outside = (diag?.errors ?? []).some(
+                  (e) => isOutsidePackageRule(e.code) && e.path === i.path && e.message === i.message,
+                );
+                const said = translateSchemaIssue(i, locale);
+                return {
+                  path: i.path,
+                  message: outside ? t('engine.studio.refusal.outsidePackage', locale) : said,
+                  // What the server said, for Details: the block below may have nothing to add.
+                  ...(outside ? { outside: said } : {}),
+                };
+              });
               const liveValid = hasClientValidator(type, draftMode)
                 ? liveErrors.length === 0
                 : diag?.valid !== false;
@@ -4141,7 +4203,16 @@ function MetadataResourceEditPageImpl({
                   !(
                     issuePathDrawnBy(inlineIssueFields, e.path) &&
                     displayIssues.some((d) => d.path === e.path)
-                  ),
+                  ) &&
+                  // The refused publish above says it already, way out included.
+                  !(e.outside && publishRefused?.outside),
+              );
+              const outsideErrs = errs.filter((e) => e.outside);
+              const outsideUse = outsidePackageUse(
+                outsideErrs.map((e) => e.path),
+                name,
+                refusalProbeBody(draft),
+                readActivePackageBinding(),
               );
               const warns = diag?.warnings ?? [];
               const hasErrs = !liveValid && errs.length > 0;
@@ -4186,6 +4257,17 @@ function MetadataResourceEditPageImpl({
                           </li>
                         )}
                       </ul>
+                      {kind === 'error' && outsideUse && <OutsidePackageRemedy use={outsideUse} locale={locale} />}
+                      {kind === 'error' && outsideErrs.length > 0 && (
+                        <details data-testid="metadata-diagnostics-detail" className="mt-1">
+                          <summary className="cursor-pointer select-none opacity-80">
+                            {t('engine.studio.refusal.details', locale)}
+                          </summary>
+                          <p className="mt-1 whitespace-pre-line break-words font-mono text-2xs">
+                            {outsideErrs.map((e) => `${e.path}: ${e.outside}`).join('\n')}
+                          </p>
+                        </details>
+                      )}
                     </div>
                   </div>
                 );
@@ -4207,7 +4289,7 @@ function MetadataResourceEditPageImpl({
                 className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
               >
                 <p data-testid="inspector-held-message" className="min-w-0 flex-1">
-                  {tFormat('engine.studio.held.line', locale, {
+                  {tFormat('engine.studio.held.lineExplicit', locale, {
                     clause: tFormat('engine.studio.held.inspectorInvalid', locale, {
                       item: heldSelectionLabel(draft, inspectorHeld[0], name || type),
                     }),
@@ -4468,7 +4550,7 @@ function MetadataResourceEditPageImpl({
                         </div>
                         {isDirty && (
                           <Badge variant="outline" className="text-[10px] border-amber-400/60 text-amber-600 dark:text-amber-300">
-                            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                            <span className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
                             {t('engine.edit.unsaved', locale)}
                           </Badge>
                         )}

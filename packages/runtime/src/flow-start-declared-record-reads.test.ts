@@ -38,6 +38,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { HttpDispatcher } from './http-dispatcher.js';
 import type { HttpProtocolContext } from './http-dispatcher.js';
 import { callData, invokeBusinessAction } from './action-execution.js';
@@ -305,6 +307,17 @@ describe('flowDeclaredRecordReads: the record reads a definition declares for it
         ]);
         (nothing.variables as unknown[]).push({ name: 'notAnInput', type: 'text' });
         expect(await readsOf([nothing])).toEqual({});
+    });
+
+    it('a member path of an input declares nothing, and an input declared under a dotted name is read by that name', async () => {
+        const reading = (input: string) => flow('f', [input], [
+            getRow(CONTRACT, { id: cel('a.b') }),
+            getRow(CASE, { id: { $in: cel('vars["a"].b') } }),
+            { id: 'each', type: 'map', label: 'Each', config: { collection: cel('a'), flowName: BY_CUSTOM, input: { contractId: cel('item.id') } } },
+        ]);
+        const readsIn = (def: FlowDef) => readsOf([def, FLOWS[BY_CUSTOM]!]);
+        expect(await readsIn(reading('a'))).toEqual({});
+        expect(await readsIn(reading('a.b'))).toEqual({ 'a.b': [{ object: CONTRACT, many: false }, { object: CASE, many: true }] });
     });
 
     it('a name a loop or map binds as its item is not read as the start input it shadows', async () => {

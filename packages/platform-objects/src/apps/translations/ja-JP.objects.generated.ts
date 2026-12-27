@@ -132,7 +132,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ID ソース",
-        help: "この ID の作成方法 — idp_provisioned（フェデレーション SSO の JIT）または env_native（ローカルサインアップ／アプリのエンドユーザー）。システム管理のため編集しないでください。",
+        help: "この ID の作成方法：「IdP プロビジョニング」（フェデレーション SSO のジャストインタイム、または SCIM ディレクトリ）、「ローカルアカウント」（ローカルサインアップ、ローカルパスワード、またはアプリのエンドユーザー）、「SSO 初回サインイン待ち」（管理対象の環境に追加され、ホスト組織の ID プロバイダーによる初回サインインを待っている状態）。システム管理のため編集しないでください。",
         options: {
           idp_provisioned: "IdP プロビジョニング",
           env_native: "ローカルアカウント",
@@ -191,11 +191,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "事業部門",
-            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+            helpText: "任意。招待を承諾したときに所属する事業部門です。役職は空のままでもかまいません。あなたが人員を配置できる部門のみ表示されます。"
           },
           positions: {
             label: "役職",
-            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
+            helpText: "任意。招待を承諾したときに就く役職です。役職には事業部門も必要です。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -830,11 +830,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "事業部門",
-            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+            helpText: "任意。招待を承諾したときに所属する事業部門です。役職は空のままでもかまいません。あなたが人員を配置できる部門のみ表示されます。"
           },
           positions: {
             label: "役職",
-            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
+            helpText: "任意。招待を承諾したときに就く役職です。役職には事業部門も必要です。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -861,7 +861,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "組織から退出",
-        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。",
+        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。この組織での API キー、カレンダーリンク、接続済みアプリは完全に無効になり、再び参加した場合は設定し直す必要があります。",
         successMessage: "組織から退出しました"
       }
     },
@@ -950,11 +950,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "事業部門",
-            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+            helpText: "任意。招待を承諾したときに所属する事業部門です。役職は空のままでもかまいません。あなたが人員を配置できる部門のみ表示されます。"
           },
           positions: {
             label: "役職",
-            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
+            helpText: "任意。招待を承諾したときに就く役職です。役職には事業部門も必要です。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -982,7 +982,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "メンバーを削除",
-        confirmText: "このメンバーを組織から削除しますか？組織のすべてのリソースへのアクセスを失います。",
+        confirmText: "このメンバーを組織から削除しますか？組織のすべてのリソースへのアクセスを失います。この組織での API キー、カレンダーリンク、接続済みアプリは完全に無効になり、再び追加された場合は本人が設定し直す必要があります。",
         successMessage: "メンバーを削除しました"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "事業部門",
-            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+            helpText: "任意。招待を承諾したときに所属する事業部門です。役職は空のままでもかまいません。あなたが人員を配置できる部門のみ表示されます。"
           },
           positions: {
             label: "役職",
-            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
+            helpText: "任意。招待を承諾したときに就く役職です。役職には事業部門も必要です。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "種別",
-        help: "分類ヒント — グラフのセマンティクスを変更しません。",
+        help: "新しいレコードは種別が「会社」のユニットに属します。通常は所有者の上位で最も近い会社です。配下に会社を持つ最上位のユニットは使われません。種別が「会社」のユニットでは、フォームに会社情報（正式名称、税務番号、登記住所、銀行口座番号、ロゴ）も入力できます。その他の種別は分類とレポートのためのものです。種別によって、組織内でのユニットの位置や対象範囲は変わりません。",
         options: {
           company: "会社",
           division: "事業部",
@@ -1304,6 +1304,30 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "このユニットの所在地（都道府県・省と市）。例：浙江省绍兴市。AI アシスタントは、県内・県外で金額が異なる出張手当など、場所によって異なる規程に答えるときに使います。空欄の場合は上位ユニットの所在地を使います。会話ごとに一度だけ読み込まれるため、変更は次の会話から反映されます。"
+      },
+      legal_name: {
+        label: "正式名称",
+        help: "会社の登記上の正式名称です。契約書と請求書に印刷されます。"
+      },
+      tax_id: {
+        label: "税務番号",
+        help: "会社の税務番号または VAT 番号です。請求書に印刷されます。"
+      },
+      registered_address: {
+        label: "登記住所",
+        help: "会社の登記住所です。印刷する形のまま入力してください。"
+      },
+      bank_name: {
+        label: "銀行",
+        help: "会社の入金口座がある銀行と支店です。"
+      },
+      bank_account: {
+        label: "銀行口座番号",
+        help: "顧客の振込先口座です。既定では、内部メンバー全員が閲覧でき、変更できるのは管理者だけです。"
+      },
+      logo: {
+        label: "ロゴ",
+        help: "会社の書類に印刷されるロゴです。"
       },
       parent_business_unit_id: {
         label: "親ビジネスユニット",
@@ -1323,7 +1347,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "有効",
-        help: "ユニットを廃止するにはオフにします。このユニットまたは上位のユニットに与えられた共有などのアクセスは、そのメンバーと下位のユニットに及ばなくなります。上位のユニットでユニット単位のレコードアクセスを持つ人は、引き続きそのメンバーのレコードを参照できます。"
+        help: "ユニットを廃止するにはオフにします。このユニットまたは上位のユニットに与えられた共有などのアクセスは、そのメンバーと下位のユニットに及ばなくなります。上位のユニットでユニット単位のレコードアクセスを持つ人は、引き続きそのメンバーのレコードを参照できます。このユニットでポジションを割り当てられている人は、そのポジションの権限を保持します。権限を終了するには、割り当ての「有効終了」を設定するか、割り当てを削除します。"
       },
       effective_from: {
         label: "有効開始日",
@@ -1398,7 +1422,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主要割り当て",
-        help: "ユーザーが複数のビジネスユニットに所属する場合、レポーティングの正規ビジネスユニットをマークします。"
+        help: "この人の主となるビジネスユニットです。1 つの組織につき 1 人最大 1 つです。その組織で最初に所属したビジネスユニットが主になります。主のビジネスユニットへの所属が終了している場合は、次に所属したビジネスユニットが主になります。ここでオンにすると、同じ組織にあるこの人のほかのビジネスユニットではオフになります。"
       },
       effective_from: {
         label: "有効開始日",
@@ -3519,6 +3543,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "サイズ（バイト）"
       },
+      version_number: {
+        label: "バージョン",
+        help: "現在のファイルが何番目のバージョンか。2 番目のバージョンがアップロードされるまでは空です。"
+      },
       uploaded_by: {
         label: "アップロード者"
       },
@@ -3848,11 +3876,30 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失敗回数"
       },
+      failures_in_a_row: {
+        label: "連続失敗回数",
+        help: "最後に成功したあとに失敗した実行の回数。再試行のある実行は 1 回と数えます。"
+      },
+      failing_since: {
+        label: "失敗の開始日時",
+        help: "最後に成功したあと、最初に失敗した実行の開始日時。ジョブが正常な間は空です。"
+      },
+      failure_notice_at: {
+        label: "最終失敗通知日時",
+        help: "このジョブが失敗し続けていることを最後に管理者へ知らせた日時"
+      },
       created_at: {
         label: "作成日時"
       },
       updated_at: {
         label: "更新日時"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "再実行",
+        confirmText: "{{ record.name }} を今すぐ再実行しますか？前回の実行（{{ record.last_run_at | datetime }}）では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
+        successMessage: "{{ result.job }} を開始しました。新しい実行はこの一覧にあります。"
       }
     }
   },
@@ -3903,6 +3950,22 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "作成日時"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "ジョブの実行はありません",
+          message: "まだジョブは実行されていません。"
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "再実行",
+        confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
+        successMessage: "{{ result.job }} を開始しました。新しい実行はこの一覧にあります。"
       }
     }
   },
@@ -4030,6 +4093,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "エラー数"
       },
+      document_counts: {
+        label: "伝票と明細",
+        help: "伝票を明細とともに取り込むインポートが終わると設定されます。伝票の件数と明細の件数です。途中で中断したインポートでは空のままのことがあります。上の各件数はファイルの行数です"
+      },
       write_mode: {
         label: "書き込みモード",
         options: {
@@ -4049,6 +4116,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失敗理由"
+      },
+      error_code: {
+        label: "失敗コード",
+        help: "失敗理由に添えるコード。インポートが中断されたときに設定されます（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "行ごとの結果（サンプル）",
@@ -4984,6 +5055,37 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "保存の受領記録",
+    pluralLabel: "保存の受領記録",
+    description: "保存が格納されたかどうかを、保存ごとに 1 行で示します。同じキーで再送された保存はこの行から応答され、二重に格納されません。キーに含まれるユーザーは書き込みの認可対象となるユーザーです。API キーならその所有者、エージェントなら代理される本人です。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "呼び出し元のキーがある場合：組織、ユーザー、そのキーのハッシュ値。ない場合はランダムな ID。"
+      },
+      state: {
+        label: "状態",
+        help: "保存が格納されたかどうか。",
+        options: {
+          done: "格納済み",
+          void: "未格納"
+        }
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "送信内容のハッシュ値。同じキーで内容が異なる場合は拒否されます。"
+      },
+      result: {
+        label: "結果",
+        help: "保存で書き込まれたレコード。オブジェクト、ID、操作を JSON で示し、項目の値は含みません。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "この行が書き込まれた日時。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "為替レート",
     pluralLabel: "為替レート",
@@ -5269,6 +5371,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "ソース",
         help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+      },
+      source_label: {
+        label: "ソース名",
+        help: "作成者が付けたソース自身のラベル。別のラベルで登録されるたびに書き直されます。"
       },
       package_id: {
         label: "パッケージ",

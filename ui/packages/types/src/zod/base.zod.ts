@@ -893,6 +893,8 @@ export const HTMLAttributesSchema = z.record(z.string(), z.any()).describe('HTML
  * nothing reads `schema.events`: whatever a document writes under that key,
  * no renderer runs it. `BaseSchemaCore` is `.passthrough()`, so such a node is
  * KEPT, judged by nothing and run by nothing. ⛔ Do not send an author there.
+ * On a page component `@objectstack/spec` refuses the key by name
+ * (`PageComponentSchema.events`, retired in 19.1.0) and says what to write.
  * ⛔ No count of authored `events` keys is stated here — a separate card carried
  * that census. A census answer frozen into a comment is the defect AGENTS.md
  * commandment #9 forbids, and this note shipped one once already: the first

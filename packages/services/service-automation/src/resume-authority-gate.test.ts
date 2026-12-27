@@ -149,7 +149,7 @@ describe('resume authorization gate (#3801)', () => {
     engine.registerFlow('open_flow', pauseFlow('open_flow', 'open_pause') as never);
     const paused = await engine.execute('open_flow');
 
-    const resumed = await engine.resume(paused.runId!, { variables: { new_assignee: 'ada' } });
+    const resumed = await engine.resume(paused.runId!, { output: { new_assignee: 'ada' } });
 
     expect(resumed.success).toBe(true);
     expect(downstream).toEqual(['after']);
@@ -224,7 +224,7 @@ describe('resume authorization gate (#3801)', () => {
       registerUndeclared(declared, 'any');
       const paused = await declared.execute('undeclared_flow');
 
-      const resumed = await declared.resume(paused.runId!, { variables: { new_assignee: 'ada' } });
+      const resumed = await declared.resume(paused.runId!, { output: { new_assignee: 'ada' } });
 
       expect(resumed.success).toBe(true);
       expect(resumed.code).toBeUndefined();
@@ -515,8 +515,7 @@ describe('resume authorization gate (#3801)', () => {
     const paused = await engine.execute('open_flow');
 
     const ok = await engine.resume(paused.runId!, {
-      variables: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3 },
-      output: { decision: 'ok' },
+      output: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3 },
     });
 
     expect(ok.success).toBe(true);

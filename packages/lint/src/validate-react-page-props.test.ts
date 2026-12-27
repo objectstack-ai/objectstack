@@ -441,6 +441,93 @@ describe('validateReactPageProps — <ObjectChart> bindings (#3701)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────
+// <ObjectChart> binds one of three ways. The contract marks no single prop
+// required on it and names the alternatives (`requiresOneOf`: an object, a
+// dataset, inline rows); the gate refuses a chart that writes none of them and
+// passes each one alone. While `objectName` was marked required, a dataset
+// chart and an inline-data chart were refused unless the author added an
+// object they did not need.
+// ─────────────────────────────────────────────────────────────────────────
+
+describe('validateReactPageProps — <ObjectChart> needs one binding of three', () => {
+  const MISSING_REQUIRED = 'react-prop-missing-required';
+  const DATASET = `type="bar" dataset="sales_by_stage" dimensions={['stage']} values={['sum_amount']}`;
+
+  it('passes a dataset chart that names no object', () => {
+    expect(validateReactPageProps(chartPage(chart(DATASET)))).toEqual([]);
+  });
+
+  it('passes an inline-data chart that names no object', () => {
+    const f = validateReactPageProps(
+      chartPage(chart(`type="bar" data={[{ x: 'a', y: 1 }]} xAxis={{ field: 'x' }} yAxis={[{ field: 'y' }]}`)),
+    );
+    expect(f).toEqual([]);
+  });
+
+  it('CONTROL: still passes the object-bound chart, and a dataset chart that also names an object', () => {
+    expect(
+      validateReactPageProps(
+        chartPage(chart(`objectName="invoice" aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} xAxis={{ field: 'status' }}`)),
+      ),
+    ).toEqual([]);
+    expect(validateReactPageProps(chartPage(chart(`objectName="invoice" ${DATASET}`)))).toEqual([]);
+  });
+
+  it('refuses a chart bound to nothing, once, naming the three alternatives', () => {
+    const f = validateReactPageProps(chartPage(chart(`type="bar"`)));
+    expect(f.map((x) => [x.severity, x.rule])).toEqual([['error', MISSING_REQUIRED]]);
+    for (const name of ['objectName', 'dataset', 'data']) {
+      expect(f[0]!.message, name).toContain(`"${name}"`);
+      expect(f[0]!.hint, name).toContain(`${name}={…}`);
+    }
+    expect(f[0]!.hint).toMatch(/^Pass one of /);
+    expect(f[0]!.hint).not.toContain('\n');
+    expect(f[0]!.hint.length, f[0]!.hint).toBeLessThanOrEqual(200);
+  });
+
+  it('refuses an aggregate with no object to run against: the aggregate is no binding', () => {
+    const f = validateReactPageProps(
+      chartPage(chart(`aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }}`)),
+    );
+    expect(f.filter((x) => x.rule === MISSING_REQUIRED)).toHaveLength(1);
+  });
+
+  it('dimensions and values alone are no binding either', () => {
+    const f = validateReactPageProps(chartPage(chart(`dimensions={['stage']} values={['sum_amount']}`)));
+    expect(f.filter((x) => x.rule === MISSING_REQUIRED)).toHaveLength(1);
+  });
+
+  it('skips the check behind a spread, as it does for a required prop', () => {
+    const f = validateReactPageProps(chartPage('function Page(){ const p = {}; return <ObjectChart {...p} type="bar" />; }'));
+    expect(f).toEqual([]);
+  });
+
+  it('reads the alternatives from the contract, for every block that declares them', () => {
+    // The contract (`REACT_BLOCKS`) is the source. Each block that names
+    // alternatives is refused with no props at all and passes the prop check
+    // with any one of them written, whatever its value.
+    const declaring = (REACT_BLOCKS as Array<{ tag: string; requiresOneOf?: readonly string[] }>).filter(
+      (b) => (b.requiresOneOf ?? []).length > 0,
+    );
+    expect(declaring.map((b) => b.tag)).toContain('ObjectChart');
+    for (const b of declaring) {
+      const none = validateReactPagePropsUnrecorded(page(`function Page(){ return <${b.tag} />; }`));
+      expect(none.filter((x) => x.rule === MISSING_REQUIRED), `<${b.tag}> unbound`).toHaveLength(1);
+      for (const name of b.requiresOneOf!) {
+        const one = validateReactPagePropsUnrecorded(page(`function Page(){ return <${b.tag} ${name}={v} />; }`));
+        expect(one.filter((x) => x.rule === MISSING_REQUIRED), `<${b.tag}> ${name}`).toEqual([]);
+      }
+    }
+  });
+
+  it('a near-miss of a dataset prop is a typo warning now that the contract publishes it', () => {
+    const f = validateReactPageProps(chartPage(chart(`dataset="sales_by_stage" dimension={['stage']} values={['sum_amount']}`)));
+    expect(f.map((x) => [x.severity, x.rule])).toEqual([['warning', 'react-prop-typo']]);
+    expect(f[0]!.message).toContain('"dimensions"');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
 // <ListView> searchableFields (#4329) — the react-surface twin of the
 // metadata rule `searchable-field-unknown` (#4328). Same core, so the same
 // skips and the same dotted-path strictness; these tests pin the JSX-specific

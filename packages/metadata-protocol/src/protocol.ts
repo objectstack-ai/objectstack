@@ -84,7 +84,7 @@ import { PLURAL_TO_SINGULAR, unrecognisedMetaTypeRefusal } from '@objectstack/sp
 // [#13331] The cluster fan-out transport type only — the protocol never
 // depends on `@objectstack/service-cluster`; a bridge plugin there hands the
 // live transport in through `attachMetadataMutationPubSub`.
-import type { IPubSub } from '@objectstack/spec/contracts';
+import type { IPubSub, SaveReceipt } from '@objectstack/spec/contracts';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 // [commit ece4dad31] Emitted-specifier pin. This module's inferred public declarations
 // structurally mention `FormFieldInput` (FormView `sections[].fields`), and
@@ -170,6 +170,7 @@ import {
     buildRolledBackBatchResponse,
     buildUpdateManyResponse,
     createManyData,
+    databaseMakesKey,
     deleteManyData,
     insertManyData,
     locateBatchCause,
@@ -254,6 +255,7 @@ import {
     refuseUngrammaticalMetaItemName,
     saveWriteBinding,
     seedExternalIdSaveRefusal,
+    summaryReadSaveRefusal,
     unknownDatasourceSaveRefusal,
     unknownGrantObjectSaveRefusal,
     unknownPicklistBindingSaveRefusal,
@@ -328,7 +330,7 @@ import {
     type ArtifactOwnerKey, artifactLockLayerAt, lookupArtifactItem, shippedArtifactsOf, shippingPackagesOf,
 } from './protocol-artifact-lookup.js';
 // [#25467 cut 16] The stored-overlay row reads: a type's active rows, their parsed entries, the names with a row of their own, and one item's rows.
-import { namesWithOwnStoredRow, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
+import { namesWithOwnStoredRow, primeItemActiveRows, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
 // [#25467 cut 17] The object-owner verdicts: which contributor kind a stored object row registers as. (Handing an adopted object's name to its rebound row retired with the adopt-orphans door, #38150.)
 import { classifyObjectContribution } from './protocol-object-owner.js';
 // [#25467 cut 18] The flow save's retired-spelling replay verdict (#23903 ruling B′): does a save newly introduce a retired spelling no stored row carries.
@@ -394,7 +396,7 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
 import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
-import { writePermissionSetAdjustment, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
+import { judgePermissionSetAdjustment, writePermissionSetAdjustment, type PermissionSetAdjustmentJudgeRequest, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
 import { writePositionAdjustment, type PositionAdjustmentWriteOutcome, type PositionAdjustmentWriteRequest } from './protocol-position-adjustment-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
@@ -455,9 +457,8 @@ export {
     projectStorableViewBody,
     withDeclaredPageTypeDefault,
 } from './protocol-view-normalization.js';
-import {
-    stateTenantAuthorship,
-} from './protocol-package-bindings.js';
+import type { HiddenHolderOf } from './protocol-hidden-rows.js';
+import { stateTenantAuthorship } from './protocol-package-bindings.js';
 import type {
     HydrationOptions,
     ShippingPackages,
@@ -602,6 +603,7 @@ import {
     getServedMetaItem,
     getViewItemsWithStoredForms,
     readFlattenedMetaItems,
+    type ServedListOptions,
 } from './protocol-meta-list-reads.js';
 // [#25467 E2 cut 1b] The metadata item reads and the layered reads.
 import { getMetaItem, getMetaItemForExecution, readMetaItem } from './protocol-meta-item-reads.js';
@@ -611,7 +613,7 @@ import {
 } from './protocol-exact-qualifier.js';
 import { getMetaItemLayered, packagelessLayeredReadRefusal } from './protocol-meta-layered-reads.js';
 // [#25467 E2 section 3] The single-record data writes.
-import { assertRecordVersion, createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
+import { assertRecordVersion, createData, createRowsData, deleteData, updateData, validateData } from './protocol-data-writes.js';
 // [#29985 codemod] Class head: fields, stored-row conversion, resolvers, registration hooks, authoring gates, mutation pub/sub, overlay index: the members below delegate to its facet, `ProtocolClassHeadFacet`.
 import { ProtocolClassHeadFacet } from './protocol-class-head.js';
 import type { StoredExtensionReading } from './protocol-object-extension-item.js';
@@ -634,7 +636,7 @@ import { ProtocolSaveFacet, packagelessRowHeldBaseDraftAddress } from './protoco
 import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.js';
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
-import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
+import { ProtocolPackageCommitsFacet, type RevertCommitChangedSince, type RevertCommitChoice, type RollbackReplacedLaterEdits } from './protocol-package-commits.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -1417,6 +1419,7 @@ export class ObjectStackProtocolImplementation implements
             storedRowKnownDatasources: (...a) => protocol.storedRowKnownDatasources(...a),
             strictDraftReadAddress: (...a) => protocol.strictDraftReadAddress(...a),
             stripServedObjectColumns: (...a) => protocol.stripServedObjectColumns(...a),
+            summaryReadSaveRefusal: (...a) => protocol.summaryReadSaveRefusal(...a),
             tenantAuthoredWriteRefusal: (...a) => protocol.tenantAuthoredWriteRefusal(...a),
             throwMetadataServiceUnavailable: (...a) => protocol.throwMetadataServiceUnavailable(...a),
             get uninstallCleanups() { return protocol.uninstallCleanups; },
@@ -1634,10 +1637,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         binding: string | null,
         artifactBacked: boolean,
-        source: string, actor?: string,
+        source: string, actor?: string, hidden?: HiddenHolderOf,
     ): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor);
+        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor, hidden);
     }
 
     /**
@@ -1679,6 +1682,7 @@ export class ObjectStackProtocolImplementation implements
      *  - [#29898] an object (or object extension) restored with a field bound
      *    to a picklist no loaded package declares, when the object does not
      *    hold that binding now ({@link unknownPicklistBindingSaveRefusal});
+     *  - one restored with a roll-up the engine does not compute ({@link summaryReadSaveRefusal});
      *  - [#27818] a datasource restored with an `external.credentialsRef` the
      *    active row it is restored into does not hold now
      *    ({@link datasourceCredentialsRefSaveRefusal}, in its restore words);
@@ -1744,6 +1748,7 @@ export class ObjectStackProtocolImplementation implements
             unknownGrantObjectSaveRefusal: (...a) => this.unknownGrantObjectSaveRefusal(...a),
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
+            summaryReadSaveRefusal: (...a) => this.summaryReadSaveRefusal(...a),
         };
         return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
@@ -2120,10 +2125,10 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         item: unknown,
         name: string,
-        binding: string | null | undefined,
+        binding: string | null | undefined, requestObjectExtensions?: readonly unknown[],
     ): Error | undefined {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.objectExtensionItemRefusal(protocolHost(this), type, item, name, binding);
+        return ProtocolClassHeadFacet.objectExtensionItemRefusal(protocolHost(this), type, item, name, binding, requestObjectExtensions);
     }
 
     /** Docblock and body: {@link ProtocolClassHeadFacet.registerStoredObjectExtension} in `protocol-class-head.ts` [#29985 codemod]. */
@@ -2678,7 +2683,7 @@ export class ObjectStackProtocolImplementation implements
                 retryAfterMs?: number | undefined;
             } | undefined;
         }>;
-        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
+        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "idempotentBatch" | "websockets" | "hierarchyScopes", {
             enabled: boolean;
             features?: Record<string, boolean> | undefined;
             description?: string | undefined;
@@ -3460,11 +3465,12 @@ export class ObjectStackProtocolImplementation implements
      * items of those names (`GetMetaItemsRequestSchema.names`): a name that
      * matches nothing is absent, and only the named items are decorated.
      * [#41812] The `skill` list at `packageId: '_platform'` is the platform's
-     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}).
+     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}). [#45509]
+     * `options` is for an in-process reader only ({@link ServedListOptions}).
      */
-    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
+    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }, options?: ServedListOptions) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItemsOrPlatformSkills(protocolHost(this), request);
+        return getMetaItemsOrPlatformSkills(protocolHost(this), request, options);
     }
 
     /**
@@ -3680,9 +3686,10 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
         layer: 'effective' | 'per-package' = 'effective', rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
+        options?: ServedListOptions,
     ) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows);
+        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows, options);
     }
 
     /**
@@ -3776,12 +3783,7 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string },
     ): Promise<any[]> {
         // [#25467 cut 16] The body moved to `protocol-stored-overlay-reads.ts` (see `StoredOverlayReadHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof readActiveOverlayRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return readActiveOverlayRows.call(host, request);
+        return readActiveOverlayRows.call(protocolHost(this), request);
     }
 
     /**
@@ -4039,12 +4041,15 @@ export class ObjectStackProtocolImplementation implements
      */
     private async readItemActiveRows(type: string, name: string, cached = false): Promise<StoredOverlayRow[]> {
         // [#25467 cut 16] The body moved to `protocol-stored-overlay-reads.ts` (see `StoredOverlayReadHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof readItemActiveRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return readItemActiveRows.call(host, type, name, cached);
+        return readItemActiveRows.call(protocolHost(this), type, name, cached);
+    }
+
+    /**
+     * [#44842] Read many items' stored rows with ONE statement into the cache {@link readItemActiveRows}
+     * reads, ahead of {@link getMetaItem} for each: no answer changes. See {@link primeItemActiveRows}.
+     */
+    async primeItemRows(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void> {
+        return primeItemActiveRows(protocolHost(this), request);
     }
 
     /**
@@ -5332,9 +5337,9 @@ export class ObjectStackProtocolImplementation implements
         return updateData(protocolHost(this), request);
     }
 
-    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        return deleteData(protocolHost(this), request);
-    }
+    /** Several records of one object with one insert, each answered as `createData` answers it; all or none, in the caller's transaction. */
+    async createRowsData(request: { object: string, records: any[], context?: any, onBatchHookRefusal?: () => void }) { return createRowsData(protocolHost(this), request); }
+    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) { return deleteData(protocolHost(this), request); }
     async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }
 
     /**
@@ -5718,7 +5723,7 @@ export class ObjectStackProtocolImplementation implements
     // Batch Operations
     // ==========================================
 
-    batchData(request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
+    batchData(request: { object: string, request: BatchUpdateRequest, context?: any, receipt?: SaveReceipt }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
         const readGetServicesRegistry = () => this.getServicesRegistry;
@@ -5739,15 +5744,7 @@ export class ObjectStackProtocolImplementation implements
      * prior write — and the response says so, rather than reporting rows that
      * no longer exist as successes.
      */
-    private runAtomicBatchData(args: {
-        object: string;
-        operation: BatchUpdateRequest['operation'];
-        records: BatchUpdateRequest['records'];
-        options: BatchUpdateRequest['options'];
-        batchSchema: any;
-        context: any;
-        matchPlan?: MatchFieldsUpsertPlan;
-    }): Promise<BatchUpdateResponse> {
+    private runAtomicBatchData(args: Parameters<typeof runAtomicBatchData>[0]): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
             buildBatchDataResponse: (...a) => this.buildBatchDataResponse(...a),
@@ -5779,6 +5776,7 @@ export class ObjectStackProtocolImplementation implements
     private runAtomicBatch(args: {
         object: string;
         context: any;
+        oneSave?: boolean | SaveReceipt;
         runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
         onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
         onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
@@ -6046,6 +6044,13 @@ export class ObjectStackProtocolImplementation implements
             get engine() { return readEngine(); },
         };
         return insertManyData.call(host, request);
+    }
+
+    /** [#44981] Whether the database makes the key of a new `object` row sent without an id (`IDataDriver.databaseMakesKey`). */
+    databaseMakesKey(request: { object: string, context?: any }): Promise<boolean> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof databaseMakesKey> = { get engine() { return readEngine(); } };
+        return databaseMakesKey.call(host, request);
     }
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
@@ -8017,7 +8022,7 @@ export class ObjectStackProtocolImplementation implements
      * naming no package serves ([#23715] {@link strictDraftReadAddress}).
      *
      * The address is the draft save's, read from the item's ACTIVE rows
-     * ({@link packagelessAddress}):
+     * ({@link packagelessAddress}; none but a disabled package's: {@link shipperBesideHiddenRowsOf}):
      *
      *  - [ADR-0150 D4] an `action` whose body (the saved body, else the
      *    stored package-unbound draft's) binds an object none of those rows
@@ -8125,9 +8130,9 @@ export class ObjectStackProtocolImplementation implements
      * value the sentence names (the keyed head, or `null` when no row is
      * there), which the REST door serializes beside the sentence
      * (`MetadataConflictErrorSchema` in `@objectstack/spec`). For the save
-     * door it is the version the next item read at the same address serves
-     * ({@link readVersionToken}), so a client re-pins from the refusal without
-     * parsing prose. A head with no served form sets neither attribute.
+     * door it is the version the store holds there ({@link readVersionToken}),
+     * the one the layered read answers; an item read served from an older held
+     * row answers that row's. A head with no served form sets neither attribute.
      *
      * [#23406] `firstWritePin` — the lifecycle a save's first-write pin (a
      * present `null` parent, `If-None-Match: *` on the REST door) asserted had
@@ -8334,10 +8339,10 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /**
-     * [#13407] The object a runtime view container binds: its own top-level
-     * `object`, then `list.data.object`, `form.data.object`, and its own
-     * `name`. See {@link expandRuntimeViewContainer}'s "Object-name
-     * derivation".
+     * [#13407] The object a runtime view container binds, as the spec's
+     * `deriveViewContainerObject` answers it: `object`, `list.data.object`, `form.data.object`,
+     * `name`, or the one object every `listViews` entry reads. See
+     * {@link expandRuntimeViewContainer}'s "Object-name derivation".
      */
     private runtimeViewContainerObject(container: Record<string, any>): string | undefined {
         // [#25467 cut 33] The body moved to `protocol-registry-view-predicates.ts`; it reads no member.
@@ -8649,10 +8654,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         deletedPackage: string | null,
         remainingPackages: readonly string[],
-        unboundRemains: boolean,
+        unboundRemains: boolean, hidden?: HiddenHolderOf,
     ): Error & { code: 'RESOURCE_CONFLICT'; status: 409 } {
         // [#29985 codemod] The body moved to `protocol-registry-hydration.ts`; it reads nothing of this class.
-        return ProtocolRegistryHydrationFacet.dropStorageRemainingRowsRefusal(type, name, deletedPackage, remainingPackages, unboundRemains);
+        return ProtocolRegistryHydrationFacet.dropStorageRemainingRowsRefusal(type, name, deletedPackage, remainingPackages, unboundRemains, hidden);
     }
 
     /**
@@ -9085,37 +9090,16 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * [#29898] The save doors refuse an `object` (or an `object_extension`)
-     * whose field is bound to a picklist no loaded package declares. Before
-     * this, such a body was stored and published (200, its draft reading
-     * `_diagnostics.valid: true`), the field was served with no options, and
-     * the record validator refused every value of it — the shape the boot and
-     * the late-install load already refuse
-     * (`describeUnresolvedPicklistReferences`) and `os validate` / `os build`
-     * refuse for a stack's own fields (`picklist-reference-unknown`); this is
-     * the same judgement at the runtime door.
+     * whose field is bound to a picklist no loaded package declares, as the
+     * boot and `os validate` do (`picklist-reference-unknown`). Not refused: a
+     * list the engine's registry resolves (`resolvePicklistOptions`; one that
+     * cannot resolve refuses nothing), and a binding the object already holds.
+     * No pending arm: no draft can declare a picklist.
      *
-     * A binding is known when any of these holds, and the refusal fires on
-     * none:
-     *  - the engine's registry resolves the list (`resolvePicklistOptions`,
-     *    the read that serves the field's options): a list the package
-     *    itself, a dependency, the base package of a `.custom` pair or any
-     *    other package installed here declares. A registry that cannot
-     *    resolve a list refuses nothing;
-     *  - the object's current definition already binds that field to that
-     *    list: the binding is not this write's. A re-save or a restore that
-     *    keeps it is not judged, and neither is a list that has gone since.
-     *
-     * No pending arm: a picklist is not runtime-creatable, so no draft of
-     * this batch can declare one.
-     *
-     * Asked in draft and in publish mode by {@link saveMetaItem} after the
-     * schema gate (except a `migrate-stored` re-save, the platform healing
-     * its own storage), again by {@link promoteDraftForPublish} on the draft
-     * body (a draft stored before this refusal, or whose list went between
-     * its save and its publish), and by the restore doors
-     * ({@link refuseRestoredBodyTheSaveDoorRefuses}). Answered as the schema
-     * gate answers: `422 INVALID_METADATA`, one finding per unknown binding
-     * at `fields.<field>.picklist`, naming the field and the list.
+     * Asked in draft and in publish mode by {@link saveMetaItem} (except a
+     * `migrate-stored` re-save), by {@link promoteDraftForPublish} on the draft
+     * body and by the restore doors ({@link refuseRestoredBodyTheSaveDoorRefuses}).
+     * `422 INVALID_METADATA`, one finding per binding at `fields.<field>.picklist`.
      */
     private unknownPicklistBindingSaveRefusal(
         singularType: string,
@@ -9129,6 +9113,22 @@ export class ObjectStackProtocolImplementation implements
             readMetaItem: (...a) => this.readMetaItem(...a),
         };
         return unknownPicklistBindingSaveRefusal.call(host, singularType, item, name, writeFace);
+    }
+
+    /** A roll-up names no column the platform never returns: asked by every door {@link seedExternalIdSaveRefusal} is, and its body's docblock is the contract. */
+    private summaryReadSaveRefusal(
+        singularType: string,
+        item: unknown,
+        name: string,
+        pending?: 'drafts' | ReadonlyArray<unknown>,
+        writeFace?: MetadataWriteFace,
+    ): Promise<(Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] }) | undefined> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof summaryReadSaveRefusal> = {
+            get engine() { return readEngine(); },
+            listDrafts: (...a) => this.listDrafts(...a),
+        };
+        return summaryReadSaveRefusal.call(host, singularType, item, name, pending, writeFace);
     }
 
     /**
@@ -9269,10 +9269,10 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         item: unknown,
         saveName: string,
-        packageId: string | null | undefined,
+        packageId: string | null | undefined, namedNoPackage?: boolean,
     ): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
         // [#29985 codemod] The body moved to `protocol-save.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolSaveFacet.viewContainerNameCollisionRefusal(protocolHost(this), type, item, saveName, packageId);
+        return ProtocolSaveFacet.viewContainerNameCollisionRefusal(protocolHost(this), type, item, saveName, packageId, namedNoPackage);
     }
 
     /**
@@ -10523,8 +10523,8 @@ export class ObjectStackProtocolImplementation implements
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
      *
      * A form's public address belongs to one form of the deployment, so a copied
-     * form carries no `sharing.publicLink`. A copied webhook, and a copied flow that
-     * starts on a record or a schedule, are stored switched off. All are in `copied[]`,
+     * form carries no `sharing.publicLink`. A copied webhook, a copied flow that starts
+     * on a record or a schedule, and a copied job are stored switched off. All are in `copied[]`,
      * and `notes[]` names each one changed (`package-duplicate-notes.ts`). When the
      * source holds one app and the caller names the copy, that app takes the name.
      */
@@ -10830,9 +10830,9 @@ export class ObjectStackProtocolImplementation implements
         /**
          * [#23073] `member` — the bundle member the item is (`'zh-CN'`, the
          * canonical `'en-US'`), as the stored revert plan records it; absent
-         * for a type with no members.
+         * for a type with no members. [ADR-0067 D3] `writtenVersion`: {@link CommitPlanItem}.
          */
-        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null }>;
+        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null; writtenVersion?: number | null }>;
         createdAt?: string;
     }>> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
@@ -10923,7 +10923,7 @@ export class ObjectStackProtocolImplementation implements
      * restore, or a removed `object_extension` handing its owner's field back)
      * is filled over its existing rows by the save door's fill
      * (`protocol-stored-expression-fill.ts`), each field reported on
-     * `advisories`, omitted when empty.
+     * `advisories`, omitted when empty. [ADR-0067 D3, amended 2026-12-24] Items changed since the commit: {@link ProtocolPackageCommitsFacet.revertCommit}.
      */
     async revertCommit(request: {
         commitId: string;
@@ -10934,7 +10934,7 @@ export class ObjectStackProtocolImplementation implements
          */
         packageId?: string;
         actor?: string;
-    }): Promise<{
+    } & RevertCommitChoice): Promise<{
         success: boolean;
         revertedCount: number;
         failedCount: number;
@@ -10943,7 +10943,7 @@ export class ObjectStackProtocolImplementation implements
         revertCommitId?: string;
         /** [#32700] What the revert did to the rows of an object it restored; omitted when nothing to report. */
         advisories?: RuntimeAuthoringIssue[];
-    }> {
+    } & RevertCommitChangedSince> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.revertCommit(protocolHost(this), request);
     }
@@ -10969,7 +10969,7 @@ export class ObjectStackProtocolImplementation implements
      *
      * [#32700] `advisories` carries every step's own `advisories` (its storage
      * sync refusals and stored-expression fill notices), in step order;
-     * omitted when no step raised one.
+     * omitted when no step raised one. [ADR-0067 D3, amended 2026-12-24] Later edits: {@link ProtocolPackageCommitsFacet.rollbackToPackageCommit}.
      */
     async rollbackToPackageCommit(request: {
         commitId: string;
@@ -10986,7 +10986,7 @@ export class ObjectStackProtocolImplementation implements
         failed: Array<{ commitId: string; error: string }>;
         /** [#32700] Every step's `advisories`, in step order; omitted when none has any. */
         advisories?: RuntimeAuthoringIssue[];
-    }> {
+    } & RollbackReplacedLaterEdits> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.rollbackToPackageCommit(protocolHost(this), request);
     }
@@ -11501,9 +11501,9 @@ export class ObjectStackProtocolImplementation implements
         return writeObjectDefaultVisibility.call(protocolHost(this), request);
     }
     /** [ADR-0168 D3.3] The Setup door's audited write of an app permission set's adjustment: `protocol-permission-set-adjustment-write.ts`. */
-    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> {
-        return writePermissionSetAdjustment.call(protocolHost(this), request);
-    }
+    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> { return writePermissionSetAdjustment.call(protocolHost(this), request); }
+    /** [ADR-0151 D3, ADR-0168 D3.3] The same row judged by the type's authoring gate, never written: throws its refusal (`protocol-permission-set-adjustment-write.ts`). */
+    judgePermissionSetAdjustment(request: PermissionSetAdjustmentJudgeRequest): Promise<void> { return judgePermissionSetAdjustment.call(protocolHost(this), request); }
     /** [ADR-0168 D3.2] The Setup door's audited write of an app position's adjustment: `protocol-position-adjustment-write.ts`. */
     writePositionAdjustment(request: PositionAdjustmentWriteRequest): Promise<PositionAdjustmentWriteOutcome> {
         return writePositionAdjustment.call(protocolHost(this), request);

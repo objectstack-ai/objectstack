@@ -187,3 +187,48 @@ describe('System Overview: every dataset member carries its business vocabulary'
     });
   }
 });
+
+// A dataset is also a choice in a list: the console's data source list (a new
+// report, a dashboard widget) reads `GET /meta/dataset` and names each entry by
+// the dataset's own `label`. The metadata door overlays it from
+// `datasets.<name>.label`; a bundle without that key serves the English source.
+describe('System Overview: every dataset has a name in every platform language', () => {
+  const ATTRS = ['label', 'description'] as const;
+  const declared = SystemOverviewDatasets.flatMap((d) =>
+    ATTRS.flatMap((attr) => (typeof d[attr] === 'string' ? [{ dataset: d.name, attr, source: d[attr] as string }] : [])));
+
+  it('every dataset declares a label', () => {
+    expect(declared.filter((k) => k.attr === 'label').map((k) => k.dataset)).toEqual([...datasetsByName.keys()]);
+  });
+
+  it('en: the bundle copies each dataset label and description from the declared source verbatim', () => {
+    for (const { dataset, attr, source } of declared) {
+      expect(en.datasets?.[dataset]?.[attr], `datasets.${dataset}.${attr}`).toBe(source);
+    }
+  });
+
+  for (const locale of TRANSLATED_LOCALES) {
+    it(`${locale}: every dataset label and description is translated`, () => {
+      const untranslated = declared.filter(({ dataset, attr, source }) => {
+        // Read from this locale's own bundle: the resolver would answer a
+        // missing zh-Hant key from another link of the locale chain.
+        const own = SetupAppTranslations[locale]?.datasets?.[dataset]?.[attr];
+        const served = translateDataset(datasetsByName.get(dataset)!, SetupAppTranslations, { locale })[attr];
+        return !own || own === source || served !== own;
+      });
+      expect(untranslated.map(({ dataset, attr }) => `datasets.${dataset}.${attr}`)).toEqual([]);
+    });
+
+    it(`${locale}: no two datasets share a name`, () => {
+      const names = SystemOverviewDatasets.map((d) => translateDataset(d, SetupAppTranslations, { locale }).label);
+      expect(new Set(names).size).toBe(SystemOverviewDatasets.length);
+    });
+  }
+
+  for (const locale of Object.keys(SetupAppTranslations)) {
+    it(`${locale}: carries no translation for a dataset the platform does not declare`, () => {
+      const names = Object.keys(SetupAppTranslations[locale]?.datasets ?? {});
+      expect(names.filter((name) => !datasetsByName.has(name))).toEqual([]);
+    });
+  }
+});

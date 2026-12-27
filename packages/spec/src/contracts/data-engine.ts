@@ -74,7 +74,9 @@ export interface WriteObservabilityOptions {
    * was "violated" (`ValidationAdvisoryEventSchema`). Advisory rules never
    * block, so the write proceeds; this listener is how a caller that answers a
    * person learns what the rule said. `metadata-protocol`'s `createData`,
-   * `updateData` and `cloneData` pass one and answer the hits as `warnings`.
+   * `updateData` and `cloneData` pass one and answer the hits as `warnings`;
+   * the cross-object `POST {basePath}/batch` answers those of each of its
+   * operations under the same name.
    *
    * The engine calls it for every evaluation of the object's rules on the write
    * the options were passed to: per row on `insert`, and on `update` both by id
@@ -132,7 +134,8 @@ export interface WriteObservabilityOptions {
    * validation finding and never rides `onValidationAdvisory`.
    * `metadata-protocol`'s `createData` and `updateData` pass one and answer the
    * message as `notice`, on the requester's own answer to that request and
-   * nowhere else.
+   * nowhere else. The cross-object `POST {basePath}/batch` answers each of its
+   * operations' as `notices`.
    *
    * The ENGINE never calls it. A hook reaches it the way every member of this
    * bag reaches a hook — on `ctx.input.options`, the caller's own bag, which a
@@ -144,9 +147,9 @@ export interface WriteObservabilityOptions {
    *   const opts = ctx.input.options as WriteObservabilityOptions | undefined;
    *   opts?.onNotice?.('Sent to your manager for approval');
    *
-   * Absent is normal: a write no person is waiting on (a seed, a flow node, a
-   * batch, an import) passes no listener, so a hook always calls it
-   * optionally. The sandboxed `body` face (including a `handler` the build
+   * Absent is normal: a write no person is waiting on (a seed, a flow node, an
+   * import), and a per-object bulk write, passes no listener, so a hook always
+   * calls it optionally. The sandboxed `body` face (including a `handler` the build
    * lowers into a body) does not see it on `ctx.input.options`, which is the
    * frozen `{ multi, where }` projection, never the caller's bag: every face
    * reaches it as `ctx.notice(message)` instead (`HookContext.notice`, #28251),
@@ -289,6 +292,35 @@ export interface WriteObservabilityOptions {
 }
 
 /**
+ * What one row of a multi-row {@link IDataEngine.insert} reports to its caller
+ * alone. Every report of {@link WriteObservabilityOptions} is made once per
+ * write, so for many rows `onFieldsDropped` names the fields and not the rows.
+ */
+export interface InsertRowListenersOptions {
+  /**
+   * Answers the listeners of the row at `index` (0-based, in the order given).
+   * They are called instead of the write's own, with what happened to that row:
+   * the engine reports its dropped fields and its advisory rule hits, and its
+   * hooks find the two others (`onNotice`, `onMentionsWithheld`) on their
+   * `ctx.input.options`, and `ctx.notice(message)` reaches this one.
+   *
+   * Asked once per row, before its first hook runs. Read only when the insert
+   * is handed an array; a row that is refused may have reported before that.
+   */
+  listenersOfRow?: (index: number) => Omit<WriteObservabilityOptions, 'strictReadonlyWrites'>;
+
+  /**
+   * Called when a hook with `batch: true` refuses the insert itself, before the
+   * insert throws. Not for another cause: another hook, a rule, a time limit.
+   *
+   * For a caller that runs a refused insert again row by row. Such a hook can
+   * refuse what only the rows together show (two that are the same), so the
+   * second run may pass, and the refusal stands all the same.
+   */
+  onBatchHookRefusal?: () => void;
+}
+
+/**
  * The scalar a by-id update's precondition compares a stored column against —
  * see {@link UpdatePreconditionOptions.expect}.
  */
@@ -376,8 +408,9 @@ export interface UpdatePreconditionOptions {
  *   });
  *
  * Reading the number, subtracting and writing the result back sells more than
- * there is when two callers read the same number. Here the row is locked, the
- * new number is judged on it, and the database adds the amount.
+ * there is when two callers read the same number. Here no other writer can move
+ * the number unseen between the judgement and the write, and the database adds
+ * the amount.
  *
  * ## Semantics
  *
@@ -390,37 +423,77 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor,
+ *   where the row is locked, move the write to another transaction: either is
+ *   the code `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
  *   `defaultValue: 0` to start at 0.
  * - **Stored number fields only**: `number`, `currency`, `percent`, `rating`,
- *   `slider`, `progress`. A computed field is refused, and so are a field the
- *   object does not declare, an amount of 0, an empty `increment`, and
- *   `increment` on a predicate (`where` / `multi`) update, before anything runs.
+ *   `slider`, `progress`. A computed field is refused, the home amount and the
+ *   base quantity the engine stores (and their rate and factor) included, and
+ *   so are a field the object does not declare, an amount of 0, an empty
+ *   `increment`, and `increment` on a predicate (`where` / `multi`) update,
+ *   before anything runs.
  * - **The caller must be able to read the field**, with or without a bound:
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
- * - **It runs in a transaction**: the caller's own when there is one, else one
- *   the engine opens. The row stays locked until that transaction ends. A
- *   `beforeUpdate` hook may not move the write to another one.
+ * - **On the default datasource it locks the row** in a transaction (a remote
+ *   Turso database has none, and the in-memory driver locks no row: next
+ *   point): the caller's own when there is one,
+ *   else one the engine opens. The row stays locked until that transaction
+ *   ends, and a `beforeUpdate` hook may not move the write to another one. The
+ *   same holds in an open transaction of the object's own datasource. A driver transaction passed as the call's own
+ *   `transaction` option carries the lock and the write, but not the roll-ups:
+ *   as for every update with that option, they run on another connection.
+ * - **Where no lock can be held** (a remote Turso database, the default one
+ *   included; the in-memory driver; an object outside the default datasource
+ *   with no transaction open; a system log object inside a transaction of ANOTHER datasource, which
+ *   is written outside that transaction as every write of it there is, so the
+ *   amount stays taken when that transaction is undone) the
+ *   statement compares the number with the one that was judged. If another
+ *   writer moved it, nothing is written and the answer is
+ *   `409 CONCURRENT_UPDATE`; repeating the call helps.
+ *   - The numbers of `increment` are compared and, when the write changes a
+ *     stored expression, the other fields that expression reads, except a list,
+ *     JSON or file field. A field that only a rule reads can move between the
+ *     read and the write, as in any update without a lock. Name it in `expect`
+ *     to guard it as well.
+ *   - Calls with `increment` on one record, in one server process, first wait
+ *     for each other, each at most 10 seconds, so they seldom meet that answer
+ *     among themselves. They can after those 10 seconds, and when one does not
+ *     wait: one made in a hook of a write whose turn it is, and one made inside
+ *     an open transaction, whose rows the others may need.
+ *   - A write without `increment` and another server process are not waited for.
+ *   - It is also the answer when a `beforeUpdate` hook writes the same number
+ *     itself. With no transaction open, the hook's own writes stay.
+ *   - **The in-memory driver keeps no transaction apart from other callers.** One
+ *     that is undone takes back what every caller wrote since it began, their
+ *     increments included. The engine opens one itself around an update when the
+ *     app's metadata declares a `beforeUpdate` hook on the object, or an
+ *     `afterUpdate` hook that is not `async` and aborts on an error (the
+ *     default), or that carries a condition. A caller opens one with
+ *     `transaction()`. In each case callers at the same time can be served
+ *     more than there is: test that on a database.
+ *   - The parent's roll-ups are worked out after the write, outside that wait.
+ *     Two writes of one record can store them in the other order, as any two
+ *     writes without a transaction can.
  * - **Digits.** Hooks and rules read a JavaScript number, exact up to 15 digits
  *   (counted at the longer scale of the stored number and the amount) and, for
  *   whole numbers, up to 2^53. Past that the number the database stores can
  *   differ from the one they judged in its last digit, and at a bound the call
- *   can answer `409 CONCURRENT_UPDATE` on every try. A column that keeps fewer
+ *   can answer `409 CONCURRENT_UPDATE` on every try; where the statement
+ *   compares, any such number on PostgreSQL or MySQL does. A column that keeps fewer
  *   decimals than the sum (a table the platform did not create) rounds it as it
  *   rounds any write. The row answered always carries the stored number.
  * - **Where it does not work.** `501 NOT_IMPLEMENTED`: a driver that does not
- *   declare `supports.atomicIncrement` and `supports.lockRows`, a field stored
- *   in a 4-byte float column (`real`, `FLOAT`), and, with no transaction open,
- *   an object outside the default datasource or a default driver that has no
- *   transactions. Inside a transaction of ANOTHER datasource the update is
- *   refused as every write there is, or `428 PRECONDITION_REQUIRED` for a
- *   system log object, which may be written there but not locked. The engine
- *   never falls back to reading the number and writing the sum. An
+ *   declare `supports.atomicIncrement`, a field stored in a 4-byte float column
+ *   (`real`, `FLOAT`), and the call's own `transaction` option on a remote Turso
+ *   database. Inside a transaction of ANOTHER datasource the update of a
+ *   business object is refused as every write there is. The engine never falls
+ *   back to reading the number and writing the sum. An
  *   `IDataEngine` implementation that cannot honour `increment` must refuse a
  *   call that carries it, never ignore it.
  *
@@ -429,6 +502,76 @@ export interface UpdatePreconditionOptions {
 export interface UpdateIncrementOptions {
   /** The amount to add to each stored number field, and the bounds of the result. */
   increment?: Readonly<Record<string, DriverIncrement>>;
+}
+
+/**
+ * A read that holds its records, on `find`'s and `findOne`'s trailing options.
+ *
+ * `lockRows: true` holds every record the read answers until the open
+ * transaction ends: another transaction that writes one of them waits, and the
+ * read itself waits for a transaction that already has, then answers what it
+ * committed. Nothing is written: no update hook runs, no history entry is
+ * kept and no audit column moves. Readers are not stopped.
+ *
+ * - **A transaction is needed.** Without one the read is refused,
+ *   `428 PRECONDITION_REQUIRED`: there is nothing to hold the records to.
+ * - **An object that cannot be held** is refused, `501 NOT_IMPLEMENTED`, never
+ *   answered unlocked: its driver has no row locks (`supports.lockRows`), or it
+ *   is on a datasource no engine transaction covers (any but the default one).
+ *   SQLite declares the bit: it has one writer at a time, so the same code runs
+ *   there.
+ * - **Order.** Several records are held in id order, whatever order the query
+ *   asks for, so two transactions that hold the same records queue instead of
+ *   deadlocking. The answer keeps the query's order.
+ * - **Which records.** Those the query selects when the call starts. One that
+ *   stopped matching while the read waited is left out of the answer; one that
+ *   came to match is not added. Above 500 records the read is refused,
+ *   `400 VALIDATION_ERROR`, with none held. A query that does not name its
+ *   records by `id` is read twice, first for the ids, so the object's
+ *   `beforeFind` and `afterFind` hooks run twice.
+ * - **Who.** A caller may hold a record they may edit. A record they can read
+ *   and not edit is refused, `403 PERMISSION_DENIED`, with none held; one they cannot
+ *   read is not answered, as on any read. A platform system context is not
+ *   asked; app automation that runs as system may hold what it may write. The
+ *   question is asked once per record, before any is held, and of every `id` the
+ *   condition names, also one its other terms leave out.
+ *
+ * Records reached through `expand` or a formula are read, not held.
+ *
+ * In-process only, like {@link UpdateIncrementOptions.increment}: not settable
+ * from a wire query. A hook or action body asks for it in the query it hands
+ * `ctx.api.object(name).find()`.
+ */
+export interface ReadLockOptions {
+  /** Hold the records this read answers until the transaction ends. */
+  lockRows?: boolean;
+}
+
+/**
+ * One entry of {@link IDataEngine.updateEach}: the row, the condition it is
+ * changed on, and its new values.
+ */
+export interface EngineUpdateEachEntry {
+  /**
+   * Names ONE row by a plain `id`, and may add conditions beside it, in any
+   * form a filter takes: `{ id, on_hand: 100 }`.
+   */
+  where: { id: string | number } & Record<string, unknown>;
+  /** The values to write to that row. */
+  data: Record<string, unknown>;
+}
+
+/** The answer of {@link IDataEngine.updateEach}. */
+export interface EngineUpdateEachResult {
+  /** How many entries changed their row. */
+  changed: number;
+  /**
+   * The positions in the list, from 0 and ascending, of the entries that
+   * changed nothing: the row is gone, the caller may not change it, it does not
+   * meet the entry's conditions, or every field of `data` was dropped as
+   * read-only.
+   */
+  unchanged: number[];
 }
 
 /**
@@ -539,6 +682,15 @@ export interface EngineDatasourceDef {
 }
 
 /**
+ * What {@link IDataEngine.insertMany} answers for one record: the record as
+ * stored, with the caller-supplied fields the engine dropped from it (absent
+ * when it dropped none), or the error the record was refused with.
+ */
+export type InsertManyOutcome =
+  | { ok: true; record: Record<string, unknown>; droppedFields?: DroppedFieldsEvent[] }
+  | { ok: false; error: unknown };
+
+/**
  * IDataEngine - Standard Data Engine Interface
  *
  * Abstract interface for data persistence capabilities.
@@ -579,7 +731,7 @@ export interface IDataEngine {
    * compiles and sorts ascending — the schema's declared default, and the same
    * value every driver already coalesced a missing `order` to.
    */
-  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<any[]>;
+  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<any[]>;
   /**
    * Read the ONE record the query selects, or `null`.
    *
@@ -596,9 +748,100 @@ export interface IDataEngine {
    *
    * [commit 74155c735] `query` is the author state (`z.input`), same as `find` above.
    */
-  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
-  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
+  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<Record<string, any> | null>;
+  /**
+   * Insert many records of one object in one call, with one outcome per record
+   * in input order: a record the engine refuses costs the others nothing.
+   *
+   * Per record it runs what `insert` of that record runs: the same permissions,
+   * field security, hooks, defaults, validation, reference checks, audit
+   * entries and events. The records are written together and a parent's
+   * roll-up is recomputed once, which is what the call saves. So every
+   * `beforeInsert` hook of the call runs before its write and every
+   * `afterInsert` hook after it.
+   *
+   * **A throw is about the whole call**, and it says nothing about what was
+   * stored. One record can cause it: a unique violation (`DUPLICATE_RECORD`), a
+   * `beforeInsert` hook and an `afterInsert` hook are among the things that
+   * throw, and so is any other refusal by the store. A caller that wants one
+   * answer per record runs the call in a transaction or a savepoint, and
+   * inserts the records one by one once that has rolled back. The hooks then
+   * run a second time.
+   *
+   * `ERR_SUMMARY_RECOMPUTE` is the exception: the records ARE stored, and the
+   * error's `written` holds the outcomes the call would have answered.
+   *
+   * Optional, because an `IDataEngine` that is not the platform's engine may
+   * not have it.
+   */
+  insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
+  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
+  /**
+   * Change many rows of one object in one call, each with its own values and
+   * its own condition.
+   *
+   *   const { changed, unchanged } = await engine.updateEach('stock', [
+   *     { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+   *     { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+   *   ], { context });
+   *
+   * Each entry is the conditional update `update(data, { where, multi: true })`
+   * of its one row: the same permissions, hooks, validation, audit entries and
+   * events, and the same refusals. What the call saves is the round trips, not
+   * a rule.
+   *
+   * - **A condition that no longer holds** is an answer and not an error: the
+   *   entry's position is in `unchanged`, nothing of it is written, and no
+   *   after hook runs for it. The database judges the condition on the locked
+   *   row, so no other writer can come between.
+   * - **A refused entry** (a permission, a validation, a hook that throws) fails
+   *   the whole call with the error the single update gives.
+   * - **All or nothing** needs a transaction. With none open, the call opens
+   *   one, where the object is on the default datasource and its driver has
+   *   transactions; elsewhere, the entries before a refused one stay written.
+   *   In an open transaction, that transaction decides: a caller that catches
+   *   the refusal and commits keeps what was written before it.
+   * - **The order**, where the rows are read together: the permissions of all
+   *   entries, the read of all rows, the before hooks and validation of all
+   *   entries, the write, then the after hooks of all changed entries, each in
+   *   list order. So a before hook does not see the new values of an earlier
+   *   entry, as in a `multi` update. Two entries for one row are the exception:
+   *   the second sees what the first wrote, its after hooks included.
+   * - **Refused before anything runs** (400): an entry whose `where` has no plain
+   *   `id` or whose `data` has one, and more than 10,000 entries. An empty list does nothing.
+   *
+   * The rows are read together in a transaction of the object's own datasource,
+   * on a driver that declares `supports.lockRows`. Elsewhere the entries run one by one, hooks and write of
+   * one before those of the next: slower, and a before hook sees what earlier
+   * entries wrote. So does every list on:
+   *
+   * - an object with a reference to itself (`lookup`, `master_detail`, `tree`);
+   * - an object whose own records are added up in a roll-up of it, directly or
+   *   through the roll-ups of other objects;
+   * - an object with a validation rule that reads a related record
+   *   (`record.account.status`), with a `readonlyWhen`, a `requiredWhen` or the
+   *   `visibleWhen` of a required field that reads `parent`, or with a stored
+   *   computed field whose `expression` reads a related record;
+   * - a platform object (`sys_*`, or `isSystem: true`).
+   *
+   * So does a list with a condition on a related record
+   * (`{ id, account: { tier: 'gold' } }`).
+   *
+   * So does a list in which one entry spells the `id` of a row
+   * that was read unlike the row does (`07` for 7, upper case for a stored
+   * lower case): all of it, or, where a row is named twice, the part between two
+   * such repeats. Two spellings of one `id` are not put in order when neither
+   * entry met its conditions at that read. If a hook then makes the first
+   * one's conditions hold, the second is read before the first has written. It
+   * is left in `unchanged`, or, where its own conditions hold before and after
+   * that write, it is written, and its hooks were handed the earlier row. Pass
+   * each `id` as it was read.
+   *
+   * In-process only: no route takes it from a wire body. Optional, because an
+   * `IDataEngine` that is not the platform's engine may not have it.
+   */
+  updateEach?(objectName: string, entries: readonly EngineUpdateEachEntry[], options?: BaseEngineOptions): Promise<EngineUpdateEachResult>;
   delete(objectName: string, options?: EngineDeleteOptions & DeletePreconditionOptions): Promise<boolean | number>;
   count(objectName: string, query?: EngineCountOptions, options?: BaseEngineOptions): Promise<number>;
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;
