@@ -12,7 +12,13 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { ActionSchema } from '@objectstack/spec/ui';
 
 const OBJECTS: Record<string, unknown> = {
-  invoice: { name: 'invoice', fields: { account: { type: 'lookup', label: 'Account', reference: 'account' } } },
+  invoice: {
+    name: 'invoice',
+    fields: {
+      account: { type: 'lookup', label: 'Account', reference: 'account' },
+      email: { type: 'email', label: 'Email' },
+    },
+  },
 };
 const state = vi.hoisted(() => ({ metadataClient: {} as Record<string, unknown> }));
 vi.mock('../useMetadata', () => ({ useMetadataClient: () => state.metadataClient }));
@@ -98,6 +104,18 @@ async function pick(name: string) {
   fireEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
 }
 
+/** "Bind to field" is a list once the object's fields have answered. */
+async function bindTo(field: string) {
+  const bind = await waitFor(() => {
+    const label = screen.getByText('Bind to field', { selector: 'label' });
+    const list = label.parentElement!.querySelector('[role="combobox"]');
+    expect(list).not.toBeNull();
+    return list!;
+  });
+  fireEvent.pointerDown(bind, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+  fireEvent.click(await screen.findByRole('option', { name: field }));
+}
+
 describe('an inline lookup input in the action panel (objectstack#46170)', () => {
   it('built from the panel alone: refused without its object, accepted with it', async () => {
     mount([]);
@@ -132,21 +150,24 @@ describe('an inline lookup input in the action panel (objectstack#46170)', () =>
     expect(refusals()).toEqual([]);
   });
 
-  it('binding the input to a field drops the object with it: the field names its own', async () => {
+  it('binding the input to a field drops the type and the object with it: the field names its own', async () => {
     mount([{ name: 'target', type: 'lookup' }]);
     await pick('Contact');
     expect(sentParam()).toStrictEqual({ name: 'target', type: 'lookup', reference: 'contact' });
 
-    // "Bind to field" is a list once the object's fields have answered.
-    const bind = await waitFor(() => {
-      const label = screen.getByText('Bind to field', { selector: 'label' });
-      const list = label.parentElement!.querySelector('[role="combobox"]');
-      expect(list).not.toBeNull();
-      return list!;
-    });
-    fireEvent.pointerDown(bind, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByRole('option', { name: 'Account (account)' }));
-    expect(sentParam()).toStrictEqual({ name: 'target', type: 'lookup', field: 'account' });
+    await bindTo('Account (account)');
+    expect(sentParam()).toStrictEqual({ name: 'target', field: 'account' });
+    expect(refusals()).toEqual([]);
+  });
+
+  // A kept `lookup` drew the email as a picker with nothing to search (objectstack#39768).
+  it.each([
+    ['a lookup', { type: 'lookup', reference: 'account' }],
+    ['a list with its options', { type: 'select', options: [{ label: 'One', value: 'one' }] }],
+  ])('%s bound to an email field keeps nothing of its own type', async (_what, own) => {
+    mount([{ name: 'target', label: 'Send to', required: true, ...own }]);
+    await bindTo('Email (email)');
+    expect(sentParam()).toStrictEqual({ name: 'target', label: 'Send to', required: true, field: 'email' });
     expect(refusals()).toEqual([]);
   });
 

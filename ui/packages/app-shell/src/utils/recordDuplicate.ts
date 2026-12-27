@@ -36,7 +36,7 @@ import {
   stateMachineInitialValues,
   withoutDeniedFields,
 } from '@object-ui/core';
-import { fileIdOf } from '@object-ui/fields';
+import { MASKED_FIELD_TYPES, fileIdOf } from '@object-ui/fields';
 import { createKeepsField, optionListDefault } from '@object-ui/plugin-form/core';
 import { FILE_REFERENCE_TYPES } from '@objectstack/spec/browser-safe';
 import { getRecordDisplayName } from './index.js';
@@ -60,9 +60,6 @@ interface FieldDef {
   defaultValue?: unknown;
   [key: string]: unknown;
 }
-
-/** Types whose read answers a placeholder, never the stored value. */
-const PLACEHOLDER_TYPES: ReadonlySet<string> = new Set(['password', 'secret']);
 
 /** Types whose value is a record id, served as the record when it is expanded. */
 const REFERENCE_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user', 'tree']);
@@ -203,7 +200,8 @@ export function buildRecordDuplicate(opts: {
 
     const held = source[name];
     if (isEmpty(held) || unique.has(name)) continue;
-    if (PLACEHOLDER_TYPES.has(def.type ?? '') || isMaskedValue(def, held)) continue;
+    // A masked type's read answers a placeholder, never the stored value.
+    if (MASKED_FIELD_TYPES.has(def.type ?? '') || isMaskedValue(def, held)) continue;
     if (!kept()) continue;
     const value = storedValue(def, held);
     if (!isEmpty(value)) values[name] = value;

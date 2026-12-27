@@ -139,6 +139,7 @@ export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.readOnlyReason.notInline': 'This field can\'t be edited in a list. Open the record to change it.',
   'grid.readOnlyReason.noFieldPermission': 'You don\'t have permission to edit this field.',
   'grid.readOnlyReason.viewOff': 'Editing in the list is turned off for this view.',
+  'grid.readOnlyReason.preview': 'Cells can’t be edited in this preview.',
   'grid.readOnlyReason.objectReadOnly': 'These records can\'t be edited here.',
   'grid.readOnlyReason.noPermission': 'You don\'t have permission to edit these records.',
   'grid.readOnlyReason.closedLocked': 'This record can\'t be changed or deleted in its current status.',

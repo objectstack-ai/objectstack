@@ -688,6 +688,14 @@ export interface ListViewProps {
    */
   rowOpensRecord?: boolean;
   /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   *
+   * A HOST prop, never a schema key. Only the grid is handed it.
+   */
+  editingHeld?: boolean;
+  /**
    * The VIEW'S OWN hidden fields, row height and sort, for a host that lays
    * the user's own preference over them in `schema` (objectui#12949). The
    * Display control's trigger count and its "Reset to view default" compare
@@ -2734,6 +2742,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   recordLinkAdornment,
   openReferencedRecord,
   rowOpensRecord,
+  editingHeld,
   compact = false,
   capped = false,
   onTotalChange,
@@ -9980,6 +9989,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // prop, never a node key).
               ? { rowOpensRecord }
               : {})}
+            {...(viewComponentSchema.type === 'object-grid' && editingHeld ? { editingHeld } : {})}
             // [objectui#12081] A windowed calendar keeps drawing while the
             // next window loads (the refresh bar above says so), and shows its
             // own loading state only when it has nothing to draw.

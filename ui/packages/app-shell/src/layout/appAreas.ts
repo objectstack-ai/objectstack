@@ -22,6 +22,7 @@ import {
 import type { NavigationArea } from '@object-ui/types';
 import { withoutUnreadableObjectEntries, type ObjectReadCheck } from '../utils/navObjectReadGate.js';
 import { isSameApp, navigationOnAppAddress } from '../utils/appRoute.js';
+import { withoutAccountMenuGroup } from './accountMenuNav.js';
 import { resolveDeclaredLandingRoute, type LandingVisibilityEvaluator } from '../console/appDeclaredLanding.js';
 
 /** The member's gates an area is judged by: the entry guards and the object-read verdict. */
@@ -55,18 +56,36 @@ export function hasAreas(visible: readonly unknown[]): boolean {
   return visible.length > 1;
 }
 
-/** Whether the app, as served, could have areas for anyone: the cheap question before the member's own. */
-export function declaresAreas(app: object | null | undefined): boolean {
-  const areas = (app as { areas?: unknown } | null | undefined)?.areas;
-  return Array.isArray(areas) && hasAreas(areas);
+/** The id of the area {@link servedAreas} adds. No declared area has it: a declared id is snake_case. */
+export const OTHER_AREA_ID = 'platform:other';
+
+/**
+ * An app's areas as the menus offer them (objectstack#46266): the declared
+ * ones, and at the end one more, *Other*, for what the app's top-level
+ * `navigation` holds. Entries other packages contribute fold in there and
+ * never into an area, and an app with areas draws no `navigation` of its own,
+ * so without it they are in no menu. An app that declares no areas has none.
+ */
+export function servedAreas(
+  app: { areas?: NavigationArea[]; navigation?: NavigationArea['navigation'] } | null | undefined,
+): NavigationArea[] {
+  const declared = Array.isArray(app?.areas) ? app.areas : [];
+  const rest = withoutAccountMenuGroup(Array.isArray(app?.navigation) ? app.navigation : []);
+  if (declared.length === 0 || rest.length === 0) return declared;
+  return [...declared, { id: OTHER_AREA_ID, label: 'Other', icon: 'blocks', navigation: rest }];
 }
 
-/** The areas an app declares, with every entry that names the app written on its one address (`navigationOnAppAddress`). */
+/** Whether the app, as served, could have areas for anyone: the cheap question before the member's own. */
+export function declaresAreas(app: object | null | undefined): boolean {
+  return hasAreas(servedAreas(app as Parameters<typeof servedAreas>[0]));
+}
+
+/** The app's areas ({@link servedAreas}), with every entry that names the app written on its one address (`navigationOnAppAddress`). */
 export function areasOnAppAddress(
   apps: Parameters<typeof navigationOnAppAddress>[0],
-  app: (AppAreasView['app'] & { areas?: NavigationArea[] }) | null | undefined,
+  app: (AppAreasView['app'] & Parameters<typeof servedAreas>[0]) | null | undefined,
 ): NavigationArea[] {
-  return (app?.areas ?? []).map((area) => {
+  return servedAreas(app).map((area) => {
     if (!area.navigation) return area;
     const navigation = navigationOnAppAddress(apps, app, area.navigation);
     return navigation === area.navigation ? area : { ...area, navigation };
@@ -116,7 +135,7 @@ export function offersAreas(
     (app) =>
       !(open && isSameApp(app, open.app)) &&
       declaresAreas(app) &&
-      hasAreas(visibleAppAreas((app as { areas?: NavigationArea[] }).areas, gates)),
+      hasAreas(visibleAppAreas(servedAreas(app as Parameters<typeof servedAreas>[0]), gates)),
   );
 }
 

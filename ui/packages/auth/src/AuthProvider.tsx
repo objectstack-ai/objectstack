@@ -8,15 +8,16 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
-import { readBootSession } from './bootSession.js';
+import { readBootSession, readSessionInTime } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { useOrganizationDetailsFollow } from './useOrganizationDetailsFollow.js';
+import { sendsAsHeldSession, useOwedSessionRead } from './useOwedSessionRead.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
 import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
 import { AuthCtx, type AuthContextValue } from './AuthContext.js';
-import { createAuthClient, sessionReadWasInconclusive, takePreflightSession, TokenStorage } from './createAuthClient.js';
+import { createAuthClient, sessionReadWasInconclusive, sessionReadWasUnjudged, takePreflightSession, TokenStorage } from './createAuthClient.js';
 import { ActiveOrganizationStorage, SessionUserScope, purgeSignedOutUserClientState } from './ActiveOrganizationStorage.js';
 import { notifyActiveOrganizationMayHaveMoved } from './organization-change-events.js';
 import { clearSignOutRoundTrip, readSignOutReturnTo, readSignOutRoundTrip } from './signOutRoundTrip.js';
@@ -208,6 +209,13 @@ export function AuthProvider({
     answer: Promise<AuthOrganizationMember | null>;
   } | null>(null);
 
+  // objectstack#46346 — a session read after boot was not answered, and none
+  // since has been. `useOwedSessionRead` below asks again while it is up.
+  const [sessionReadOwed, setSessionReadOwed] = useState(false);
+  // The token of the session on screen, for `loadSession` to compare.
+  const heldSessionToken = useRef<string | null>(null);
+  useEffect(() => { heldSessionToken.current = session?.token ?? null; }, [session]);
+
   /**
    * The ONE session loader. Runs on mount (below) and on every later
    * re-resolution — `refreshSession` on the context, and the rotation
@@ -221,14 +229,25 @@ export function AuthProvider({
    * `atBoot` marks the mount's load: while a stored token waits for a server
    * that cannot answer yet, it keeps asking and `isLoading` stays up, so the
    * loading frame shows and not the sign-in page (objectstack#43338).
+   *
+   * After boot, a read the server could not answer, or not in time
+   * (`readSessionInTime`), changes nothing on screen:
+   * it is not a sign-out (objectstack#46346). It is owed, and asked again. The
+   * exception is a stored token of another session: it may be another person's,
+   * and the page must not go on under the first one's name.
    */
   const loadSession = useCallback(async (isCancelled?: () => boolean, atBoot = false) => {
     sessionLoadInFlight.current = true;
     try {
       const result = atBoot
         ? await readBootSession(client, () => isCancelled?.() ?? false)
-        : await client.getSession();
+        : await readSessionInTime(client);
       if (isCancelled?.()) return;
+      if (!result && !atBoot && sessionReadWasUnjudged(client) && sendsAsHeldSession(heldSessionToken.current)) {
+        setSessionReadOwed(true);
+        return;
+      }
+      setSessionReadOwed(false);
       if (result) {
         // objectstack#42904 — a renewed session token re-reads the session at
         // any moment, for a person who has not changed. The held object stays,
@@ -323,6 +342,15 @@ export function AuthProvider({
    */
   const sessionEndCheckInFlight = useRef(false);
   const holdsSession = user !== null && session !== null;
+
+  useOwedSessionRead({
+    owed: enabled && !isPreviewMode && sessionReadOwed,
+    userId: holdsSession ? user.id : null,
+    sessionLoadInFlight,
+    sessionLoadGeneration,
+    readSession: loadSession,
+  });
+
   useEffect(() => {
     if (!enabled || isPreviewMode || !holdsSession) return;
     // Cleared when the session this subscription was made for changes (a
@@ -333,7 +361,7 @@ export function AuthProvider({
       sessionEndCheckInFlight.current = true;
       void (async () => {
         try {
-          const result = await client.getSession();
+          const result = await readSessionInTime(client);
           if (cancelled || result || sessionReadWasInconclusive(client)) return;
           setUser(null);
           setSession(null);
@@ -763,7 +791,7 @@ export function AuthProvider({
       if (!keepOrgId) return;
       try {
         await client.setActiveOrganization(keepOrgId);
-        const reading = await client.getSession();
+        const reading = await readSessionInTime(client);
         if (reading && sessionLoadGeneration.current === generation) setSession(reading.session);
         sessionLoadInFlight.current = false;
       } catch {
