@@ -250,7 +250,7 @@ describe('FilePreviewDialog — printing (objectstack#46128)', () => {
     render(dialogOf({ files: [PDF] }));
     await bar();
     fireEvent.click(button('Print'));
-    expect(await screen.findByRole('alert')).not.toBeEmptyDOMElement();
+    await waitFor(() => expect(screen.getByRole('alert')).not.toBeEmptyDOMElement());
   });
 
   it('an image offers no print', async () => {
