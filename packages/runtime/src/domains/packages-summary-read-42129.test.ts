@@ -53,7 +53,7 @@ function make() {
         scope: 'project',
         namespace: 'crm',
         type: 'app',
-        description: 'x'.repeat(4_000),
+        description: 'x'.repeat(8_000),
         objects: Array.from({ length: 20 }, (_, i) => ({ name: `crm_thing_${i}`, fields: { name: { type: 'text' } } })),
     }), 'code');
     registry.installPackage(manifest(BASE), 'authored');
