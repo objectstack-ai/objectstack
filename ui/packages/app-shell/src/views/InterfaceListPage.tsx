@@ -30,7 +30,7 @@
 import * as React from 'react';
 import { useSearchParams, useNavigate, useParams, useHref } from 'react-router-dom';
 import { ListView } from '@object-ui/plugin-list';
-import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
+import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, usePreviewMode, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import { Empty, EmptyTitle, EmptyDescription, NavigationOverlay } from '@object-ui/components';
 import { Database, FileText } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -301,6 +301,8 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   const { appName, packageId } = useParams();
   const { currentAppName } = useNavigationContext();
   const dataSource = useAdapter();
+  // Studio's page editor: the list is drawn as on the page, and saves nothing.
+  const previewing = usePreviewMode();
   const navigate = useNavigate();
   // The router's root href, basename included (`documentHref`).
   const routerRootHref = useHref('/');
@@ -694,14 +696,15 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
         // `editInline: false`. A cell edits in place with the dedicated field
         // widgets, same as the object views, and only where `ListView`'s
         // permission gate admits the principal (the object editable in place,
-        // and the `update` grant). Written as the canonical key since the list
+        // and the `update` grant). Off in the page editor's preview, where a
+        // cell would open for a value that is then refused. Written as the canonical key since the list
         // has no edit mode for a legacy `inlineEdit` to start (objectstack#35684).
-        editInline: userActions.editInline !== false,
+        editInline: !previewing && userActions.editInline !== false,
       },
       allowExport: false,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectDefName, viewDefJson, cfg, orgAttribution]);
+  }, [objectDefName, viewDefJson, cfg, orgAttribution, previewing]);
 
   if (!objectDef || !schema) {
     return (

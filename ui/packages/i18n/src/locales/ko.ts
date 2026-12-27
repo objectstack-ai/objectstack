@@ -771,6 +771,7 @@ const ko = {
       notInline: "이 필드는 목록에서 편집할 수 없습니다. 레코드를 열어 변경하세요.",
       noFieldPermission: "이 필드를 편집할 권한이 없습니다.",
       viewOff: "이 보기에서는 목록 편집이 꺼져 있습니다.",
+      preview: "이 미리보기에서는 셀을 편집할 수 없습니다.",
       objectReadOnly: "이 레코드는 여기에서 편집할 수 없습니다.",
       noPermission: "이 레코드를 편집할 권한이 없습니다.",
       closedLocked: "이 레코드는 현재 상태에서는 변경하거나 삭제할 수 없습니다.",

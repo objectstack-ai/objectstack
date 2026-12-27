@@ -779,6 +779,7 @@ const fr = {
       notInline: "Ce champ ne peut pas être modifié dans une liste. Ouvrez l'enregistrement pour le changer.",
       noFieldPermission: "Vous n'avez pas l'autorisation de modifier ce champ.",
       viewOff: "La modification dans la liste est désactivée pour cette vue.",
+      preview: "Les cellules ne peuvent pas être modifiées dans cet aperçu.",
       objectReadOnly: "Ces enregistrements ne peuvent pas être modifiés ici.",
       noPermission: "Vous n'avez pas l'autorisation de modifier ces enregistrements.",
       closedLocked: "Cet enregistrement ne peut être ni modifié ni supprimé dans son statut actuel.",

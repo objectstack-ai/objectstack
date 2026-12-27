@@ -1075,6 +1075,7 @@ const en = {
       notInline: 'This field can\'t be edited in a list. Open the record to change it.',
       noFieldPermission: 'You don\'t have permission to edit this field.',
       viewOff: 'Editing in the list is turned off for this view.',
+      preview: 'Cells can’t be edited in this preview.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
       closedLocked: 'This record can\'t be changed or deleted in its current status.',

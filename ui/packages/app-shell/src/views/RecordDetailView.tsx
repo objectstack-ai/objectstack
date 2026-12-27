@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -977,10 +977,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // affordance is invisible until the transport lights up.
   const recordPresence = useRecordPresence(objectName, pureRecordId);
 
+  // The drawer of a list drawn in Studio's page editor: the favorites and the
+  // recent items are saved on the reader's account, not through the data
+  // source, so there they are left alone.
+  const previewing = usePreviewMode();
   const favoriteRecord = useMemo(() => {
-    if (!objectName || !pureRecordId) return null;
+    if (!objectName || !pureRecordId || previewing) return null;
     return recordFavoriteItem(appName, objectName, pureRecordId, recordTitle);
-  }, [appName, objectName, pureRecordId, recordTitle]);
+  }, [appName, objectName, pureRecordId, recordTitle, previewing]);
   const isRecordFavorite = favoriteRecord ? isFavorite(favoriteRecord.id) : false;
   const handleToggleRecordFavorite = useCallback(() => {
     if (favoriteRecord) toggleFavorite(favoriteRecord);
@@ -1687,13 +1691,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // previously-favorited entry whose label was saved as the raw record id
   // (because the title hadn't loaded yet at the time of the toggle).
   useEffect(() => {
-    if (!objectName || !pureRecordId || !appName) return;
+    if (!objectName || !pureRecordId || !appName || previewing) return;
     if (!recordTitle) return;
     const favId = `record:${objectName}:${pureRecordId}`;
     const href = `/apps/${appName}/${objectName}/record/${pureRecordId}`;
     addRecentItem({ id: favId, label: recordTitle, href, type: 'record' });
     refreshFavoriteLabel(favId, recordTitle);
-  }, [appName, objectName, pureRecordId, recordTitle, addRecentItem, refreshFavoriteLabel]);
+  }, [appName, objectName, pureRecordId, recordTitle, previewing, addRecentItem, refreshFavoriteLabel]);
 
   // ─── Action Provider Handlers ───────────────────────────────────────
 

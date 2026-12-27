@@ -784,6 +784,7 @@ const es = {
       notInline: "Este campo no se puede editar en una lista. Abra el registro para cambiarlo.",
       noFieldPermission: "No tiene permiso para editar este campo.",
       viewOff: "La edición en la lista está desactivada para esta vista.",
+      preview: "Las celdas no se pueden editar en esta vista previa.",
       objectReadOnly: "Estos registros no se pueden editar aquí.",
       noPermission: "No tiene permiso para editar estos registros.",
       closedLocked: "Este registro no se puede modificar ni eliminar en su estado actual.",
