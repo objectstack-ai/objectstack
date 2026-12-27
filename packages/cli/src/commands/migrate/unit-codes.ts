@@ -28,6 +28,8 @@ import {
   printInstalledPackages,
   refuseObjectOutOfReach,
   rewritingBoot,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
+  skippedSchemaSyncField,
   verifiedRunIncomplete,
   withoutCleanAnswer,
 } from '../../utils/installed-packages-reading.js';
@@ -301,6 +303,8 @@ export default class MigrateUnitCodes extends Command {
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
+          // On a transport that cannot hold DDL back, `--apply` created no table or column.
+          ...skippedSchemaSyncField(stack),
           // Why the answer does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? null,
           apply,
@@ -313,6 +317,7 @@ export default class MigrateUnitCodes extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its objects were not read.');
+      if (stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
       console.log('');
       console.log(`${withoutCleanAnswer(formatUnitCodeBackfillReport(report), incomplete).join('\n')}${!report.applied && report.mapped > 0 ? journalNote : ''}`);
       console.log('');

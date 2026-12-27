@@ -27,6 +27,8 @@ import {
   printInstalledPackages,
   refuseObjectOutOfReach,
   rewritingBoot,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
+  skippedSchemaSyncField,
   verifiedRunIncomplete,
   withoutCleanAnswer,
 } from '../../utils/installed-packages-reading.js';
@@ -244,6 +246,8 @@ export default class MigrateRecomputeBaseQuantities extends Command {
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
+          // On a transport that cannot hold DDL back, `--apply` created no table or column.
+          ...skippedSchemaSyncField(stack),
           // Why the answer does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? null,
           apply,
@@ -256,6 +260,7 @@ export default class MigrateRecomputeBaseQuantities extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its objects were not read.');
+      if (stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the
       // read-only boot's connect may still have switched the journal mode (its

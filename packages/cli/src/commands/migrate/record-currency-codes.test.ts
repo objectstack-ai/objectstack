@@ -350,6 +350,34 @@ describe('os migrate record-currency-codes', () => {
     expect(text).not.toContain('nothing to backfill');
   }, RUN_TIMEOUT);
 
+  it('--apply on a transport that cannot hold DDL back says, in both faces, that schema sync was skipped', async () => {
+    // `rewritingBoot(true)` asks for `skip-schema-sync`: on the Turso REMOTE transport the boot creates no
+    // table or column, so neither face may read as if it had.
+    const skipped = () => vi.mocked(bootSchemaStack).mockResolvedValue({
+      kernel: { getService: () => engine },
+      dbLabel: 'libsql://app.turso.io',
+      schemaSync: 'skipped',
+      shutdown: vi.fn(async () => {}),
+      composition: NO_COMPOSITION,
+      flushSchemaDdl: vi.fn(async () => []),
+    } as any);
+    skipped();
+    await MigrateRecordCurrencyCodes.run(['--json', '--apply', '--yes', ...NAMING], { root: CLI_ROOT });
+    const payload = JSON.parse(stdout.mock.calls.map((c: unknown[]) => String(c[0])).join(''));
+    expect(payload).toMatchObject({ apply: true, schemaSync: 'skipped' });
+
+    skipped();
+    await MigrateRecordCurrencyCodes.run(['--apply', '--yes', ...NAMING], { root: CLI_ROOT });
+    expect(printedLines().join('\n')).toContain('Schema sync was SKIPPED');
+
+    // The control: a boot that ran its sync carries no such key and no such line.
+    log.mockClear();
+    stdout.mockClear();
+    boot();
+    await MigrateRecordCurrencyCodes.run(['--json', '--apply', '--yes', ...NAMING], { root: CLI_ROOT });
+    expect(JSON.parse(stdout.mock.calls.map((c: unknown[]) => String(c[0])).join(''))).not.toHaveProperty('schemaSync');
+  }, RUN_TIMEOUT);
+
   it('on PostgreSQL the dry-run line names no switch', async () => {
     boot(POSTGRES_CONFIG);
     await MigrateRecordCurrencyCodes.run(NAMING, { root: CLI_ROOT });

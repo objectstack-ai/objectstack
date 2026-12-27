@@ -442,7 +442,8 @@ export function verifiedRunIncomplete(
  * only a boot that holds its DDL back binds them to their driver
  * (`measureComposedCoverage`). Unbound, their JSON columns read back as the
  * stored text, so an empty list stored as `'[]'` was not found. A transport
- * that cannot hold DDL back skips the sync, and each object is still bound.
+ * that cannot hold DDL back skips the sync, and each object is still bound, but
+ * no table or column is created ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}).
  */
 export function rewritingBoot(apply: boolean): {
   deferSchemaDdl: true;
@@ -452,6 +453,26 @@ export function rewritingBoot(apply: boolean): {
   return apply
     ? { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' }
     : { deferSchemaDdl: true, readOnlyProbe: true };
+}
+
+/**
+ * What an `--apply` run booted by {@link rewritingBoot} did NOT do when the
+ * primary's transport cannot hold DDL back (the Turso REMOTE transport): its
+ * boot skipped schema sync (`SchemaStack.schemaSync` `'skipped'`), so no table
+ * or column was created and {@link flushBeforeWriting} had none to run. Printed
+ * under the database; the `--json` document carries the same fact as
+ * `schemaSync: 'skipped'` ({@link skippedSchemaSyncField}), as `os migrate plan`
+ * and `apply` do.
+ */
+export const REWRITE_SKIPPED_SCHEMA_SYNC_NOTE =
+  'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back, '
+  + 'so this run created no table or column. A table or column this release declares and the database lacks is '
+  + 'not created here; on this transport the serving boot (os serve / os start) creates it, so start the '
+  + 'deployment on this release before you run --apply.';
+
+/** `{ schemaSync: 'skipped' }` for a boot that skipped schema sync, else nothing ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). */
+export function skippedSchemaSyncField(stack: { schemaSync?: string }): { schemaSync?: 'skipped' } {
+  return stack.schemaSync === 'skipped' ? { schemaSync: 'skipped' } : {};
 }
 
 /**
