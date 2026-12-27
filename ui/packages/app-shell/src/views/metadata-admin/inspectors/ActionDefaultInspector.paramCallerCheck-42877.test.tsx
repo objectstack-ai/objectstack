@@ -32,6 +32,8 @@ import { SchemaForm, type FormViewSpec } from '../SchemaForm';
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 beforeAll(() => {
   // Radix Select reads pointer capture and scrolls the open item into view; jsdom has neither.
