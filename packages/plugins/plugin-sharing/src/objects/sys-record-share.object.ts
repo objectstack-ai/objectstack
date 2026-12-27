@@ -375,6 +375,9 @@ export const SysRecordShare = ObjectSchema.create({
     { fields: ['object_name', 'record_id'] },
     // Reconciliation key for rule-driven shares.
     { fields: ['source', 'source_id'] },
+    // Which kind of recipient a rule has rows for, from the index alone: what
+    // `unit-row-upgrade.ts` asks every few minutes, however many grants there are.
+    { fields: ['source', 'source_id', 'recipient_type'] },
     // One row per grant, installation-wide: a record belongs to one organization.
     { fields: ['grant_key'], unique: 'global' },
   ],

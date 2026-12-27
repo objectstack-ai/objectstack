@@ -29,9 +29,10 @@ import { resolveDateMacros, resolvePeriodKeyTokens } from './date-macros.js';
  *   quarter, a year) steps back by that many months, any other window by its
  *   number of days. On the inline path the window is the one the filter's date
  *   bounds resolve to, so a hand-picked range compares with the range before it.
- * - `kind: 'previousYear'` — re-resolve the filter's date macros against a
- *   `now` shifted back one calendar year (same week / month / quarter, one year
- *   earlier). From a 29 February the shifted day is 28 February, so the month
+ * - `kind: 'previousYear'` — the same window one calendar year earlier. Date
+ *   macros are re-resolved against a `now` shifted back one year (same week /
+ *   month / quarter); a hand-picked range moves its own dates back one year
+ *   (objectstack#46032). 29 February goes to 28 February either way, so the month
  *   stays February (objectstack#30197).
  * - `dimension` — OPTIONAL, and deliberately never read on this path. It names
  *   the dataset time dimension whose `dateRange` the EXECUTOR shifts. That
@@ -134,6 +135,14 @@ interface DayWindow {
   end: string;
 }
 
+/** The window a comparison moves, and how its bounds are written: one can be a date word and the other a date. */
+interface Period extends DayWindow {
+  /** At least one bound is a date word. */
+  words: boolean;
+  /** At least one bound is a literal date. */
+  dates: boolean;
+}
+
 /** The two ends a comparison can state, and whether the day it names is outside the window. */
 const BOUND_OPERATORS: Record<string, { ends: ReadonlyArray<'start' | 'end'>; outside?: true }> = {
   '=': { ends: ['start', 'end'] },
@@ -167,23 +176,18 @@ function boundDay(raw: unknown, end: 'start' | 'end', outside: boolean | undefin
 }
 
 /**
- * The windows a `previousPeriod` moves, by field.
- *
- * A field is one when the filter closes it on both sides; two windows on one
- * field are their intersection. Windows written with date words are the period
- * the widget shows, and a literal date beside them is a plain condition. With no
- * date word, one hand-picked window is the period; two on different fields leave
- * no way to tell which, so there is none.
+ * The windows a filter closes on both sides, by field; two on one field are
+ * their intersection.
  *
  * `{current_iso_week}` is a period KEY, not a day: its field is listed with this
  * week's days and rewritten as the key of the week before.
  */
-function comparedPeriods(filter: unknown, now: Date): Map<string, DayWindow> {
-  const found = new Map<string, { start?: string; end?: string; words: boolean; whole: boolean }>();
+function closedWindows(filter: unknown, now: Date): Map<string, Period> {
+  const found = new Map<string, { start?: string; end?: string; words: boolean; dates: boolean; whole: boolean }>();
   mapBounds(filter, (field, operator, value) => {
     const bound = BOUND_OPERATORS[operator];
     if (!bound) return value;
-    const at = found.get(field) ?? { words: false, whole: true };
+    const at = found.get(field) ?? { words: false, dates: false, whole: true };
     found.set(field, at);
     bound.ends.forEach((end, i) => {
       const pair = Array.isArray(value) && value.length === 2 ? value : [];
@@ -197,22 +201,39 @@ function comparedPeriods(filter: unknown, now: Date): Map<string, DayWindow> {
         return;
       }
       if (token) at.words = true;
+      else at.dates = true;
       if (at[end] === undefined || (end === 'start' ? day > at[end]! : day < at[end]!)) at[end] = day;
     });
     return value;
   });
-  const windows = [...found].filter(([, w]) => w.whole && w.start && w.end && w.start <= w.end);
-  const worded = windows.filter(([, w]) => w.words);
-  const moving = worded.length > 0 ? worded : windows.length === 1 ? windows : [];
-  return new Map(moving.map(([field, { start, end }]) => [field, { start: start!, end: end! }]));
+  return new Map([...found].flatMap(([field, { start, end, words, dates, whole }]) =>
+    whole && start && end && start <= end ? [[field, { start, end, words, dates }] as const] : []));
 }
 
-/** `filter` with the window of every field in `periods` stepped back, and every date word resolved. */
-function stepBack<T>(filter: T, periods: Map<string, DayWindow>, now: Date): T {
+/**
+ * The windows a comparison moves, by field. Windows written with date words are
+ * the period the widget shows, and a literal date beside them is a plain
+ * condition. With no date word, one hand-picked window is the period; two on
+ * different fields leave no way to tell which, so there is none.
+ */
+function comparedPeriods(filter: unknown, now: Date): Map<string, Period> {
+  const windows = closedWindows(filter, now);
+  const worded = new Map([...windows].filter(([, { words }]) => words));
+  if (worded.size > 0) return worded;
+  return windows.size === 1 ? windows : new Map();
+}
+
+/** `filter` with the window of every field in `periods` moved to its `earlier` one, and every date word resolved. */
+function stepBack<T>(
+  filter: T,
+  periods: Map<string, DayWindow>,
+  now: Date,
+  earlier: (window: DayWindow) => DayWindow | undefined = ({ start, end }) => previousWindow(start, end),
+): T {
   const moved = mapBounds(filter, (field, operator, value) => {
     const period = periods.get(field);
     const bound = BOUND_OPERATORS[operator];
-    const previous = period && previousWindow(period.start, period.end);
+    const previous = period && earlier(period);
     if (!bound || !previous) return value;
     if (wholeToken(value) === 'current_iso_week') {
       // Thursday noon UTC is inside that ISO week on every zone's calendar.
@@ -240,39 +261,70 @@ function yearBefore(now: Date): Date {
   );
 }
 
+/** The same day one calendar year earlier; 29 February, which that year does not have, is its 28th. */
+const dayYearBefore = (day: string): string =>
+  `${String(Number(day.slice(0, 4)) - 1).padStart(4, '0')}${day.slice(4).replace('-02-29', '-02-28')}`;
+
+const windowYearBefore = ({ start, end }: DayWindow): DayWindow =>
+  ({ start: dayYearBefore(start), end: dayYearBefore(end) });
+
+/**
+ * `filter` one calendar year earlier: `periods` are its own windows, `compared`
+ * those of the filter the comparison counts with (the same one, or the chart's).
+ *
+ * Date words are read a year earlier ({@link yearBefore}). A window with a
+ * literal date in it holds still under that, so it is moved by its days. When
+ * the compared period is hand-picked, a date word beside it is a plain
+ * condition, and stays where `previousPeriod` leaves it: at `now`.
+ */
+function stepBackYear<T>(filter: T, periods: Map<string, Period>, compared: Map<string, Period>, now: Date): T {
+  const handPicked = compared.size > 0 && ![...compared.values()].some(({ words }) => words);
+  const at = handPicked ? now : yearBefore(now);
+  const byDays = new Map([...periods].filter(([, { dates }]) => dates || handPicked));
+  // The period key too: the same ISO week of the shifted day, not this one.
+  return resolvePeriodKeyTokens(stepBack(filter, byDays, at, windowYearBefore), at);
+}
+
+/** Whether two filters written from one source state the same conditions. */
+const sameFilter = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * Resolve a filter for a period-over-period comparison query. Dispatches on
  * `compareTo.kind` — the only discriminator the converged shape has:
  *
- * - `previousYear` — re-resolve date macros against a `now` shifted back by one
- *   year ({@link yearBefore}).
+ * - `previousYear` — the same window one calendar year earlier
+ *   ({@link stepBackYear}).
  * - `previousPeriod` — the window the filter states ({@link comparedPeriods}),
  *   replaced by the one `previousWindow` answers for it. Every other condition
  *   is kept.
  *
- * `undefined` when a `previousPeriod` has no window to step back: the filter
- * dates nothing, leaves one end open, opens partway through a day, or states two
- * hand-picked windows. The same filter would be compared with itself and read as
- * "no change", so the caller draws no comparison.
+ * `undefined` when there is nothing to compare with. A `previousPeriod` has no
+ * window to step back when the filter dates nothing, leaves one end open, opens
+ * partway through a day, or states two hand-picked windows. A `previousYear` has
+ * none for two hand-picked windows, or when no condition of the filter moves
+ * with the year: no window and no date word. The same filter would be compared
+ * with itself and read as "no change", so the caller draws no comparison.
  */
 export function shiftFilterByCompareTo<T = any>(
   filter: T,
   compareTo: CompareToConfig,
   now: Date = new Date(),
 ): T | undefined {
-  if (compareTo.kind === 'previousYear') {
-    const shifted = yearBefore(now);
-    // The period key too: the same ISO week of the shifted day, not this one.
-    return resolvePeriodKeyTokens(resolveDateMacros(filter, shifted), shifted);
-  }
   const periods = comparedPeriods(filter, now);
+  if (compareTo.kind === 'previousYear') {
+    // Hand-picked windows, and no way to tell which is the period.
+    if (periods.size === 0 && closedWindows(filter, now).size > 0) return undefined;
+    const shifted = stepBackYear(filter, periods, periods, now);
+    return sameFilter(shifted, resolvePeriodKeyTokens(resolveDateMacros(filter, now), now)) ? undefined : shifted;
+  }
   return periods.size > 0 ? stepBack(filter, periods, now) : undefined;
 }
 
 /**
  * A second filter read beside a compared one (an authored drill filter), for
  * the earlier period: a window in it that repeats the compared filter's own
- * period moves with it, every other condition stays.
+ * period moves with it, every other condition stays. A date word is read as the
+ * comparison read the filter's own.
  */
 export function shiftRepeatedPeriod<T = any>(
   filter: T,
@@ -280,13 +332,14 @@ export function shiftRepeatedPeriod<T = any>(
   compareTo: CompareToConfig,
   now: Date = new Date(),
 ): T {
-  if (compareTo.kind === 'previousYear') return shiftFilterByCompareTo(filter, compareTo, now) as T;
   const compared = comparedPeriods(comparedFilter, now);
-  const repeated = [...comparedPeriods(filter, now)].filter(([field, { start, end }]) => {
+  const repeated = new Map([...comparedPeriods(filter, now)].filter(([field, { start, end }]) => {
     const own = compared.get(field);
     return own?.start === start && own.end === end;
-  });
-  return stepBack(filter, new Map(repeated), now);
+  }));
+  return compareTo.kind === 'previousYear'
+    ? stepBackYear(filter, repeated, compared, now)
+    : stepBack(filter, repeated, now);
 }
 
 /**

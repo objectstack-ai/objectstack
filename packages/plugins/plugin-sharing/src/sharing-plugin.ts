@@ -136,6 +136,7 @@ import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
+import { reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { CallerUnits } from './caller-units.js';
 import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
 import { UNIT_GRANTS_SERVICE, UnitGrantReader, type UnitGrantsService } from './unit-grant-reader.js';
@@ -539,6 +540,11 @@ export class SharingServicePlugin implements Plugin {
   /** The pass over membership and assignment dates that passed, and the job service it is scheduled on. */
   private passedDates?: PassedDateRecompute;
   private passedDatesJobs?: IJobService;
+  /** [ADR-0170 D7] Where grants name a unit: what keeps them so beside servers of an earlier release, and where it is scheduled. */
+  private unitRowUpkeep?: UnitRowUpkeep;
+  private unitRowUpkeepJobs?: IJobService;
+  /** The declared-rule backfill has ended, or this start had none to run. */
+  private declaredRuleBackfillDone = false;
   /** Where each rule's whole-rule recompute stands, across restarts. */
   private rulePasses?: RulePassProgress;
   /** Set by {@link destroy}: the backfill stops at its next organization or rule, the passes over passed dates and a changed zone at their next person or rule. */
@@ -1007,6 +1013,8 @@ export class SharingServicePlugin implements Plugin {
     // leaves its watermark where the next boot's run starts.
     try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
     await this.passedDates?.idle();
+    try { await this.unitRowUpkeepJobs?.cancel?.(UNIT_ROW_UPKEEP_JOB_NAME); } catch { /* as above */ }
+    await this.unitRowUpkeep?.idle();
     await this.declaredRuleBackfill;
   }
 
@@ -1058,6 +1066,28 @@ export class SharingServicePlugin implements Plugin {
         { error: err?.message },
       );
     }
+  }
+
+  /**
+   * [ADR-0170 P3] Decide how a grant to a business unit is stored here, and say it in
+   * one line. ⛔ Before the rule hooks are bound: the seeds of this start write records
+   * through them, and a record saved the other way would lose its unit's row.
+   */
+  private async startUnitRowStorage(engine: IObjectQLEngine, ruleService: SharingRuleService, ctx: PluginContext): Promise<boolean> {
+    if (!storesUnitRows(reportUnitRowStorageAtBoot(engine as any, ctx.logger as any))) return false;
+    ruleService.storeUnitRows();
+    this.unitRowUpkeep = new UnitRowUpkeep({
+      engine,
+      rules: ruleService,
+      passes: this.rulePasses!,
+      logger: ctx.logger as any,
+      shouldStop: () => this.stopping,
+      bootPassesDone: () => this.ruleGrantsBootReconciled && this.declaredRuleBackfillDone,
+    });
+    let jobs: IJobService | undefined;
+    try { jobs = ctx.getService<IJobService>('job'); } catch { /* not composed — said by the scheduler */ }
+    this.unitRowUpkeepJobs = await scheduleUnitRowUpkeep(this.unitRowUpkeep, jobs, ctx.logger as any);
+    return true;
   }
 
   async start(ctx: PluginContext): Promise<void> {
@@ -1295,6 +1325,7 @@ export class SharingServicePlugin implements Plugin {
         }
 
         if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
+          const unitRows = await this.startUnitRowStorage(engine, this.ruleService, ctx);
           // Bound per OBJECT, never per organization: an organization the
           // middleware above serves later needs no rebind (`bindRuleHooks`).
           await this.bindRuleHooks(engine, ctx);
@@ -1357,7 +1388,9 @@ export class SharingServicePlugin implements Plugin {
 
           // [#30621] …and so must the refusal of a rule whose object is not
           // under record-sharing enforcement: it would save and share nothing.
-          if (this.service) bindRuleObjectEnforcementGuard(engine, this.service);
+          // [ADR-0170 D3] So must that of a rule for a business unit where
+          // the object's storage cannot match a person to one.
+          if (this.service) bindRuleObjectEnforcementGuard(engine, this.service, this.ruleService);
 
           // [#38254] …and so must the refusal of a `user` recipient that
           // names no user the rule could share with (`defineRule`'s own
@@ -1375,7 +1408,8 @@ export class SharingServicePlugin implements Plugin {
           // under another name plus the declared rule switched off in the
           // activation ledger, whose writes reconcile its grants at once.
           bindDeclaredRuleNameGuard(engine, this.ruleService);
-          bindSharingRuleActivationReconcile(engine, this.ruleService);
+          // [ADR-0170 D5] Under unit rows the switch and what it removes are one transaction.
+          bindSharingRuleActivationReconcile(engine, this.ruleService, unitRows ? { requireTransaction: true } : {});
 
           // [#2909 T1] Stamp `customized` on admin edits of seeded rules so
           // a customized copy keeps answering for its name — the declared
@@ -1669,14 +1703,6 @@ export class SharingServicePlugin implements Plugin {
       }
     });
 
-    // [ADR-0170 P3] How a grant to a business unit is stored here, and why, in
-    // one line. Before the rule passes below, whose rows it is about.
-    ctx.hook('kernel:bootstrapped', () => {
-      if (!this.service) return;
-      // Before the first rule pass below, which stores its rows by this answer.
-      if (storesUnitRows(reportUnitRowStorageAtBoot(this.engine as any, ctx.logger as any))) this.ruleService?.storeUnitRows();
-    });
-
     // [#2926 ③] Materialize sharing grants for rows already present at boot.
     // [#13533] SeedLoader rows used to be the headline case, because the rule
     // hooks short-circuited on `isSystem` and so never produced a
@@ -1770,6 +1796,19 @@ export class SharingServicePlugin implements Plugin {
 
       const ruleService = this.ruleService;
       if (!ruleService) return;
+      // [ADR-0170 D3, D7] Where grants name a unit: the rules that share nothing
+      // because their object's storage cannot serve such a grant, and what the
+      // passes below have to move. See `unit-row-upgrade.ts`.
+      if (this.unitRowUpkeep) {
+        try {
+          reportUnservedUnitRules(
+            await ruleService.listEveryRule({}, { isSystem: true } as any), (rule) => ruleService.unitRuleRefusal(rule), ctx.logger as any,
+          );
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: the report of business-unit rules that share nothing failed', { error: err?.message });
+        }
+        await this.unitRowUpkeep.beforeBootPasses();
+      }
       try {
         // [#4433] EVERY stored rule, not `activeOnly` — a deactivated rule's
         // grants are withdrawn by reconciling it, so excluding inactive rules
@@ -1853,7 +1892,10 @@ export class SharingServicePlugin implements Plugin {
       const ruleService = this.ruleService;
       const engine = this.engine;
       const plan = this.declaredRuleBackfillPlan;
-      if (!ruleService || !engine || !plan) return;
+      if (!ruleService || !engine || !plan) {
+        this.declaredRuleBackfillDone = true;
+        return;
+      }
       this.declaredRuleBackfillPlan = null;
       this.declaredRuleBackfill = runDeclaredRuleBackfill({
         engine,
@@ -1865,7 +1907,7 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: declared rule backfill failed — no rule version was recorded ' +
           'past the failure, so the next boot runs it again', { error: err?.message });
         return null;
-      });
+      }).finally(() => { this.declaredRuleBackfillDone = true; });
     });
 
     // [ADR-0155 ② ruled R2, ADR-0111 D10] The visible trail of the storage

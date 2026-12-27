@@ -52,7 +52,7 @@ import {
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
@@ -302,7 +302,11 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         columns,
         amountField,
         // objectstack#45096 — the total's column, worked out though the group leaves it out.
-        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
+        // objectstack#46040 — and the fields an edit of another cell may empty.
+        offGridColumns: servedColumns([
+          ...offGridAmountColumns(columns, amountField, childSchema as any),
+          ...offGridDependentColumns(columns, childSchema as any, detail.relationshipField),
+        ], served),
         fieldAccess: lineFieldAccess(perms, objectName, childSchema),
       };
     } catch {

@@ -3265,6 +3265,7 @@ jobs:
             one-row-per-grant \
             rule-pass-second-reading \
             shared-record-ids-switch \
+            unit-row-upgrade \
             unit-rule-boot \
             unit-rule-pass \
             unit-rule-record-write \
@@ -3479,6 +3480,7 @@ jobs:
             controlled-by-parent-leaf-switch \
             explain-cross-class-refusal \
             explain-json-column-refusal \
+            query-declared-names \
             rls-boolean-comparand-door \
             rls-check-cross-class-field-refused
 

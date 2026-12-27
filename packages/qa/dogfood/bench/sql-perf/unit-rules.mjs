@@ -11,9 +11,9 @@
  * reads no meaning into a row, so it needs no edit when a later head stores a
  * different kind of recipient.
  *
- * `--unit-rows` measures the other way to store the same grants (ADR-0170): one
- * row for the unit instead of one for each person. No pass of the product
- * writes such a row yet, so there the leg does change what the pattern says.
+ * On PostgreSQL and SQLite the product stores one row for the unit (ADR-0170), and
+ * on MySQL one for each person. `--unit-rows` measures the row for the unit on
+ * MySQL: no pass of the product writes it there, so the leg changes the pattern.
  *
  * `bench.mjs` owns the server, the HTTP client and the bulk loader and passes
  * them in as `h`. See README.md, "The unit-rule leg".
@@ -24,9 +24,9 @@ import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 
-const OBJECT = 'bench_policy';
-const SHARES = 'sys_record_share';
-const MARKERS = 'sys_sharing_rule_backfill';
+export const OBJECT = 'bench_policy';
+export const SHARES = 'sys_record_share';
+export const MARKERS = 'sys_sharing_rule_backfill';
 /** The columns the comparison leaves out: the row's own identity and when it was written. */
 const NOT_COMPARED = new Set(['id', 'created_at', 'updated_at']);
 
@@ -39,7 +39,7 @@ const SAMPLE_UNMATCHED = 10;
 const TOLERANCE = 0.05;
 
 /** `n` hexadecimal characters that depend on `text` alone: ids as scattered as the product's own, equal on every run. */
-const hashed = (text, n) => createHash('sha256').update(text).digest('hex').slice(0, n);
+export const hashed = (text, n) => createHash('sha256').update(text).digest('hex').slice(0, n);
 const personId = (i) => hashed(`person ${i}`, 32);
 const recordId = (i) => hashed(`policy ${i}`, 16);
 const leafId = (t) => `bench_unit_t${t}`;
@@ -61,7 +61,7 @@ export function unitRules(records) {
 const MEASURED_RULES = 3;
 
 /** What the app declares, read by `app/objectstack.config.ts`. Absent, the app has neither the object nor a rule. */
-const appEnv = (rules) => ({ OS_TEST_BENCH_UNIT_RULES: JSON.stringify(rules.map(({ name, segment, unit }) => ({ name, segment, unit }))) });
+export const appEnv = (rules) => ({ OS_TEST_BENCH_UNIT_RULES: JSON.stringify(rules.map(({ name, segment, unit }) => ({ name, segment, unit }))) });
 
 /** Two members per measured rule: one in the rule's unit alone, one in that unit and 19 that no rule names. */
 function measuredMembers(rules) {
@@ -98,7 +98,7 @@ const grantKey = (r) => createHash('sha256').update(JSON.stringify([
 ])).digest('hex');
 
 /** `pattern`, a row the product stored for one record, written for another record of the same rule. */
-function grantFor(pattern, record) {
+export function grantFor(pattern, record) {
   const row = { ...pattern, record_id: record };
   if (pattern.grant_key != null) row.grant_key = grantKey(row);
   const h = hashed(`${pattern.id} ${record}`, 32);
@@ -118,7 +118,7 @@ const comparable = (rows) => rows
   .map((r) => JSON.stringify(Object.fromEntries(Object.entries(r).filter(([c]) => !NOT_COMPARED.has(c)).sort(([a], [b]) => (a < b ? -1 : 1)))))
   .sort();
 
-async function tableFacts(db, dialect, table) {
+export async function tableFacts(db, dialect, table) {
   const [{ n }] = await db(table).count({ n: '*' });
   let bytes = null;
   if (dialect === 'pg') bytes = Number((await db.raw('select pg_total_relation_size(?::regclass) as b', [table])).rows[0].b);
@@ -129,7 +129,7 @@ async function tableFacts(db, dialect, table) {
   return { rows: Number(n), bytes };
 }
 
-async function databaseVersion(db, dialect) {
+export async function databaseVersion(db, dialect) {
   if (dialect === 'sqlite') return `SQLite ${(await db.raw('select sqlite_version() as v'))[0].v}`;
   if (dialect === 'pg') return (await db.raw('select version() as v')).rows[0].v;
   return `MySQL ${(await db.raw('select version() as v'))[0][0].v}`;
@@ -406,7 +406,7 @@ export async function runUnitRules(h) {
 
   /**
    * `--unit-rows`: the same reads over one row for each rule and record. Every
-   * start of the product compares a rule's rows with the people it reaches and
+   * start of the product on MySQL compares a rule's rows with the people it reaches and
    * would replace these, so the measured server declares no rule, starts on an
    * empty grant table, and is given the rows once it is up. A read asks for a
    * grant's rule nowhere.

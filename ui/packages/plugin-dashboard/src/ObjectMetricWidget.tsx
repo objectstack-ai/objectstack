@@ -284,7 +284,8 @@ export interface ObjectMetricWidgetProps {
    * - `{ kind: 'previousPeriod' }`: the window just before the current one. A
    *   window of whole calendar months (a month, a quarter, a year) steps back
    *   by that many months, any other window by its number of days.
-   * - `{ kind: 'previousYear' }`: same window shifted back one year.
+   * - `{ kind: 'previousYear' }`: same window shifted back one year, whether
+   *   it is written with date words or with dates.
    *
    * `dimension` is not read on this inline path — it names the dataset time
    * dimension the EXECUTOR shifts, and this path shifts the widget's own
@@ -563,9 +564,9 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
       // Run current and (optional) comparison aggregates in parallel so
       // a slow backend doesn't double the perceived load time.
       // Pass the RAW (unresolved) filter: `previousYear` re-resolves its date
-      // macros against a shifted `now`, and `previousPeriod` tells the period
-      // written with date words from a plain date condition beside it. No
-      // comparison runs when there is no window to step back.
+      // macros against a shifted `now`, and both kinds tell the period written
+      // with date words from a plain date condition beside it. No comparison
+      // runs when there is no window to step back.
       const comparisonFilter = compareTo
         ? shiftFilterByCompareTo(filter, compareTo)
         : null;

@@ -104,32 +104,12 @@ Principles the ratchet's invariants encode:
 
 `pnpm check:cross-package-test-inputs` sees only the spellings it knows
 ([why](docs/agents/build-and-test.md#why-the-cross-package-gate-needs-a-spelling-it-knows)). Seed from
-`import.meta.url`, `__dirname` or a `findUp` walk, and write the escaping path as one of:
+`import.meta.url`, `__dirname` or a `findUp` walk, and write the escaping path as one of
+`RECOGNISED_PATH_SPELLINGS` in `scripts/check-cross-package-test-inputs.mjs`.
 
-```ts
-const HERE = dirname(fileURLToPath(import.meta.url));   // seed (ESM)
-const HERE = __dirname;                                  // seed (CJS)
-const HERE = import.meta.dirname;       // and dirname(import.meta.filename)
-const HERE = resolve(fileURLToPath(import.meta.url), '..');  // seed, walked
-                                        // from the FILE instead of named;
-                                        // import.meta.filename works too
-const P = resolve(HERE, '<rel>');       // join() and the path.* forms too
-const P = fileURLToPath(new URL('<rel>', import.meta.url));
-const P = new URL('<rel>', import.meta.url);
-readFileSync(resolve(HERE, '<rel>'))    // the same expressions in argument
-readFileSync(new URL('<rel>', import.meta.url))              // position
-const PKG = findUp((dir) => JSON.parse(readFileSync(join(dir, 'package.json'))).name
-                           === '<the name of THIS package>');   // -> package root
-const REPO = findUp((dir) => existsSync(join(dir, 'pnpm-workspace.yaml')));
-                                        // -> repo root
-  ⛔ NOT a manifest name belonging to some OTHER package -- that root cannot
-     be located from here, so the escape is flagged and the path is NOT named
-```
-
-The gate prints this list in its failure text, and `check-published-list-mirrors` holds
-the block above equal to it; this file is governed, so that gate can only ever go red.
-Need a spelling that is not here? **Extend the detector, add a `--self-test` case, and
-correct the block in the same edit** — ⛔ never route around it. What it deliberately does not flag:
+The gate prints this list in its failure text.
+Need a spelling that is not on it? **Extend the detector, add a `--self-test` case, and
+correct the list in the same edit** — ⛔ never route around it. What it deliberately does not flag:
 [why](docs/agents/build-and-test.md#what-the-cross-package-gate-deliberately-does-not-flag).
 
 Clocked windows measure behaviour, never loading — a test that boots a real plugin chain

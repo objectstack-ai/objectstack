@@ -3,6 +3,7 @@
 // still lands here (objectstack#36102).
 import React from 'react';
 import type { InlineGridColumn } from '@objectstack/spec/data';
+import { evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead } from '@object-ui/core';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
 import {
   declaredPickWrites,
@@ -88,9 +89,12 @@ import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
  *    (`deriveColumns` sets it beyond the default-visible budget). Required
  *    columns are never default-hidden.
  *  - `computed` + `expr` — a read-only column recomputed live from sibling
- *    cells by this file's own safe arithmetic evaluator (`+ - * / %`,
- *    parentheses, numeric literals, `record.qty` or bare `qty`), and written
- *    back into the row so it persists and any running total reflects it.
+ *    cells, and written back into the row so it persists and any running total
+ *    reflects it. Arithmetic (`+ - * / %`, parentheses, numeric literals,
+ *    `record.qty` or bare `qty`) by this file's own safe evaluator; any other
+ *    expression over the line's own fields by the engine the server stores it
+ *    with. One that reads more than the line waits for the save
+ *    ({@link AWAITS_SAVE}).
  *  - `scale` — decimal places for a computed `number` result. ⛔ Not read on
  *    a `currency` column (objectui#10783): the resolved currency's CLDR
  *    fraction digits decide both the stored and the shown width
@@ -177,8 +181,7 @@ export function evalArith(expr: string, row: Row): number | null {
 /**
  * Can a line work `expr` out from its own cells: arithmetic
  * ({@link evalArith}'s) over cells of the row? `false` for a function call, a
- * comparison or a field of a referenced record, which only the server
- * evaluates. A blank cell is not asked here: it is the row's state, not the
+ * comparison or a field of a referenced record. A blank cell is not asked here: it is the row's state, not the
  * expression's.
  */
 export function isRowArithmetic(expr: string): boolean {
@@ -474,20 +477,57 @@ export function lineCurrencies(
   );
 }
 
+/** The cells `expr` reads. */
+const cellsRead = (expr: string): readonly string[] => recordFieldsRead(expr) ?? [];
+
 /** `computed` with each column after the ones its expression reads, whatever order they are listed in. */
 function operandsFirst(computed: readonly GridColumn[]): GridColumn[] {
   const byName = new Map(computed.map((c) => [c.name, c]));
   const ordered = new Set<GridColumn>();
   const visit = (c: GridColumn, readers: readonly GridColumn[]) => {
     if (ordered.has(c) || readers.includes(c)) return;
-    for (const tok of tokenize(c.expr!) ?? []) {
-      const operand = tok.t === 'id' ? byName.get(cellOfRef(tok.v)) : undefined;
+    for (const name of cellsRead(c.expr!)) {
+      const operand = byName.get(name);
       if (operand) visit(operand, [...readers, c]);
     }
     ordered.add(c);
   };
   for (const c of computed) visit(c, []);
   return [...ordered];
+}
+
+/**
+ * objectstack#45360 — the computed cells of a line whose value only the save
+ * knows, by name: the expression reads more than the line (a field of a
+ * referenced record, today, the user) and what it reads was changed here. Such
+ * a cell is blank, so a total over it is short until the save. A symbol key, as
+ * {@link UNTOUCHED_NEW_ROW} is: it travels with the line and reaches no payload.
+ */
+const AWAITS_SAVE: unique symbol = Symbol.for('@object-ui/fields.awaitsSave');
+
+const awaitsSave = (row: Row): readonly string[] => (row as { [AWAITS_SAVE]?: readonly string[] })[AWAITS_SAVE] ?? [];
+
+/** Does a line that counts in the total of `field` hold no amount there before the save? */
+export function totalAwaitsSave(rows: Row[], field: string): boolean {
+  return Array.isArray(rows) && rows.some((r) => !!r && awaitsSave(r).includes(field) && !holdsNoInput(r));
+}
+
+/** The line as the server reads it: a blank cell is `null`, and a number typed as text is a number. */
+function asStored(row: Row, columns: readonly GridColumn[]): Row {
+  const numeric = new Set(columns.filter((c) => c.type === 'number' || c.type === 'currency').map((c) => c.name));
+  return Object.fromEntries(Object.entries(row).map(([name, value]) => {
+    if (value === '') return [name, null];
+    return [name, typeof value === 'string' && numeric.has(name) && Number.isFinite(Number(value)) ? Number(value) : value];
+  }));
+}
+
+/** `c`'s value on `row`, `null` where the server stores none; `undefined` when the line alone does not decide it. */
+function workedOutCell(c: GridColumn, row: Row, columns: readonly GridColumn[]): unknown {
+  const expr = c.expr!;
+  if (isRowArithmetic(expr)) return evalArith(expr, row);
+  if (!readsOnlyOwnFields(expr)) return undefined;
+  const answer = evaluateExpressionDefault({ dialect: 'cel', source: expr }, { fieldType: c.type, record: asStored(row, columns) });
+  return answer.status === 'value' ? answer.value : null;
 }
 
 /**
@@ -501,6 +541,10 @@ function operandsFirst(computed: readonly GridColumn[]): GridColumn[] {
  * stays as it is, so the line, and every total over it, reads what is stored
  * (objectstack#45309).
  *
+ * A cell the line alone does not decide keeps its value while the cells it
+ * reads hold what they held in `before`, the line as it was; once one changed,
+ * or on a line with no `before`, it is blank and {@link AWAITS_SAVE}.
+ *
  * @param tenantCurrency the tenant's default currency (`useLocalization()`),
  *   the resolver's last step for a `currency` column — see
  *   {@link storedFractionScale}.
@@ -511,17 +555,23 @@ export function computeRow(
   tenantCurrency?: string,
   columnCurrencies?: ColumnCurrencies,
   access?: LineFieldAccess,
+  before?: Row,
 ): Row {
   const line = isStoredLine(row) ? 'stored' : 'new';
   const computedCols = columns.filter((c) => c.computed && c.expr && lineGets(access, c.name, line));
   if (computedCols.length === 0) return row;
-  const next = { ...row };
+  const next: Row = { ...row };
+  const awaits = new Set(awaitsSave(row));
   for (const c of operandsFirst(computedCols)) {
-    const v = evalArith(c.expr!, next);
-    if (v === null) { next[c.name] = null; continue; }
+    const reads = cellsRead(c.expr!);
+    const v = workedOutCell(c, next, columns);
+    if (v === undefined && before && reads.every((name) => sameValue(before[name] ?? null, next[name] ?? null))) continue;
+    if (v === undefined || (v === null && reads.some((name) => awaits.has(name)))) awaits.add(c.name);
+    else awaits.delete(c.name);
     const scale = storedFractionScale(c, tenantCurrency, columnCurrencies);
-    next[c.name] = scale != null ? Number(v.toFixed(scale)) : v;
+    next[c.name] = typeof v === 'number' && scale != null ? Number(v.toFixed(scale)) : v ?? null;
   }
+  if (awaits.size > 0 || awaitsSave(row).length > 0) Object.assign(next, { [AWAITS_SAVE]: [...awaits] });
   return next;
 }
 

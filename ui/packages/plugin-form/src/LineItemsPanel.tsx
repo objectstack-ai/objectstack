@@ -44,7 +44,7 @@ import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect } from './storedTotals';
-import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
+import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 import { schemaDefaultValues } from './schemaDefaults';
 import { underLineHeader } from './lineHeader';
@@ -1152,13 +1152,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, pickerHeader, booleanTrueWord, booleanFalseWord],
   );
 
-  // objectstack#45096 — the summed column, worked out when `columns` leaves it out.
+  // The summed column, worked out when `columns` leaves it out (objectstack#45096), and the fields an edit
+  // of another cell may empty (objectstack#46040).
   const offGridColumns = useMemo(
     () => {
       const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
-      return servedColumns(offGridAmountColumns(gridField.columns, gridField.totalField, childSchema), served);
+      return servedColumns([
+        ...offGridAmountColumns(gridField.columns, gridField.totalField, childSchema),
+        ...offGridDependentColumns(gridField.columns, childSchema, schema.relationshipField),
+      ], served);
     },
-    [gridField, childSchema, perms, schema.childObject],
+    [gridField, childSchema, perms, schema.childObject, schema.relationshipField],
   );
 
   const fieldAccess = useMemo(

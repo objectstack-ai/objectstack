@@ -110,7 +110,7 @@ import {
  *    resolving the seed expression, and `__dirname` is one of the spellings it
  *    resolves. Which spellings those are is published rather than restated
  *    here: `RECOGNISED_PATH_SPELLINGS` in the detector, printed verbatim in its
- *    failure text and mirrored in AGENTS.md. Read it there — the set has been
+ *    failure text. Read it there — the set has been
  *    widened twice (#8995, #9763) since this note was first written, and a
  *    count copied into a comment goes stale silently while the published list
  *    cannot. Deriving the root a way the detector does NOT resolve (walking up

@@ -260,7 +260,9 @@
  * subtree is carved out of the skills root (`PLATFORM_SKILL_DIR`, one constant
  * read from both sides, `assertDisjointSourceFiles()` proving the partition)
  * and compiled from a build dir inside `packages/runtime`, the package that
- * depends on the other three.
+ * depends on the other three. `@objectstack/metadata` is a fifth own package:
+ * the metadata-plugin example imports it, and an import that only resolved
+ * through runtime's link was compiled with no freshness refusal behind it.
  *
  * What is still NOT checked there: a block that is a method body shown without
  * its plugin object, or that calls a helper the page never declares, is a
@@ -335,6 +337,7 @@ const CORE_DIR = path.resolve(REPO_ROOT, 'packages/core');
 const RUNTIME_DIR = path.resolve(REPO_ROOT, 'packages/runtime');
 const OBJECTQL_DIR = path.resolve(REPO_ROOT, 'packages/objectql');
 const DRIVER_MEMORY_DIR = path.resolve(REPO_ROOT, 'packages/drivers/driver-memory');
+const METADATA_DIR = path.resolve(REPO_ROOT, 'packages/metadata');
 
 /** A prose/source root: where to look, what to look for, how to read it. */
 interface SourceRoot {
@@ -610,7 +613,8 @@ interface Surface {
   selfPackages: string[];
   /**
    * Refuse when a workspace package the self-packages depend on, at any depth,
-   * holds no declarations (`findUnbuiltClosurePackages()`).
+   * is not installed (`findUnlinkedClosureDependencies()`) or holds no
+   * declarations (`findUnbuiltClosurePackages()`).
    *
    * A self-package's own `.d.ts` imports its dependencies' types, and the
    * profile below compiles with `skipLibCheck`: an import a declaration file
@@ -654,17 +658,20 @@ const SURFACES: Surface[] = [
     selfPackages: [CLIENT_REACT_DIR, CLIENT_DIR],
   },
   {
-    name: 'platform skill (@objectstack/core, @objectstack/runtime, @objectstack/objectql, @objectstack/driver-memory)',
+    name:
+      'platform skill (@objectstack/core, @objectstack/runtime, @objectstack/objectql, @objectstack/driver-memory, ' +
+      '@objectstack/metadata)',
     roots: PLATFORM_SKILL_ROOTS,
-    // runtime depends on the other three and on @objectstack/metadata, and
-    // carries vitest, so every bare specifier a plugin example or a plugin
-    // test example writes resolves from its node_modules.
+    // runtime depends on the other four and carries vitest, so every bare
+    // specifier a plugin example or a plugin test example writes resolves from
+    // its node_modules.
     resolutionDir: RUNTIME_DIR,
     // spec is listed too: the skill's stack examples import it, and listing it
     // gives this surface the same `paths` entries and the same freshness
     // refusal the spec surface has, instead of a read through a symlink that
-    // nothing here would have checked.
-    selfPackages: [SPEC_DIR, CORE_DIR, RUNTIME_DIR, OBJECTQL_DIR, DRIVER_MEMORY_DIR],
+    // nothing here would have checked. metadata is listed for the same reason:
+    // one marked example imports it.
+    selfPackages: [SPEC_DIR, CORE_DIR, RUNTIME_DIR, OBJECTQL_DIR, DRIVER_MEMORY_DIR, METADATA_DIR],
     requiresBuiltClosure: true,
   },
 ];
@@ -1157,34 +1164,67 @@ function surfacePaths(pkgDirs: string[]): { paths: Record<string, string[]>; mis
   return { paths, missing };
 }
 
+/** A `workspace:` dependency with no link in its dependent's `node_modules`. */
+interface UnlinkedDependency {
+  /** The package dir whose `package.json` names the dependency. */
+  dependent: string;
+  /** The dependency's package name. */
+  name: string;
+}
+
 /**
- * Every workspace package `pkgDirs` depend on, at any depth, as package dirs:
- * the `dependencies` whose range is a `workspace:` one, followed through each
- * package's own `node_modules` link, which is where a compile of that package's
- * declarations finds them. `pkgDirs` themselves are not in the answer. A
- * dependency with no link is skipped: nothing was installed, and `tsc` says so
- * on the first import.
+ * Every workspace package `pkgDirs` depend on, at any depth, as package dirs,
+ * followed through each package's own `node_modules` link, which is where a
+ * compile of that package's declarations finds them. `pkgDirs` themselves are
+ * not in `packages`.
+ *
+ * Followed: `dependencies`, and `peerDependencies` not marked optional in
+ * `peerDependenciesMeta`. Both are what a package's declarations may import.
+ *
+ * A followed dependency with no link goes to `unlinked` and is not skipped.
+ * The compiler does not report it: the import sits in a declaration file, and
+ * under `skipLibCheck` an import a declaration file cannot resolve is silent
+ * and types as `any`, which is the false green `requiresBuiltClosure` is there
+ * to refuse.
+ *
+ * NOT followed: `optionalDependencies` and optional peers. A correct install
+ * may leave them out, so their absence is not a prerequisite this check can
+ * demand, and a package whose declarations import one is broken for every
+ * consumer who did leave it out.
  */
-function workspaceDependencyClosure(pkgDirs: string[]): string[] {
+function workspaceDependencyClosure(pkgDirs: string[]): { packages: string[]; unlinked: UnlinkedDependency[] } {
   const start = new Set(pkgDirs.map((d) => fs.realpathSync(d)));
   const seen = new Set(start);
   const queue = [...start];
+  const unlinked: UnlinkedDependency[] = [];
   while (queue.length > 0) {
     const dir = queue.shift()!;
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8')) as {
       dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     };
-    for (const [name, range] of Object.entries(pkg.dependencies ?? {})) {
+    const requiredPeers = Object.entries(pkg.peerDependencies ?? {}).filter(
+      ([name]) => pkg.peerDependenciesMeta?.[name]?.optional !== true,
+    );
+    const followed = new Map([...requiredPeers, ...Object.entries(pkg.dependencies ?? {})]);
+    for (const [name, range] of followed) {
       if (!range.startsWith('workspace:')) continue;
       const link = path.join(dir, 'node_modules', name);
-      if (!fs.existsSync(link)) continue;
+      if (!fs.existsSync(link)) {
+        unlinked.push({ dependent: dir, name });
+        continue;
+      }
       const real = fs.realpathSync(link);
       if (seen.has(real)) continue;
       seen.add(real);
       queue.push(real);
     }
   }
-  return [...seen].filter((d) => !start.has(d)).sort();
+  return {
+    packages: [...seen].filter((d) => !start.has(d)).sort(),
+    unlinked: unlinked.sort((x, y) => `${x.dependent}\0${x.name}`.localeCompare(`${y.dependent}\0${y.name}`)),
+  };
 }
 
 /**
@@ -1196,8 +1236,18 @@ function workspaceDependencyClosure(pkgDirs: string[]): string[] {
 function findUnbuiltClosurePackages(surface: Surface): Array<{ dir: string; missing: string[] }> {
   if (!surface.requiresBuiltClosure) return [];
   return workspaceDependencyClosure(surface.selfPackages)
-    .map((dir) => ({ dir, missing: packagePaths(dir).missing }))
+    .packages.map((dir) => ({ dir, missing: packagePaths(dir).missing }))
     .filter((p) => p.missing.length > 0);
+}
+
+/**
+ * The dependencies of a surface's workspace closure that are not installed —
+ * see `workspaceDependencyClosure()`. Asked before `findUnbuiltClosurePackages`:
+ * a package that cannot be reached cannot be asked whether it is built.
+ */
+function findUnlinkedClosureDependencies(surface: Surface): UnlinkedDependency[] {
+  if (!surface.requiresBuiltClosure) return [];
+  return workspaceDependencyClosure(surface.selfPackages).unlinked;
 }
 
 // ── Parse-level refusal: a block that does not PARSE checks nothing (#12051) ─
@@ -2967,10 +3017,15 @@ function selfTest(): never {
         selfPackages: [app],
         requiresBuiltClosure,
       });
-      const closure = workspaceDependencyClosure([app]).map((d) => path.basename(d));
+      const walked = workspaceDependencyClosure([app]);
+      const closure = walked.packages.map((d) => path.basename(d));
       check(
         JSON.stringify(closure) === JSON.stringify(['leaf', 'mid']),
         `closure fixture: expected the two packages behind the self-package, itself and the registry dependency left out, got ${JSON.stringify(closure)}`,
+      );
+      check(
+        walked.unlinked.length === 0,
+        `closure fixture: every dependency is linked, yet ${JSON.stringify(walked.unlinked)} was reported unlinked`,
       );
       const unbuilt = findUnbuiltClosurePackages(closureSurface(true));
       check(
@@ -2987,6 +3042,40 @@ function selfTest(): never {
       check(
         findUnbuiltClosurePackages(closureSurface(true)).length === 0,
         'closure fixture: a fully built closure was still reported unbuilt',
+      );
+
+      // A required peer is followed like a dependency. An optional peer and an
+      // optional dependency are not, linked or not: a correct install may lack
+      // them.
+      const peer = pkgAt('peer', [], true);
+      const leafPkgPath = path.join(leaf, 'package.json');
+      const leafPkg = JSON.parse(fs.readFileSync(leafPkgPath, 'utf-8')) as Record<string, unknown>;
+      fs.writeFileSync(
+        leafPkgPath,
+        JSON.stringify({
+          ...leafPkg,
+          peerDependencies: { '@fixture/peer': 'workspace:*', '@fixture/optional-peer': 'workspace:*' },
+          peerDependenciesMeta: { '@fixture/optional-peer': { optional: true } },
+          optionalDependencies: { '@fixture/optional': 'workspace:*' },
+        }),
+      );
+      const unlinkedPeer = findUnlinkedClosureDependencies(closureSurface(true));
+      check(
+        unlinkedPeer.length === 1 && unlinkedPeer[0].name === '@fixture/peer' && unlinkedPeer[0].dependent === fs.realpathSync(leaf),
+        `closure fixture: a required workspace peer with no link must be the ONE unlinked dependency reported, the optional peer and ` +
+          `the optional dependency left out — got ${JSON.stringify(unlinkedPeer)}. Skipped, the declarations that import it compile ` +
+          'as `any` under skipLibCheck and the surface reports green',
+      );
+      check(
+        findUnlinkedClosureDependencies(closureSurface(false)).length === 0,
+        'closure fixture: a surface that did not ask for the closure check was judged on its links',
+      );
+      fs.symlinkSync(peer, path.join(leaf, 'node_modules', '@fixture', 'peer'), 'dir');
+      const linkedPeer = workspaceDependencyClosure([app]);
+      check(
+        linkedPeer.unlinked.length === 0 &&
+          JSON.stringify(linkedPeer.packages.map((d) => path.basename(d))) === JSON.stringify(['leaf', 'mid', 'peer']),
+        `closure fixture: a linked required peer must join the closure, got ${JSON.stringify(linkedPeer)}`,
       );
     } finally {
       fs.rmSync(closureDir, { recursive: true, force: true });
@@ -3570,6 +3659,22 @@ function main() {
       // The declarations behind the self-packages' own declarations — see
       // `Surface.requiresBuiltClosure`. The same event as the two refusals above,
       // one package further out, so the same code.
+      const unlinkedClosure = findUnlinkedClosureDependencies(surface);
+      if (unlinkedClosure.length > 0) {
+        prerequisiteNotMet(
+          prerequisiteNotMetText(`check:skill-examples [${surface.name}]`, {
+            headline: 'a workspace package this surface reads declarations through is not installed',
+            detail:
+              `\n` +
+              unlinkedClosure
+                .map((u) => `  - ${u.name} (no link under ${rel(u.dependent)}/node_modules)`)
+                .join('\n') +
+              `\n\n  The surface's own packages import these types. Compiled without them, every\n` +
+              `  example line that touches one would type-check whatever it says. Install first:\n\n` +
+              `    pnpm install`,
+          }),
+        );
+      }
       const unbuiltClosure = findUnbuiltClosurePackages(surface);
       if (unbuiltClosure.length > 0) {
         prerequisiteNotMet(
