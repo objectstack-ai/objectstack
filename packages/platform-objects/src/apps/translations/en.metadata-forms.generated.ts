@@ -3270,7 +3270,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The object a lookup param picks its record from."
       },
       "params.checkAsCaller": {
-        label: "Check As Caller",
+        label: "The person must be able to see the record",
         helpText: "On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action's own code must check it."
       },
       "params.defaultFromRow": {

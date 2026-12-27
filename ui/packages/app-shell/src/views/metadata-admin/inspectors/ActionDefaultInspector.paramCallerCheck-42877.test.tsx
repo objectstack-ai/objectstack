@@ -194,12 +194,32 @@ describe('the served form row (objectstack#42877)', () => {
 
   it.each([
     [{ name: 'a', type: 'lookup' }, true],
-    [{ field: 'account' }, true],
+    [{ field: 'account', type: 'lookup' }, true],
+    [{ field: 'account' }, false],
     [{ field: 'account', type: 'text' }, false],
     [{ name: 'a', type: 'text' }, false],
     [{ name: 'a' }, false],
   ] as Array<[Param, boolean]>)('%j draws it: %s', (param, drawn) => {
     mountForm(param);
     expect(screen.queryAllByTestId('default-on-choice')).toHaveLength(drawn ? 1 : 0);
+  });
+
+  it('draws a stored true as On, and lists it', async () => {
+    mountForm({ name: 'owner', type: 'user', checkAsCaller: true });
+    const trigger = screen.getByTestId('default-on-choice');
+    expect(trigger).toHaveTextContent(/^On$/);
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Default (On)', 'On', 'Off']));
+  });
+
+  it.each([
+    ['a param that carries no record id, marked not in effect', { name: 'note', type: 'text' }, true],
+    ['a param with no type, where it is in effect', { field: 'account' }, false],
+  ] as Array<[string, Param, boolean]>)('a key left on %s stays in view, and Default removes it', async (_name, param, notInEffect) => {
+    mountForm({ ...param, checkAsCaller: false });
+    expect(screen.getByTestId('default-on-choice')).toHaveTextContent(/^Off$/);
+    expect(screen.queryAllByText(/^Not in effect/)).toHaveLength(notInEffect ? 1 : 0);
+    await choose(screen.getByTestId('default-on-choice'), 'Default (On)');
+    expect(sentParam()).toStrictEqual(param);
   });
 });

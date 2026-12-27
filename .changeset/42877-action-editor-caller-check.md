@@ -10,4 +10,4 @@ The Studio action editor offers an input's `checkAsCaller`, for an input that pi
 Clause-②: no
 Metadata-protocol: none
 
-"Default (On)" stores no key: the action is refused when the person running it cannot see the record picked in that input. "Off" stores `checkAsCaller: false`: any record is accepted, and the action's own code must check it. Going back to "Default (On)" removes the key. An input bound to a field shows the control when that field is a lookup, master-detail, user or tree field.
+"Default (On)" stores no key: the action is refused when the person running it cannot see the record picked in that input. "Off" stores `checkAsCaller: false`: any record is accepted, and the action's own code must check it. Going back to "Default (On)" removes the key. The designer panel also shows the control on an input bound to a lookup, master-detail, user or tree field; the Details form offers the switch only on a param typed as a reference.
