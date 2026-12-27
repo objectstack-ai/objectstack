@@ -2,8 +2,8 @@
  * 한국어 (ko) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ko.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -220,6 +220,53 @@ const ko = {
       requiredMark: "*",
       required: "필수",
       invalidType: "잘못된 {{type}}",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "가져온 사용자의 로그인 설정",
+      policy: {
+        auto: "자동(권장)",
+        invite: "초대 보내기",
+        temporary: "임시 비밀번호",
+        none: "비밀번호 없음(ID만)",
+      },
+      policyHint: {
+        auto: "연락 가능한 사용자에게는 초대(이메일 또는 SMS)를 보내고, 연락할 수 없는 사용자에게는 일회용 비밀번호를 발급해 결과 화면에 한 번만 표시합니다. 이메일/SMS 서비스 유무와 관계없이 동작합니다.",
+        invite: "생성된 모든 사용자에게 비밀번호 설정 이메일(전화번호만 있는 행에는 초대 SMS)을 보냅니다. 이메일/SMS 서비스 구성이 필요하며, 연락할 수 없는 행은 실패합니다.",
+        temporary: "이메일/SMS가 없는 시스템용: 생성된 모든 사용자에게 일회용 비밀번호를 발급해 결과 화면에 한 번만 표시합니다. 첫 로그인 시 변경해야 합니다.",
+        none: "사용자는 먼저 전화 OTP, 매직 링크 또는 비밀번호 재설정 링크로 로그인한 뒤 직접 비밀번호를 설정합니다.",
+      },
+      passwordsNote: "임시 비밀번호 — 한 번만 표시되며 저장되지 않습니다. 지금 저장하세요. 각 사용자는 첫 로그인 시 변경해야 합니다.",
+      passwordsMore: "이후 항목은 생략되었습니다 — 다운로드를 이용하세요.",
+      positionsHint: "직위: 직위 머신 이름 열을 매핑할 수 있습니다(여러 개는 \";\"로 구분). 각 직위는 Setup과 같은 규칙으로 할당됩니다. 존재하지 않거나 할당 권한이 없는 직위는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
+      businessUnitHint: "사업부: 각 사용자의 사업부 코드 또는 이름 열을 매핑할 수 있습니다. 사용자는 그 사업부에 소속되고, 행의 직위도 그곳에서 할당됩니다. 존재하지 않거나 여러 사업부가 일치하면 해당 행에 표시되고 사업부와 직위는 할당되지 않으며, 사용자는 그대로 생성됩니다.",
+      managerHint: "관리자: 각 사용자의 관리자를 나타내는 열을 매핑할 수 있습니다(이메일 주소, 전화번호 로그인이 켜져 있으면 전화번호). 관리자는 모든 행을 가져온 뒤 연결되므로 파일 뒤쪽에 있는 관리자도 인정됩니다. 찾을 수 없거나 연결할 수 없는 관리자는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
+      passwordsDownload: "CSV 다운로드",
+      deliveryTitle: "생성된 각 사용자의 로그인 방법",
+      delivery: {
+        email: "이메일 초대",
+        sms: "SMS 초대",
+        temporary: "일회용 비밀번호",
+      },
+      notSavedTitle: "가져왔지만 행의 일부가 저장되지 않았습니다",
+      notSaved: {
+        fields: "필드",
+        businessUnit: "사업부",
+        positions: "직위",
+        manager: "관리자",
+        notAllowed: "변경 권한이 없습니다",
+        duplicate: "이미 사용 중인 값입니다",
+        notFound: "찾을 수 없습니다",
+        ambiguous: "여러 사업부가 일치합니다",
+        switchedOff: "사업부가 비활성화되어 있습니다",
+        membershipEnded: "사용자가 이전에 속해 있었지만 그 소속이 종료되었습니다. 다시 배정하려면 '유효 종료일'을 변경하세요",
+        unitNotAssigned: "사업부가 할당되지 않았습니다",
+        heldElsewhere: "이미 다른 사업부에서 할당되어 있습니다",
+        heldWithoutUnit: "이미 할당되어 있지만 사업부가 없습니다",
+        unreadable: "셀을 읽을 수 없습니다",
+      },
+      ignoredTitle: "저장되지 않은 열과 값이 있는 행 수",
     },
   },
 };

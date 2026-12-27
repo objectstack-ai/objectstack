@@ -318,12 +318,12 @@ describe('what an insert whose hook fills an input logs (#45533)', () => {
     await engine.insert('pcase', { subject: 'one' });
     await engine.insert('pcase', { subject: 'bare' });
     await engine.insert('pcase', [{ subject: 'bare' }, { subject: 'bare' }]);
-    expect(faults()).toEqual(['by_region: No such key: region']);
+    expect(faults()).toEqual(['by_region: no such overload: string + dyn<null>']);
   });
 
   it('a batch whose rows all miss the input reports once', async () => {
     await engine.insert('pcase', [{ subject: 'bare' }, { subject: 'bare' }]);
-    expect(faults()).toEqual(['by_region: No such key: region']);
+    expect(faults()).toEqual(['by_region: no such overload: string + dyn<null>']);
   });
 
   it('a create the hook refuses stores nothing and reports only the refusal', async () => {
@@ -331,6 +331,6 @@ describe('what an insert whose hook fills an input logs (#45533)', () => {
     expect(faults()).toEqual([]);
     // The field's one report is still there for a row that is stored.
     await engine.insert('pcase', { subject: 'bare' });
-    expect(faults()).toEqual(['by_region: No such key: region']);
+    expect(faults()).toEqual(['by_region: no such overload: string + dyn<null>']);
   });
 });

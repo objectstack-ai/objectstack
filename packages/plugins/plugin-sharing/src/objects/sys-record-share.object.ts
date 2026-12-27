@@ -182,7 +182,7 @@ export const SysRecordShare = ObjectSchema.create({
       label: 'Record',
       required: true,
       maxLength: 100,
-      description: 'Primary key of the shared record within object_name',
+      description: 'ID of the shared record. Its object is the one named in Object.',
       // [#11386] The id half of this object's pointer pair (ADR-0052 §5),
       // adopting the #11339 carrier. VERIFIED for THIS object: the pair is
       // dereferenced as a real record address, not stored as a label —

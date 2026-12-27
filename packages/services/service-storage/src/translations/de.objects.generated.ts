@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const deObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Anhangsversion",
+    pluralLabel: "Anhangsversionen",
+    description: "Die Dateien, die ein Anhang hatte, eine Zeile pro Version",
+    fields: {
+      id: {
+        label: "ID der Anhangsversion"
+      },
+      attachment_id: {
+        label: "Anhang",
+        help: "Die sys_attachment-Zeile, zu der diese Version gehört"
+      },
+      version_number: {
+        label: "Version",
+        help: "Zählt innerhalb eines Anhangs ab 1 hoch"
+      },
+      file_id: {
+        label: "Datei",
+        help: "Die sys_file-Zeile mit dem Inhalt dieser Version"
+      },
+      file_name: {
+        label: "Dateiname"
+      },
+      mime_type: {
+        label: "MIME-Typ"
+      },
+      size: {
+        label: "Größe (Bytes)"
+      },
+      uploaded_by: {
+        label: "Hochgeladen von"
+      },
+      note: {
+        label: "Notiz",
+        help: "Was sich in dieser Version geändert hat, von der hochladenden Person beschrieben"
+      },
+      created_at: {
+        label: "Erstellt am"
+      }
+    }
+  },
   sys_file: {
     label: "Systemdatei",
     pluralLabel: "Systemdateien",

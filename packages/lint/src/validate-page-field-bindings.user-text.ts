@@ -21,6 +21,7 @@
  * | `page-field-unprovisioned` | `page`, `object`, `field` | the page-sort push site in `validate-sortable-fields.ts` |
  * | `page-field-unprovisioned` | the same and `block` | a block's binding, `validate-page-field-bindings.ts` |
  * | `page-field-unknown` | `page`, `block`, `object`, `field` | a block's binding at an advisory grade, the same file |
+ * | `page-field-unknown` | the same and `consequence: 'unsaved'` | a binding whose block opens and cannot save its lines, the same file |
  * | `page-section-count-not-multi-value` | the same | a section heading's count at a page save, the same file |
  * | `page-section-group-unknown` | `page`, `object`, `group` | a `record:details` section, the same file |
  *
@@ -43,6 +44,10 @@ import {
 /** `sort` for a page sort, `block` for a block's binding, which carries the block's name. */
 const bySite = (sort: UserTextTemplate, block: UserTextTemplate): UserTextTemplate =>
   (p) => (p.block === undefined ? sort(p) : block(p));
+
+/** `unused` for a setting that finds nothing, `unsaved` for one that makes a save with lines in it fail. */
+const byConsequence = (unused: UserTextTemplate, unsaved: UserTextTemplate): UserTextTemplate =>
+  (p) => (p.consequence === 'unsaved' ? unsaved(p) : unused(p));
 
 export const PAGE_FIELD_BINDINGS_USER_TEXT: UserTextCatalog = Object.freeze({
   [PAGE_FIELD_UNPROVISIONED]: {
@@ -155,44 +160,108 @@ export const PAGE_FIELD_BINDINGS_USER_TEXT: UserTextCatalog = Object.freeze({
     ),
   },
   [PAGE_FIELD_UNKNOWN]: {
-    en: (p) =>
-      `The block "${p.block}" on page "${p.page}" names the field "${p.field}", which object "${p.object}" does ` +
-      `not have, so that setting does not work. Correct the field name, or add the field to "${p.object}".`,
-    'zh-Hans': (p) =>
-      `页面“${p.page}”上的区块“${p.block}”用到了字段“${p.field}”，但对象“${p.object}”没有这个字段，` +
-      `因此这项设置不起作用。请更正字段名称，或在“${p.object}”中添加该字段。`,
-    'zh-Hant': (p) =>
-      `頁面「${p.page}」上的區塊「${p.block}」用到了欄位「${p.field}」，但物件「${p.object}」沒有這個欄位，` +
-      `因此這項設定不起作用。請更正欄位名稱，或在「${p.object}」中新增該欄位。`,
-    es: (p) =>
-      `El bloque "${p.block}" de la página "${p.page}" nombra el campo "${p.field}", que el objeto ` +
-      `"${p.object}" no tiene, así que ese ajuste no funciona. Corrija el nombre del campo o agregue el ` +
-      `campo a "${p.object}".`,
-    ar: (p) =>
-      `تذكر الكتلة "${p.block}" في الصفحة "${p.page}" الحقل "${p.field}"، وهو غير موجود في الكائن ` +
-      `"${p.object}"، لذلك لا يعمل هذا الإعداد. صحّح اسم الحقل، أو أضف الحقل إلى "${p.object}".`,
-    fr: (p) =>
-      `Le bloc « ${p.block} » de la page « ${p.page} » cite le champ « ${p.field} », que l'objet ` +
-      `« ${p.object} » ne possède pas : ce réglage ne fonctionne donc pas. Corrigez le nom du champ, ou ajoutez ` +
-      `ce champ à « ${p.object} ».`,
-    'pt-BR': (p) =>
-      `O bloco "${p.block}" da página "${p.page}" cita o campo "${p.field}", que o objeto "${p.object}" não ` +
-      `tem, então essa configuração não funciona. Corrija o nome do campo ou adicione o campo a ` +
-      `"${p.object}".`,
-    ru: (p) =>
-      `Блок «${p.block}» на странице «${p.page}» указывает поле «${p.field}», которого нет у объекта ` +
-      `«${p.object}», поэтому эта настройка не работает. Исправьте имя поля или добавьте это поле в ` +
-      `«${p.object}».`,
-    de: (p) =>
-      `Der Block „${p.block}“ auf der Seite „${p.page}“ nennt das Feld „${p.field}“, das das Objekt ` +
-      `„${p.object}“ nicht hat. Diese Einstellung funktioniert daher nicht. Korrigieren Sie den Feldnamen, ` +
-      `oder fügen Sie das Feld zu „${p.object}“ hinzu.`,
-    ja: (p) =>
-      `ページ「${p.page}」のブロック「${p.block}」は項目「${p.field}」を指定していますが、オブジェクト「${p.object}」には` +
-      `この項目がないため、この設定は機能しません。項目名を修正するか、「${p.object}」にこの項目を追加してください。`,
-    ko: (p) =>
-      `페이지 "${p.page}"의 블록 "${p.block}"이(가) 필드 "${p.field}"을(를) 지정하지만 개체 "${p.object}"에는 ` +
-      `이 필드가 없으므로 이 설정은 작동하지 않습니다. 필드 이름을 수정하거나 "${p.object}"에 이 필드를 추가하세요.`,
+    en: byConsequence(
+      (p) =>
+        `The block "${p.block}" on page "${p.page}" names the field "${p.field}", which object "${p.object}" does ` +
+        `not have, so that setting does not work. Correct the field name, or add the field to "${p.object}".`,
+      (p) =>
+        `The block "${p.block}" on page "${p.page}" saves to the field "${p.field}", which object "${p.object}" does ` +
+        `not have, so people can open the block, but saving it with lines in it fails. Correct the field name, or add ` +
+        `the field to "${p.object}".`,
+    ),
+    'zh-Hans': byConsequence(
+      (p) =>
+        `页面“${p.page}”上的区块“${p.block}”用到了字段“${p.field}”，但对象“${p.object}”没有这个字段，` +
+        `因此这项设置不起作用。请更正字段名称，或在“${p.object}”中添加该字段。`,
+      (p) =>
+        `页面“${p.page}”上的区块“${p.block}”保存时要写入字段“${p.field}”，但对象“${p.object}”没有这个字段，` +
+        `因此区块可以打开，但填写了明细行就无法保存。请更正字段名称，或在“${p.object}”中添加该字段。`,
+    ),
+    'zh-Hant': byConsequence(
+      (p) =>
+        `頁面「${p.page}」上的區塊「${p.block}」用到了欄位「${p.field}」，但物件「${p.object}」沒有這個欄位，` +
+        `因此這項設定不起作用。請更正欄位名稱，或在「${p.object}」中新增該欄位。`,
+      (p) =>
+        `頁面「${p.page}」上的區塊「${p.block}」儲存時要寫入欄位「${p.field}」，但物件「${p.object}」沒有這個欄位，` +
+        `因此區塊可以開啟，但填寫了明細行就無法儲存。請更正欄位名稱，或在「${p.object}」中新增該欄位。`,
+    ),
+    es: byConsequence(
+      (p) =>
+        `El bloque "${p.block}" de la página "${p.page}" nombra el campo "${p.field}", que el objeto ` +
+        `"${p.object}" no tiene, así que ese ajuste no funciona. Corrija el nombre del campo o agregue el ` +
+        `campo a "${p.object}".`,
+      (p) =>
+        `El bloque "${p.block}" de la página "${p.page}" guarda en el campo "${p.field}", que el objeto ` +
+        `"${p.object}" no tiene, así que el bloque se abre, pero no se puede guardar si contiene líneas de detalle. Corrija el ` +
+        `nombre del campo o agregue el campo a "${p.object}".`,
+    ),
+    ar: byConsequence(
+      (p) =>
+        `تذكر الكتلة "${p.block}" في الصفحة "${p.page}" الحقل "${p.field}"، وهو غير موجود في الكائن ` +
+        `"${p.object}"، لذلك لا يعمل هذا الإعداد. صحّح اسم الحقل، أو أضف الحقل إلى "${p.object}".`,
+      (p) =>
+        `تحفظ الكتلة "${p.block}" في الصفحة "${p.page}" قيمة في الحقل "${p.field}"، وهو غير موجود في الكائن ` +
+        `"${p.object}"، لذلك يمكن فتح الكتلة، لكن الحفظ يفشل عند وجود بنود فيها. صحّح اسم الحقل، أو أضف الحقل إلى ` +
+        `"${p.object}".`,
+    ),
+    fr: byConsequence(
+      (p) =>
+        `Le bloc « ${p.block} » de la page « ${p.page} » cite le champ « ${p.field} », que l'objet ` +
+        `« ${p.object} » ne possède pas : ce réglage ne fonctionne donc pas. Corrigez le nom du champ, ou ajoutez ` +
+        `ce champ à « ${p.object} ».`,
+      (p) =>
+        `Le bloc « ${p.block} » de la page « ${p.page} » enregistre dans le champ « ${p.field} », que l'objet ` +
+        `« ${p.object} » ne possède pas : le bloc s'ouvre, mais l'enregistrement échoue dès qu'il contient des lignes. ` +
+        `Corrigez le nom du champ, ou ajoutez ce champ à « ${p.object} ».`,
+    ),
+    'pt-BR': byConsequence(
+      (p) =>
+        `O bloco "${p.block}" da página "${p.page}" cita o campo "${p.field}", que o objeto "${p.object}" não ` +
+        `tem, então essa configuração não funciona. Corrija o nome do campo ou adicione o campo a ` +
+        `"${p.object}".`,
+      (p) =>
+        `O bloco "${p.block}" da página "${p.page}" salva no campo "${p.field}", que o objeto "${p.object}" não ` +
+        `tem, então o bloco abre, mas não é possível salvá-lo quando ele contém itens de linha. Corrija o nome do campo ou ` +
+        `adicione o campo a "${p.object}".`,
+    ),
+    ru: byConsequence(
+      (p) =>
+        `Блок «${p.block}» на странице «${p.page}» указывает поле «${p.field}», которого нет у объекта ` +
+        `«${p.object}», поэтому эта настройка не работает. Исправьте имя поля или добавьте это поле в ` +
+        `«${p.object}».`,
+      (p) =>
+        `Блок «${p.block}» на странице «${p.page}» сохраняет значение в поле «${p.field}», которого нет у объекта ` +
+        `«${p.object}», поэтому блок открывается, но сохранить его с позициями не удаётся. Исправьте имя поля или ` +
+        `добавьте это поле в «${p.object}».`,
+    ),
+    de: byConsequence(
+      (p) =>
+        `Der Block „${p.block}“ auf der Seite „${p.page}“ nennt das Feld „${p.field}“, das das Objekt ` +
+        `„${p.object}“ nicht hat. Diese Einstellung funktioniert daher nicht. Korrigieren Sie den Feldnamen, ` +
+        `oder fügen Sie das Feld zu „${p.object}“ hinzu.`,
+      (p) =>
+        `Der Block „${p.block}“ auf der Seite „${p.page}“ speichert in das Feld „${p.field}“, das das Objekt ` +
+        `„${p.object}“ nicht hat. Der Block lässt sich daher öffnen, aber nicht speichern, sobald er Positionen enthält. ` +
+        `Korrigieren Sie den Feldnamen, oder fügen Sie das Feld zu „${p.object}“ hinzu.`,
+    ),
+    ja: byConsequence(
+      (p) =>
+        `ページ「${p.page}」のブロック「${p.block}」は項目「${p.field}」を指定していますが、オブジェクト「${p.object}」には` +
+        `この項目がないため、この設定は機能しません。項目名を修正するか、「${p.object}」にこの項目を追加してください。`,
+      (p) =>
+        `ページ「${p.page}」のブロック「${p.block}」は項目「${p.field}」に値を保存しますが、オブジェクト「${p.object}」には` +
+        `この項目がないため、ブロックは開けますが、明細行を入力すると保存に失敗します。項目名を修正するか、` +
+        `「${p.object}」にこの項目を追加してください。`,
+    ),
+    ko: byConsequence(
+      (p) =>
+        `페이지 "${p.page}"의 블록 "${p.block}"이(가) 필드 "${p.field}"을(를) 지정하지만 개체 "${p.object}"에는 ` +
+        `이 필드가 없으므로 이 설정은 작동하지 않습니다. 필드 이름을 수정하거나 "${p.object}"에 이 필드를 추가하세요.`,
+      (p) =>
+        `페이지 "${p.page}"의 블록 "${p.block}"은(는) 필드 "${p.field}"에 값을 저장하지만 개체 "${p.object}"에는 ` +
+        `이 필드가 없으므로, 블록은 열리지만 라인 항목을 입력하면 저장에 실패합니다. 필드 이름을 수정하거나 ` +
+        `"${p.object}"에 이 필드를 추가하세요.`,
+    ),
   },
   [PAGE_SECTION_COUNT_NOT_MULTI_VALUE]: {
     en: (p) =>

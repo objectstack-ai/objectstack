@@ -132,7 +132,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ID ソース",
-        help: "この ID の作成方法 — idp_provisioned（フェデレーション SSO の JIT）または env_native（ローカルサインアップ／アプリのエンドユーザー）。システム管理のため編集しないでください。",
+        help: "この ID の作成方法：「IdP プロビジョニング」（フェデレーション SSO のジャストインタイム、または SCIM ディレクトリ）、「ローカルアカウント」（ローカルサインアップ、ローカルパスワード、またはアプリのエンドユーザー）、「SSO 初回サインイン待ち」（管理対象の環境に追加され、ホスト組織の ID プロバイダーによる初回サインインを待っている状態）。システム管理のため編集しないでください。",
         options: {
           idp_provisioned: "IdP プロビジョニング",
           env_native: "ローカルアカウント",
@@ -3542,6 +3542,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       size: {
         label: "サイズ（バイト）"
+      },
+      version_number: {
+        label: "バージョン",
+        help: "現在のファイルが何番目のバージョンか。2 番目のバージョンがアップロードされるまでは空です。"
       },
       uploaded_by: {
         label: "アップロード者"

@@ -78,6 +78,23 @@ Company Settings, which could name the wrong province for a subsidiary. Give
 each company unit its own Location. The value is read once per conversation,
 so a change applies from the next conversation.
 
+**Records name their company from the second company on.** The platform records
+on each new record the company it belongs to. As soon as the organization has
+two units of kind `company`, the top one included, the interface shows it as
+**Owning Company**:
+
+- the record header names it;
+- a list of records that have an owner can add it as a column and filter by it,
+  and it stands in no list until someone adds it;
+- a dataset can use it as a dimension, so a report or a dashboard counts per
+  company, with a row of its own for records that have no company.
+
+With one company, or none, nothing changes on any screen, and nothing changes for
+a person who may not read business units, such as an external member. The fields
+of a record page stay as they are, and an object of an external datasource does
+not offer it. An open page shows it after a reload. The company is a record's origin and never a permission: it
+decides nobody's access.
+
 Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |

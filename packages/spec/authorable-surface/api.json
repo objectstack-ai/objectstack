@@ -1473,6 +1473,7 @@
     "api/MePermissionsAuthenticatedResponse:authenticated",
     "api/MePermissionsAuthenticatedResponse:fields",
     "api/MePermissionsAuthenticatedResponse:hasAnyQueue",
+    "api/MePermissionsAuthenticatedResponse:hasSeveralCompanies",
     "api/MePermissionsAuthenticatedResponse:objects",
     "api/MePermissionsAuthenticatedResponse:objectsUsingQueues",
     "api/MePermissionsAuthenticatedResponse:permissionSets",

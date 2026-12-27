@@ -1,11 +1,13 @@
 /**
- * The `grid-import` namespace (`grid.import.*`, the import wizard's strings):
- * its shape, and how it sits beside the packs it was cut out of — the
- * properties `organization-lazy-namespace.test.ts` holds for `organization`.
+ * The `grid-import` namespace (`grid.import.*` and `console.identityImport.*`,
+ * the import wizard's strings): its shape, and how it sits beside the packs it
+ * was cut out of — the properties `organization-lazy-namespace.test.ts` holds
+ * for `organization`.
  *
  *   1. LAZY BY CONSTRUCTION. One literal `import()` per catalogue, nothing else.
- *   2. CUT, NOT COPIED. Every catalogue holds exactly `grid.import`; no pack
- *      holds it any more, and the rest of `grid` is still in every pack.
+ *   2. CUT, NOT COPIED. Every catalogue holds exactly the two groups; no pack
+ *      holds either any more, and the rest of `grid` and of `console` is still
+ *      in every pack.
  *   3. THE ALL-PACKS DOOR IS COMPLETE; the package entry's `en` is the resident
  *      pack alone.
  *   4. THE LOADER refuses a language it ships nothing for, and memoises.
@@ -52,8 +54,8 @@ import {
   loadGridImportCatalogue,
 } from '../namespaces/grid-import/index.js';
 
-/** The one group the catalogues hold. */
-const GROUP = 'grid.import';
+/** The groups the catalogues hold. */
+const GROUPS = ['grid.import', 'console.identityImport'];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX_PATH = join(HERE, '..', 'namespaces', 'grid-import', 'index.ts');
@@ -117,19 +119,21 @@ describe('grid-import namespace — lazy by construction', () => {
 });
 
 describe('grid-import namespace — cut out of the packs, not copied', () => {
-  it('declares the one group', () => {
-    expect(GRID_IMPORT_NAMESPACE_GROUPS).toEqual([GROUP]);
+  it('declares the two groups', () => {
+    expect(GRID_IMPORT_NAMESPACE_GROUPS).toEqual(GROUPS);
   });
 
-  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds `grid.import` only', (code) => {
+  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds the two groups only', (code) => {
     const catalogue = CATALOGUES[code];
-    expect(Object.keys(catalogue)).toEqual(['grid']);
+    expect(Object.keys(catalogue)).toEqual(['grid', 'console']);
     expect(Object.keys(catalogue.grid as Tree)).toEqual(['import']);
+    expect(Object.keys(catalogue.console as Tree)).toEqual(['identityImport']);
     expect(typeof lookup(catalogue, GRID_IMPORT_NAMESPACE_PROBE_KEY)).toBe('string');
   });
 
-  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: no pack holds the group; the rest of `grid` stays', (code) => {
-    expect(lookup(PACKS[code], GROUP)).toBeUndefined();
+  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: no pack holds either group; the rest of `grid` and `console` stays', (code) => {
+    for (const group of GROUPS) expect(lookup(PACKS[code], group)).toBeUndefined();
+    expect(typeof lookup(PACKS[code], 'console.objectView.import')).toBe('string');
     expect(typeof lookup(PACKS[code], 'grid.bulk.confirmDefault')).toBe('string');
   });
 
@@ -141,7 +145,10 @@ describe('grid-import namespace — cut out of the packs, not copied', () => {
 describe('grid-import namespace — the all-packs door hands out complete languages', () => {
   it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: pack keys and namespace keys are both there', (code) => {
     const complete = (builtInLocales as unknown as Record<string, Tree>)[code];
-    expect(lookup(complete, GROUP)).toEqual(lookup(CATALOGUES[code], GROUP));
+    for (const group of GROUPS) {
+      expect(lookup(complete, group)).toBeTypeOf('object');
+      expect(lookup(complete, group)).toEqual(lookup(CATALOGUES[code], group));
+    }
     expect(lookup(complete, 'grid.bulk.confirmDefault')).toBe(lookup(PACKS[code], 'grid.bulk.confirmDefault'));
   });
 

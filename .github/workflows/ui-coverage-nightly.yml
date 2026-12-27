@@ -48,11 +48,14 @@ concurrency:
 
 jobs:
   ui-coverage:
-    name: Test UI (coverage shard ${{ matrix.shard }}/8)
+    name: Test UI (coverage shard ${{ matrix.shard }}/16)
     runs-on: ubuntu-latest
-    # objectui#12256 measured the 40-minute margin gone at four shards, which
-    # is why the lane is eight wide; the report job prints the longest shard's
-    # headroom against this cap on every run.
+    # Sixteen wide, as Test UI is. The width follows the suite: objectui#12256
+    # measured the 40-minute margin gone at four shards, and #46113 at eight
+    # (8,325 test files on 2026-12-26, six of eight shards cut off here). The
+    # same shard takes 25 minutes on one runner and 38 on another, so the room
+    # has to hold on a slow one. The report job prints the longest shard's
+    # headroom against this cap, and the width the total implies, on every run.
     timeout-minutes: 40
     permissions:
       contents: read
@@ -62,7 +65,7 @@ jobs:
       # merge below refuses to publish anything unless every shard is green.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
     steps:
       - name: Checkout repository
@@ -89,7 +92,20 @@ jobs:
       # The same command as the step of this name in ci.yml's ui jobs:
       # objectui's suite resolves the seven @objectstack packages from their
       # built dist.
+      #
+      # The four TURBO_* lines are ci.yml's Build Core's, verbatim; its "Turbo
+      # remote cache (#21186)" comment holds the write rule, the signing and
+      # the PINS. On `schedule` they only read. They are here because the seed
+      # restored above is as old as the last push run that finished, and one
+      # `packages/spec` change since then rebuilt all of it: 4 to 7 minutes in
+      # every shard on 23, 25 and 26 December 2026, while the queue had already
+      # stored that same build in the remote (#46113).
       - name: Build the @objectstack packages objectui consumes
+        env:
+          TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+          TURBO_TOKEN: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
         run: |
           pnpm exec turbo run build --concurrency=4 \
             --filter=@objectstack/spec... \
@@ -100,7 +116,7 @@ jobs:
             --filter=@objectstack/sdui-parser... \
             --filter=@objectstack/types...
 
-      # `--reporter=blob` writes `ui/.vitest-reports/blob-N-8.json` (the shard
+      # `--reporter=blob` writes `ui/.vitest-reports/blob-N-16.json` (the shard
       # index is in the FILE NAME, so every shard's artifact downloads into one
       # directory below without colliding). The blob carries this shard's raw
       # coverage and test results; the report itself is produced once, by the
@@ -124,10 +140,10 @@ jobs:
       #
       # The legs zero the thresholds: they are enforced once, by the merge,
       # over the whole map.
-      - name: Run the ui tests with coverage (shard ${{ matrix.shard }}/8)
+      - name: Run the ui tests with coverage (shard ${{ matrix.shard }}/16)
         run: >-
           pnpm --dir ui run test:coverage --reporter=blob --reporter=default
-          --reporter=github-actions --shard=${{ matrix.shard }}/8
+          --reporter=github-actions --shard=${{ matrix.shard }}/16
           --testTimeout=60000
           --coverage.thresholds.lines=0 --coverage.thresholds.functions=0
           --coverage.thresholds.branches=0 --coverage.thresholds.statements=0
@@ -167,7 +183,7 @@ jobs:
     # `ui/scripts/__tests__/coverage-shard-width.test.ts` pins it to the
     # `ui-coverage` matrix above.
     env:
-      COVERAGE_SHARDS: '8'
+      COVERAGE_SHARDS: '16'
     # `actions: read` for the headroom reading's jobs API call; nothing here
     # writes.
     permissions:
@@ -263,7 +279,7 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node ui/scripts/shard-headroom.mjs --job 'Test UI (coverage shard {n}/8)' --shards 8 --cap-minutes 40 --target-minutes 20
+        run: node ui/scripts/shard-headroom.mjs --job 'Test UI (coverage shard {n}/16)' --shards 16 --cap-minutes 40 --target-minutes 20
 
       # Runs on every path, including the one where every step above was
       # skipped, which without this step would leave the job GREEN while the

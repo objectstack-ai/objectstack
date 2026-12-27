@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const koObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "첨부 파일 버전",
+    pluralLabel: "첨부 파일 버전",
+    description: "첨부 파일이 가졌던 파일, 버전마다 한 행",
+    fields: {
+      id: {
+        label: "첨부 파일 버전 ID"
+      },
+      attachment_id: {
+        label: "첨부 파일",
+        help: "이 버전이 속한 sys_attachment 행"
+      },
+      version_number: {
+        label: "버전",
+        help: "한 첨부 파일 안에서 1부터 커집니다"
+      },
+      file_id: {
+        label: "파일",
+        help: "이 버전의 내용을 담은 sys_file 행"
+      },
+      file_name: {
+        label: "파일 이름"
+      },
+      mime_type: {
+        label: "MIME 유형"
+      },
+      size: {
+        label: "크기(바이트)"
+      },
+      uploaded_by: {
+        label: "업로드한 사람"
+      },
+      note: {
+        label: "메모",
+        help: "이 버전에서 바뀐 점. 업로드한 사람이 적습니다"
+      },
+      created_at: {
+        label: "생성 시각"
+      }
+    }
+  },
   sys_file: {
     label: "시스템 파일",
     pluralLabel: "시스템 파일",

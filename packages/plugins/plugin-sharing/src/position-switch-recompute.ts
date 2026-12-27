@@ -49,7 +49,8 @@
  * fail the switch, so it is logged at `error`, naming the rule and the remedy.
  */
 
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
+import { canHaveChanged } from './stored-change.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { recomputeRuleRecipients, type QueueRecipientRuleService, type RecomputeTiming } from './queue-hooks.js';
@@ -105,13 +106,12 @@ export function bindPositionSwitchRecompute(
   }
 
   const onLedgerWrite = (event: string) => async (hookCtx: any): Promise<void> => {
-    // The update patch carries `{ id, active, … }`; type and name come from the
-    // pre-image, an insert's from the row itself.
-    const row = { ...(hookCtx?.previous ?? {}), ...(hookCtx?.result ?? hookCtx?.input?.data ?? {}) };
+    // The ledger row as stored; the payload names only what no stored side does.
+    const stored = storedHookRow(hookCtx);
+    const row = { ...hookCtx?.input?.data, ...(stored.previous as object | null), ...(stored.result as object | null) };
     if (row.metadata_type !== POSITION_ACTIVATION_TYPE || typeof row.name !== 'string' || !row.name) return;
     // An update that leaves the switch alone (a package binding) moves nobody.
-    const patch = hookCtx?.input?.data;
-    if (event === 'afterUpdate' && patch && typeof patch === 'object' && !('active' in patch)) return;
+    if (event === 'afterUpdate' && !canHaveChanged(stored, hookCtx?.input?.data, ['active'])) return;
     const position = row.name;
     const beforeCommit = awaitsCommit(engine);
     if (beforeCommit) {

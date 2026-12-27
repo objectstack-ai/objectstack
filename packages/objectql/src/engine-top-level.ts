@@ -51,6 +51,7 @@ import type { FieldValidationError } from './validation/record-validator.js';
 import { collectReferenceTraversals, readsPermissionPredicate, readsUserRoot, referenceTraversalConflicts, staticReadonlyInsertSubject, stripReadonlyFields } from './validation/rule-validator.js';
 import type { ReferentialClearExemption, RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { declaredColumnSet } from './declared-read-columns.js';
+import { materializeDeclaredFields } from './declared-fields.js';
 import { callerMayNameOwningCompany } from './owning-company-stamp.js';
 
 /**
@@ -144,6 +145,8 @@ const DISPATCHABLE_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  // [#45882] Around a recycle-bin restore, once per row of the entry (`recycle-bin/restore-hooks.ts`).
+  'beforeRestore', 'afterRestore',
 ]);
 
 /**
@@ -176,16 +179,15 @@ const ENGINE_OPERATION_VERBS: Record<OperationContext['operation'], boolean> = {
   // narrowing of `registerHook` this verb does not make. The permanent delete
   // still fires `beforeDelete` / `afterDelete`.
   purge: false,
-  // [#30237] The recycle bin's restore names no hook pair either, for the same
-  // reason: inside the namespace `beforeRestore` / `afterRestore` would be
-  // refused at registration. A restore runs no insert hook (ADR-0148 D2).
-  restore: false,
+  // [#45882] The recycle bin's restore names a hook pair, and the engine
+  // dispatches it. A restore still runs no insert hook (ADR-0148 D2).
+  restore: true,
 };
 
 /**
  * [#17713] The engine's own lifecycle-event NAMESPACE — `before`/`after` × every
- * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Fourteen names,
- * of which {@link DISPATCHABLE_HOOK_EVENTS} is the eight the engine actually
+ * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Sixteen names,
+ * of which {@link DISPATCHABLE_HOOK_EVENTS} is the ten the engine actually
  * dispatches.
  */
 const ENGINE_LIFECYCLE_HOOK_EVENTS: ReadonlySet<string> = new Set(
@@ -3487,6 +3489,13 @@ interface StoredExpressionServing {
    * itself goes through.
    */
   workCalendarsFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaWorkCalendars | undefined>;
+  /**
+   * [#46052] The columns read as `null` where an image lacks them. Which they
+   * are depends on where the image comes from, so every caller says: the row an
+   * insert stores (`insertRowBlanks`), a row as the driver returned it
+   * (`storedRowBlanks`) or one that came through a read (`readRowBlanks`).
+   */
+  blanks: Record<string, true> | undefined;
 }
 
 /**
@@ -3495,6 +3504,13 @@ interface StoredExpressionServing {
  * defaulted payload on an insert — and answer each image's computed values,
  * index-aligned. Evaluates against shallow COPIES, so an image is never
  * mutated; the caller writes the values onto the payload it hands the driver.
+ *
+ * [#46052] A column the image does not carry is read as `null` where that is
+ * what the row stores ({@link StoredExpressionServing.blanks}): a create that
+ * leaves a field out computes what a create sending `null` computes, and what
+ * the next update of the row computes. The `null` goes onto the copy alone,
+ * so the driver is handed the payload as it was.
+ *
  * An expression that does not evaluate computes `null`, the formula read
  * path's answer, with the fault reported once through `onFault`.
  */
@@ -3505,7 +3521,7 @@ async function computeStoredExpressions(
   serving: StoredExpressionServing,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
-  const scratch = images.map((image) => ({ ...image }));
+  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
     await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),

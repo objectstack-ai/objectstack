@@ -148,7 +148,7 @@ describe('[#25073] SQLite: a stored expression reading the record number', () =>
     expect((await rows('ncase')).map((r) => r.display_title)).toEqual([
       'CASE-00001 - one', 'CASE-00002 - b1', 'CASE-00003 - b2', null,
     ]);
-    expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: No such key: subject']);
+    expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: no such overload: string + dyn<null>']);
   });
 
   it('partial mode: a rejected row draws no number', async () => {

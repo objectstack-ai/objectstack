@@ -101,7 +101,9 @@
  * left it.
  */
 
+import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
+import { canHaveChanged } from './stored-change.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
@@ -145,7 +147,7 @@ export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'
  * filter that stops descent and blanks an inactive seed) and
  * `organization_id` (the tenant scope every BU query is predicated on).
  *
- * A patch touching none of them — a rename, a new `manager_user_id`, an icon —
+ * An update that changed none of them — a rename, a new `manager_user_id`, an icon —
  * cannot change who the rule expands to, so it is skipped. Anything this
  * cannot read confidently is treated as "might have" and recomputed.
  */
@@ -215,17 +217,16 @@ export function pendingBuTreeRegrants(): number {
 /**
  * Could this write have changed a BU-tree recipient expansion?
  *
- * Inserts and deletes always could. An update is judged on the columns its
- * patch carries, and anything unreadable (a non-object payload, an absent one)
- * answers `true` — "we cannot tell" must never collapse into "nothing
- * changed", which is the direction that silently skips the revocation.
+ * Inserts and deletes always could. An update is judged on its stored row
+ * before and after ({@link canHaveChanged}), whatever an app's hook answered,
+ * and anything unreadable answers `true` — "we cannot tell" must never collapse
+ * into "nothing changed", which is the direction that silently skips the
+ * revocation.
  */
 export function writeCanChangeExpansion(objectName: string, event: string, hookCtx: any): boolean {
   if (event !== 'afterUpdate') return true;
-  const data = hookCtx?.input?.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return true;
   const fields = objectName === 'sys_business_unit' ? BU_EXPANSION_FIELDS : MEMBER_EXPANSION_FIELDS;
-  return fields.some((f) => Object.prototype.hasOwnProperty.call(data, f));
+  return canHaveChanged(storedHookRow(hookCtx), hookCtx?.input?.data, fields);
 }
 
 /**

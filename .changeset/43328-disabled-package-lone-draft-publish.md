@@ -15,13 +15,10 @@ The draft reads withhold a disabled package's draft, and the draft save and disc
 
 - **The disabled package holds the draft**, and the message asks for the package to be named:
   - for a type the registry does not read by package (`view`, `action`, `position`, `doc` and others), with no published item or with that package's own;
-  - for an `app`, `page` or `action` whose name an enabled package ships in code;
-  - for a `dashboard`, `report` or `email_template`, where an enabled package holds the name with no stored row;
-  - for every type, where the environment's own published row sits beside the disabled package's own;
-  - for a declared override whose customization package is disabled.
-- **A draft of no package sits beside the disabled package's own published row.** The publish moved that draft into the disabled package. Naming the package does not reach that draft, so the message gives another way:
-  - for a type not read by package, where only the disabled package holds the name: enable the package, then send the same publish;
-  - for a type read by package (`dashboard`, `report`, `email_template`, `app`, `page` and others), where an enabled package holds the name too: save the content as a draft of the package it is for, then publish it naming that package. After an enable two packages hold the name, so the same publish would still be refused.
+  - for every type, where the environment's own published row sits beside the disabled package's own.
+- **A draft of no package sits beside the disabled package's own published row.** The publish moved that draft into the disabled package. Naming the package does not reach that draft, so the message asks for the package to be enabled first.
+
+This is where no enabled package holds the name. Where one does, the publish answers as the changeset `43184-disabled-rows-not-stored` says.
 
 Unchanged: `package` items, which a disable never hides; a publish that names its package; a publish with no draft (`404 NO_DRAFT`); and an item a managed package ships that takes no runtime edit (`403`).
 
