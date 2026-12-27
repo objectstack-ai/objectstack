@@ -22,9 +22,7 @@
  * ## The dialect axis
  *
  * Every case runs on SQLite, and on PostgreSQL where `OS_TEST_POSTGRES_URL` is
- * set, in a schema of its own; a named skip otherwise. No CI job provisions
- * that variable for this package, so the PostgreSQL cells do not run in CI; the
- * change that landed them carries its local PostgreSQL run.
+ * set, in a schema of its own; a named skip otherwise. CI sets it.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';

@@ -34,9 +34,7 @@
  * workspace-relative path (the `os_lv_` derivation every live suite shares, so
  * the names stay jointly injective on the one server CI provisions). Without the
  * URL the cell is a NAMED skip, and a FAILURE under
- * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`. ⚠️ A named skip is a report, not coverage:
- * no CI leg supplies the URL to this package today, so until one does this cell
- * runs only where a developer provisions the server.
+ * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`. CI sets both.
  *
  * ## What "unchanged" is measured as
  *

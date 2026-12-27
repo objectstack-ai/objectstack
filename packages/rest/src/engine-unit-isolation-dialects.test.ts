@@ -9,8 +9,7 @@
  * transaction.
  *
  * The cells run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are
- * named skips otherwise. ⚠️ No CI job sets them for this package, so CI does not
- * run this file's cells; what CI runs live is the driver's half
+ * named skips otherwise. CI sets both; the driver's half is pinned on its own
  * (`sql-driver-44872-isolation-level.test.ts`), and the engine's request is
  * pinned by `begin-unit.test.ts` in objectql. SQLite has no cell: it has one
  * writer, so the interleaving cannot happen there.
