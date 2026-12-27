@@ -521,6 +521,12 @@ export {
   holdsSuperuserBypass,
 } from './validate-security-posture.js';
 export type { SecurityFinding, SecuritySeverity } from './validate-security-posture.js';
+// [#46075] A permission set hides a field that an action its holders can run
+// names: in its handler (warning), or where it withholds the action (note).
+export {
+  SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
+} from './validate-security-action-hidden-field.js';
 
 // A roll-up summary a permission set reads over child data the same set cannot
 // read: the roll-up aggregates the whole child collection and answers only to
