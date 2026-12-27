@@ -23,6 +23,7 @@ import { abandonedAmong, approvalKeyOf, hasOpenRequest, isOfAnotherApproval, typ
 import { parseJson } from './parse-json.js';
 import { ABANDONED_KEY } from './status-mirror.js';
 import { fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
+import { heldOncePutBack } from './values-before-save.js';
 
 /** How many requests of one record are read (the newest). */
 const RECORD_SCAN_LIMIT = 500;
@@ -75,8 +76,14 @@ function putBackIsDue(requests: readonly Row[], newest: Row, abandoned: boolean)
   return parseJson<Row>(newest.node_config_json, {})?.[ABANDONED_KEY]?.put_back_at == null;
 }
 
-/** `partial`: the record has more requests than one read takes, so an approval's first ones may be missing. */
-export async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown): Promise<{ others: Beside[]; partial: boolean }> {
+/**
+ * `own`: the requests of `request`'s approval, oldest first. `partial`: the
+ * record has more requests than one read takes, so an approval's first ones
+ * may be missing.
+ */
+export async function approvalsBeside(
+  host: OverlapHost, request: Row, since?: unknown,
+): Promise<{ others: Beside[]; own: Row[]; partial: boolean }> {
   const found = await host.engine.find('sys_approval_request', {
     where: {
       object_name: request.object_name, record_id: request.record_id,
@@ -89,8 +96,10 @@ export async function approvalsBeside(host: OverlapHost, request: Row, since?: u
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
   });
   const groups = new Map<string, Row[]>();
+  const own: Row[] = [];
   for (const r of (Array.isArray(found) ? [...found].reverse() : []) as Row[]) {
-    if (isOfAnotherApproval(r, request)) groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
+    if (!isOfAnotherApproval(r, request)) own.push(r);
+    else groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
   }
   const newestOf = (requests: Row[]): Row => requests[requests.length - 1];
   const abandoned = await abandonedAmong(host, [...groups.values()].map(newestOf));
@@ -105,7 +114,7 @@ export async function approvalsBeside(host: OverlapHost, request: Row, since?: u
       endedWithNoDecision, putBackDue: endedWithNoDecision && putBackIsDue(requests, newest, abandoned.has(newest)),
     };
   }));
-  return { others, partial: Array.isArray(found) && found.length >= RECORD_SCAN_LIMIT };
+  return { others, own, partial: Array.isArray(found) && found.length >= RECORD_SCAN_LIMIT };
 }
 
 /**
@@ -208,7 +217,7 @@ export async function unapprovedChange(
 ): Promise<UnapprovedChange | undefined> {
   const object = String(request.object_name);
   const endOf = (a: Beside) => a.abandonedAt ?? timeOf(a.newest.completed_at);
-  const { others, partial } = await approvalsBeside(host, request);
+  const { others, own, partial } = await approvalsBeside(host, request);
   const newer = others
     .filter((a) => timeOf(a.newest.created_at) > timeOf(request.created_at))
     .sort((x, y) => (endOf(y) || 0) - (endOf(x) || 0));
@@ -229,8 +238,11 @@ export async function unapprovedChange(
   const since = approved ? endOf(approved) : timeOf(request.created_at);
   const [first] = unapproved;
   const found = !partial && timeOf(first.requests[0].created_at) > since ? foundAtOpening(first.requests[0]) : undefined;
+  const rejected = request.status === 'rejected';
   const settled = [
-    held.opening_reading, request.status === 'rejected' ? held.prior_values : undefined,
+    held.opening_reading, rejected ? held.prior_values : undefined,
+    // [#46056] What its restore writes: a field a revise window changed, and a unit, are not in the set at that value.
+    rejected && !partial ? heldOncePutBack(host.engine, object, own, statusFieldOf(request)) : undefined,
     approved && storedHeldReadings(approved.newest)?.opening_reading, found,
   ];
   const statusFields = new Set([request, ...others.flatMap((a) => a.requests)].map(statusFieldOf));

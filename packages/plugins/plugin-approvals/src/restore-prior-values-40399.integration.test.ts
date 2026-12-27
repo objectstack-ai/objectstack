@@ -692,4 +692,29 @@ describe('#46056 a number and its unit are put back together', () => {
     await decide('reject');
     expect(await read()).toBe(stays);
   });
+
+  it('puts neither back where a rule of the app refuses the unit, and the request stays rejected', async () => {
+    ql.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input?.data?.weight_unit === 'GRM') throw new Error('the unit may not go back');
+    }, { object: 'wh_load', packageId: 'approvals-test' } as any);
+    await submit('converts_first');
+    const request = await at('pending');
+    await decide('reject');
+    expect(await read()).toBe('0.6 KGM');
+    expect((await ql.find('sys_approval_request', { where: { id: request }, context: SYSTEM }))[0]).toMatchObject({ status: 'rejected' });
+    const [row] = await ql.find('sys_approval_action', { where: { request_id: request, action: 'restore' }, context: SYSTEM }) as any[];
+    expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
+  });
+
+  it('takes the unit from the approval whose save its number goes back before, where two overlap', async () => {
+    // Sent back, the first approval does not hold the record: the second one opens there.
+    await submit('converts_never');
+    await sendBack();
+    await ql.update('wh_load', { weight: 700, note: 'converts_first' }, { where: { id: 'l1' }, context: OWNER });
+    const second = await at('pending');
+    expect(await read()).toBe('0.6 KGM');
+    await svc.recall(await at('returned'), { actorId: 'owner' }, { userId: 'owner', positions: [], permissions: [] } as any);
+    await svc.decide(second, { decision: 'reject', actorId: 'approver', comment: 'read' }, APPROVER);
+    expect(await read()).toBe('500 GRM');
+  });
 });

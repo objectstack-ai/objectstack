@@ -32,7 +32,10 @@ import { assertEngineUpdateDispatch, type EngineUpdateDispatchInput } from '@obj
 
 const OBJECT = 'fin_expense';
 const SYS = { isSystem: true } as any;
-const SCHEMA = { name: OBJECT, fields: { amount: { type: 'currency' }, category: { type: 'select' }, note: { type: 'textarea' }, tags: { type: 'json' } } };
+const SCHEMA = { name: OBJECT, fields: { amount: { type: 'currency' }, category: { type: 'select' }, note: { type: 'textarea' }, tags: { type: 'json' },
+  weight: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit' } }, tare: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit' } }, unit: { type: 'text' },
+  price: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'money' } }, money: { type: 'text' },
+} };
 
 const held = (prior: Record<string, unknown>, opening: Record<string, unknown>) =>
   JSON.stringify({ prior_values: prior, opening_reading: opening });
@@ -387,6 +390,106 @@ describe('#40399 N4: where side-by-side revise windows overlap, the earliest rea
     const parsed = JSON.parse(col!);
     expect(parsed.send_back_reading).toEqual({ amount: 1 });
     expect(Number.isFinite(Date.parse(parsed.send_back_read_at))).toBe(true);
+  });
+});
+
+describe('#46056 a number and its unit go back together or stay together', () => {
+  /** A save from 500 to 600 gram; the flow wrote it as 0.6 kilogram before the request opened. */
+  const SAVED = { weight: 600, tare: 20, unit: 'GRM' };
+  const FLOW_WROTE = { weight: 0.6, tare: 0.02, unit: 'KGM' };
+  const restoreOf = async (over: {
+    live?: Record<string, unknown>; set?: Record<string, unknown>; opening?: Record<string, unknown>; saved?: Record<string, unknown>;
+    names?: string[] | null; sentBackOn?: Record<string, unknown>; closed?: Record<string, string[]>; onUpdate?: (n: number) => unknown;
+  } = {}) => {
+    const record: Record<string, any> = { id: 'x1', updated_at: 't1', ...(over.live ?? FLOW_WROTE) };
+    const req = requestOf({
+      payload_json: JSON.stringify({ id: 'x1', ...(over.saved ?? SAVED) }),
+      prior_values_json: JSON.stringify({
+        prior_values: over.set ?? { weight: 500 }, opening_reading: over.opening ?? FLOW_WROTE,
+        ...(over.names === null ? {} : { prior_values_from_send_back: over.names ?? [] }),
+        ...(over.sentBackOn ? { send_back_reading: over.sentBackOn, send_back_read_at: '2026-12-11T00:00:02Z' } : {}),
+      }),
+    });
+    const { host, updates, actions } = makeHost(record, [req], { closed: over.closed, onUpdate: over.onUpdate });
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    const { id: _id, updated_at: _at, ...values } = record;
+    return { values, updates, outcome, fields: JSON.parse(actions[0]?.restore_outcome ?? '{}') };
+  };
+
+  it('puts back the number, its unit, and the other number in that unit, in one write', async () => {
+    const { values, updates, fields } = await restoreOf();
+    expect(updates.map((u) => u.data)).toEqual([{ weight: 500, tare: 20, unit: 'GRM' }]);
+    expect(values).toEqual({ weight: 500, tare: 20, unit: 'GRM' });
+    expect(fields).toEqual({ weight: 'restored', tare: 'restored', unit: 'restored' });
+  });
+
+  it('puts back an amount with its currency', async () => {
+    const { values } = await restoreOf({
+      live: { price: 90, money: 'EUR' }, opening: { price: 90, money: 'EUR' }, saved: { price: 120, money: 'USD' }, set: { price: 100 },
+    });
+    expect(values).toEqual({ price: 100, money: 'USD' });
+  });
+
+  it('puts back the number alone where its unit did not change', async () => {
+    const { updates, fields } = await restoreOf({ live: SAVED, opening: SAVED });
+    expect(updates.map((u) => u.data)).toEqual([{ weight: 500 }]);
+    expect(fields).toEqual({ weight: 'restored' });
+  });
+
+  it('writes neither where a rule on the unit refuses the write', async () => {
+    const { values, updates, outcome, fields } = await restoreOf({ onUpdate: () => { throw new Error('the unit may not go back'); } });
+    expect(updates).toHaveLength(1);
+    expect(values).toEqual(FLOW_WROTE);
+    expect(outcome).toEqual({ status: 'refused', restored: [], skipped: [], refusal: 'the unit may not go back' });
+    expect(fields).toEqual({});
+  });
+
+  it.each<[half: string, closed: Record<string, string[]>]>([['the unit', { unit: ['GRM'] }], ['the number', { weight: ['500'] }]])('writes neither where the prior value of %s is closed', async (_half, closed) => {
+    const { values, updates, fields } = await restoreOf({ closed });
+    expect(updates).toEqual([]);
+    expect(values).toEqual(FLOW_WROTE);
+    expect(fields).toEqual({ weight: 'closed_value', tare: 'closed_value', unit: 'closed_value' });
+  });
+
+  it('writes the other half where one holds its prior value already, and counts both as put back', async () => {
+    const wrote = { weight: 500, tare: 20, unit: 'KGM' };
+    const { values, updates, fields } = await restoreOf({ live: wrote, opening: wrote });
+    expect(updates.map((u) => u.data)).toEqual([{ unit: 'GRM' }]);
+    expect(values).toEqual({ weight: 500, tare: 20, unit: 'GRM' });
+    expect(fields).toEqual({ weight: 'restored', unit: 'restored' });
+  });
+
+  it.each<[what: string, live: Record<string, unknown>]>([
+    ['the unit alone', { ...FLOW_WROTE, unit: 'TNE' }],
+    ['the number alone', { ...FLOW_WROTE, weight: 0.7 }],
+    ['the number alone, to its prior value', { ...FLOW_WROTE, weight: 500 }],
+  ])('leaves both where somebody else changed %s since the request opened', async (_what, live) => {
+    const { values, updates, fields } = await restoreOf({ live });
+    expect(updates).toEqual([]);
+    expect(values).toEqual(live);
+    expect(new Set(Object.values(fields))).toEqual(new Set(['moved']));
+  });
+
+  it('puts a field first changed in a revise window back to before the save, not to what the send-back read', async () => {
+    const { values } = await restoreOf({
+      live: { weight: 500, unit: 'GRM', note: 'revised' }, opening: { weight: 500, unit: 'GRM', note: 'revised' }, saved: { weight: 600, unit: 'GRM', note: 'before' },
+      set: { weight: 500, note: 'by the flow' }, names: ['note'], sentBackOn: { weight: 600, unit: 'GRM', note: 'by the flow' },
+    });
+    expect(values).toEqual({ weight: 500, unit: 'GRM', note: 'before' });
+  });
+
+  it('leaves a value as held, and unpaired, where an older request does not say whether the save or the window changed it', async () => {
+    const { values, fields } = await restoreOf({
+      set: { weight: 0.6, note: 'by the flow' }, names: null, sentBackOn: { ...FLOW_WROTE, note: 'by the flow' },
+      live: { weight: 0.7, unit: 'KGM', note: 'revised' }, opening: { weight: 0.7, unit: 'KGM', note: 'revised' }, saved: { ...SAVED, note: 'before' },
+    });
+    expect(values).toEqual({ weight: 0.6, unit: 'KGM', note: 'by the flow' });
+    expect(fields).toEqual({ weight: 'restored', note: 'restored' });
+  });
+
+  it('pairs an older request that was never sent back', async () => {
+    const { values } = await restoreOf({ names: null });
+    expect(values).toEqual({ weight: 500, tare: 20, unit: 'GRM' });
   });
 });
 

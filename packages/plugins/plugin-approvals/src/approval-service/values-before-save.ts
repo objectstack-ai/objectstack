@@ -26,7 +26,7 @@
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
 
-import { heldFieldKindOf, isFieldNameList, sameHeldValue, storedHeldReadings } from './held-readings-store.js';
+import { carriedPriorValues, heldFieldKindOf, isFieldNameList, sameHeldValue, storedHeldReadings } from './held-readings-store.js';
 import type { ApprovalEngine } from './options.js';
 import { parseJson } from './parse-json.js';
 
@@ -136,4 +136,25 @@ export function withUnits(
     together.push(group);
   }
   return { set: out, together };
+}
+
+/**
+ * What the record holds once the approval of `requests` (oldest first) was put
+ * back, on the fields its restore may write: those of its held set, and those
+ * that go back with them ({@link withUnits}). `undefined` where its set holds
+ * nothing or is not recorded.
+ */
+export function heldOncePutBack(
+  engine: Pick<ApprovalEngine, 'getSchema'>, object: string, requests: readonly Values[], statusField?: string | null,
+): Values | undefined {
+  const set = carriedPriorValues(requests)?.carried;
+  if (!isValues(set)) return undefined;
+  const { moment } = heldBeforeSave(requests, set, Date.parse(String(requests[0].created_at)));
+  const fields = new Set(Object.keys(set));
+  for (const { unit, numbers } of unitGroupsOf(engine, object, statusField)) {
+    // A value whose moment is not known is put back alone.
+    const concerned = [unit, ...numbers].filter((f) => f in set);
+    if (concerned.length > 0 && concerned.every((f) => f in moment.record)) for (const f of [unit, ...numbers]) fields.add(f);
+  }
+  return Object.fromEntries([...fields].filter((f) => f in moment.record).map((f) => [f, moment.record[f] ?? null]));
 }
