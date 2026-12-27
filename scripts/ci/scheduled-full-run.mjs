@@ -904,7 +904,7 @@ export function renderBody({
       ? [
           '## Jobs cut off by their own time limit',
           '',
-          'Nobody cancelled this run. The jobs below ran out of time, so what they check has no result:',
+          'The jobs below ran out of time, so what they check has no result:',
           '',
           ...overLimit.map((job) => `- \`${job.name}\`: ${job.detail}`),
           '',
