@@ -393,8 +393,9 @@ step it is the record that set the flow off, never an item of the step.
 
 A hook was set off by the record it runs for. One that runs before its record is
 created, or a [hook with `batch: true`](/docs/automation/hooks#all-records-of-one-insert-in-one-run--batch-true)
-that runs for several records, has none of its own: the record that set off the flow
-answers, where a flow made the write. To choose for each record of a batch, set
+that runs for several records, has none of its own. If a flow with `runAs: 'system'`
+or another hook made the write it runs for, the record that set that one off answers
+in its place; otherwise line 5 does. To choose for each record of a batch, set
 `owning_company_id` from the record you create for.
 
 A write that no record set off takes the company of the owner it gives the record; to
