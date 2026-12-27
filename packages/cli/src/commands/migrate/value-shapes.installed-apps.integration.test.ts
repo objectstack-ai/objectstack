@@ -528,6 +528,76 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
     }, CASE_TIMEOUT_MS);
   });
 
+  // One install record may carry several packages, each registered under an id
+  // of its own. Their objects are the app's, not made in Studio.
+  describe('an install record that carries two packages, and no object made in Studio', () => {
+    const MODULE = 'com.example.vsmodule';
+    const module = {
+      id: MODULE, name: 'vsmodule', version: '2.1.0', type: 'module', namespace: 'vsm',
+      objects: [{ name: 'vsm_thing', label: 'Thing', fields: { title: { name: 'title', label: 'Title', type: 'text' }, spot: { name: 'spot', label: 'Spot', type: 'location' } } }],
+    };
+    const unit = (member: object) => ({ manifest: { id: INST, name: 'vsi', version: '2.1.0', type: 'app' }, packages: [{ manifest: instManifest }, { manifest: member }] });
+
+    it('--apply is refused over a table that nothing declares, and recorded without one', async () => {
+      install({ loads: true, manifest: unit(module) });
+      const refused = await run('--apply', '--yes', '--json');
+      expect(refused.payload).toMatchObject({ error: 'tables_not_declared', message: expect.stringContaining('(vsh_site)') });
+      expect(await flagRows()).toEqual([]);
+
+      await sql(db, 'DELETE FROM vsh_site');
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload.scan.scannedObjects).toEqual(expect.arrayContaining(['vsi_place', 'vsm_thing']));
+      expect(await flagRows()).toEqual(verified);
+    }, CASE_TIMEOUT_MS);
+
+    it('--apply is refused over another app that does not load', async () => {
+      install({ loads: true, manifest: unit(module) });
+      await sql(db, 'DELETE FROM vsh_site');
+      const OLD = 'com.example.vsold';
+      writeFileSync(join(ledger, `${OLD}.json`), JSON.stringify({
+        packageId: OLD, versionId: '1.0.0', manifestId: OLD, version: '1.0.0',
+        manifest: { id: OLD, name: 'vsold', version: '1.0.0', type: 'app', namespace: 'vsold', engines: { protocol: '^3' } },
+        installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+      }));
+      const refused = await run('--apply', '--yes', '--json');
+      expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', message: expect.stringContaining(`${OLD}@1.0.0`) });
+      expect(await flagRows()).toEqual([]);
+    }, CASE_TIMEOUT_MS);
+
+    it('--apply is refused over a datasource that cannot be connected, and names the package that keeps the object there', async () => {
+      const { datasources } = inOwnDatasource('object', false);
+      install({ loads: true, manifest: unit({ ...module, datasources, objects: module.objects.map((object) => ({ ...object, datasource: 'own_ds' })) }) });
+      await sql(db, 'DELETE FROM vsh_site');
+      const refused = await run('--apply', '--yes', '--json');
+      expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', message: expect.stringContaining(`(vsm_thing of ${MODULE} in 'own_ds')`) });
+      expect(await flagRows()).toEqual([]);
+    }, CASE_TIMEOUT_MS);
+  });
+
+  // What this --apply did before the installed apps were composed is what the
+  // stored row alone gave it: an object to scan, or none.
+  describe('an object of the installed app, as stored in the database', () => {
+    const store = (type: string, packageId: string | null, body: object) =>
+      sql(db, 'INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version, package_id) '
+        + `VALUES ('md2', 'vsi_place', '${type}', 'environment', '${JSON.stringify(body)}', 'active', 1, ${packageId === null ? 'NULL' : `'${packageId}'`})`);
+
+    it.each([['no package', null], ['the app itself', INST]])('its whole definition, bound to %s: --apply records the flag as before and names the table', async (_label, packageId) => {
+      await store('object', packageId, { ...instManifest.objects[0], label: 'My place' });
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'tables_not_declared', undeclaredTables: ['vsh_site'] });
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    }, CASE_TIMEOUT_MS);
+
+    it('a field added to it: --apply is refused as before', async () => {
+      await store('object_extension', `${INST}.custom`, { extend: 'vsi_place', name: 'vsi_place', fields: { note: { name: 'note', label: 'Note', type: 'text' } } });
+      const refused = await run('--apply', '--yes', '--json');
+      expect(refused.payload).toMatchObject({ error: 'tables_not_declared' });
+      expect(await flagRows()).toEqual([]);
+    }, CASE_TIMEOUT_MS);
+  });
+
   it('with no app installed, the refusal does not send the operator to a build this deployment lacks', async () => {
     rmSync(ledger, { recursive: true, force: true });
     const applied = await run('--apply', '--yes', '--json');

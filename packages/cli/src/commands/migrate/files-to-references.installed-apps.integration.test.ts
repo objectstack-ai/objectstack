@@ -363,6 +363,19 @@ describe('files-to-references in a directory with neither a config nor a compile
     expect(await flagRows()).toEqual([]);
   }, CASE_TIMEOUT_MS);
 
+  // Each package of an install record registers under an id of its own: its
+  // objects are the app's, not made in Studio.
+  it('--apply is refused over that table with an install record that carries two packages too', async () => {
+    const module = {
+      id: 'com.example.frmodule', name: 'frmodule', version: '2.1.0', type: 'module', namespace: 'frm',
+      objects: [{ name: 'frm_thing', label: 'Thing', fields: { photo: { name: 'photo', label: 'Photo', type: 'image' } } }],
+    };
+    install({ loads: true, manifest: { manifest: { id: INST, name: 'fri', version: '2.1.0', type: 'app' }, packages: [{ manifest: instManifest }, { manifest: module }] } });
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'tables_not_declared', message: expect.stringContaining('(frh_item)') });
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
   // This --apply recorded the flag before the installed apps were composed, so
   // it still does: what changes is that it says what it did not examine.
   it('with an object made in Studio and an app that does not load, --apply records the flag and names the app and the table', async () => {

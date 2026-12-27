@@ -48,6 +48,18 @@ describe('measureInstalledAppsAlone', () => {
     expect(await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([]) } as never, driver, kernel })).toBeNull();
   });
 
+  it.each([
+    ['a package of the install record under an id of its own', 'crm_lead', { packageId: 'com.example.crm.module', ownership: 'own', definition: { _provenance: 'package' } }, false],
+    ['an object row bound to no package', 'crm_lead', { packageId: 'sys_metadata', ownership: 'own', definition: { _provenance: 'org' } }, true],
+    ['an object row bound to the installed app', 'crm_lead', { packageId: APP.id, ownership: 'overlay', definition: { _provenance: 'org' } }, true],
+    ['a stored extension of the app\'s object', 'crm_lead', { packageId: `${APP.id}.custom`, ownership: 'extend', definition: { _provenance: 'org' } }, false],
+    ['an object row of the platform\'s', 'sys_user', { packageId: 'sys_metadata', ownership: 'overlay', definition: { _provenance: 'org' } }, false],
+  ])('tells an object made in Studio by its stored row: %s', async (_label, name, layer, studioObjects) => {
+    const registry = { getAllObjects: () => [{ name }], getObjectContributors: () => [layer] };
+    const alone = await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([APP]) } as never, driver: {}, kernel: { getService: () => ({ registry }) } });
+    expect(alone?.studioObjects).toBe(studioObjects);
+  });
+
   it('a database that cannot be asked is unread, and a full --apply is refused over it', async () => {
     const composition = { ...NO_PROJECT, ...reading([APP]) };
     const alone = await measureInstalledAppsAlone({ composition: composition as never, driver: {}, kernel });

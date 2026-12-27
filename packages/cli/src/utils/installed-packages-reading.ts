@@ -367,8 +367,9 @@ export interface InstalledAppsAlone {
   /** Why the database could not be asked, or `null` when it was. `undeclared` says nothing then. */
   readonly unread: string | null;
   /**
-   * An object made in Studio (a `sys_metadata` row) is loaded beside the
-   * installed apps. A full-scope `--apply` ran here before the installed apps
+   * An object stored in the database (a `sys_metadata` row of an object: one
+   * made in Studio, or an installed app's own as changed there) is loaded beside
+   * the installed apps. A full-scope `--apply` ran here before the installed apps
    * were composed, so it is not refused over what is undeclared, nor over an app
    * that does not load or whose datasource cannot be connected: its answer says
    * what was not examined, whether or not the run is recorded.
@@ -386,6 +387,23 @@ export interface ObjectOutOfReach {
   readonly package: string;
   readonly datasource: string;
 }
+
+/** The parts of a registered object's contributor (`ObjectContributor`, `@objectstack/objectql`) this reads. */
+interface ObjectLayer {
+  readonly ownership?: string;
+  readonly definition?: { readonly _provenance?: unknown };
+}
+
+/**
+ * Is this layer an object row of `sys_metadata`? The boot marks each one it
+ * loads (`_provenance: 'org'`, `loadMetaFromDb`), and the mark stays when an
+ * installed app registers the same object over it. ⛔ Not asked by package id: a
+ * row may carry an installed app's id, and one install record may hold several
+ * packages under ids of their own. A stored extension is no such row: without
+ * the app it extends, it is no object.
+ */
+const isStoredObject = ({ ownership, definition }: ObjectLayer): boolean =>
+  ownership !== 'extend' && definition?._provenance === 'org';
 
 /** The columns the SQL driver creates on every table (`BUILTIN_COLUMNS`, `@objectstack/driver-sql`). */
 const DRIVER_COLUMNS = "'id', 'created_at', 'updated_at'";
@@ -428,14 +446,12 @@ export async function measureInstalledAppsAlone(boot: {
   const { composition, driver } = boot;
   if (composition.servedBoot?.reason !== 'nothing-to-compose' || !hasInstalledPackages(composition)) return null;
   const registry = (boot.kernel.getService('objectql') as {
-    registry?: { getAllObjects?: () => unknown[]; getObjectContributors?: (name: string) => Array<{ packageId: string }> };
+    registry?: { getAllObjects?: () => unknown[]; getObjectContributors?: (name: string) => ObjectLayer[] };
   } | undefined)?.registry;
   const objects = registry?.getAllObjects?.() ?? [];
-  const installed = new Set(installedPackagesOf(composition)?.read.map((pkg) => pkg.id));
   const studioObjects = objects.some((object) => {
     const name = (object as { name?: unknown } | null)?.name;
-    return typeof name === 'string' && !name.startsWith('sys_')
-      && (registry?.getObjectContributors?.(name) ?? []).some((contributor) => !installed.has(contributor.packageId));
+    return typeof name === 'string' && !name.startsWith('sys_') && (registry?.getObjectContributors?.(name) ?? []).some(isStoredObject);
   });
   const brokenRecords = (await uncomposedInstalledPackagesReading()).notRead
     .filter((pkg) => pkg.reason === 'unreadable_file').map((pkg) => pkg.file);

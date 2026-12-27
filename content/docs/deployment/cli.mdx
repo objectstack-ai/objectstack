@@ -1647,9 +1647,11 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
   Where one is loaded beside the installed apps, `value-shapes --apply` and
   `files-to-references --apply` are not refused over such a table, nor over an
   app this release cannot load or whose own datasource cannot be connected. They
-  record the flag, and say which apps, objects and tables they did not examine: the flag vouches for those all the same, so
-  settle them and run the command again. An install record that cannot be read
-  at all still refuses the run.
+  record the flag, and say which apps, objects and tables they did not examine:
+  the flag vouches for those all the same, so settle them and run the command
+  again. An install record that cannot be read at all still refuses the run. An
+  installed app's object counts here only when its whole definition is stored in
+  the database, not when a field was added to it.
 - **A field that an app not read adds to another table is kept.** `plan` and
   `apply` take it from the app's install record and list it with the app's name;
   it is never dropped, with `--allow-destructive` either. A record that cannot be
