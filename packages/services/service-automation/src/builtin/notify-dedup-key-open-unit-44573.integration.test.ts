@@ -24,8 +24,7 @@
  * ## The dialect axis
  *
  * SQLite always; PostgreSQL where `OS_TEST_POSTGRES_URL` is set, in a schema of
- * its own, a named skip otherwise. No CI job provisions the variable for this
- * package: the change that landed the cells carries its local PostgreSQL run.
+ * its own, a named skip otherwise. CI sets it.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';

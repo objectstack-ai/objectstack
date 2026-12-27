@@ -9,8 +9,8 @@
  * Two engines on one database, the real trigger, the real SQL driver. SQLite
  * runs everywhere, both engines over the one connection. The PostgreSQL and
  * MySQL cells run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and
- * are named skips otherwise; no CI job sets them for this file. CI measures the
- * lock itself on both servers, in driver-sql's `sql-driver-34373-lock-rows.test.ts`.
+ * are named skips otherwise; CI sets both. The lock itself is measured on both
+ * servers in driver-sql's `sql-driver-34373-lock-rows.test.ts`.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

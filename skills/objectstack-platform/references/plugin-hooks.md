@@ -2,8 +2,7 @@
 
 Complete guide for using kernel hooks and events in ObjectStack plugins.
 
-`check:skill-examples` skips every block here: it does not resolve
-`@objectstack/core`.
+`check:skill-examples` skips the unmarked blocks, all `ctx` fragments.
 
 > **Scope.** The kernel hook bus carries **platform lifecycle** events only.
 > Record-level data lifecycle (`beforeInsert` / `afterUpdate` / …) is a
@@ -237,6 +236,7 @@ lifecycle phase does not begin until every handler settles.
 `kernel.context.trigger(...)`. Capture a `PluginContext` from a probe plugin
 and trigger through it:
 
+<!-- os:check -->
 ```typescript
 import { describe, it, expect } from 'vitest';
 import { LiteKernel } from '@objectstack/core';

@@ -10,9 +10,9 @@
  * deletes removed it and the bulk writes changed it, each reporting success. The
  * list answered both rows under the one id.
  *
- * The SQLite cell always runs. No CI job sets `OS_TEST_POSTGRES_URL` /
- * `OS_TEST_MYSQL_URL` for this package; the driver half of the same defect runs
- * live in CI in `driver-sql`'s `sql-driver-federated-bigint-key.test.ts`.
+ * The SQLite cell always runs. CI sets `OS_TEST_POSTGRES_URL` and
+ * `OS_TEST_MYSQL_URL`; the driver half of the same defect is in `driver-sql`'s
+ * `sql-driver-federated-bigint-key.test.ts`.
  */
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
