@@ -66,11 +66,13 @@
  * The engine serves the snapshot unmasked (`recycle-bin/list.ts`); this door
  * masks it. An entry of a master carries rows of other objects, so each row is
  * judged by its OWN object: once that object's API exposes it (above), its
- * values are served only to a caller who may read that object
- * (`canReadObject`, or `explain` on a service without it), and then only the
- * fields the caller may QUERY on it (`getQueryableFields`): the fields it may
- * read minus the fields it sees masked, since a stored value is the unmasked
- * one. Anything but a plain yes to the object (a refused exposure, a no, no
+ * values are served only to a caller who may read that object by a grant, and
+ * then only the fields the caller may QUERY on it (`getQueryableFields`): the
+ * fields it may read minus the fields it sees masked, since a stored value is
+ * the unmasked one. The question is `canReadObject` asked `byGrant`, because no
+ * row scope is applied to a snapshot: a read admitted for particular records
+ * only is a no, and a service that cannot answer that question leaves the `id`
+ * alone. Anything but a plain yes to the object (a refused exposure, a no, no
  * answer, a throw), or no answer about its fields, and the row keeps its `id`
  * alone. A deployment that registers no security service has no field-level
  * security to apply, and the values of an exposed object are served as the
@@ -305,11 +307,12 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
 
     /**
      * The fields of `object` whose stored values the caller may see: those it
-     * may query on, of an object it may read. `null` means no security applies
-     * (no security service is registered); `undefined` means the object is not
-     * a plain yes for this caller, or no field answer came, and the row keeps
-     * its `id` alone. The service answers yes for the system. The object's API
-     * exposure is a separate question, asked first ({@link exposesRows}).
+     * may query on, of an object it may read by a grant. `null` means no
+     * security applies (no security service is registered); `undefined` means
+     * the object is not a plain yes for this caller, or no field answer came,
+     * and the row keeps its `id` alone. The service answers yes for the
+     * system. The object's API exposure is a separate question, asked first
+     * ({@link exposesRows}).
      */
     const servedFieldsOf = async (
         security: Awaited<ReturnType<RecycleBinRouteHost['resolveSecurityService']>>,
@@ -319,11 +322,11 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
     ): Promise<ReadonlySet<string> | null | undefined> => {
         if (!security) return null;
         try {
-            // The contract's fallback for a service without `canReadObject` is
-            // `explain`, never an admission.
-            const reads = typeof security.canReadObject === 'function'
-                ? await security.canReadObject(object, context as any)
-                : (await security.explain?.({ object, operation: 'read' }, context as any))?.allowed;
+            // No row scope is applied to a snapshot, so the contract's question
+            // is the by-grant one. A service without `canReadObject` cannot
+            // answer it, and an `explain` yes is never read as a yes to it.
+            if (typeof security.canReadObject !== 'function') return undefined;
+            const reads = await security.canReadObject(object, context as any, { byGrant: true });
             if (reads !== true) return undefined;
             if (typeof security.getQueryableFields === 'function') {
                 const queryable = await security.getQueryableFields(object, context as any);

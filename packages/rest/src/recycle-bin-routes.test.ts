@@ -234,7 +234,7 @@ describe('[#30237] GET {data}/:object/recycle-bin', () => {
   });
 });
 
-describe('a row inside an entry is served by its own object: values only where its API exposes `get`, to a caller who may read it', () => {
+describe('a row inside an entry is served by its own object: values only where its API exposes `get`, to a caller who may read it by a grant', () => {
   /** A second entry with rows of the same two objects, so one request judges each object over several rows. */
   const SECOND = {
     ...ENTRY, id: 'e2', recordId: 'a2',
@@ -250,6 +250,9 @@ describe('a row inside an entry is served by its own object: values only where i
   const MASTERS = [{ id: 'a1', name: 'Acme' }, { id: 'a2', name: 'Bolt' }];
   const DETAILS = [{ id: 'c1', name: 'Ann', phone: '555' }, { id: 'c2', name: 'Ben', phone: '556' }];
   const IDS = [{ id: 'c1' }, { id: 'c2' }];
+  const MASTER_IDS = [{ id: 'a1' }, { id: 'a2' }];
+  /** The question the door asks `canReadObject`: no row scope is applied to a snapshot. */
+  const BY_GRANT = { byGrant: true };
 
   /**
    * Both listings' answers, each as the masters' values and the details' values.
@@ -288,27 +291,33 @@ describe('a row inside an entry is served by its own object: values only where i
     expect(await served({ ...fields, canReadObject: about(answer) })).toEqual({ masters: MASTERS, details: IDS });
   });
 
-  it('serves the queryable fields of a detail row whose object the caller may read, asking once per object per request', async () => {
+  it('serves the queryable fields of a detail row whose object the caller may read by a grant, asking once per object per request', async () => {
     const security = { canReadObject: vi.fn(about(() => true)), explain: vi.fn(), getQueryableFields: vi.fn(fields.getQueryableFields) };
     expect(await served(security)).toEqual({ masters: MASTERS, details: DETAILS });
     // Two requests, each with two rows of each object.
-    expect(security.canReadObject.mock.calls).toEqual([['account', CALLER], ['contact', CALLER], ['account', CALLER], ['contact', CALLER]]);
+    expect(security.canReadObject.mock.calls).toEqual([
+      ['account', CALLER, BY_GRANT], ['contact', CALLER, BY_GRANT], ['account', CALLER, BY_GRANT], ['contact', CALLER, BY_GRANT],
+    ]);
     expect(security.getQueryableFields).toHaveBeenCalledTimes(4);
     expect(security.explain).not.toHaveBeenCalled();
   });
 
-  it('asks `explain` about the read where the service has no `canReadObject`', async () => {
-    const explain = (allowed: boolean) => vi.fn(async ({ object }: { object: string; operation: string }) => ({ allowed: object === 'account' || allowed }));
-    const yes = explain(true);
-    expect(await served({ ...fields, explain: yes })).toEqual({ masters: MASTERS, details: DETAILS });
-    expect(yes.mock.calls.slice(0, 2)).toEqual([
-      [{ object: 'account', operation: 'read' }, CALLER],
-      [{ object: 'contact', operation: 'read' }, CALLER],
-    ]);
-    expect(await served({ ...fields, explain: explain(false) })).toEqual({ masters: MASTERS, details: IDS });
-    expect(await served({ ...fields, explain: vi.fn(async () => { throw new Error('down'); }) })).toEqual({ masters: [{ id: 'a1' }, { id: 'a2' }], details: IDS });
-    // Neither question is offered: no yes to read by.
-    expect(await served(fields)).toEqual({ masters: [{ id: 'a1' }, { id: 'a2' }], details: IDS });
+  it('keeps the id alone of a detail row whose object the caller is admitted to without a grant', async () => {
+    const reads = (granted: boolean) => ({
+      ...fields,
+      canReadObject: async (object: string, _context: unknown, question?: { byGrant?: boolean }) =>
+        object === 'account' || granted || question?.byGrant !== true,
+    });
+    expect(await served(reads(false))).toEqual({ masters: MASTERS, details: IDS });
+    // CONTROL: the same service about a caller who holds the grant.
+    expect(await served(reads(true))).toEqual({ masters: MASTERS, details: DETAILS });
+  });
+
+  it('keeps the id alone of every row where the service has no `canReadObject`: an `explain` yes does not answer the by-grant question', async () => {
+    const explain = vi.fn(async () => ({ allowed: true }));
+    expect(await served({ ...fields, explain })).toEqual({ masters: MASTER_IDS, details: IDS });
+    expect(explain).not.toHaveBeenCalled();
+    expect(await served(fields)).toEqual({ masters: MASTER_IDS, details: IDS });
   });
 
   it('serves every value where no security service is registered', async () => {
@@ -338,7 +347,7 @@ describe('a row inside an entry is served by its own object: values only where i
       const security = { canReadObject: vi.fn(async () => true), getQueryableFields: vi.fn(fields.getQueryableFields) };
       expect(await served(security, undefined, objects)).toEqual({ masters: MASTERS, details: IDS });
       // The exposure is asked first: the service is asked about the master alone.
-      expect(security.canReadObject.mock.calls).toEqual([['account', CALLER], ['account', CALLER]]);
+      expect(security.canReadObject.mock.calls).toEqual([['account', CALLER, BY_GRANT], ['account', CALLER, BY_GRANT]]);
       expect(security.getQueryableFields).toHaveBeenCalledTimes(2);
       // The system, and a deployment with no security service.
       expect(await served(security, { isSystem: true }, objects)).toEqual({ masters: MASTERS, details: IDS });

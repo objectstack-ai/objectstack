@@ -815,7 +815,7 @@ an unknown or repeated query parameter with `400 VALIDATION_ERROR`.
 Each listed entry carries `id`, `recordId`, `recordCount`, `deletedBy`, `deletedAt`,
 `retentionDays`, `purgeAfter` and `rows`: every record the entry holds, with only the
 fields you may see on its object (a field you see masked is left out). A record of an object
-you may not read keeps its `id` alone. So does, for every caller, a record of an object other than
+your grants do not let you read keeps its `id` alone. So does, for every caller, a record of an object other than
 the entry's own when that object's API is closed or its `apiMethods` leave out `get`. An entry addressed
 under an object it does not belong to answers `404 RECORD_NOT_FOUND`. An overview entry also
 carries `object`, and each of its `rows` is masked by its own object's fields. The overview has no

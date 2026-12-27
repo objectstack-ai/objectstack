@@ -29,10 +29,11 @@
  *
  * ## What it answers
  *
- * Each entry as the bin holds it, the snapshot included, unmasked. Field-level
- * security on the live object is the caller's to apply (the REST door does,
- * `recycle-bin-routes.ts`): the engine holds no field mask, and the snapshot
- * may hold rows of several objects.
+ * Each entry as the bin holds it, the snapshot included, unmasked. The engine
+ * asks about the listed object alone, and an entry of a master holds its
+ * details' rows too: whether the caller may read the object of each row is the
+ * direct caller's to ask, and field-level security on that object the direct
+ * caller's to apply (the REST door does both, `recycle-bin-routes.ts`).
  *
  * ## The tenant wall
  *
