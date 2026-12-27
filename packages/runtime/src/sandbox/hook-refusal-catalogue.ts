@@ -512,6 +512,8 @@ interface RefusalAnswerOptions {
   logger?: { warn?: (...args: any[]) => void };
   /** When the answer must be out; `hookAnswerBy`, taken as the hook starts. Absent: the fixed limit of the label read alone. */
   answerBy?: number;
+  /** Told the refusal a time-out leaves with while the label is read ({@link withUnitNames}). */
+  whileReading?: (answerNow: () => unknown) => void;
 }
 
 /** A throw whose code the catalogue declares: the code, its entry, where it points and its log-facing message. */
@@ -559,6 +561,7 @@ function answeredRefusal(
     },
     door,
     answerBy: opts.answerBy,
+    whileReading: opts.whileReading,
     logger: opts.logger,
   });
 }
