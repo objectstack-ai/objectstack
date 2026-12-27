@@ -5159,10 +5159,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           // status chip and actions, so one list draws one layout.
           className={cn(
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
+            followsHighlights && '@container',
             // The copy button a phone or email cell shows on hover: a finger
             // never sees it, yet it takes room and the tap (objectstack#39768).
             '[&_[data-cell-copy]]:hidden',
-            followsHighlights && '@container',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
             tint.className,
             cardSelected && 'border-primary bg-primary/5',
