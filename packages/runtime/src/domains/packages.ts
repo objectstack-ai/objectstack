@@ -5410,6 +5410,26 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
 }
 
 /**
+ * [ADR-0146 D8 item 3] `object` with the actions its package ships on it: a
+ * served object carries a declared customization of one of its actions in that
+ * action's place, and that is the pair's document, never the package's, so the
+ * package's own artifact of the object answers for it, as {@link ownDocumentsOf}
+ * answers for a whole item. `object` itself when it carries none.
+ */
+function withShippedActions(object: any, packageId: string, registry: any): any {
+    const actions: unknown = object?.actions;
+    if (!Array.isArray(actions) || !actions.some((action) => declaresOverrideOf(action, packageId))) return object;
+    const shipped: unknown = registry?.getArtifactItem?.('object', object.name, packageId)?.actions;
+    const own = (Array.isArray(shipped) ? shipped : []).filter((action) => !declaresOverrideOf(action, packageId));
+    return {
+        ...object,
+        actions: actions.flatMap((action) => (declaresOverrideOf(action, packageId)
+            ? own.filter((each) => each?.name === action.name).slice(0, 1)
+            : [action])),
+    };
+}
+
+/**
  * [#29872, ADR-0146 D8 item 3 / D10] The `objectExtensions` entries of
  * `packageId` that its `object_extension` `items` do not already carry: each
  * `'extend'` contribution the registry holds for the package
@@ -5644,6 +5664,7 @@ context: HttpProtocolContext,
                 return owner === undefined || owner === null || owner === packageId;
             });
             if (items.length === 0) continue;
+            items = items.map((it) => withShippedActions(it, packageId, registry));
         }
         manifest[plural] = items.map(clean);
         total += items.length;

@@ -263,7 +263,10 @@ describe('a flattened list overlay at the runtime publish gate (#9313)', () => {
     const offFlow = REFERENCE_INTEGRITY_RULES
       .filter((r) => !(r.runtimeTypes ?? ['flow']).includes('flow'))
       .map((r) => r.name);
-    expect(offFlow).toEqual([]);
+    // [#41954] The one member off it judges the live hooks an object write
+    // carries, a collection no flow snapshot holds; a stack's hooks are
+    // `validateStackExpressions`' on every other run.
+    expect(offFlow).toEqual(['validateHookConditionTraversals']);
   });
 
   // ── [#10001] the ViewItem RECORD rung — the #9313 boundary marker, flipped ──

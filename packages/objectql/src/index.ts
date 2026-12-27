@@ -758,6 +758,25 @@ export type {
     RecordCurrencyBackfillOrganization,
     RecordCurrencyBackfillOrganizationsRefusal,
 } from './record-currency-backfill.js';
+// [ADR-0117] The company of the records made before the platform wrote one,
+// behind `os migrate owning-companies`. Same split as the roll-up backfill above.
+export {
+    backfillOwningCompanies,
+    formatOwningCompanyBackfillReport,
+    owningCompanyFillOrder,
+    OWNING_COMPANY_BACKFILL_NOTE,
+    OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE,
+} from './owning-company-backfill.js';
+export type {
+    OwningCompanyBackfillEngine,
+    OwningCompanyBackfillFailure,
+    OwningCompanyBackfillLogger,
+    OwningCompanyBackfillObject,
+    OwningCompanyBackfillOptions,
+    OwningCompanyBackfillOrganization,
+    OwningCompanyBackfillReport,
+    OwningCompanyBackfillShare,
+} from './owning-company-backfill.js';
 // [ADR-0158 U7 R1, Open item 12] The unit code backfill behind `os migrate
 // unit-codes`: stored free text rewritten into unit codes from the operator's mapping.
 export {

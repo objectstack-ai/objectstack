@@ -70,6 +70,7 @@ overrides:
   parse5@>=8.0.0 <9.0.0: ^8.1.1
   semver@>=6.0.0 <7.0.0: ^6.3.2
   semver@>=7.0.0 <8.0.0: ^7.8.6
+  pdfjs-dist>@napi-rs/canvas: '-'
 
 packageExtensionsChecksum: sha256-TylZCxIFIjBWkxvqZtA8J9KPRkbLMcmcjmntl2qf4PA=
 
@@ -5117,6 +5118,9 @@ importers:
       markdown-it:
         specifier: ^14.3.3
         version: 14.3.3
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
       prosemirror-markdown:
         specifier: ^1.14.1
         version: 1.14.1
@@ -13213,6 +13217,10 @@ packages:
   pbf@5.1.2:
     resolution: {integrity: sha512-mnvGdvOrIvJOBGUEdGkrVXjN8E/VkIJCkf2eS1DH2yv82ORUlLttmDt0rWY38yYZmVwciZwBUvHM20qxBZf40w==}
     hasBin: true
+
+  pdfjs-dist@6.5.438:
+    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+    engines: {node: '>=22.13.0 || >=24'}
 
   pend@1.2.0:
     resolution: {integrity: sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg==}
@@ -21877,6 +21885,8 @@ snapshots:
   pbf@5.1.2:
     dependencies:
       resolve-protobuf-schema: 2.1.0
+
+  pdfjs-dist@6.5.438: {}
 
   pend@1.2.0: {}
 

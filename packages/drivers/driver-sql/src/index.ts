@@ -169,6 +169,12 @@ export {
   isUniqueScopeDeclared,
   isOrganizationScopedUnique,
   organizationKeyPartSql,
+  // …and the folded company key part (the note of 2026-12-27 under D1)
+  COMPANY_KEY_COLUMN,
+  NO_COMPANY,
+  isCompanyScopedUnique,
+  nullSafeKeyLiteral,
+  nullSafeKeyPartSql,
 } from './schema-drift.js';
 export type {
   DeclaredIndexInput,

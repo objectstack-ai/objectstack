@@ -679,7 +679,7 @@ export const objectForm = defineMetadataForm({
         {
           field: 'owningCompany',
           type: 'composite',
-          helpText: 'Which related records give a new record its company, e.g. { "inheritFrom": ["sales_order", "contract"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created.',
+          helpText: 'Which related records give a new record its company, e.g. { "inheritFrom": ["sales_order", "contract"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. A record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. Read once, when the record is created.',
           fields: [
             { field: 'inheritFrom', label: 'Lookup fields', helpText: 'Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record.' },
           ],

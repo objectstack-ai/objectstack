@@ -623,6 +623,7 @@
     "hasReservedComponentNamespace": "src/ui/component-type-vocabulary.ts#hasReservedComponentNamespace (function)",
     "isActionParamValuePresent": "src/ui/action-params.zod.ts#isActionParamValuePresent (function)",
     "isAggregatedViewContainer": "src/ui/view-container-expansion.ts#isAggregatedViewContainer (function)",
+    "isBrowserTimeZoneName": "src/ui/action-target-context.ts#isBrowserTimeZoneName (function)",
     "isColumnSummaryCompatibleWithFieldType": "src/ui/view-grouping-query.ts#isColumnSummaryCompatibleWithFieldType (function)",
     "isExpressionBindableTextKey": "src/ui/expression-bindable-text-key-vocabulary.ts#isExpressionBindableTextKey (function)",
     "isKnownComponentType": "src/ui/component-type-vocabulary.ts#isKnownComponentType (function)",

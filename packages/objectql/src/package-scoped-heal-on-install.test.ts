@@ -163,3 +163,61 @@ describe('[#38754, #33127 heal 1] a late install of a second holder: the package
     expect(await readers('email_template', A)).toEqual(before);
   });
 });
+
+describe('[ADR-0146 D9, ADR-0150 D4] a declared `action` customization read before its base is installed', () => {
+  const PAIR = `${A}.custom`;
+  const shipped = (label = 'alpha own') => ({ name: 'welcome', label, objectName: 'alpha_a', type: 'url', target: 'https://example.com/a' });
+  const installBase = () => ql.registerApp({
+    id: A, name: A, version: '1.0.0', type: 'app', namespace: 'alpha',
+    objects: [{ name: 'alpha_a', label: 'A', fields: {} }], actions: [shipped()],
+  } as never);
+  const storeCustomization = () => rows.push({
+    id: 'action_custom', type: 'action', name: 'welcome', state: 'active', package_id: PAIR, bundle_member: null,
+    metadata: JSON.stringify({ ...shipped('customized'), overrides: { package: A, basedOn: '1.0.0' } }),
+  });
+  /** What the registry holds the name as: its holders, and the item and object the package's readers get. */
+  const held = () => {
+    const item = registry.getItem('action', 'welcome') as { label?: string; _packageId?: string } | undefined;
+    return {
+      item: item && [item.label, item._packageId],
+      slot: (registry.getPackageScopedItem('action', 'welcome', A) as { label?: string } | undefined)?.label,
+      object: (registry.getObject('alpha_a') as { actions?: Array<{ label?: string }> } | undefined)?.actions?.map(({ label }) => label),
+    };
+  };
+  const IN_FORCE = { item: ['customized', A], slot: 'customized', object: ['customized'] };
+  const read = () => protocol.getMetaItems({ type: 'action' } as never);
+
+  it('is served as the base\'s action from the install on, as when it is read after it', async () => {
+    storeCustomization();
+    await read();
+    expect(held().item).toEqual(['customized', PAIR]);
+    install(C);
+    expect(held().item, 'another package').toEqual(['customized', PAIR]);
+    installBase();
+    expect(held()).toEqual(IN_FORCE);
+    await read();
+    expect(held(), 'read again').toEqual(IN_FORCE);
+  });
+
+  it('an install a later member of its run refuses puts it back, and the install tried again serves it', async () => {
+    storeCustomization();
+    await read();
+    expect(() => registry.restoringOnRefusal(() => {
+      installBase();
+      expect(held()).toEqual(IN_FORCE);
+      throw new Error('a later member of the artifact is refused');
+    })).toThrow('a later member of the artifact is refused');
+    expect(held().item).toEqual(['customized', PAIR]);
+    installBase();
+    expect(held()).toEqual(IN_FORCE);
+  });
+
+  it('deleted before the base arrives, it does not come back with it', async () => {
+    storeCustomization();
+    await read();
+    rows.pop();
+    registry.removePackageOverlaySlots('action', 'welcome', undefined, (id) => id === PAIR);
+    installBase();
+    expect(held()).toEqual({ item: ['alpha own', A], slot: 'alpha own', object: ['alpha own'] });
+  });
+});

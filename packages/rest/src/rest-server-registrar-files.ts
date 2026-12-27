@@ -94,6 +94,9 @@ export const REST_SERVER_REGISTRAR_FILES = [
     // [#35402] `registerChangeOwnerEndpoints`' body, the Change Owner action's doors under
     // `{data}/:object/change-owner` and `{data}/:object/:id/change-owner`. New, not a moved slice.
     'change-owner-routes.ts',
+    // [#44086] `registerMoveCompanyEndpoints`' body, the company doors under
+    // `{data}/:object/move-company`. New, not a moved slice.
+    'move-company-routes.ts',
     // [#37770] `registerRecordLockEndpoints`' body, the one record lock read's doors
     // `{data}/:object/:id/lock` and `{data}/:object/locks`. New, not a moved slice.
     'record-lock-routes.ts',

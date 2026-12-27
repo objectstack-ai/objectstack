@@ -104,7 +104,7 @@ import {
   uniqueIndexesFromFields,
   normalizeDeclaredIndex,
   implicitReferenceIndexes,
-  organizationKeyPartSql,
+  nullSafeKeyPartSql,
   type DeclaredIndexInput,
   type ExpectedIndex,
 } from '@objectstack/driver-sql';
@@ -3150,7 +3150,7 @@ export class RemoteTransport {
 
     const nullSafe = new Set(index.nullSafeColumns ?? []);
     const parts = index.columns.map((c) =>
-      nullSafe.has(c) ? organizationKeyPartSql(`"${c}"`) : `"${c}"`,
+      nullSafe.has(c) ? nullSafeKeyPartSql(c, `"${c}"`) : `"${c}"`,
     );
     // `IF NOT EXISTS` is what makes a concurrent creator (two instances
     // booting against one database) a no-op rather than an error — and it is
