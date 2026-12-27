@@ -115,7 +115,7 @@ export class UnitRuleRows {
   }
 
   /** Why a rule for a unit on `object` gives nothing, or `null` (ADR-0170 D3, "Where it cannot run"). */
-  private refusalOf(object: string): string | null {
+  refusalOf(object: string): string | null {
     if (unitGrantsCount(this.host.engine, object)) return null;
     return `A sharing rule for a business unit on '${object}' would never share anything: the storage of '${object}' cannot `
       + 'match a person to a business unit. Share with a position, a team or users instead, or switch the rule off.';
@@ -239,6 +239,29 @@ export class UnitRuleRows {
         const removed = await driver.deleteMany(SHARE_TABLE, query, inTransaction(context));
         await this.audit(rule, { removed }, 'withdrawn for a recompute');
       }
+    }, SYSTEM_CTX, { require: true });
+  }
+
+  /**
+   * Remove the rows under `source` that name a unit, when it is no rule for a unit that is on.
+   * A stored rule is read again under the lock on its row, so one that has just become
+   * such a rule keeps the rows its pass wrote; one that is held is left as it is.
+   */
+  async withdrawUnserved(source: string): Promise<number> {
+    const { host } = this;
+    const { engine } = host;
+    return engine.transaction(async (context) => {
+      const options = inTransaction(context);
+      const stored = { object: RULE_TABLE, where: { id: source } } as never;
+      const [locked] = await unitRuleDriver(engine, RULE_TABLE).find(RULE_TABLE, stored, { ...options, lockRows: true, skipLockedRows: true });
+      const [there] = locked ? [locked] : await unitRuleDriver(engine, RULE_TABLE).find(RULE_TABLE, stored, options);
+      const rule = there ? host.fromStored(there) : null;
+      if (rule && (!locked || (rule.active && this.covers(rule)))) return 0;
+      const removed = await unitRuleDriver(engine, SHARE_TABLE).deleteMany(
+        SHARE_TABLE, { object: SHARE_TABLE, where: { ...rowsOf(source), recipient_type: { $in: [...UNIT_WORDS] } } } as never, options,
+      );
+      await this.audit(rule ?? { id: source, name: source }, { removed }, 'no served rule for a business unit');
+      return removed;
     }, SYSTEM_CTX, { require: true });
   }
 

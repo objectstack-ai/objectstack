@@ -10,8 +10,8 @@
  * answers the deleted row; the current one is the control at each.
  *
  * Two more people have a date that passes while the suite runs, with no write:
- * the periodic pass takes the stored share of the one away and gives it to the
- * other. A third has a write that is refused each time: until that is repaired,
+ * the records shared with the unit are gone for the one and there for the other at
+ * that moment, and the periodic pass moves their primary unit. A third has a write that is refused each time: until that is repaired,
  * an administrator reads in Setup that a date waits. And one approval request is opened before a membership ends: it stays
  * with the approver it was opened for.
  *
@@ -196,7 +196,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     }
   });
 
-  it('an ended date an administrator saves takes the stored share away before the save returns; an open request stays', async () => {
+  it('an ended date an administrator saves takes the shared record away before the save returns; an open request stays', async () => {
     const [record] = await rows('udt_doc', { stage: 'business_unit' });
     expect(await reads('patched', 'udt_doc', record.id)).toBe('200');
     const { request, approvers } = await openApproval();
@@ -275,7 +275,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     expect(handed.status, JSON.stringify(handed.body)).toBe(201);
   });
 
-  it('a date that passes with no write: the periodic pass takes one stored share away and gives the other', async () => {
+  it('a date that passes with no write takes the shared record from the one and gives it to the other at once', async () => {
     const [record] = await rows('udt_doc', { stage: 'business_unit' });
     const passes = Date.now() + 8_000;
     await join('leaves', { effective_to: new Date(passes).toISOString() });
@@ -285,12 +285,17 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     expect(Date.now(), 'the share was read before the date passed').toBeLessThan(passes);
 
     await pause(passes - Date.now() + 50);
-    // The stored share stays until the pass runs: that is the delay the guide names.
-    expect(await reads('leaves', 'udt_doc', record.id)).toBe('200');
+    // The grant names the unit, and who is in it is read with each request: no pass is waited for.
+    const shared = async () => {
+      expect(await reads('leaves', 'udt_doc', record.id)).toBe('404 RECORD_NOT_FOUND');
+      expect(await reads('joins', 'udt_doc', record.id)).toBe('200');
+      expect(await reads('current', 'udt_doc', record.id)).toBe('200');
+    };
+    await shared();
+    // The primary unit is a column of the person: that one waits for the pass.
+    expect(await primaryOf('leaves')).toBe('bu_unit');
     await runPass();
-    expect(await reads('leaves', 'udt_doc', record.id)).toBe('404 RECORD_NOT_FOUND');
-    expect(await reads('joins', 'udt_doc', record.id)).toBe('200');
-    expect(await reads('current', 'udt_doc', record.id)).toBe('200');
+    await shared();
     expect(await primaryOf('leaves')).toBeNull();
     expect(await primaryOf('joins')).toBe('bu_unit');
   });
