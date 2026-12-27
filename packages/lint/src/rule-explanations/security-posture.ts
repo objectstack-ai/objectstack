@@ -398,11 +398,12 @@ export const SECURITY_COMPANY_SCOPE_NO_COMPANY_EXPLANATION: RuleExplanation = {
       'it carries `owner_id`: its records belong to people (`ownership: \'user\'`, or none declared) and are ' +
       'stored here. On an object with another `ownership`, or one whose records are held in another system, no ' +
       'record names a company, so the scope adds nothing.',
-    'Use `org` where the holders should reach every record, or a sharing rule for some of them. Where the records ' +
-      'do belong to people, declare `ownership: \'user\'`, and each new record is marked with a company.',
-    'The finding is a `warning` and no door refuses the set: in an organization with fewer than two companies ' +
-      '`company` reads as `org`, on such an object too, so the set stops reaching these records only when the ' +
-      'second company is created. An object that another package provides is not judged.',
+    'Where the records do belong to people, declare `ownership: \'user\'`, and each new record is marked with a ' +
+      'company. Where they have an owner and are held in another system, use `org` if the holders should reach ' +
+      'every record, or a sharing rule for some of them: with fewer than two companies `company` reads as `org` ' +
+      'there too, so the set stops reaching those records when the second company is created. Where they have no ' +
+      'owner, leave the scope out: a record scope decides nothing on them.',
+    'The finding is a `warning` and no door refuses the set. An object that another package provides is not judged.',
   ],
 };
 

@@ -18,8 +18,10 @@
  * not asked: it is off by default on a `controlled_by_parent` detail, whose
  * owner means nothing, while its company does.
  *
- * ⛔ The company is a fact about the record. Moving one changes nobody's access,
- * and nothing here allows or refuses by the company a record is in.
+ * ⛔ The company is a fact about the record. Of the permissions only the record
+ * scope `company` reads it, so a move changes who reaches the record for those
+ * who hold that scope and for nobody else. Nothing here allows or refuses by the
+ * company a record is in: the write path's own judges do.
  *
  * ## The target
  *

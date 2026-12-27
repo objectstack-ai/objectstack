@@ -631,8 +631,9 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * `own` (owner only) | `own_and_reports` (me + my sys_user.manager_id
    * report chain) | `unit` (my business unit) | `unit_and_below` (my BU +
    * descendants) | `company` (every record of the companies the post covers,
-   * whoever owns it) | `org` (whole tenant). Unset = `own` baseline. Resolved into
-   * an `owner_id IN (…)` set at request time; sharing rules still widen on top.
+   * whoever owns it) | `org` (whole tenant). Unset = `own` baseline. Resolved at
+   * request time: `company` into a condition on `owning_company_id`, the narrower
+   * ones into an `owner_id IN (…)` set. Sharing rules still widen on top.
    */
   readScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Read depth: own|own_and_reports|unit|unit_and_below|company|org'),
   /** [ADR-0057 D1] Write (edit/delete) access DEPTH — same enum as readScope. */

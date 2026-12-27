@@ -355,7 +355,7 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
    * org-wide) and the depth is one of the canonical values; it answers
    * which records the operation reaches when
    * `allowed` is true and means nothing otherwise. `company` stands for that
-   * depth and whatever narrower one the person holds beside it. Omitted on
+   * depth and whatever other one the person holds beside it. Omitted on
    * every other layer, and by engines that predate it.
    */
   scope: ObjectAccessScopeSchema.optional()

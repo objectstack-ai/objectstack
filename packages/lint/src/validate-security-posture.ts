@@ -1854,8 +1854,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
           `${key}: 'company' has no effect on "${objName}": its records name no company, because they have no ` +
           `owning person or are held in another system.`,
         hint:
-          `Use 'org' if holders should reach every record, or a sharing rule for some of them. ` +
-          `If the records belong to people, declare ownership: 'user' on "${objName}".`,
+          `If the records belong to people, declare ownership: 'user' on "${objName}". If they have an owner in ` +
+          `another system, use 'org' to reach every record, or a sharing rule for some of them. Else remove ${key}.`,
         userTextParams: { permissionSet: userTextName(ps, psName), object: userNames.object(objName) },
       });
     }

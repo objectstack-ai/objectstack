@@ -20,6 +20,8 @@
 
 **For an administrator:** "Explain access" names the companies the scope reaches. A change between "Own company" and a department scope asks for confirmation like any widening, because each reaches records the other does not.
 
+**Moving a record to another company** changes who reaches it for those who hold this scope, and for nobody else. The dialog says so.
+
 **For an author of permission sets:** the publish check warns with `security-company-scope-no-company` where a set gives this scope on an object whose records name no company. A set held by guests is refused with it, since a guest belongs to no company.
 
 **For an author of a service:** `RecordDepth` may carry `companies`, beside `scope`, which is never `company`: a reader that does not know it reaches less and never more. `ISecurityService.resolveWriteScope` never answers `company`; ask `resolveWriteDepth`. A `switch` over `ObjectAccessScope` has one value more.

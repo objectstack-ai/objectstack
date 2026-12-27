@@ -20,8 +20,8 @@
  * the only judge: a record the caller may not move comes back with the server's
  * own sentence, and the others go on.
  *
- * Moving a record changes nobody's access, and the dialog says so
- * ({@link CompanyAccessNote}).
+ * Moving a record changes who reaches it for those who hold the record scope
+ * `company`, and for nobody else; the dialog says so ({@link CompanyAccessNote}).
  */
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
@@ -55,7 +55,7 @@ import {
   type MoveCompanyReport,
 } from './moveCompany.js';
 
-/** That a change of company changes nobody's access: the one place that says it. */
+/** Whose access a change of company changes: the one place that says it. */
 export function CompanyAccessNote() {
   const { t } = useObjectTranslation();
   return <p className="text-xs text-muted-foreground">{t('console.moveCompany.access')}</p>;

@@ -3098,7 +3098,7 @@ const fr = {
     },
     moveCompany: {
       title: 'Transférer vers une autre société',
-      access: 'Seule la société des enregistrements change. Les personnes qui peuvent les voir restent les mêmes.',
+      access: 'La société des enregistrements change. Pour les personnes dont la portée est « Son entreprise », c’est alors la nouvelle société qui compte. Pour les autres, rien ne change.',
       selected: '{{count}} enregistrements sélectionnés.',
       selected_one: '{{count}} enregistrement sélectionné.',
       selected_many: '{{count}} enregistrements sélectionnés.',

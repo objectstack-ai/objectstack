@@ -56,9 +56,12 @@ export function recordsNameAnOrganization(schema: unknown): boolean {
   return resolveInjectedColumnProvenance(schema, ORGANIZATION_FIELD) === 'injected-provisioned';
 }
 
-/** The columns `reach` judges a row by. */
-export function companyReachColumns({ organization, wholeOrganizations }: CompanyReach): string[] {
-  return organization !== undefined || wholeOrganizations?.length ? [COMPANY_REACH_FIELD, ORGANIZATION_FIELD] : [COMPANY_REACH_FIELD];
+/** The columns `reach` judges a row by: only those its condition reads, since an object may lack the other. */
+export function companyReachColumns({ companies, withoutCompany, organization, wholeOrganizations }: CompanyReach): string[] {
+  return [
+    ...(companies.length > 0 || withoutCompany ? [COMPANY_REACH_FIELD] : []),
+    ...((withoutCompany && organization !== undefined) || wholeOrganizations?.length ? [ORGANIZATION_FIELD] : []),
+  ];
 }
 
 /** The condition that `reach` stands for. */

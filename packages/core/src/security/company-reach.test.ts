@@ -53,6 +53,9 @@ describe('[ADR-0117 D6] the company condition', () => {
     const one: CompanyReach = { ...reach(true, 'east'), ...COUNTED, organization: 'org_a', wholeOrganizations: ['org_b'] };
     expect(companyReachColumns(one)).toEqual(['owning_company_id', 'organization_id']);
     expect(companyReachColumns(reach(true, 'east'))).toEqual(['owning_company_id']);
+    // An object may lack the column its condition does not read.
+    expect(companyReachColumns({ ...reach(false), wholeOrganizations: ['org_b'] })).toEqual(['organization_id']);
+    expect(companyReachColumns(NO_COMPANY_REACHED)).toEqual([]);
     expect(companyReachAdmits(one, row(null, 'org_a'))).toBe(true);
     expect(companyReachAdmits(one, row('theirs', 'org_b'))).toBe(true);
     for (const company of [null, 'theirs']) expect(companyReachAdmits(one, row(company, 'org_c'))).toBe(false);
