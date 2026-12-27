@@ -69,12 +69,12 @@ One check, in `os pull` and `os push`, holds every rule of D1 and D2 and names f
 
 ### D5 — `os push`
 
-1. It reads the manifest, the items with their versions, and the pending drafts. A draft whose body equals the file's, or whose version D7's state keeps, is taken as its own, left by an interrupted run. Any other stops it, named: the batch door publishes them all.
+1. It reads the manifest, the items with their versions, and the pending drafts. A draft is taken as the push's own only when its body equals the file's. Any other stops it, named: the batch door publishes them all.
 2. An absent package is created, with the key (`POST /api/v1/packages`). Otherwise a changed `name`, `description`, `version` or `dependencies` goes first (`PATCH /api/v1/packages/:id`). That door takes no `If-Match`: push rereads just before. Id and namespace are fixed at creation.
-3. Each changed file is saved whole as a draft, unless step 1 took one of that body: `PUT /api/v1/meta/:type/:name?package=ID&mode=draft` (`packages/rest/src/meta-save-request.ts#metaSaveRequestOptions`). A published item sends `If-Match: <published version>`: with no draft stored, that pins the published row; another draft still refuses. One with the published row's body is saved over; nothing is lost. A new item sends `?createOnly=true`: a published row or draft of that name refuses. Over its own draft push sends that draft's version instead, and discards one that no changed file needs (step 5). `409 DESTRUCTIVE_CHANGE` answers here, in either mode (`packages/metadata-protocol/src/protocol-save.ts`).
+3. Each changed file is saved whole as a draft, unless step 1 took one: `PUT /api/v1/meta/:type/:name?package=ID&mode=draft` (`packages/rest/src/meta-save-request.ts#metaSaveRequestOptions`). A published item sends `If-Match: <published version>`: with no draft stored, that pins the published row; a draft refuses, unless its body is that row's. A new item sends `?createOnly=true`: a published row or draft of that name refuses. `409 DESTRUCTIVE_CHANGE` answers here, in either mode (`packages/metadata-protocol/src/protocol-save.ts`).
 4. It rereads the published versions and draft list; any move stops it as in step 5. Then `POST /api/v1/packages/:id/publish-drafts`: all or nothing, one revertible commit (ADR-0067 D2). `published_unregistered` or a missing `commitId` is reported to the caller.
-5. On a refusal, a batch answered `200` with `outcome: 'refused'` included, push discards its own drafts and prints all refusals. A discard is step 6's `DELETE` with `?state=draft` and `If-Match` on the version its own save answered. No item went live. Step 2's write stays; a rerun continues.
-6. Removed files go last: `DELETE` with `If-Match` (`packages/rest/src/meta-item-write-routes.ts`), outside the batch like the manifest patch.
+5. On a refusal, a batch answered `200` with `outcome: 'refused'` included, push discards its own drafts and prints all refusals. A discard is step 6's `DELETE` with `?state=draft` and `If-Match` on the version its save answered, or step 1 read for a draft it took. No item went live. Step 2's write stays; a rerun continues.
+6. Removed files go last: `DELETE` with `If-Match` (`packages/rest/src/meta-item-write-routes.ts`), outside the batch. A refused or failed delete is named and stays for the next push, and the publish stands; a discard refused in step 5 is named too.
 7. It never sends `?dropStorage=true`, and `?force=true` only under `--allow-data-loss TYPE/NAME`. A `409 DESTRUCTIVE_CHANGE` or a deleted object waits for that flag; the table is kept.
 
 The batch door takes no version pins: a change after step 4's read is lost, or published with it.
@@ -84,16 +84,17 @@ The batch door takes no version pins: a change after step 4's read is lost, or p
 1. It reads the manifest and each published item with its version, names pending drafts and takes none.
 2. It writes the environment's change alone, the served body now against that of the last sync, so what the server added never enters a file. A served value is written as a literal only. A served name or locale is checked before it becomes a path, as `packages/cli/src/commands/package/export.ts#exportedPackagePath` checks a package id.
 3. `main`'s writer writes it in place (`packages/cli/src/utils/authored-source-codemod.ts#planAuthoredSourceWrite`) if stage 1's reading holds: it follows barrels, `ObjectSchema.create` and `Field.*`, and keeps comments and formatting. If the reading fails, it gains an entry for a stated change, with the same text edits. PR #45549's reader refuses `Field.*` and a comment inside a definition; only its `merge.ts` is reused.
-4. A change the writer cannot place is named with file and line; the item stays unpulled, so D7 stops a push. A served item the check would refuse is named with the reason and stays unpulled.
+4. A change the writer cannot place is named with file and line; the item stays unpulled, so D7 stops a push. A served item the check would refuse is named with the reason and stays unpulled; for a refusal about a set, such as two apps, every item is named and none is pulled. Such an item holds every push until it changes on the server.
 5. A new item becomes a plain-data file and an export line. A deleted item's file goes when unchanged since the last sync, and is otherwise kept and named.
 6. **A package made in Studio** joins only when a person pulls it, in the first version. With no `packages/ID/`, `os pull ID` writes the folder if `ID` is a writable base holding only the four types; otherwise it names what is in the way. It puts the key in `index.ts` and on the base, so `PATCH /api/v1/packages/:id` (`packages/runtime/src/domains/packages.ts`) must take it.
 
 ### D7 — Sync state and conflict
 
-- State, per server and package, git-ignored under `.objectstack/`: each item's version and served body, the versions of the drafts a push saved, the manifest's synced values, and the text of the whole `packages/ID/` folder, `index.ts` and barrels included.
+- State, per server and package, git-ignored under `.objectstack/`: each item's version and served body, the manifest's synced values, and the text of the whole `packages/ID/` folder, `index.ts` and barrels included.
 - A change is told by the served body; an item's version is kept for `If-Match` only. An item whose served body equals what the file would send is in sync, whatever its version.
 - With no state, a side that lacks the package is created from the other. If both hold it and differ, both commands stop until `--replace` on one makes the other side equal, after showing the plan.
 - Push stops, writing nothing, when the environment holds a change not pulled, or a file holds conflict markers.
+- Push writes the state right after the create in D5 step 2 (package present, no items synced), a manifest patch, the publish and each delete, so a rerun continues: it meets no `--replace` stop and never reads its own write as a change not pulled.
 - Pull merges with `git merge-file`: base, the file text at the last sync; theirs, that text with the environment's change; ours, the file now. The same place changed on both sides leaves git's conflict markers. Nobody is asked anything in Studio.
 - The manifest's four keys follow the same rules: one changed on both sides stops a push, and a pull writes it to `index.ts` or leaves markers.
 
@@ -129,8 +130,9 @@ Later decisions: folding `installModes` into the key, a refusal at boot, becomin
 ## Known limits
 
 - A boot is not checked. `os start` on a database that holds the base, with that id as code, refused nothing and served a mix of code and stored rows (measured; no raw record kept). `os serve` does not judge a stack it reads directly with `strict: false`.
-- A deployment declaring several replicas refuses the create and patch doors with `409 MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`.
-- A host that mounts only the `@objectstack/hono` catch-all door refuses `?force=`.
+- With several replicas declared on the Redis cluster driver, the create and patch doors answer `409 MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`.
+- A host with only the `@objectstack/hono` catch-all door refuses `?force=` and answers `DELETE` with `405`: a removed file's item and a refused push's drafts stay there.
+- A draft left by an interrupted run or a refused discard, whose file is edited again, stops every push until someone discards or publishes it.
 
 ## Not known
 
