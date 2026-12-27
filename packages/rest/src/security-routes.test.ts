@@ -790,3 +790,63 @@ describe('GET /security/access-overview (#41282)', () => {
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
 });
+
+describe('POST /security/company-coverage (ADR-0117 D6)', () => {
+  const PATH = '/api/v1/security/company-coverage';
+  const ANSWER = {
+    organizationId: 'org_a',
+    units: [{ unitId: 'bu_1', coverage: { companyIds: [] } }],
+    users: [{ userId: 'u_1', coverage: null }],
+    companies: [],
+  };
+  const ASKED = { unitIds: ['bu_1'], userIds: ['u_1'] };
+
+  async function post(service: unknown, body: unknown, opts: { callerCtx?: any; query?: Record<string, unknown> } = { callerCtx: CALLER }) {
+    const rest = new RestServer(
+      mockServer() as any, mockProtocol() as any, { api: { requireAuth: false } } as any,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      service === undefined ? undefined : async () => service as any,
+    );
+    vi.spyOn(rest as any, 'resolveExecCtx').mockResolvedValue(opts.callerCtx);
+    rest.registerRoutes();
+    const route = rest.getRoutes().find((r) => r.method === 'POST' && r.path === PATH);
+    const res = mockRes();
+    await route!.handler({ method: 'POST', params: {}, headers: {}, query: opts.query ?? {}, body } as any, res);
+    return res;
+  }
+
+  it('relays the service\'s answer, bare, for the body and the caller', async () => {
+    const describeCompanyCoverage = vi.fn().mockResolvedValue(ANSWER);
+    const res = await post({ describeCompanyCoverage }, ASKED);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(ANSWER);
+    expect(describeCompanyCoverage).toHaveBeenCalledWith(ASKED, CALLER);
+  });
+
+  it('refuses an anonymous caller, a query parameter, an unknown key and too many ids before the service runs', async () => {
+    const describeCompanyCoverage = vi.fn();
+    const service = { describeCompanyCoverage };
+    expect((await post(service, ASKED, { callerCtx: undefined })).statusCode).toBe(401);
+    const refusals = [
+      [await post(service, ASKED, { callerCtx: CALLER, query: { organizationId: 'org_b' } }), 400, 'VALIDATION_ERROR'],
+      [await post(service, { units: ['bu_1'] }), 400, 'VALIDATION_FAILED'],
+      [await post(service, { unitIds: Array.from({ length: 201 }, (_, i) => `bu_${i}`) }), 400, 'VALIDATION_FAILED'],
+    ] as const;
+    for (const [res, status, code] of refusals) {
+      expect(res.statusCode).toBe(status);
+      expect(res.body.error.code).toBe(code);
+    }
+    expect(describeCompanyCoverage).not.toHaveBeenCalled();
+  });
+
+  it('answers 501 without the member, and a failed read as a fault, never as "covers none"', async () => {
+    for (const service of [{ explain: vi.fn() }, undefined]) {
+      expect((await post(service, ASKED)).statusCode).toBe(501);
+    }
+    const res = await post({ describeCompanyCoverage: vi.fn().mockRejectedValue(new Error('store exploded')) }, ASKED);
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error).toMatchObject({ code: 'INTERNAL_ERROR', message: 'Internal server error' });
+    expect(JSON.stringify(res.body)).not.toContain('store exploded');
+  });
+});

@@ -60,6 +60,8 @@
     "security/CapabilityDeclaration:name",
     "security/CapabilityDeclaration:packageId",
     "security/CapabilityDeclaration:scope",
+    "security/CompanyCoverageRequest:unitIds",
+    "security/CompanyCoverageRequest:userIds",
     "security/CriteriaSharingRule:_lock",
     "security/CriteriaSharingRule:_lockDocsUrl",
     "security/CriteriaSharingRule:_lockReason",

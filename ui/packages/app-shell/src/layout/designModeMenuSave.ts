@@ -77,6 +77,13 @@
  * landed, those about the entries it carries are dropped and the rest are
  * told; when it is refused, the refusal alone is told.
  *
+ * An app whose menu is split in areas (objectstack#46246) is saved by the same
+ * steps, its areas read and edited as one tree (`areasMenu`) and written back
+ * to `areas`; its `navigation` is not touched. The app must be split when it is
+ * saved as it was when it was read, else the save is refused. In both, a
+ * `landing` naming an entry this save takes off the menu is dropped with it:
+ * the spec refuses a landing that names no entry of the app.
+ *
  * @module
  */
 
@@ -95,6 +102,9 @@ import { fetchListedPackageSummaries } from '../views/studio-design/packageSumma
 import { withHeldSaveAdvisories } from '../providers/saveAdvisoryToast.js';
 import { navPayloadOf } from '../views/metadata-admin/previews/AppNavCanvas.js';
 import {
+  areasMenu,
+  areasOf,
+  entryIdsOf,
   inShownOrder,
   menuTargets,
   rebaseMenuEdits,
@@ -160,13 +170,19 @@ export interface AppMenuSaveTexts {
    * Absent, said with {@link pendingDraft}.
    */
   readonly translationPendingDraft?: string;
+  /**
+   * The app was split in areas, or put back in one menu, since the editor
+   * read it (objectstack#46246). Absent, said with {@link notListed}.
+   */
+  readonly areasMoved?: string;
 }
 
 /**
  * A menu save's input: the app, the menu the editor was seeded from
  * (`served`), the edited one (`navigation`), and the language its labels
  * were typed in (`labels`, objectstack#36504). Without `labels`, every label
- * edit is written to the stored label.
+ * edit is written to the stored label. With `areas`, both menus are the app's
+ * areas as one tree (`areasMenu`, objectstack#46246).
  */
 export interface AppMenuSaveInput {
   readonly appName: string;
@@ -174,6 +190,7 @@ export interface AppMenuSaveInput {
   readonly served: Menu;
   readonly navigation: Menu;
   readonly labels?: { readonly language: string };
+  readonly areas?: boolean;
 }
 
 /**
@@ -200,6 +217,31 @@ function documentOf(read: unknown): Record<string, unknown> {
 function storedApp(layers: unknown): Record<string, unknown> {
   const read = (layers ?? {}) as { effective?: unknown; code?: unknown };
   return documentOf(read.effective ?? read.code ?? {});
+}
+
+/** Whether the app `app` splits its menu in areas: the sidebar then draws them, never its `navigation`. */
+function hasAreas(app: Record<string, unknown>): boolean {
+  return Array.isArray(app.areas) && app.areas.length > 0;
+}
+
+/** The id of every menu entry of an app, in its `navigation` and its areas, and of the areas themselves. */
+function appEntryIds(app: Record<string, unknown>): string[] {
+  return entryIdsOf([...(Array.isArray(app.navigation) ? (app.navigation as Menu) : []), ...areasMenu(app.areas)]);
+}
+
+/**
+ * `body` without the landings that name an entry `stored` holds and `body`
+ * no longer does (`checkAppLandingItems` refuses such an app); without the
+ * key when none is left.
+ */
+function withoutLostLandings(body: Record<string, unknown>, stored: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(body.landing)) return body;
+  const left = new Set(appEntryIds(body));
+  const lost = new Set(appEntryIds(stored).filter((id) => !left.has(id)));
+  const landing = body.landing.filter((l) => !(isRecord(l) && typeof l.item === 'string' && lost.has(l.item)));
+  if (landing.length === body.landing.length) return body;
+  const { landing: _landing, ...rest } = body;
+  return landing.length > 0 ? { ...rest, landing } : rest;
 }
 
 /**
@@ -280,7 +322,11 @@ export async function prepareAppMenuSave(
   const layers = await doors.client.layered('app', appName, { packageId });
   if (!holdsStoredApp(layers)) throw new Error(texts.storedUnread ?? texts.notListed);
   const stored = storedApp(layers);
-  const storedNav = Array.isArray(stored.navigation) ? (stored.navigation as Menu) : [];
+  const areas = input.areas === true;
+  // The edits were made to one shape of the menu; written over the other they would show nowhere.
+  if (hasAreas(stored) !== areas) throw new Error(texts.areasMoved ?? texts.notListed);
+  const ownNav = Array.isArray(stored.navigation) ? (stored.navigation as Menu) : [];
+  const storedNav = areas ? areasMenu(stored.areas) : ownNav;
   // The stored menu in its shown order, as the editor's is (`inShownOrder`),
   // so the edits land where the editor showed them; the result's order is
   // then written as `order` on each level that carries it (objectstack#36591).
@@ -292,24 +338,39 @@ export async function prepareAppMenuSave(
   let translation: MenuTranslationWrite | null = null;
   const writtenAs = new Map<string, string>();
   let translated: ReadonlyMap<string, string | null> = new Map();
+  const storedById = storedEntriesById(served, shownStored);
   if (input.labels) {
     const language = labelLanguageOf(input.labels.language, doors.readLocales ? await doors.readLocales() : null);
-    const split = splitLabelEdits(served, navigation, storedEntriesById(served, shownStored), language, input.labels.language);
+    const split = splitLabelEdits(served, navigation, storedById, language, input.labels.language);
     navigation = split.navigation;
     translated = split.labels;
     if (translated.size > 0) translation = { name: menuTranslationName(appName, language.locale), locale: language.locale, labels: {} };
   }
-  const writesMenu = JSON.stringify(navigation) !== JSON.stringify(served);
-  const rebased = rebaseMenuEdits(served, navigation, shownStored, writtenAs);
+  // A translation is keyed by the entry's id, so an entry stored without one is given one.
+  const named = new Set([...translated].filter(([id, label]) => label !== null && storedById.has(id) && !storedById.get(id)?.id).map(([id]) => id));
+  const writesMenu = named.size > 0 || JSON.stringify(navigation) !== JSON.stringify(served);
+  const rebased = rebaseMenuEdits(served, navigation, shownStored, writtenAs, {
+    areas,
+    reserved: areas ? entryIdsOf(ownNav) : [],
+    named,
+  });
   if (translation) {
     const labels: Record<string, string | null> = {};
     translated.forEach((label, id) => {
-      labels[writtenAs.get(id) ?? id] = label;
+      // The id it is stored under: an entry whose id an earlier one holds was given another here.
+      const stored = storedById.get(id);
+      const storedId = stored?.id;
+      // Stored without an id, it has no translation to drop.
+      if (stored && !storedId && !writtenAs.has(id)) return;
+      labels[writtenAs.get(id) ?? (typeof storedId === 'string' && storedId ? storedId : id)] = label;
     });
     translation = { ...translation, labels };
   }
   const nextNav = withOrderRewritten(navPayloadOf(rebased as unknown[]) as Menu);
-  let body: Record<string, unknown> | null = { ...stored, name: appName, navigation: nextNav };
+  let body: Record<string, unknown> | null = withoutLostLandings(
+    { ...stored, name: appName, ...(areas ? { areas: areasOf(nextNav) } : { navigation: nextNav }) },
+    stored,
+  );
   let target = packageId;
   let publishPin = publishedPinOf(pinSchemas, layers);
   if (!listed.writable) {
@@ -328,15 +389,6 @@ export async function prepareAppMenuSave(
 /** The rule id of the advisory on a translation key that names nothing (`@objectstack/lint`'s constant of the same name). */
 export const TRANSLATION_TARGET_UNKNOWN = 'translation-target-unknown';
 
-/** The id of every entry of a menu, at every depth. */
-function entryIdsOf(menu: unknown): string[] {
-  if (!Array.isArray(menu)) return [];
-  return (menu as Menu).flatMap((entry) => [
-    ...(typeof entry?.id === 'string' ? [entry.id] : []),
-    ...entryIdsOf(entry?.children),
-  ]);
-}
-
 /** Write and publish a prepared menu save ({@link prepareAppMenuSave}). */
 export async function writeAppMenu(
   prepared: PreparedAppMenuSave,
@@ -348,7 +400,7 @@ export async function writeAppMenu(
   if (!translation || prepared.writesMenu === false) return write();
   // objectstack#43966: matched by the document pointer the finding carries
   // (`translations[0].apps.APP.navigation.ID`), one for each entry this menu declares.
-  const declared = entryIdsOf(body.navigation).map((id) => `.apps.${appName}.navigation.${id}`);
+  const declared = appEntryIds(body).map((id) => `.apps.${appName}.navigation.${id}`);
   return withHeldSaveAdvisories({ type: 'translation', name: translation.name }, write, () => true, {
     resolves: (finding) =>
       finding.rule === TRANSLATION_TARGET_UNKNOWN && declared.some((key) => finding.path.endsWith(key)),
@@ -542,9 +594,15 @@ async function discardOwnDraft(
   }
 }
 
+/** A stored app's menu: its `navigation`, and its areas (none in an app with one menu). */
+export interface StoredAppMenu {
+  readonly navigation: Menu;
+  readonly areas: ReadonlyArray<Record<string, unknown>>;
+}
+
 /**
  * The stored menu of the app `appName` of the package `packageId`: the
- * navigation of its layered read (`storedApp`), `null` when the read fails
+ * navigation and areas of its layered read (`storedApp`), `null` when the read fails
  * or holds no app (`holdsStoredApp`, objectstack#36538): an empty menu would
  * read every served entry as another package's.
  * The editor compares an entry's shown label with it to tell a translated
@@ -554,12 +612,15 @@ export async function readStoredMenu(
   appName: string,
   packageId: string,
   client: Pick<AppMenuSaveDoors['client'], 'layered'>,
-): Promise<Menu | null> {
+): Promise<StoredAppMenu | null> {
   try {
     const layers = await client.layered('app', appName, packageId ? { packageId } : {});
     if (!holdsStoredApp(layers)) return null;
     const stored = storedApp(layers);
-    return Array.isArray(stored.navigation) ? (stored.navigation as Menu) : [];
+    return {
+      navigation: Array.isArray(stored.navigation) ? (stored.navigation as Menu) : [],
+      areas: hasAreas(stored) ? (stored.areas as Array<Record<string, unknown>>) : [],
+    };
   } catch {
     return null;
   }

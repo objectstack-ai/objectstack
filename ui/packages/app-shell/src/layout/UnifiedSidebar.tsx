@@ -34,7 +34,6 @@ import {
   useSidebar,
 } from '@object-ui/components';
 import {
-  Clock,
   Star,
   StarOff,
   LayoutGrid,
@@ -113,6 +112,7 @@ import {
 } from './conversationFavorites.js';
 import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
+import type { DesignModeArea } from './designModeAreas.js';
 import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
 import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
@@ -584,6 +584,20 @@ export function UnifiedSidebar({
       : null;
   usePublishOpenAppAreas(openAreas);
 
+  // objectstack#46246 — in the design mode the menu's editor says which areas
+  // the app has, the ones this admin is not shown included. Picking one changes
+  // the menu being edited and opens no page; the pick holds until the page
+  // moves the sidebar to another area.
+  const [designAreas, setDesignAreas] = React.useState<readonly DesignModeArea[] | null>(null);
+  const [designPick, setDesignPick] = React.useState<{ appKey?: string; at: string | null; id: string } | null>(null);
+  const shownAreaId = activeArea?.id ?? null;
+  if (designPick && (!designMode || designPick.appKey !== activeAppKey || designPick.at !== shownAreaId)) setDesignPick(null);
+  // One the editor does not hold is no area to edit: it falls back to the first.
+  const designAreaId =
+    [designPick?.id, shownAreaId].find((id) => id && (!designAreas || designAreas.some((area) => area.id === id))) ??
+    designAreas?.[0]?.id ??
+    null;
+
   // Home navigation items. For workspace admins we surface the full system
   // ("Administration") nav right here on /home — previously the home context
   // showed ONLY a "Home" link, so a fresh env (no apps yet) rendered a bare
@@ -930,12 +944,14 @@ export function UnifiedSidebar({
                labels above resolve in, so an entry label written as an inline
                locale map reads the viewer's entry too (objectui#11299).
                objectstack#36363 — while the design mode is on, the app's
-               menu is drawn by its editor instead (an app whose menu is split
-               in areas keeps its menu: the card edits `navigation`). */}
-           {designMode && where === 'sidebar' && context === 'app' && activeApp && areas.length === 0 ? (
+               menu is drawn by its editor instead, one area's at a time in an
+               app that has areas (objectstack#46246). */}
+           {designMode && where === 'sidebar' && context === 'app' && activeApp ? (
              <React.Suspense fallback={null}>
                <DesignModeMenu
                  app={activeApp}
+                 areaId={designAreaId}
+                 onAreas={setDesignAreas}
                  basePath={basePath}
                  resolveTargetLabel={resolveNavTargetLabel}
                  resolveTargetIcon={resolveNavTargetIcon}
@@ -1030,6 +1046,15 @@ export function UnifiedSidebar({
                 onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))}
                 openAreas={openAreas}
                 gates={areaGates}
+                designAreas={
+                  designMode && designAreas && hasAreas(designAreas)
+                    ? {
+                        areas: designAreas,
+                        activeAreaId: designAreaId,
+                        onPick: (id) => setDesignPick({ appKey: activeAppKey, at: shownAreaId, id }),
+                      }
+                    : null
+                }
               />
             )}
             <LocalizedSidebarTrigger
@@ -1097,12 +1122,7 @@ export function UnifiedSidebar({
              />
            ) : recentItems.length > 0 && (
              <NavigationGroupSection
-               label={
-                 <span className="flex items-center gap-1.5">
-                   <Clock className="h-3.5 w-3.5" />
-                   {t('sidebar.recent', { defaultValue: 'Recent' })}
-                 </span>
-               }
+               label={t('sidebar.recent', { defaultValue: 'Recent' })}
                open={sections.recent}
                onOpenChange={onRecentOpenChange}
                isMobile={isMobile}

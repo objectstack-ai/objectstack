@@ -882,15 +882,17 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/core/src/adapters/batchTransaction.ts :: runBatchTransaction :: batch': helper('runBatchTransaction'),
   // ── data-objectstack ──
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > create :: create': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > update :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendUpdate :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > delete :: delete': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkUpdate :: update': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > updateRecords :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBulkUpdate :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendUpdateRecords :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkDelete :: delete': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > batchTransaction :: batch': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBatchTransaction :: batch': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > unguarded > writes > create :: create': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > unguarded > writes > delete :: delete': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBatch :: batch': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > fallbackToEmulation :: batch': door(ADAPTER),
-  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulk :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBulk :: update': door(ADAPTER),
   'packages/data-objectstack/src/userState.ts :: createPreferenceRowWriter > upsert :: update':
     outOfFamily("the caller's OWN per-user state rows (saved view state), written on the caller's behalf; no console affordance offers them as a record write"),
   'packages/data-objectstack/src/userState.ts :: createPreferenceRowWriter > upsert :: create':
@@ -1215,7 +1217,7 @@ describe('the write census: every write call site sits behind a map row, or says
 
   it('CONTROL — the walk reached the data door and the five sites the card names', () => {
     for (const key of [
-      'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > update :: update',
+      'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendUpdate :: update',
       'packages/plugin-calendar/src/ObjectCalendar.tsx :: ObjectCalendar > submitQuickCreate :: create',
       'packages/plugin-calendar/src/ObjectCalendar.tsx :: ObjectCalendar > handleEventDropDefault :: update',
       'packages/plugin-kanban/src/ObjectKanban.tsx :: ObjectKanban > persistCardMove :: update',

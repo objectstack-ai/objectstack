@@ -161,20 +161,29 @@ export async function mayDescribeAnotherUser(
   userId: string,
   callerContext?: any,
 ): Promise<boolean> {
-  if (callerContext?.isSystem === true) return true;
+  return (await describableAmong.call(this, [userId], callerContext)).has(userId);
+}
+
+/**
+ * {@link mayDescribeAnotherUser} for several people at once: those of `userIds`
+ * the caller may describe. The caller's own sets and scopes are resolved once
+ * for all, and each read names every person.
+ */
+export async function describableAmong(
+  this: Pick<ExplainAccessHost, 'delegatedAdminGate' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
+  userIds: readonly string[],
+  callerContext?: any,
+): Promise<Set<string>> {
+  if (callerContext?.isSystem === true) return new Set(userIds);
   const callerSets = await this.resolvePermissionSetsForContext(callerContext).catch(() => []);
-  const held = this.permissionEvaluator.getSystemPermissions(callerSets);
-  if (held.has('manage_users')) return true;
-  const organizationLevel = this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .organizationAdminCoversUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false;
-  return organizationLevel || (this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .scopesCoverUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false);
+  if (this.permissionEvaluator.getSystemPermissions(callerSets).has('manage_users')) return new Set(userIds);
+  const gate = this.delegatedAdminGate;
+  if (!gate) return new Set();
+  const covered = await gate.organizationAdminCoversUsers(callerSets, userIds, callerContext).catch(() => new Set<string>());
+  const others = userIds.filter((id) => !covered.has(id));
+  if (others.length === 0) return covered;
+  const delegated = await gate.scopesCoverUsers(callerSets, others, callerContext).catch(() => new Set<string>());
+  return new Set([...covered, ...delegated]);
 }
 
 /** The members of the security plugin the explain answer reads. */

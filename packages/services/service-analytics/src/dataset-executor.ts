@@ -1361,6 +1361,7 @@ export class DatasetExecutor {
         const sub = await this.executeSelection(compiled, {
           ...selection,
           dimensions: grouping,
+          ...this.totalsDates(compiled, selection, grouping),
           totals: undefined,
           order: undefined,
           limit: undefined,
@@ -1374,6 +1375,40 @@ export class DatasetExecutor {
 
     if (options?.groupCount && counted?.outcome) options.groupCount.outcome = counted.outcome;
     return result;
+  }
+
+  /**
+   * [#46357] The dates of one totals pass: a date the grouping keeps has the
+   * bucket the primary grid gave it, and a date it leaves out is a window alone.
+   *
+   * Two things would go on splitting the subtotal by a left-out date: the
+   * `granularity` its own entry states, and `selection.dateGranularity`, which
+   * {@link buildQuery} fills into every entry that states none. A split subtotal
+   * has several rows for one group, and {@link mergeByDimensions} writes a
+   * filtered measure on one of them. So each kept date states its size here, and
+   * the selection-wide size is not passed on.
+   *
+   * `compareTo` shifts the window of these same entries, so its rows are grouped
+   * as the total beside them is.
+   */
+  private totalsDates(
+    compiled: CompiledDataset,
+    selection: DatasetSelection,
+    grouping: string[],
+  ): Pick<DatasetSelection, 'timeDimensions' | 'dateGranularity'> {
+    const entries = selection.timeDimensions ?? [];
+    const kept = grouping.flatMap((dimension) => {
+      const granularity = this.granularityOf(compiled, selection, dimension);
+      return granularity && !entries.some((t) => t.dimension === dimension) ? [{ dimension, granularity }] : [];
+    });
+    const stated = entries.flatMap((t) => {
+      if (grouping.includes(t.dimension)) {
+        const granularity = t.granularity ?? this.granularityOf(compiled, selection, t.dimension);
+        return [granularity ? { ...t, granularity } : t];
+      }
+      return t.dateRange != null ? [{ ...t, granularity: undefined }] : [];
+    });
+    return { timeDimensions: [...stated, ...kept], dateGranularity: undefined };
   }
 
   private async executeSelection(
