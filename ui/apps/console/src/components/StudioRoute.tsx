@@ -34,7 +34,7 @@
  * Studio exists for. The gate belongs here, in this app's router.
  */
 
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, Route, useLocation, useParams } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { Button, Empty, EmptyTitle } from '@object-ui/components';
@@ -56,6 +56,7 @@ import {
   useRecentItems,
   useStudioEntryPermissions,
 } from '@object-ui/app-shell';
+import { setSeveralCompanies } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 
 import { ProtectedRoute } from './ProtectedRoute';
@@ -160,6 +161,14 @@ export function RequireStudioAccess({
 }) {
   const homePath = useHomePath();
   const entry = useStudioEntry();
+  // objectstack#44083 — Studio is outside the provider that hands this answer on
+  // for Home and the apps, so its own read of the same endpoint does. A field
+  // picker then offers the company of a record under the same rule.
+  const answered = entry.status === 'loaded';
+  const severalCompanies = answered ? entry.hasSeveralCompanies : undefined;
+  useLayoutEffect(() => {
+    if (answered) setSeveralCompanies(severalCompanies);
+  }, [answered, severalCompanies]);
 
   // Loading window. The builder must not mount for a single frame while the
   // answer is in flight — "not yet loaded" is not permission.

@@ -20,7 +20,7 @@
 
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
+import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, owningCompanyLabelOf, owningCompanyNameOf, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
@@ -72,7 +72,7 @@ import { renderBlockChildren } from './page-block-grid';
 import { isFileIdToken } from '@objectstack/spec/browser-safe';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useObjectLabel, useSafeFieldLabel, useObjectTranslation, useSafeTranslate, createSafeTranslation, pickLocalized, useDisplayLocale, resolveBuiltInLanguage } from '@object-ui/i18n';
-import { Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { Building2, Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';
 
 /**
  * The one authorable key the three thin containers publish — `page:section`,
@@ -3386,6 +3386,29 @@ function recordStageTag(
   return stage ? stage({ field: stageField, label: text, tag }) : tag;
 }
 
+/**
+ * The company the record belongs to, beside its stage (objectstack#44083): the
+ * unit's name, from the record's own read. Nothing where the organization has
+ * no second company, the record has none, or the reader may not read the
+ * column (`owningCompanyNameOf`). A readout: the company is not changed here.
+ */
+function recordCompanyTag(objSchema: any, data: any): React.ReactNode {
+  const name = owningCompanyNameOf(objSchema, data);
+  if (!name) return null;
+  const label = owningCompanyLabelOf(objSchema);
+  return (
+    <span
+      className="inline-flex h-5 min-w-0 max-w-48 items-center gap-1 text-xs text-muted-foreground"
+      data-record-company-tag=""
+      title={`${label}: ${name}`}
+    >
+      <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="sr-only">{label}: </span>
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
 const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   const { designer } = splitDesignerProps(props);
   // The block's `aria` bag, on the `header` root of both layouts below (see
@@ -3651,6 +3674,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     // label, exactly as the same field does through the template.
     const labelledData = withOptionLabels(data, objSchema, fieldOptionLabel, rawObjectName);
     const stageTag = recordStageTag(objSchema, labelledData, headerState?.stage);
+    const companyTag = recordCompanyTag(objSchema, data);
     const interpolatedTitleFormat = formatTitleTemplate(objSchema?.titleFormat, labelledData);
     // Unified resolver (ADR-0079): honours the object's declared
     // `nameField`/`displayNameField` and falls back to type-aware field
@@ -3902,6 +3926,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
             favoriteElsewhere={ctx?.favoriteElsewhere}
             className="text-foreground [&_h1]:text-base [&_h1]:font-medium [&_h1]:sm:text-base [&>div]:flex-nowrap [&>div]:items-center"
           />
+          {companyTag}
           {stageTag}
           {headerStateTags}
         </span>,
@@ -3935,8 +3960,9 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
             status) where no host bar takes the record's header; with them
             the stage tag (objectstack#35891), which a phone otherwise never
             showed once the default page stopped drawing the stage bar. */}
-        {(stageTag || headerStateTags) && (
+        {(companyTag || stageTag || headerStateTags) && (
           <div className="mt-1 flex flex-wrap items-center gap-2" data-record-header-tags="">
+            {companyTag}
             {stageTag}
             {headerStateTags}
           </div>
