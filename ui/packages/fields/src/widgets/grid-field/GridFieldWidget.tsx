@@ -218,7 +218,8 @@ function widthStyle(c: GridColumn, signRoom = 0): React.CSSProperties {
 /**
  * The buttons of a line stand at the grid's end edge whatever part of a wide
  * grid is scrolled to (objectstack#46173): the columns pass beneath them, so the
- * cell is opaque, and it repeats the tint its row, head or foot has. While
+ * cell is opaque, its box has the same fill on any surface, and it repeats the
+ * tint its row, head or foot has. While
  * columns remain past the edge a rule and the shared seam shadow mark it; a grid
  * that fits draws neither.
  */
@@ -1771,7 +1772,7 @@ function GridFieldBody({
       {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
       <HorizontalOverflowBox
         seam="pinned"
-        className={cn('border border-border rounded-lg', LINES_SCROLLBAR, LINE_ACTIONS_ROOM[lineButtons])}
+        className={cn('border border-border rounded-lg', lineButtons > 0 && 'bg-background', LINES_SCROLLBAR, LINE_ACTIONS_ROOM[lineButtons])}
         data-line-items-scroll=""
       >
         <table ref={gridRef} className="w-full text-sm" onFocus={onGridFocus} onBlur={onGridBlur} onKeyUp={onGridKeyUp}>

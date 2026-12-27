@@ -250,7 +250,8 @@ test.describe('the buttons of a line stay in view while its grid is wider than i
       expect(atRest.hits).toEqual(Object.fromEntries(BUTTONS.map((id) => [id, true])));
       // Opaque, or the columns passing beneath would show through the buttons.
       const fills = await page.evaluate(() =>
-        ['[role="dialog"]', 'thead th:last-child', 'tbody tr [data-line-actions]'].map((s) => getComputedStyle(document.querySelector(s)!).backgroundColor));
+        ['[data-line-items-scroll]', 'thead th:last-child', 'tbody tr [data-line-actions]'].map((s) => getComputedStyle(document.querySelector(s)!).backgroundColor));
+      expect(fills[0]).not.toMatch(/, 0\)$|transparent/);
       expect(new Set(fills)).toEqual(new Set([fills[0]]));
 
       // By position, not by locator: a locator's click would scroll the button into view first.
