@@ -10,7 +10,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { SAVEPOINT_ON_FIRST_STATEMENT, type LateSavepoint } from './savepoint-on-first-statement.js';
@@ -72,6 +72,9 @@ for (const cell of DIALECT_CELLS) {
         trx = await driver.beginTransaction();
         sent = [];
       });
+
+      // A case that failed leaves its transaction open, and its locks would hold up the next one.
+      afterEach(async () => { if (!trx.isCompleted()) await driver.rollback(trx).catch(() => {}); });
 
       afterAll(async () => {
         await driver.execute(`drop table if exists ${T}`).catch(() => {});
