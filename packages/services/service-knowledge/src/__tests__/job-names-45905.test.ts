@@ -1,8 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { LiteKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { RECONCILE_JOB } from '../knowledge-build.js';
 import { RECONCILE_JOB_LABELS, contributeKnowledgeJobNames } from '../knowledge-job-names.js';
+import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
 
 /** A context that runs its `kernel:ready` hooks on demand, over `i18n` or no i18n service. */
 function context(i18n?: unknown) {
@@ -37,5 +39,31 @@ describe('#45905 — the reconcile job has a name in every shipped language', ()
     const { ctx, ready } = context();
     contributeKnowledgeJobNames(ctx);
     await expect(ready()).resolves.toBeUndefined();
+  });
+
+  it('is loaded by a kernel that starts the knowledge plugin', async () => {
+    const loaded = new Map<string, unknown>();
+    const i18nPlugin: Plugin = {
+      name: 'test.fake.i18n',
+      version: '1.0.0',
+      type: 'standard',
+      init: async (ctx: PluginContext) => {
+        ctx.registerService('i18n', {
+          loadTranslations: (locale: string, data: { messages?: Record<string, unknown> }) => {
+            const name = data.messages?.[`jobName_${RECONCILE_JOB}`];
+            if (name) loaded.set(locale, name);
+          },
+        });
+      },
+    };
+    const kernel = new LiteKernel();
+    kernel.use(i18nPlugin);
+    kernel.use(new KnowledgeServicePlugin());
+    await kernel.bootstrap();
+    try {
+      expect(Object.fromEntries(loaded)).toEqual(RECONCILE_JOB_LABELS);
+    } finally {
+      await kernel.shutdown();
+    }
   });
 });
