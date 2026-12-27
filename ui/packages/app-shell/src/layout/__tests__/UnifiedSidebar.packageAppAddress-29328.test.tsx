@@ -17,7 +17,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -37,9 +37,10 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   }),
 }));
 
+let currentUser: { id: string } | null = null;
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: null, activeOrganization: null }),
+  useAuth: () => ({ user: currentUser, activeOrganization: null }),
   useWorkspaceAdminStatus: () => ({ isAdmin: false, isResolved: true }),
 }));
 
@@ -88,6 +89,12 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+// The `import()` targets the source under test reaches, paid at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // ---------------------------------------------------------------------------
 // Fixtures — `com.example.crm` ships `crm` (first) and `crm_service`;
@@ -221,7 +228,16 @@ describe("UnifiedSidebar addresses a package's second app by its own address", (
 describe('UnifiedSidebar marks a `url` entry that names its own app (objectstack#46233)', () => {
   const groupHeader = () => screen.getByRole('button', { name: /^Security/ });
   const row = (label: string) => screen.getByText(label).closest('[data-sidebar="menu-button"]');
+  // A person's choice for a group is kept only when someone is signed in.
+  const KEY = 'nav-group-open:u1:/apps/com.example.admin:grp-security';
   const remembered = () => Object.keys(localStorage).filter((key) => key.startsWith('nav-group-open'));
+  beforeEach(() => {
+    localStorage.clear();
+    currentUser = { id: 'u1' };
+  });
+  afterEach(() => {
+    currentUser = null;
+  });
 
   it('marks the entry, opens its closed group, and writes no choice down', () => {
     renderAt('/apps/com.example.admin/system/settings/auth');
@@ -230,6 +246,19 @@ describe('UnifiedSidebar marks a `url` entry that names its own app (objectstack
     expect(row('Access policy')).toHaveAttribute('data-active', 'false');
     expect(row('Employees elsewhere')).toHaveAttribute('data-active', 'false');
     expect(remembered()).toEqual([]);
+  });
+
+  it('opens a group the person closed, and keeps their choice', () => {
+    localStorage.setItem(KEY, 'closed');
+    renderAt('/apps/com.example.admin/system/settings/auth');
+    expect(groupHeader()).toHaveAttribute('aria-expanded', 'true');
+    expect(localStorage.getItem(KEY)).toBe('closed');
+  });
+
+  it('control: a toggle is remembered under that very key', () => {
+    renderAt('/apps/com.example.admin/system/settings/auth');
+    fireEvent.click(groupHeader());
+    expect(localStorage.getItem(KEY)).toBe('closed');
   });
 
   it('marks the entry a click opens; each link carries the app address, its query kept', () => {

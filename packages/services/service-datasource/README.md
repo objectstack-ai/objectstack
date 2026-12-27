@@ -70,7 +70,7 @@ echo it (`hasSecret` only).
 
 `datasource` is a metadata type, so it is administered through the generic
 metadata-admin engine (not a bespoke page): the `DatasourceAdminServicePlugin`
-contributes a **Datasources** entry to the Setup app's `group_integrations` nav
+contributes a **Datasources** entry to the Setup app's `group_integrations_dev` nav
 slot (→ the engine route `…/metadata/datasource`), where
 the list/create/edit/test/**sync objects**/delete UI lives. Runtime records are
 persisted to `sys_metadata` and restored (pools rehydrated) on restart.

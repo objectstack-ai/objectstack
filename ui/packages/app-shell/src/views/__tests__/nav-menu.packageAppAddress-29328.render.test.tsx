@@ -47,7 +47,10 @@ const APPS = [
     name: 'hr',
     label: 'People',
     _packageId: 'com.example.hr',
-    navigation: [{ id: 'nav_employee', type: 'object', objectName: 'hr_employee', label: 'Employees' }],
+    navigation: [
+      { id: 'nav_employee', type: 'object', objectName: 'hr_employee', label: 'Employees' },
+      { id: 'nav_rules', type: 'url', url: '/apps/hr/page/rules', label: 'Rules' },
+    ],
   },
 ];
 
@@ -131,5 +134,10 @@ describe("`nav:menu` addresses a package's second app by its own address", () =>
   it("control: a package's only app keeps its package-id address", () => {
     const menu = renderMenuAt('/apps/com.example.hr');
     expect(menu.getByRole('link', { name: 'Employees' })).toHaveAttribute('href', '/apps/com.example.hr/hr_employee');
+  });
+
+  it('a `url` entry that names its own app links to the app address (objectstack#46233)', () => {
+    const menu = renderMenuAt('/apps/com.example.hr');
+    expect(menu.getByRole('link', { name: 'Rules' })).toHaveAttribute('href', '/apps/com.example.hr/page/rules');
   });
 });
