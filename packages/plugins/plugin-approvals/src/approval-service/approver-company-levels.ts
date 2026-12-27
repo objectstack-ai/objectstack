@@ -77,6 +77,8 @@ export interface ApprovalSubject {
   readonly recordId: string;
   /** The record as the caller has it, read only where it is not stored. */
   readonly record?: Readonly<Row> | null;
+  /** The levels of the one organization its positions are looked up in, read once for all of them. */
+  levels?: Promise<ApproverCompanyLevels | undefined>;
   /** Set to `true` when a position was looked up level by level for this record. */
   byCompany?: boolean;
 }

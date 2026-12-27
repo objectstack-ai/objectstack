@@ -197,7 +197,10 @@ describe('whom a position leads to, by the company of the record', () => {
       expect(asked).toEqual(plain);
       expect(asked.sort()).toEqual(['m_a', 'm_far']);
       expect(find.mock.calls.map(([name]) => name)).toEqual(['sys_business_unit', ...before]);
-      const request = await rig.open('d2', null, POSITION('mgr'));
+      await rig.deal('d2', null);
+      find.mockClear();
+      const request = await rig.open('d2', null, [...POSITION('mgr'), ...POSITION('mgr', 'again')]);
+      expect(find.mock.calls.filter(([name]) => name === 'sys_business_unit')).toHaveLength(1);
       expect((await rig.stored(request.id)).cfg.__approversByCompany).toBeUndefined();
     }
   });

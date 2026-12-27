@@ -508,7 +508,8 @@ export class ApproverHolders {
    * is about. In an organization with two or more counted companies the holders
    * are then those at the nearest level of that record's company
    * (`approver-company-levels.ts`), and nobody when none stands at a level. With
-   * fewer, the answer is every holder, for one read of the companies. Every
+   * fewer, the answer is every holder, for one read of the companies, which the
+   * other positions of the same slate share. Every
    * caller that asks about one record names it. A slate looked up in ANOTHER
    * organization's directory (ADR-0105 D9) names none: the record's company is no
    * unit of that directory.
@@ -520,7 +521,7 @@ export class ApproverHolders {
     subject?: ApprovalSubject,
   ): Promise<string[]> {
     if (!positionName) return [];
-    const levels = subject ? await this.companyLevels(organizationId) : undefined;
+    const levels = subject ? await (subject.levels ??= this.companyLevels(organizationId)) : undefined;
     if (levels && subject) {
       subject.byCompany = true;
       return this.nearestPositionUsers(levels, positionName, String(organizationId), memberOf, await this.companyOfRecord(subject));
