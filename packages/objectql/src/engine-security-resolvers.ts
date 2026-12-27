@@ -339,7 +339,8 @@ export class SecurityResolversFacet {
    * [#24197] The related rows a formula plan reads ONE hop through a
    * reference field, resolved for a whole page of `rows` at once — the
    * formula half of {@link resolveOneHopRelated}, read under the CALLER's
-   * own authority.
+   * own authority for a `formula`, and with the platform's rights for a stored
+   * computed field (below).
    *
    * ## What it costs
    *
@@ -357,12 +358,32 @@ export class SecurityResolversFacet {
    * That is the declared depth (a second hop is not loaded — the lint refuses
    * one written out, this refuses one reached through a formula), and it is
    * what keeps two objects whose titles read each other from recursing.
+   *
+   * ## Whose rights read the hop (#46116; ADR-0079, addendum of 2026-12-27)
+   *
+   * A `formula` is computed on each read and handed to that reader, so its hop
+   * is read under the reader's own context. A stored computed field is
+   * computed once, on a write, and read by everyone afterwards, so its hop is
+   * read with the platform's rights: `isSystem: true` on the write's own
+   * context, the shape the roll-up recompute uses, so the transaction, the
+   * organization and the time zone stay the write's. The value is not handed
+   * to the writer by this read: what a reader is served is decided when the
+   * record is read. A plan is read that way only when every entry of it that
+   * reads a hop is a stored one ({@link FormulaPlanEntry.stored}); a plan
+   * holding a `formula` hop too is read under the context it came with.
+   *
+   * The same door either way, so nothing else differs: the read set is the
+   * named, declared fields; a hop into a stored metadata body is not read; and
+   * the related object's formulas read no hop of their own.
    */
   static async resolveFormulaRelated(this: Pick<SecurityResolversHost, '_registry' | 'formulaHopReads' | 'resolveOneHopRelated'>, schema: any, plan: readonly FormulaPlanEntry[], rows: ReadonlyArray<Record<string, unknown> | undefined | null>, context: unknown, query?: EngineQueryOptions): Promise<FormulaRelated | undefined> {
     const wanted = new Map<string, Set<string>>();
+    // [#46116] Whether every entry that reads a hop is a stored computed field.
+    let storedOnly = true;
     for (const entry of plan) {
       if (entry.hopConflict) continue;
       for (const [fk, named] of entry.hops ?? []) {
+        if (entry.stored !== true) storedOnly = false;
         let set = wanted.get(fk);
         if (!set) wanted.set(fk, (set = new Set()));
         for (const name of named) set.add(name);
@@ -394,8 +415,14 @@ export class SecurityResolversFacet {
       for (const name of missing) named.delete(name);
       if (named.size === 0) wanted.delete(fk);
     }
+    // [#46116] A stored computed field's hop is read with the platform's rights
+    // (see the docblock). The door stays the formula's, so the one-hop mark and
+    // the stored-metadata-body refusal hold for it as they do for a formula.
+    const hopContext = storedOnly
+      ? { ...(context as Record<string, unknown> | undefined ?? {}), isSystem: true }
+      : context;
     const lookup = wanted.size > 0
-      ? await this.resolveOneHopRelated(schema, wanted, rows, context, 'caller')
+      ? await this.resolveOneHopRelated(schema, wanted, rows, hopContext, 'caller')
       : () => undefined;
     return { bindings: (row) => lookup(row), undeclared };
   }
