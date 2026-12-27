@@ -76,7 +76,9 @@ function makeDriver() {
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
     async find(object: string, ast: any) {
       calls.push({ object, ast });
-      return Array.from(storeFor(object).values()).filter((r) => matches(r, ast?.where)).map((r) => project(r, ast?.fields));
+      const rows = Array.from(storeFor(object).values()).filter((r) => matches(r, ast?.where));
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      return page.map((r) => project(r, ast?.fields));
     },
     async findOne(object: string, ast: any) {
       calls.push({ object, ast });
