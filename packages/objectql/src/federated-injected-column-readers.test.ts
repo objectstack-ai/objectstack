@@ -507,6 +507,26 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
   },
+  'owning-company-backfill.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'fills the company of stored records, only on the objects where `carriesOwningCompany` answers, which a federated one is not; it reads the same objects for their empty records',
+  },
+  'owning-company-backfill.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner is read on the walked objects only, the ones where `carriesOwningCompany` answers; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the walk of those same objects, and the read of `sys_business_unit`, a platform object; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: created_at': {
+    disposition: 'row-value',
+    why: 'the age of a record of those same objects, read where the object has the field; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: updated_at': {
+    disposition: 'row-value',
+    why: 'read and written back unchanged on those same objects, where the object has the field; never a federated one',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
