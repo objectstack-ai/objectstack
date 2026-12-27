@@ -211,6 +211,7 @@ import {
   ABANDONED_APPROVAL_TOPIC,
   ABANDONED_KEY,
   OUTCOME_HELD_KEY,
+  OUTCOME_REFUSED_KEY,
   OUTCOME_WRITTEN_KEY,
   FLOW_NOT_CONTINUED_TOPIC,
   LATER_STEP_NOT_OPENED_KEY,
@@ -1188,7 +1189,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
       await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, {
-        ...held, context: asApprovalWrite(context, about?.request, status),
+        ...held, context: asApprovalWrite(
+          context, about?.request, status === 'pending' ? 'opening' : about?.outcome && 'outcome',
+        ),
       });
       return undefined;
     } catch (err: any) {
@@ -1522,7 +1525,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           if (!refused) {
             if (lastStepStopped !== undefined) await this.reportFlowNotContinued(latest, lastStepStopped, false);
             await this.clearMarks(marked);
-          }
+          } else await this.noteOutcomeRefused(latest);
           return 'finished';
         }
         const actor = decided && decided.requestId === String(latest.id)
@@ -1531,7 +1534,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const refusal = await this.mirrorStatusField(
           latest.object_name, latest.record_id, field!, String(latest.status), actor,
           latest.organization_id ?? null, requestAgentChain(latest), undefined,
-          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null },
+          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null, outcome: true },
         );
         // [ruling 3 on #37767] The outcome and the administrators' notice in
         // one stroke. A refused write keeps the marks and sends no notice
@@ -1542,7 +1545,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // One that has ended meanwhile did not open its request since this write.
           if (left.over) await this.noteOn(latest, OUTCOME_WRITTEN_KEY, () => ({ at: this.clock.now().toISOString() }));
           await this.clearMarks(marked);
-        }
+        } else await this.noteOutcomeRefused(latest);
         return 'finished';
       }
       if (!(await this.abandonApproval(latest, marked, field!, why, left))) return 'in_progress';
@@ -2672,6 +2675,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
     return false;
+  }
+
+  /** Note once that the approval of `latest` is over but for a write of its status field that was refused ({@link OUTCOME_REFUSED_KEY}). */
+  private async noteOutcomeRefused(latest: any): Promise<void> {
+    await this.noteOn(latest, OUTCOME_REFUSED_KEY, (note) => (note ? undefined : { at: this.clock.now().toISOString() }));
   }
 
   /**

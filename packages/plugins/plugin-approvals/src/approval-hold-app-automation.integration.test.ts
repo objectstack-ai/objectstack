@@ -25,6 +25,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RECYCLE_BIN_ENTRY_FIELDS } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
+import { runsBehind } from './app-automation-hold.js';
 import { registerApprovalNode } from './approval-node.js';
 import { bindApprovalLockHook, bindDetailRowLockHook } from './lifecycle-hooks.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -56,12 +57,12 @@ const status = {
   options: ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'].map((value) => ({ label: value, value })),
 };
 const invoiceFields = {
-  name: text('name'), note: text('note'), approval_status: status,
+  name: text('name'), note: text('note'), approval_status: status, second_status: { ...status, name: 'second_status' }, review_status: { ...status, name: 'review_status' },
   total: sumOf('total', 'crm_line', 'price'), hours: sumOf('hours', 'crm_timesheet', 'hours'),
   customer: { name: 'customer', type: 'lookup' as const, reference: 'crm_customer' },
 };
-/** Closes on its approval's outcome. */
-const INVOICE = { name: 'crm_invoice', label: 'Invoice', fields: invoiceFields, closedStates: { approval_status: ['approved', 'rejected'] } };
+/** Closes on the outcome of an approval on its first or its second status field, not on its third. */
+const INVOICE = { name: 'crm_invoice', label: 'Invoice', fields: invoiceFields, closedStates: { approval_status: ['approved', 'rejected'], second_status: ['approved', 'rejected'] } };
 /** Declares no closed state. */
 const MEMO = { name: 'crm_memo', label: 'Memo', fields: { name: text('name'), note: text('note'), approval_status: status } };
 /** Closes on a field that no approval writes. */
@@ -97,6 +98,7 @@ const step = (id: string) => ({
   config: { approvers: [{ type: 'user', value: 'ann' }], behavior: 'first_response', approvalStatusField: 'approval_status' },
 });
 const noStatus = (id: string) => ({ ...step(id), config: { ...step(id).config, approvalStatusField: undefined } });
+const on = (approvalStatusField: string, id: string) => ({ ...step(id), config: { ...step(id).config, approvalStatusField } });
 const slow = { id: 'slow', type: 'slow', label: 'Slow' };
 const flow = (name: string, nodes: unknown[], edges: unknown[], more: Record<string, unknown> = {}) => ({
   name, label: name, type: 'autolaunched',
@@ -110,6 +112,11 @@ const lineWrite = (id: string) =>
 const FLOWS = [
   // One step, and a node that is still running when its outcome is due.
   flow('approval', [step('only'), slow], [edge('start', 'only'), edge('only', 'slow', 'approve'), edge('only', 'slow', 'reject'), edge('slow', 'end')]),
+  // One step on the second status field, and two steps on the third.
+  flow('on_second_status', [on('second_status', 'only')], [edge('start', 'only'), edge('only', 'end', 'approve'), edge('only', 'end', 'reject')]),
+  flow('reviewed_twice', [on('review_status', 'first'), on('review_status', 'second')], [
+    edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'end', 'reject'), edge('second', 'end', 'approve'), edge('second', 'end', 'reject'),
+  ]),
   // Two steps, with the same node between them.
   flow('two_steps', [step('first'), slow, step('second')], [
     edge('start', 'first'), edge('first', 'slow', 'approve'), edge('first', 'end', 'reject'), edge('slow', 'second'), edge('second', 'end', 'approve'), edge('second', 'end', 'reject'),
@@ -560,6 +567,57 @@ describe('a newer approval on the document, while the outcome of an older one is
     });
     expect((await requestsOn(id)).map((q) => [q.status, q.unjudged_since ?? null])).toEqual([['approved', null], ['approved', null]]);
     expect(await recordOf(id)).toMatchObject({ approval_status: 'approved', total: 31 });
+  });
+});
+
+describe('a newer approval that writes another status field, while the outcome of an older one is due', () => {
+  it.each([['approve', 'approved'], ['reject', 'rejected']] as const)('on %s: an app hook that its outcome sets off writes a line only once the older outcome is on the record', async (decision, outcome) => {
+    const met: unknown[] = [];
+    let landedOn: unknown;
+    const { id } = await whileDue(async (invoice) => {
+      beforeInvoice = async (ctx) => {
+        if (ctx.input.data.approval_status === 'approved') landedOn = await linesOf(invoice);
+        if (ctx.input.data.second_status !== outcome) return;
+        const line = ctx.api.object('crm_line').update({ id: `${invoice}_one`, price: 11 });
+        met.push([(await recordOf(invoice)).approval_status, (await settle(line)).code]);
+        await line;
+      };
+      await start('on_second_status', invoice);
+      await decide(invoice, decision);
+    });
+    await svc.reconcileMarkedApprovals();
+
+    expect(met).toEqual([['pending', 'RECORD_LOCKED'], ['approved', 'LANDED']]);
+    expect(landedOn).toEqual({ one: 10, two: 20 });
+    expect(await recordOf(id)).toMatchObject({ approval_status: 'approved', second_status: outcome, total: 31 });
+    expect((await requestsOn(id)).map((q) => q.unjudged_since ?? null)).toEqual([null, null]);
+  });
+
+  it.each(['before', 'after'])('an app hook that a step\'s decision sets off %s it is stored writes the record, and is refused a line', async (when) => {
+    let met: unknown[] = [];
+    const { id } = await whileDue(async (invoice) => {
+      const hook = async (ctx: any) => {
+        if (ctx.input.data.review_status !== 'approved') return;
+        met = [
+          (await settle(ctx.api.object('crm_invoice').update({ id: invoice, note: 'reviewed' }))).code,
+          (await settle(ctx.api.object('crm_line').update({ id: `${invoice}_one`, price: 11 }))).code,
+        ];
+      };
+      if (when === 'before') beforeInvoice = hook; else afterInvoice = hook;
+      await start('reviewed_twice', invoice);
+      await decide(invoice);
+    });
+    expect(met).toEqual(['LANDED', 'RECORD_LOCKED']);
+    expect((await requestsOn(id)).map((q) => q.status)).toEqual(['approved', 'approved', 'pending']);
+    expect(await linesOf(id)).toEqual({ one: 10, two: 20 });
+  });
+
+  it('is newer where it opened later, not in the same instant', () => {
+    const on = (id: string, created_at: string) => ({ id, created_at, object_name: 'crm_invoice', record_id: 'one', root_run_id: id, flow_run_id: id, node_config_json: '{"approvalStatusField":"approval_status"}' });
+    const older = on('older', '2026-01-01T10:00:00.000Z');
+    const setOffBy = (created_at: string) => ({ setOffBy: { request: on('other', created_at), writes: 'outcome' as const } });
+    expect(runsBehind(older, setOffBy('2026-01-01T10:00:00.001Z'), {}, false)).toBe('passes');
+    expect(runsBehind(older, setOffBy('2026-01-01T10:00:00.000Z'), {}, false)).toEqual({ run: 'other', root: 'other' });
   });
 });
 
