@@ -302,14 +302,15 @@ export class PrintBrowserAddressRefusedError extends Error {
   }
 }
 
-/** The code the auth service refuses an address with (ADR-0069 D5). */
-const ADDRESS_REFUSED_CODE = 'IP_NOT_ALLOWED' satisfies RegisteredErrorCode;
-
-/** Whether `response` is the deployment at `origin` refusing the browser's address. A body that cannot be read is not. */
+/**
+ * Whether `response` is the deployment at `origin` refusing the browser's
+ * address, by the auth service's own code for it (ADR-0069 D5). The code is
+ * only read here, never answered. A body that cannot be read is not a refusal.
+ */
 async function refusesAddress(response: ResponseHandle, origin: string): Promise<boolean> {
   if (response.status() !== 403 || new URL(response.url()).origin !== origin) return false;
   const body = (await response.json().catch(() => undefined)) as { error?: { code?: unknown } } | null | undefined;
-  return body?.error?.code === ADDRESS_REFUSED_CODE;
+  return body?.error?.code === ('IP_NOT_ALLOWED' satisfies RegisteredErrorCode);
 }
 
 function isTimeout(err: unknown): boolean {
