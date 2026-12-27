@@ -139,6 +139,14 @@ const FACES = [
   ['Preview', false],
 ] as const;
 
+/** Everything observed is in view: the reference rail reads only when it is. */
+class InViewObserver {
+  constructor(private seen: (records: { isIntersecting: boolean }[]) => void) {}
+  observe() { this.seen([{ isIntersecting: true }]); }
+  unobserve() {}
+  disconnect() {}
+}
+
 /** Where the editor is: a press that navigates changes it. */
 function Address() {
   return <output data-testid="address">{useLocation().pathname}</output>;
@@ -275,10 +283,12 @@ describe('every record block on one page, in Preview', () => {
         },
       },
     };
+    vi.stubGlobal('IntersectionObserver', InViewObserver);
     samples = [{ ...SAMPLE, stage: 'new', approval_status: 'pending' }];
     vendorDef = vendor;
     renderPage(page(EVERY_RECORD_BLOCK), false);
-    expect((await screen.findAllByText('RC-1001')).length).toBeGreaterThan(0);
+    // Once in the related list, once in the reference rail.
+    await waitFor(() => expect(screen.getAllByText('RC-1001')).toHaveLength(2));
     // The line-item table's rows are inputs.
     expect(await screen.findByDisplayValue('RC-1002')).toBeInTheDocument();
     expect(await screen.findByText('invoice.pdf')).toBeInTheDocument();
