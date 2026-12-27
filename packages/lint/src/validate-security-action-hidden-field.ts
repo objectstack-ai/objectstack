@@ -56,7 +56,8 @@
 
 import { applyObjectSchemaMask } from '@objectstack/metadata-core';
 
-import { buildAccessMatrix, type AccessMatrixEntry } from './build-access-matrix.js';
+import type { AccessMatrixEntry } from '@objectstack/spec/security';
+import { buildAccessMatrix } from './build-access-matrix.js';
 import { recordsOf, type ObjectGraph } from './object-graph.js';
 import type { SecurityFinding } from './validate-security-posture.js';
 

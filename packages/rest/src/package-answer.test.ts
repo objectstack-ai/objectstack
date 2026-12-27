@@ -81,7 +81,7 @@ describe('a package answer', () => {
             actions: [{ ...script('rate_now'), objectName: 'crm_lead' }],
         };
         const bare = { language: 'js', capabilities: [] };
-        for (const form of ['manifest', 'export'] as const) {
+        for (const form of ['package', 'export'] as const) {
             const read = (caller: Record<string, unknown> | undefined) => createPackageAnswer(sources(caller))(body, form) as Promise<any>;
             const reader = await read(holding('setup.access'));
             expect(reader.actions, form).toEqual([{ ...body.actions[0], body: bare }]);
