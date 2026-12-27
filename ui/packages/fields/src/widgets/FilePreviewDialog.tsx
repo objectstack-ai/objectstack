@@ -627,7 +627,7 @@ export function FilePreviewDialog({
   const kind: PreviewKind = classified === 'office' && doorAbsent ? 'unsupported' : classified;
   const tooLargeByDeclaration = !!file && typeof file.size === 'number' && file.size > limitFor(kind);
   const needsBody = open && !!file && access !== 'checking' && kind !== 'unsupported' && !tooLargeByDeclaration;
-  // Bumped by the busy state's retry: the door is asked again.
+  // Bumped by a retry: the door is asked again.
   const [attempt, setAttempt] = React.useState(0);
 
   // Each answer carries the key of the file it is about, so a file never
@@ -676,7 +676,7 @@ export function FilePreviewDialog({
     };
     // Keyed on the file's primitives, as the read below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checking, key, resolve, setState, settleAccess]);
+  }, [checking, key, attempt, resolve, setState, settleAccess]);
 
   React.useEffect(() => {
     if (!needsBody || !file) return;
@@ -920,6 +920,12 @@ export function FilePreviewDialog({
       </p>
     ) : null;
 
+  const retryButton = (
+    <Button type="button" size="sm" variant="outline" onClick={retry}>
+      <RotateCw className="me-2 size-4" aria-hidden="true" />
+      {t('fields.filePreview.retry')}
+    </Button>
+  );
   const doorRefusal = state.status === 'door' ? state.refusal : undefined;
   // What a person who may not download reads where the others are sent to the file itself.
   const outOfReach =
@@ -930,7 +936,10 @@ export function FilePreviewDialog({
     (state.status === 'door' && state.refusal !== 'converterBusy') ||
     ((kind === 'pdf' || kind === 'office') && state.status === 'ready' && undrawable === state.url);
   let body: React.ReactNode;
-  if (access === 'checking' && state.status !== 'error') {
+  if (access === 'checking' && state.status === 'error') {
+    // Nobody said yes: no state below may offer the file.
+    body = notice(<AlertTriangle className="size-10" aria-hidden="true" />, state.message, 'error', retryButton);
+  } else if (access === 'checking') {
     body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.loading'), 'loading');
   } else if (access === 'view' && outOfReach) {
     body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.viewOnlyCannotShow'), 'view-only');
@@ -950,10 +959,7 @@ export function FilePreviewDialog({
       t(access === 'view' ? 'fields.filePreview.viewOnlyBusy' : 'fields.filePreview.converterBusy'),
       'converter-busy',
       <div className="flex flex-wrap justify-center gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={retry}>
-          <RotateCw className="me-2 size-4" aria-hidden="true" />
-          {t('fields.filePreview.retry')}
-        </Button>
+        {retryButton}
         {access === 'view' ? null : downloadButton}
       </div>,
     );

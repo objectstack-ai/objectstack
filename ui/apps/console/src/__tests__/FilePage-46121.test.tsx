@@ -88,6 +88,18 @@ describe('FilePage (objectstack#46121)', () => {
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   });
 
+  it('says so to a person who may not read the file', async () => {
+    door.mockImplementation(async () => new Response(JSON.stringify({ error: { code: 'PERMISSION_DENIED' } }), { status: 403 }));
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <MemoryRouter initialEntries={['/files/f1#name=a.txt&type=text%2Fplain']}>
+          <Routes><Route path="/files/:fileId" element={<FilePage />} /></Routes>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(await screen.findByText('You do not have access to this file.')).toBeTruthy();
+  });
+
   it('a person signed out on the way comes back to the file with its name and type', async () => {
     function Login() {
       return <output>{new URLSearchParams(useLocation().search).get('redirect')}</output>;

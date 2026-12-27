@@ -151,17 +151,25 @@ describe('FilePreviewDialog — who may download (objectstack#46121)', () => {
     expect(asked(server)).toContain(`${FILE}/url`);
   });
 
-  it('a question that fails is an error, never a yes, though the preview door would serve the file', async () => {
-    const server = vi.fn(async (input: RequestInfo | URL) =>
-      String(input).endsWith('/preview/url')
-        ? json({ status: 'ready', url: 'https://bucket.test/inline' })
-        : new Response('{}', { status: 503 }),
-    );
-    mount({ id: 'f1', name: 'a.docx', url: FILE }, server);
+  it.each([
+    ['a file the preview door would serve', { id: 'f1', name: 'a.docx', url: FILE }],
+    ['a file with no preview', { id: 'f1', name: 'a.zip', url: FILE }],
+    ['a file too large to preview', { id: 'f1', name: 'a.txt', url: FILE, size: 1e9 }],
+  ])('a question that fails is an error to try again, never a yes: %s', async (_case, file) => {
+    let up = false;
+    const server = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/preview/url')) return json({ status: 'ready', url: 'https://bucket.test/inline' });
+      return up ? json({ url: 'https://bucket.test/signed' }) : new Response('{}', { status: 503 });
+    });
+    mount(file, server);
     expect(await screen.findByText('The preview could not be loaded.')).toBeInTheDocument();
     expect(button('Download')).toBeNull();
     expect(button('Print')).toBeNull();
     expect(asked(server)).toEqual([`${FILE}/url`]);
+
+    up = true;
+    fireEvent.click(button('Try again')!);
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Download' }).length).toBeGreaterThan(0));
   });
 
   it('where nothing restricts them, the download door is not asked, and the new tab is the file itself', async () => {

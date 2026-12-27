@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating } from '@object-ui/fields';
 import { SERVER_URL, fileFromFragment } from '../components/FilePageHost';
 
@@ -22,6 +23,8 @@ const stay = () => undefined;
 export default function FilePage() {
   const { fileId = '' } = useParams();
   const { hash } = useLocation();
+  const { t } = useObjectTranslation();
+  const denied = t('fields.filePreview.denied', { defaultValue: 'You do not have access to this file.' });
   const files = useMemo(() => {
     const file = fileFromFragment(fileId, hash);
     return [{ ...file, url: `${SERVER_URL}/api/v1/storage/files/${encodeURIComponent(fileId)}` }];
@@ -37,11 +40,15 @@ export default function FilePage() {
     async (door: '/url' | '/preview/url'): Promise<FilePreviewCopy | FilePreviewGenerating> => {
       const res = await fetchImpl(`${SERVER_URL}/api/v1/storage/files/${encodeURIComponent(fileId)}${door}`);
       const body = await res.json().catch(() => null);
-      if (!res.ok) throw Object.assign(new Error(), { code: body?.error?.code });
+      if (!res.ok) {
+        // With no message, the dialog says that the preview could not be loaded.
+        const message = res.status === 401 || res.status === 403 ? denied : undefined;
+        throw Object.assign(new Error(message), { code: body?.error?.code });
+      }
       const data = body?.data;
       return typeof data?.url === 'string' && data.url.startsWith('/') ? { ...data, url: `${SERVER_URL}${data.url}` } : data;
     },
-    [fetchImpl, fileId],
+    [denied, fetchImpl, fileId],
   );
   const resolveUrl = useCallback(async () => ((await askDoor('/url')) as FilePreviewCopy).url, [askDoor]);
   const resolvePreviewUrl = useCallback(() => askDoor('/preview/url'), [askDoor]);
