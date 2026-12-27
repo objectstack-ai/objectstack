@@ -33,7 +33,7 @@ import { withFlowRunSlot } from './flow-slots.js';
 import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { endedWithCalledRun, wasEndedByJudge, type askResumeJudges } from './resume-judges.js';
-import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
+import { deriveRunLinks, isRunLinkStamped, markResumed, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
 import type { FlowNodeParsed, FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -2519,7 +2519,9 @@ export async function resumeInternal(
         // suspension is consumed and leave it consumed with no continuation;
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
-        let segmentContext = await this.resolveDecisionSegmentContext(run, signal);
+        // Marked as resumed ahead of it: what it notes about the context, it
+        // notes against the object it answers, and a later copy loses that.
+        let segmentContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
 
         // [ADR-0162 Execution item 7] A run parked before the engine stamped
         // root runs carries no stamp: it gets its root run and its record run
