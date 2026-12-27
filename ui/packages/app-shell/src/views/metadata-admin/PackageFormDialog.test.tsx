@@ -39,13 +39,14 @@ vi.mock('../../runtime-config', async (importOriginal) => ({
 // via SchemaForm and talks to `/api/v1/packages`. apiJson uses the raw global
 // fetch (fetch → res.text() → JSON.parse), so we stub fetch and mirror the
 // runtime's { success, data } envelope.
+/** The writes the dialog sent; its reads are not listed. */
 let calls: Array<{ url: string; init: RequestInit }>;
 
 function stubOk() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
-      calls.push({ url, init });
+      if (init.method) calls.push({ url, init });
       const body = init.body ? JSON.parse(init.body as string) : {};
       const manifest = body.manifest ?? body;
       return {

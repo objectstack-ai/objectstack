@@ -11,11 +11,18 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { PackageFormDialog } from './PackageFormDialog';
 
-afterEach(cleanup);
+// The dialog reads which namespaces are taken as it opens (objectstack#46286): none here.
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{"packages":[]}}')));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('the New package dialog names its controls (objectui#12510)', () => {
   it('the close button is named "Close", beside Cancel and Create package', () => {

@@ -649,7 +649,7 @@ export function PackageFormDialog({
     let current = true;
     setTaken(NONE_TAKEN);
     void readTakenNamespaces().then((read) => {
-      if (current) setTaken(read);
+      if (current && read.size > 0) setTaken(read);
     });
     return () => {
       current = false;
