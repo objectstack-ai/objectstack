@@ -1591,9 +1591,10 @@ every change is shown by `os migrate plan` before you apply it deliberately.
 `os migrate` sees the objects in your **compiled artifact** (run `os build`
 first). The commands listed under [Apps installed on the
 deployment](#apps-installed-on-the-deployment), `plan` and `apply` among them,
-also see the installed apps; the others work on the platform's own tables. `os migrate` never drops a table
-that is absent from your metadata, and on SQLite it reconciles via a table
-rebuild (copy → swap) that preserves your data.
+also see the installed apps. The others work on the platform's own tables, on
+your project's source (`meta`) or on an interrupted migration run (`resume`).
+`os migrate` never drops a table that is absent from your metadata, and on SQLite
+it reconciles via a table rebuild (copy → swap) that preserves your data.
 </Callout>
 
 #### Apps installed on the deployment
@@ -1608,8 +1609,9 @@ read or rewrite the rows of your objects: `value-shapes`, `files-to-references`,
 `duplicates`, `multi-value-columns`, `option-codes`, `text-scalars`,
 `blank-multi-values`, `blank-single-values`, `summary-nulls`,
 `stored-expressions`, `recompute-base-quantities`, `recompute-home-amounts`,
-`record-currency-codes` and `unit-codes`. The other `os migrate` commands work
-on the platform's own tables and do not look for installed apps.
+`record-currency-codes` and `unit-codes`. The other `os migrate` commands do not
+look for installed apps: they work on the platform's own tables, on your
+project's source (`meta`) or on an interrupted migration run (`resume`).
 
 - **Run them with the deployment's own `OS_HOME`** (`os start` prints it as
   `Home`). The database does not record which apps are installed, so a run with
