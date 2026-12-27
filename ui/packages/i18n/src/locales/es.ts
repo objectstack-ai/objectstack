@@ -4135,6 +4135,7 @@ const es = {
     starredWhen: "Añadido a favoritos {{time}}",
     allFavorites: "Todos los favoritos",
     favoritesUnowned: "Otros",
+    otherArea: "Otros",
     favoriteEvicted: "Se alcanzó el límite de {{max}} favoritos: «{{name}}» se quitó de favoritos",
     allReports: "Todos los informes",
     collapse: 'Contraer la barra lateral',

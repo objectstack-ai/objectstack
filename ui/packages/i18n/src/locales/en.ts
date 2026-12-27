@@ -4841,6 +4841,7 @@ const en = {
     starredWhen: 'Starred {{time}}',
     allFavorites: 'All favorites',
     favoritesUnowned: 'Other',
+    otherArea: 'Other',
     favoriteEvicted: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
     allReports: 'All reports',
     collapse: 'Collapse sidebar',

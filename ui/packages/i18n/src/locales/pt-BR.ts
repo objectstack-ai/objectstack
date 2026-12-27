@@ -4130,6 +4130,7 @@ const pt = {
     starredWhen: "Favoritado {{time}}",
     allFavorites: "Todos os favoritos",
     favoritesUnowned: "Outros",
+    otherArea: "Outros",
     favoriteEvicted: "Limite de {{max}} favoritos atingido: “{{name}}” foi removido dos favoritos",
     allReports: "Todos os relatórios",
     collapse: 'Recolher a barra lateral',

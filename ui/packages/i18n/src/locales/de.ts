@@ -4037,6 +4037,7 @@ const de = {
     starredWhen: "Als Favorit markiert {{time}}",
     allFavorites: "Alle Favoriten",
     favoritesUnowned: "Sonstige",
+    otherArea: "Sonstiges",
     favoriteEvicted: "Limit von {{max}} Favoriten erreicht: „{{name}}“ wurde aus den Favoriten entfernt",
     allReports: "Alle Berichte",
     collapse: 'Seitenleiste einklappen',
