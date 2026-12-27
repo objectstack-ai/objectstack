@@ -1591,9 +1591,10 @@ every change is shown by `os migrate plan` before you apply it deliberately.
 `os migrate` sees the objects in your **compiled artifact** (run `os build`
 first). The commands listed under [Apps installed on the
 deployment](#apps-installed-on-the-deployment), `plan` and `apply` among them,
-also see the installed apps; the others do not. `os migrate` never drops a table
-that is absent from your metadata, and on SQLite it reconciles via a table
-rebuild (copy → swap) that preserves your data.
+also see the installed apps. The others work on the platform's own tables, on
+your project's source (`meta`) or on an interrupted migration run (`resume`).
+`os migrate` never drops a table that is absent from your metadata, and on SQLite
+it reconciles via a table rebuild (copy → swap) that preserves your data.
 </Callout>
 
 #### Apps installed on the deployment
@@ -1603,10 +1604,14 @@ artifact. Its record is in the install ledger under `OS_HOME`. These commands
 read it from there, as the served deployment does, and write nothing to the
 ledger: `plan`, `apply`, `unmapped-columns`, `security-catalog-overlays`,
 `packageless-overlays`, `stored-forms`, `protocol`, `stored-references` (and
-`bind`), `organization-ownership --apply` and `record-depth`. The other
-`os migrate` commands, `value-shapes`, `files-to-references`, `duplicates` and
-`multi-value-columns` among them, do **not** read installed apps yet: what they
-report does not cover these apps' data.
+`bind`), `organization-ownership --apply`, `record-depth`, and the commands that
+read or rewrite the rows of your objects: `value-shapes`, `files-to-references`,
+`duplicates`, `multi-value-columns`, `option-codes`, `text-scalars`,
+`blank-multi-values`, `blank-single-values`, `summary-nulls`,
+`stored-expressions`, `recompute-base-quantities`, `recompute-home-amounts`,
+`record-currency-codes` and `unit-codes`. The other `os migrate` commands do not
+look for installed apps: they work on the platform's own tables, on your
+project's source (`meta`) or on an interrupted migration run (`resume`).
 
 - **Run them with the deployment's own `OS_HOME`** (`os start` prints it as
   `Home`). The database does not record which apps are installed, so a run with
@@ -1622,7 +1627,31 @@ report does not cover these apps' data.
   `apply` and `unmapped-columns`.** With no `objectstack.config.ts` and no
   compiled artifact these three examine only the platform's metadata tables, and
   name each installed app as not examined. Nothing is wrong with those apps.
-  The other commands read them there.
+  The other commands read them there, with no `os build` and no project needed.
+- **Without a project, a table that nothing declares is named.** The commands
+  that read or rewrite the rows of your objects say so when the database holds
+  rows in a table that no installed app declares: the deployment has a project
+  and this is not its root, or an app since uninstalled left the table (an
+  uninstall keeps an app's tables). The answer is then incomplete, and a full
+  `value-shapes --apply` or `files-to-references --apply` is
+  [refused](#when-this-release-cannot-load-an-installed-app). Run it from the
+  project's root, or install the app again for that run. Only if the data is no
+  longer needed, back the tables up and remove them. A run narrowed with
+  `--object` is not refused.
+- **Without a project, an app's own datasource has to be reachable.** Where it
+  cannot be connected, `value-shapes` and `files-to-references` do not read the
+  app's objects there, and read no other database in their place. They name each
+  one, the answer is incomplete, and a full `--apply` is refused. A run narrowed
+  with `--object` says when the object it names is one of them.
+- **Without a project, an object made in Studio keeps the full `--apply` open.**
+  Where one is loaded beside the installed apps, `value-shapes --apply` and
+  `files-to-references --apply` are not refused over such a table, nor over an
+  app this release cannot load or whose own datasource cannot be connected. They
+  record the flag, and say which apps, objects and tables they did not examine:
+  the flag vouches for those all the same, so settle them and run the command
+  again. An install record that cannot be read at all still refuses the run. An
+  installed app's object counts here only when its whole definition is stored in
+  the database, not when a field was added to it.
 - **A field that an app not read adds to another table is kept.** `plan` and
   `apply` take it from the app's install record and list it with the app's name;
   it is never dropped, with `--allow-destructive` either. A record that cannot be
@@ -1641,7 +1670,13 @@ read (`read`) and the ones that could not be (`notRead`, each with `file`, `id`,
 `version`, `reason` and `message`). It is `null` where no install record was
 looked at, which does not mean that none is installed. `plan` and `apply` list
 the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
-`app_not_read`; they are never in `changes`, `applied` or `skipped`.
+`app_not_read`; they are never in `changes`, `applied` or `skipped`. The commands
+that read or rewrite rows carry `incomplete`, `null` when the run covered the
+deployment and otherwise `installed_packages_not_read`, `host_config_unloadable`
+or `tables_not_declared`; `value-shapes` and `files-to-references` then list the
+tables in `undeclaredTables`. They list the objects of an installed app whose
+datasource could not be connected in `objectsOutOfReach` (`object`, `package`,
+`datasource`), with `incomplete` at `installed_packages_not_read`.
 
 ##### When this release cannot load an installed app
 
@@ -1654,6 +1689,7 @@ knowing it:
 | `os migrate apply --allow-destructive` | the plan holds a destructive change. Without the flag it applies the other changes | `message: refused_installed_packages_not_read` |
 | `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
 | `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
+| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows or an app's own datasource cannot be connected. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
 | `os migrate protocol --to 19`, the preview included | it would change a stored form that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
 
 The switch changes a stored form when it moves the form, removes it, or folds
