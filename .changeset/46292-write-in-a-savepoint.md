@@ -1,0 +1,19 @@
+---
+"@objectstack/spec": patch
+"@objectstack/objectql": patch
+---
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+feat(objectql): a hook can have its write undone alone inside a transaction that is already open
+
+`requireTransaction` of `engine.registerHook` takes a second value, `'savepoint'`. With no transaction open it does what `true` does. Inside an open one, the write and all its hooks run in one savepoint: when any part of them fails, all of it is undone, also when the caller catches the error and commits. Until now such a caller stored the record without the work of the hook that had failed.
+
+- Work the write left for the commit is dropped with it: `async` hooks, flows and signals to a dispatcher. Its audit and activity rows are undone too. What the caller's other writes left still runs after the commit.
+- It works for an insert, an update and a delete, on the transaction the write really uses, also one that the engine did not open.
+- `updateEach` runs in one savepoint as a whole, so one refused entry undoes every entry of the call. With no transaction open it answers as before.
+- On a transaction that takes no savepoint, the in-memory driver's or MongoDB's, the write is refused with `ERR_TRANSACTION_UNSUPPORTED` before anything is written.
+- Any other value of `requireTransaction` is refused at registration.
+
+No hook of the platform asks with it yet, and `true` does what it did.
