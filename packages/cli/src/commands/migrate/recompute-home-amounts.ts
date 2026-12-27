@@ -15,7 +15,10 @@ import {
   isExitSignal,
   errorCodeFields,
 } from '../../utils/format.js';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -138,9 +141,18 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       description: 'Safety bound on rows read — exceeding it truncates the walk',
     }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateRecomputeHomeAmounts);
     const timer = createTimer();
     const apply = flags.apply;
@@ -218,7 +230,7 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    let stack;
+    let stack: SchemaStack;
     try {
       // The deployment's composition with the apps installed on it, whose
       // datasources are connected as `os serve` connects them, so `--object`
@@ -226,7 +238,7 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       // holds its DDL back and runs it before it writes, since the tables must
       // exist then and an installed app's objects are bound to their driver
       // only so (`rewritingBoot`).
-      stack = await flushBeforeWriting(await bootSchemaStack({
+      stack = await this.own.start(async () => flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         composeHostStack: true,
@@ -234,7 +246,7 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins({ settings: true, audit: true }),
         ...rewritingBoot(apply),
-      }), apply);
+      }), apply));
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
@@ -270,22 +282,34 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const report = await recomputeHomeAmounts(engine, logger, {
-        object: flags.object,
-        field: flags.field,
-        since: flags.since,
-        organizationId: flags.org,
+      const report = await runWithSealedObjects({
+        command: 'os migrate recompute-home-amounts',
+        own: this.own,
+        candidates: [flags.object],
         apply,
-        maxRecords: flags['max-records'],
-        source: 'os migrate recompute-home-amounts',
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        plugins: { audit: true },
+        warn: (line) => logger.warn(line),
+        walk: ({ engine, apply, rehearsal }) => recomputeHomeAmounts(engine, rehearsal ? QUIET : logger, {
+            object: flags.object,
+            field: flags.field,
+            since: flags.since,
+            organizationId: flags.org,
+            apply,
+            maxRecords: flags['max-records'],
+            source: 'os migrate recompute-home-amounts',
+        }),
       });
+      stack = this.own.stack;
       // [ADR-0144 Open item 8] A listed-and-skipped row is a gap a total over
       // the home field silently leaves out, so the run is not done while one
       // remains: exit 1, on a dry run as on an apply run. A walk `--max-records`
       // cut short has not looked at every row, so it is not done either.
       // Nor is a run that leaves amounts of another object at the rate these had before it.
       const behind = report.followers.filter((f) => f.behind > 0);
-      const gap = report.failures.length > 0 || report.skippedTotal > 0 || report.truncated || behind.length > 0;
+      const gap = report.failures.length > 0 || sealedRowsFail(report) || report.skippedTotal > 0 || report.truncated || behind.length > 0;
       // While an installed app could not be read, or the host config could not be loaded, what that app
       // declares is missing from this answer, so it never says there is nothing to do (`verifiedRunIncomplete`).
       const incomplete = verifiedRunIncomplete(stack.composition, `No stored home amount of ${report.object} to recompute was found`, unloadable);
@@ -319,8 +343,11 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       console.log(`${withoutCleanAnswer(formatHomeAmountRecomputeReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
+      printSealedRows(report);
       if (report.failures.length > 0) {
         printError(`${report.failures.length} row(s) could not be written — re-run to finish them.`);
+      } else if (sealedRowsFail(report)) {
+        printWarning(SEALED_ROWS_LEFT);
       } else if (report.skippedTotal > 0) {
         printError(
           `${report.skippedTotal} amount(s) could not be converted and were left as stored — totals over the home ` +
@@ -361,7 +388,7 @@ export default class MigrateRecomputeHomeAmounts extends Command {
       printError(`${error.message || String(error)}${journalNote}`);
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 }

@@ -9,6 +9,7 @@ import {
   backfillFileReferences,
   type BackfillEngine,
   type BackfillLogger,
+  type BackfillOptions,
   type BackfillReport,
 } from './backfill-file-references.js';
 import { verifyFileReferences, type FileReferenceReport } from './verify-file-references.js';
@@ -38,7 +39,8 @@ import { verifyFileReferences, type FileReferenceReport } from './verify-file-re
  *
  * A run passes only when the reconciliation reports ZERO blocking
  * discrepancies AND neither scan was truncated (`ok` covers only what was
- * read). Advisory findings — external URLs awaiting a modelling decision,
+ * read) AND no record was left unconverted because the caller may not rewrite
+ * it (`leaveRecords`: a sealed row whose rewrite cannot be signed for). Advisory findings — external URLs awaiting a modelling decision,
  * stale owners, unreferenced files — never gate: they cost storage, not data.
  *
  * ## Dry run writes NOTHING
@@ -76,6 +78,11 @@ export interface FilesToReferencesOptions {
   maxRecordsPerObject?: number;
   /** Include the advisory unreferenced-file sweep in the reconciliation. */
   includeUnreferenced?: boolean;
+  /**
+   * Records whose file values the caller may not rewrite. They are not
+   * converted, and while there is one the gate does not pass.
+   */
+  leaveRecords?: BackfillOptions['leaveRecords'];
 }
 
 export interface FilesToReferencesResult {
@@ -107,6 +114,7 @@ export async function runFilesToReferencesMigration(
   const backfill = await backfillFileReferences(engine, getStorage, logger, {
     ...shared,
     apply,
+    leaveRecords: options.leaveRecords,
   });
 
   // The reconciliation runs on BOTH modes: a dry run still reports, against
@@ -126,6 +134,13 @@ export async function runFilesToReferencesMigration(
     gateFailures.push(
       'scan truncated by maxRecordsPerObject — the verdict covers only what was read; ' +
         'raise the bound and re-run',
+    );
+  }
+  const left = options.leaveRecords?.length ?? 0;
+  if (left > 0) {
+    gateFailures.push(
+      `${left} record(s) hold a file value this run may not convert. While one is left, released files are not ` +
+        'collected, a malformed file value is not refused, and the media columns are not moved; no data is lost',
     );
   }
   const gatePassed = gateFailures.length === 0;
