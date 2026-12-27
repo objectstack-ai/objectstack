@@ -387,6 +387,22 @@ export const HOOK_ASYNC_RESULT_WRITE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const HOOK_INSERT_RESULT_NOT_RECORD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-insert-result-not-record',
+  covers: 'why an insert always answers a record',
+  paragraphs: [
+    'An insert answers the record it stored, as the hooks on `afterInsert` left it. When they leave a value on ' +
+      '`ctx.result` that is no record (`null`, `undefined`, a text, a number, a boolean, a list), the caller gets the ' +
+      'stored record all the same, and the server logs one warning. So `ctx.result = null` hides nothing.',
+    'The body is read, never run. Only a value written out in the assignment is judged, not a name or the answer of a ' +
+      'call. A hook that also runs on another event is not reported where that event can be answered with the value ' +
+      'and the body looks at `ctx.event`, at `ctx.previous` or at the shape of the result. A value that a later line of ' +
+      'the same block always replaces is not reported either.',
+    'To hide a field from the caller, remove it from the record: `delete ctx.result.field`. To answer other content, ' +
+      'assign a record: `ctx.result = { ...ctx.result, title }`. To refuse the insert, throw in a `beforeInsert` hook.',
+  ],
+};
+
 export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-unknown-field',
   covers: 'which keys a seed record may carry',

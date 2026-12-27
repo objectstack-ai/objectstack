@@ -98,7 +98,7 @@ describe('renderSkillMarkdown', () => {
     // carry no `confirm`, the skill teaches no `confirm: true` retry on them,
     // and it says what does happen instead: the hand-off and the refusal.
     expect(md).toContain('run_action({ actionName, objectName?, recordId?, params? })');
-    expect(md).toContain('resume_run({ runId, values? })');
+    expect(md).toContain('resume_run({ runId, screenNodeId, values? })');
     const start = md.indexOf('- **run_action(');
     const end = md.indexOf('whatever the call sends).', md.indexOf('- **resume_run('));
     expect(start > -1 && end > start, 'the run_action / resume_run lines moved: re-anchor this pin').toBe(true);

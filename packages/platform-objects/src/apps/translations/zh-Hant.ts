@@ -135,6 +135,8 @@ export const zhHant: TranslationData = {
         nav_search_terms: { label: '檢索詞條' },
         nav_settings_lifecycle: { label: '資料保留', keywords: ['資料生命週期'] },
         nav_recycle_bin: { label: '回收站' },
+        nav_job_runs: { label: '任務執行' },
+        nav_settings_failing_jobs: { label: '任務失敗提醒' },
         nav_public_forms: { label: '對外表單' },
         nav_notification_preferences: { label: '通知偏好設定' },
         nav_notification_templates: { label: '通知範本' },

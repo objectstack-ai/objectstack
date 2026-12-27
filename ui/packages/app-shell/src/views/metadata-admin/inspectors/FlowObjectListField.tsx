@@ -793,7 +793,7 @@ export function FlowObjectListField({
                   const raw = row.values[col.key];
                   const arr = Array.isArray(raw) ? raw : [];
                   return (
-                    <div key={col.key} className="border-l-2 border-muted/60 pl-2">
+                    <div key={col.key} className="border-s-2 border-muted/60 ps-2">
                       <FlowStringListField
                         label={col.label}
                         value={col.kind === 'numberList' ? arr.map((n) => String(n)) : arr}
@@ -821,7 +821,7 @@ export function FlowObjectListField({
                   const raw = row.values[col.key];
                   const arr = (Array.isArray(raw) ? raw : []) as Array<Record<string, unknown>>;
                   return (
-                    <div key={col.key} className="border-l-2 border-muted/60 pl-2">
+                    <div key={col.key} className="border-s-2 border-muted/60 ps-2">
                       <FlowObjectListField
                         label={col.label}
                         columns={col.columns ?? []}
@@ -859,10 +859,10 @@ export function FlowObjectListField({
                       id={`${nameNoteId}-${row.id}`}
                       name={textCell(row, col)}
                       locale={locale}
-                      className="mt-0.5 pl-[6.5rem]"
+                      className="mt-0.5 ps-[6.5rem]"
                     />
                   )}
-                  {col.help && <FlowFieldHelp text={col.help} className={ownLine ? 'mt-0.5' : 'mt-0.5 pl-[6.5rem]'} />}
+                  {col.help && <FlowFieldHelp text={col.help} className={ownLine ? 'mt-0.5' : 'mt-0.5 ps-[6.5rem]'} />}
                   </div>
                 );
               })}

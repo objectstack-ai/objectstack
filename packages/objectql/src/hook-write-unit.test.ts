@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ObjectQL } from './engine.js';
+import { runHandlerInUnit } from './hook-write-unit.js';
 
 const register = (event: string, requireTransaction: boolean | undefined) =>
   () => new ObjectQL({ logger: { debug() {}, info() {}, warn() {}, error() {} } } as never)
@@ -27,5 +28,40 @@ describe('[#44854] requireTransaction at registration', () => {
 
   it('an object no driver serves cannot run in one', () => {
     expect(new ObjectQL().canRequireTransaction('case')).toBe(false);
+  });
+});
+
+describe('[#45836] the error of a savepoint whose hook body returned', () => {
+  /** The driver's mark, by its registered name. */
+  const UNDONE = Symbol.for('objectstack.driver.savepointUndone');
+
+  /** Run `body` in a unit whose savepoints end in `error`, and say what was logged. */
+  const run = async (error: unknown, body: () => unknown = () => {}) => {
+    const logged: string[] = [];
+    const unit = {
+      hookSavepoints: true,
+      transaction: { transaction: async (nested: (handle: object) => Promise<unknown>) => { await nested({}); throw error; } },
+    };
+    const txStore = { getStore: () => unit, run: (_entry: unknown, write: () => unknown) => write() };
+    const host = { facade: { txStore }, txStore, logger: { error: (message: string) => void logged.push(message) } };
+    const hook = { event: 'afterInsert', object: 'case', name: 'careless', packageId: undefined };
+    const outcome = await runHandlerInUnit(host as never, hook, body).then(() => 'the write goes on', (thrown: unknown) => thrown);
+    return { outcome, logged };
+  };
+
+  it('with the driver\'s mark the write goes on, and that is logged', async () => {
+    const { outcome, logged } = await run(Object.assign(new Error('refused'), { [UNDONE]: true }));
+    expect(outcome).toBe('the write goes on');
+    expect(logged).toHaveLength(1);
+  });
+
+  it('without it the write ends in that error', async () => {
+    const error = new Error('refused');
+    expect(await run(error)).toEqual({ outcome: error, logged: [] });
+  });
+
+  it('a body that threw ends the write, whatever the error carries', async () => {
+    const error = Object.assign(new Error('refused'), { [UNDONE]: true });
+    expect(await run(error, () => { throw error; })).toEqual({ outcome: error, logged: [] });
   });
 });

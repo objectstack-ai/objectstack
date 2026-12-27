@@ -24,14 +24,15 @@ import { useServedViewItems } from '../hooks/useServedViewItems.js';
 import { viewTabLabel } from './viewTabLabel.js';
 import type { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
-import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
+import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, viewEnvelope } from './runtime-metadata-persistence.js';
 import type { PackageAskRequest } from './metadata-admin/PackageCreateAsk.js';
 import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata-persistence.js';
-import type { DraftPin, DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
+import type { DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
+import { saveSharedView, type SharedViewSource } from './sharedViewInPlaceEdit.js';
 import { designModeChangedElsewhere } from '../layout/designMode.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
+import { ALL_RECORDS_VIEW_ID, buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
 import { dispatchViewPatches } from './objectViewOptions.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 import type { InPlaceViewRequest } from './CreateViewDialog.js';
@@ -142,9 +143,6 @@ export function reportViewNotSaved(err: unknown, locale: string): boolean {
     return true;
 }
 
-/** The generated tab of an object with no view of its own, by the id `ObjectView` gives it. */
-const ALL_RECORDS_VIEW_ID = 'all';
-
 /**
  * The view an object's list opens on for a reader who pinned none and whose
  * address names none: the view marked as the default, else the first in the
@@ -195,6 +193,18 @@ export function listOpensOnView({
         return left - right || String(rowOf.get(a.id)?.created_at ?? '').localeCompare(String(rowOf.get(b.id)?.created_at ?? ''));
     });
     return authored.find((view) => view.isDefault) ?? authored[0];
+}
+
+/** Every list on screen: see {@link announceStagedViewSaved}. */
+const stagedViewListeners = new Set<() => void>();
+
+/**
+ * objectstack#45521 — a view staged under the design mode was saved from its
+ * bar: the lists on screen read the views again. The page that staged it may
+ * be gone by then, so every list is told.
+ */
+export function announceStagedViewSaved(): void {
+    for (const readAgain of Array.from(stagedViewListeners)) readAgain();
 }
 
 export function useObjectViewViewCrud({
@@ -337,6 +347,13 @@ export function useObjectViewViewCrud({
         setRefreshKey(k => k + 1);
     }, [setRefreshKey]);
     useEffect(() => {
+        const readAgain = () => setRefreshKey(k => k + 1);
+        stagedViewListeners.add(readAgain);
+        return () => {
+            stagedViewListeners.delete(readAgain);
+        };
+    }, [setRefreshKey]);
+    useEffect(() => {
         if (!dropViewDraftOnRead.current) return;
         dropViewDraftOnRead.current = false;
         setViewDraft(null);
@@ -353,21 +370,23 @@ export function useObjectViewViewCrud({
      * with the door's own message (`viewSaveRefusalText`). Once published,
      * the list shows the saved body at once and keeps it until the saved views
      * have been read again ({@link handleDraftBarChange}). objectstack#39372 —
-     * the publish is pinned to `publishPin`, the published row read when the
+     * the publish is pinned to `source.pin`, the published row read when the
      * view was first staged: when another admin published it since, nothing
-     * is written over theirs and it throws that reason.
+     * is written over theirs and it throws that reason. objectstack#45521 —
+     * the body written is `source.body`, the view as its author wrote it with
+     * what was changed, and a read-only package's view is written into that
+     * package's customization.
      */
-    const handleViewCommit = useCallback(async (view: Record<string, any>, publishPin: DraftPin | null = null): Promise<void> => {
+    const handleViewCommit = useCallback(async (view: Record<string, any>, source: SharedViewSource): Promise<void> => {
         const vid = view.id;
         if (!metadataClient || !vid) throw new Error(t('form.saveError'));
         let outcome: SaveAndPublishOutcome;
         try {
-            outcome = await saveAndPublishRuntimeMetadata('view', vid, buildViewConfigSaveBody(objectName, view), {
+            outcome = await saveSharedView(vid, source, {
                 metadataClient,
                 dataSource,
                 objectName,
-                publishPin,
-            });
+            }, { noVersion: t('console.objectView.designMode.viewNotWritable') });
         } catch (err) {
             throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
         }
@@ -377,6 +396,7 @@ export function useObjectViewViewCrud({
         if (outcome === 'published-moved') throw new Error(designModeChangedElsewhere(t));
         setViewDraft(view);
         handleDraftBarChange();
+        announceStagedViewSaved();
     }, [metadataClient, dataSource, objectName, t, setViewDraft, handleDraftBarChange]);
 
     /**

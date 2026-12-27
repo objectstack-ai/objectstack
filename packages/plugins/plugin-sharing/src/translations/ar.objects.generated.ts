@@ -29,7 +29,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "السجل",
-        help: "المفتاح الأساسي للسجل المُشارَك ضمن object_name"
+        help: "معرّف السجل المُشارَك. الكائن الذي ينتمي إليه مذكور في «الكائن»."
       },
       recipient_type: {
         label: "نوع المستلِم",
@@ -44,7 +44,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "المستلِم",
-        help: "معرّف المستخدم أو المجموعة أو المنصب الذي يحصل على الوصول"
+        help: "معرّف المستخدم أو المجموعة أو المنصب أو وحدة الأعمال التي تحصل على الوصول"
       },
       access_level: {
         label: "مستوى الوصول",
@@ -224,7 +224,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "السجل",
-        help: "المفتاح الأساسي للسجل المُشارَك ضمن object_name"
+        help: "معرّف السجل المُشارَك. الكائن الذي ينتمي إليه مذكور في «الكائن»."
       },
       permission: {
         label: "الإذن",

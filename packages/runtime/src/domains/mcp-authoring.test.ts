@@ -30,6 +30,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ObjectAccess } from '@objectstack/spec/contracts';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -778,6 +779,22 @@ describe('[#35761] list_metadata_items with contract: true answers the type\'s c
     });
     const whole = await call(authoring, 'list_metadata_items', { type: 'flow', contract: true, contractPath: '' });
     expect(whole.body.contract).toEqual({ form: 'full', path: '', schema: FLOW_SCHEMA });
+  });
+
+  it('a drilled part is answered alone: no item listing is sent, and none is read', async () => {
+    const { authoring, calls } = await withEntries();
+    calls.length = 0;
+    const drilled = await call(authoring, 'list_metadata_items', { type: 'flow', contract: true, contractPath: '/properties/name' });
+    expect(drilled.isError).toBe(false);
+    expect(drilled.body).toEqual({ type: 'flow', contract: { form: 'full', path: '/properties/name', schema: { type: 'string' } } });
+    expect(calls.map((c) => (c as [string])[0])).not.toContain('getMetaItems');
+  });
+
+  it('an answer is written without indentation', async () => {
+    const { authoring } = await withEntries();
+    const read = await authoring.registry.execute({ toolCallId: 't', toolName: 'list_metadata_items', input: { type: 'flow', contract: true } }, CONTEXT);
+    const text = read.output.value;
+    expect(text).toBe(JSON.stringify(JSON.parse(text)));
   });
 
   it('contractPath is refused without contract: true, as a non-pointer, and on a type with no schema, before any listing is read', async () => {
@@ -1990,16 +2007,16 @@ describe('list_metadata_items type object_extension: each row is named by its ta
 
 describe('describe_object_access answers who may do what on one object, as the admitted human', () => {
   const HUMAN = { userId: 'u1', tenantId: 'org_1', systemPermissions: [...ADMIN, 'studio.access'], mayWriteItem: true };
-  const ROWS = {
+  const ROWS: ObjectAccess = {
     object: 'account',
     registered: true,
     organizationId: 'org_1',
     permissionSets: [{
-      permissionSet: 'sales_rep', label: 'Sales rep access', packageId: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      permissionSet: 'sales_rep', label: 'Sales rep access', packageId: null, baseline: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', positions: ['sales'], holderCount: 4, directHolderCount: 0,
     }],
     positions: [{
-      position: 'sales', label: 'Sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      position: 'sales', label: 'Sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', grantedBy: ['sales_rep'],
     }],
   };

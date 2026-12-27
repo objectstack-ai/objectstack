@@ -561,11 +561,13 @@ create/update payload.
   its author declares \`ai.requiresConfirmation: false\` when it is safe
   unattended. A flow action that fails answers \`FLOW_FAILED\`: tell the user
   the reason its second text block gives, never the flow and node chain.
-- **resume_run({ runId, values? })** — continue a flow run that
+- **resume_run({ runId, screenNodeId, values? })** — continue a flow run that
   \`run_action\` answered with \`status: "paused"\` and a \`screen\` (a form the
   flow needs filled in). Send the screen's field values in \`values\`, keyed by
-  the names in \`screen.fields\`. The run completes, or pauses again on its next
-  screen, which you fill with another \`resume_run\`. Only the user whose call
+  the names in \`screen.fields\`, and always the screen's \`nodeId\` as
+  \`screenNodeId\`: values sent twice are then refused, not taken by the next
+  screen. The run completes, or pauses again on its next screen, which you fill
+  with another \`resume_run\`. Only the user whose call
   started the run can resume it, under the same gates as \`run_action\`
   (the person's confirmation, in your client or in the app, for an action its
   author declared \`requiresConfirmation\`, the refusal of a call that sends \`confirm\`,

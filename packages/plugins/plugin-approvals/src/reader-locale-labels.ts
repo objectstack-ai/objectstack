@@ -65,6 +65,8 @@
  *  - the flow: `flows.<flow>.label`, the `flows` face's own `label`;
  *  - the step: `flows.<flow>.approvals.<node_id>.label`, the face's key for an
  *    `approval` node's step label (`translation.zod.ts`, `approvals`);
+ *  - an approver group: `flows.<flow>.approvals.<node_id>.groups.<group>`,
+ *    read by `resolveFlowApprovalGroupLabel` for a `per_group` tally;
  *  - the object: `objects.<object>.label`, read by `translateObject` (no key
  *    is spelled for it here);
  *  - [#35418] a position: `positions.<name>.label`, the security catalog face's
@@ -109,6 +111,7 @@ import {
   itemTranslateOptions,
   registeredItemOwnerPackageId,
   resolveBundleLocale,
+  resolveFlowApprovalGroupLabel,
   resolveFlowApprovalStepLabel,
   translateFlow,
   translateObject,
@@ -143,6 +146,11 @@ export function approvalStepLabelKey(flowName: string, nodeId: string): string {
   return `flows.${flowName}.approvals.${nodeId}.label`;
 }
 
+/** The `flows` face's name of an approver group, `flows.<flow>.approvals.<node_id>.groups.<group>`. */
+export function approvalGroupLabelKey(flowName: string, nodeId: string, group: string): string {
+  return `flows.${flowName}.approvals.${nodeId}.groups.${group}`;
+}
+
 /** [#35418] The security catalog face's position label, `positions.<name>.label`. */
 export function positionLabelKey(positionName: string): string {
   return `positions.${positionName}.label`;
@@ -168,6 +176,8 @@ export function flowNameOfProcess(processName: unknown): string | undefined {
 export interface ReaderLabels {
   flowLabel(flowName: string): string | undefined;
   stepLabel(flowName: string, nodeId: string): string | undefined;
+  /** An approver group's name, for the group as the flow writes it. */
+  groupLabel(flowName: string, nodeId: string, group: string): string | undefined;
   objectLabel(objectName: string): string | undefined;
   /** [#35418] A position's label, `positions.<name>.label`. */
   positionLabel(positionName: string): string | undefined;
@@ -396,6 +406,11 @@ export function readerLabelsFor(
     memo(stepLabels, approvalStepLabelKey(flowName, nodeId), () =>
       translated(({ bundle, optionsFor }) =>
         resolveFlowApprovalStepLabel(bundle, flowName, nodeId, undefined, optionsFor(ownerOf('flow', flowName)))));
+  const groupLabels = new Map<string, string | undefined>();
+  const groupLabel = (flowName: string, nodeId: string, group: string): string | undefined =>
+    memo(groupLabels, approvalGroupLabelKey(flowName, nodeId, group), () =>
+      translated(({ bundle, optionsFor }) =>
+        resolveFlowApprovalGroupLabel(bundle, flowName, nodeId, group, undefined, optionsFor(ownerOf('flow', flowName)))));
   const positionLabels = new Map<string, string | undefined>();
   const positionLabel = (positionName: string): string | undefined =>
     memo(positionLabels, positionName, () =>
@@ -427,6 +442,7 @@ export function readerLabelsFor(
   return {
     flowLabel,
     stepLabel,
+    groupLabel,
     objectLabel,
     positionLabel,
     queueLabel,

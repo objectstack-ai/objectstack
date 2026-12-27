@@ -74,7 +74,9 @@ export interface WriteObservabilityOptions {
    * was "violated" (`ValidationAdvisoryEventSchema`). Advisory rules never
    * block, so the write proceeds; this listener is how a caller that answers a
    * person learns what the rule said. `metadata-protocol`'s `createData`,
-   * `updateData` and `cloneData` pass one and answer the hits as `warnings`.
+   * `updateData` and `cloneData` pass one and answer the hits as `warnings`;
+   * the cross-object `POST {basePath}/batch` answers those of each of its
+   * operations under the same name.
    *
    * The engine calls it for every evaluation of the object's rules on the write
    * the options were passed to: per row on `insert`, and on `update` both by id
@@ -132,7 +134,8 @@ export interface WriteObservabilityOptions {
    * validation finding and never rides `onValidationAdvisory`.
    * `metadata-protocol`'s `createData` and `updateData` pass one and answer the
    * message as `notice`, on the requester's own answer to that request and
-   * nowhere else.
+   * nowhere else. The cross-object `POST {basePath}/batch` answers each of its
+   * operations' as `notices`.
    *
    * The ENGINE never calls it. A hook reaches it the way every member of this
    * bag reaches a hook — on `ctx.input.options`, the caller's own bag, which a
@@ -144,9 +147,9 @@ export interface WriteObservabilityOptions {
    *   const opts = ctx.input.options as WriteObservabilityOptions | undefined;
    *   opts?.onNotice?.('Sent to your manager for approval');
    *
-   * Absent is normal: a write no person is waiting on (a seed, a flow node, a
-   * batch, an import) passes no listener, so a hook always calls it
-   * optionally. The sandboxed `body` face (including a `handler` the build
+   * Absent is normal: a write no person is waiting on (a seed, a flow node, an
+   * import), and a per-object bulk write, passes no listener, so a hook always
+   * calls it optionally. The sandboxed `body` face (including a `handler` the build
    * lowers into a body) does not see it on `ctx.input.options`, which is the
    * frozen `{ multi, where }` projection, never the caller's bag: every face
    * reaches it as `ctx.notice(message)` instead (`HookContext.notice`, #28251),
@@ -286,6 +289,35 @@ export interface WriteObservabilityOptions {
    * `engine.insert`".
    */
   strictReadonlyWrites?: boolean;
+}
+
+/**
+ * What one row of a multi-row {@link IDataEngine.insert} reports to its caller
+ * alone. Every report of {@link WriteObservabilityOptions} is made once per
+ * write, so for many rows `onFieldsDropped` names the fields and not the rows.
+ */
+export interface InsertRowListenersOptions {
+  /**
+   * Answers the listeners of the row at `index` (0-based, in the order given).
+   * They are called instead of the write's own, with what happened to that row:
+   * the engine reports its dropped fields and its advisory rule hits, and its
+   * hooks find the two others (`onNotice`, `onMentionsWithheld`) on their
+   * `ctx.input.options`, and `ctx.notice(message)` reaches this one.
+   *
+   * Asked once per row, before its first hook runs. Read only when the insert
+   * is handed an array; a row that is refused may have reported before that.
+   */
+  listenersOfRow?: (index: number) => Omit<WriteObservabilityOptions, 'strictReadonlyWrites'>;
+
+  /**
+   * Called when a hook with `batch: true` refuses the insert itself, before the
+   * insert throws. Not for another cause: another hook, a rule, a time limit.
+   *
+   * For a caller that runs a refused insert again row by row. Such a hook can
+   * refuse what only the rows together show (two that are the same), so the
+   * second run may pass, and the refusal stands all the same.
+   */
+  onBatchHookRefusal?: () => void;
 }
 
 /**
@@ -743,7 +775,7 @@ export interface IDataEngine {
    * not have it.
    */
   insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
-  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
+  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
   /**
    * Change many rows of one object in one call, each with its own values and

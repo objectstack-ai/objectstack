@@ -118,6 +118,7 @@ import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
+import { createReadsParent, useTrailParentRecord } from './useTrailParentRecord.js';
 import { useExportGrantLink } from './setup/exportGrantLink.js';
 import {
   RECORD_FORM_LINK_PARAM,
@@ -933,12 +934,14 @@ export function ObjectDataPage({ dataSource, objects }: any) {
    * a different surface drew the button.
    *
    * BINDING: a toolbar predicate evaluates ONCE per toolbar against the record
-   * of the scope the toolbar sits in — and this surface, like the standalone
-   * object list, has NO record in scope. `null` is therefore passed
-   * deliberately: a predicate reading `record.*` has nothing to bind, faults,
-   * and — per the fail-closed rule — hides the button, exactly as the spec
-   * spells out. Predicates over the host scope (`os.user.*` / `features.*`)
-   * bind normally and are the meaningful shape here.
+   * of the scope the toolbar sits in. A list opened from a record's related
+   * list has that record in scope: New creates its child, so the predicate
+   * reads it (objectstack#45599), and it is fetched only when one is declared.
+   * Any other list has NO record in scope, like the standalone object list, and
+   * `null` is passed deliberately: a predicate reading `record.*` has nothing
+   * to bind, faults, and — per the fail-closed rule — hides the button, exactly
+   * as the spec spells out. Predicates over the host scope (`os.user.*` /
+   * `features.*`) bind normally on both.
    *
    * LAYERING: surfaced only when the object-level verdict already passed. A
    * predicate may not RE-OPEN what the bucket, the effective API operations
@@ -950,20 +953,27 @@ export function ObjectDataPage({ dataSource, objects }: any) {
    */
   const objectCanCreate = newVerdict.allowed;
   const createPredicates: RowCrudPredicates | undefined = newVerdict.predicates;
+  const createParent = useTrailParentRecord(
+    dataSource,
+    sourceField && createReadsParent(createPredicates) ? source : undefined,
+  ) ?? null;
+  const createParentFields = sourceDef?.fields;
   /** `visibleWhen` — fails CLOSED, declared-ness by `?? true` rather than by
    *  truthiness, so `visibleWhen: false` (the objectui#3492 shape) hides "New"
    *  instead of reading as "ungated". The `true` default is a boolean, which
    *  the evaluator short-circuits without touching the engine. */
-  const createVisible = useRowPredicate(createPredicates?.visibleWhen ?? true, null, {
+  const createVisible = useRowPredicate(createPredicates?.visibleWhen ?? true, createParent, {
     fallback: false,
+    fields: createParentFields,
     warnOnError: true,
     label: 'builtin:create:visibleWhen',
   });
   /** `disabledWhen` — fails SOFT (an unevaluable predicate must not grey a
    *  button forever), with the `!= null` declared-ness gate OUTSIDE the
    *  evaluation so `disabledWhen: ''` reads as "no condition", not "disable". */
-  const createDisabledPred = useRowPredicate(createPredicates?.disabledWhen, null, {
+  const createDisabledPred = useRowPredicate(createPredicates?.disabledWhen, createParent, {
     fallback: false,
+    fields: createParentFields,
     warnOnError: true,
     label: 'builtin:create:disabledWhen',
   });
@@ -1133,9 +1143,16 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               </span>
             </span>
           }
-          subtitle={t('console.objectData.description', {
-            defaultValue: 'URL-defined data slice — not bound to any saved view.',
-          })}
+          // The page cannot tell a menu entry from a typed address, so the
+          // sentence holds for both, and only a filtered page has one
+          // (objectstack#42846).
+          subtitle={
+            urlFilters.length > 0
+              ? t('console.objectData.description', {
+                  defaultValue: 'Shows only the records that match the filters below.',
+                })
+              : undefined
+          }
           // The object's tile, in the colour the menu draws it in (objectstack#35985).
           iconTile={<ObjectIconTile size="lg" icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />}
           actions={
@@ -1217,7 +1234,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
                 <button
                   type="button"
                   onClick={() => removeUrlFilter(field)}
-                  className="ml-0.5 rounded-full hover:bg-muted p-0.5"
+                  className="ms-0.5 rounded-full hover:bg-muted p-0.5"
                   aria-label={t('console.objectData.removeFilter', {
                     defaultValue: 'Remove filter {{field}}',
                     field: fieldName,
@@ -1234,7 +1251,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               type="button"
               variant="ghost"
               size="sm"
-              className="ml-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
+              className="ms-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
               onClick={handleResetView}
               // Every reset ends here, before the address says so: focus is not held by it meanwhile.
               disabled={conditionsAreSourced || !!toolbarFocus}

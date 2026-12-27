@@ -38,7 +38,8 @@
  *   only, so a form a container still carries (the parse refuses it) satisfies
  *   no target here.
  *
- *   view-ref-nav-view-missing — ERROR (fails the build)
+ *   view-ref-nav-view-missing — ERROR (fails the build), or WARNING where the
+ *   object's owner is a package this lint cannot read
  *     An app navigation entry whose `viewName` resolves to no list view on its
  *     own object. See the section below — this is the SECOND door into the same
  *     `listViews` namespace the two rules above guard, and the more travelled one.
@@ -81,12 +82,26 @@
  * ERROR rather than the sibling's WARNING, because the false-positive vector
  * that made `view-ref-form-target-missing` advisory is closed by construction
  * here: the rule fires only when it has already collected a NON-EMPTY list-view
- * namespace for that object out of this stack. If the object is absent, carries
- * `requiresObject` (an explicit "another package provides this"), or contributed
- * no list view this lint could expand, the entry is skipped rather than guessed
- * at. What remains outside its knowledge is a runtime-SAVED view (`savedViews`
- * in `ObjectView`), which no author-time pass over declared metadata can see —
- * the same boundary every rule in this suite has.
+ * namespace for that object out of this stack. If no part of the artifact gives
+ * the object a list view this lint could expand, the entry is skipped rather
+ * than guessed at. What remains outside its knowledge is a runtime-SAVED view
+ * (`savedViews` in `ObjectView`), which no author-time pass over declared
+ * metadata can see — the same boundary every rule in this suite has.
+ *
+ * ## An object another package owns
+ *
+ * A stack may give list views to an object it does not define, and an entry on
+ * such an object has to carry `requiresObject`. The object's owner may ship
+ * lists of its own, so the verdict depends on whether those are known:
+ *
+ *   - an object the artifact declares, or one of this repository's platform
+ *     objects (`platformObjectListViews`): the owner's lists are known and
+ *     resolve, so a miss is an ERROR like any other;
+ *   - any other package's object, the cloud runtime's included: a miss is a
+ *     WARNING that says the owner may declare the name.
+ *
+ * `requiresObject` is therefore no exemption here. It says where the object
+ * comes from, never that the view name is right.
  *
  * ## What a name may resolve against: the whole artifact
  *
@@ -104,6 +119,7 @@
 
 import { expandViewContainerWithDiagnostics, isAggregatedViewContainer } from '@objectstack/spec';
 import { packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { platformObjectListViews } from './platform-object-list-views.js';
 import { stackForms } from './validate-form-items.js';
 
 export interface ViewRefFinding {
@@ -299,12 +315,14 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
   indexForms(stack);
 
   // [#45158] The objects a list another part of the artifact gives may be judged
-  // on: those the stack in hand gives a list itself, and those the artifact
-  // declares. Another package may give any other object lists this run cannot see.
-  const judgedListObjects = new Set(listViewIds.keys());
+  // on: those the stack in hand gives a list itself, and those whose owner's
+  // lists are known, because the artifact or the platform declares the object.
+  // Another package may give any other object lists this run cannot see.
+  const ownListObjects = new Set(listViewIds.keys());
+  const artifactObjects = new Set<string>();
   for (const body of [stack, ...packagesOf(stack).map((entry) => entry.manifest)]) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
-    for (const obj of recordsOf((body as AnyRec).objects)) if (typeof obj.name === 'string') judgedListObjects.add(obj.name);
+    for (const obj of recordsOf((body as AnyRec).objects)) if (typeof obj.name === 'string') artifactObjects.add(obj.name);
   }
 
   // Every package body of its artifact: names to resolve against, nothing to
@@ -387,19 +405,25 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
     // legacy pairing as tolerated), so the reference is not live.
     if (typeof nav.recordId === 'string' && nav.recordId) return;
 
-    // `requiresObject` is the author's explicit "another package provides this
-    // object" opt-in — the same exemption `validate-object-references` and
-    // `stack.zod.ts`'s nav cross-reference block honour. Its views are not in
-    // this stack to resolve against.
-    if (nav.requiresObject) return;
-
     // Nothing collected for this object: it may live in another package, or
     // carry a container shape this lint could not expand. Indistinguishable
     // from a typo, so say nothing rather than guess.
-    const ids = listViewIds.get(objectName);
-    if (!ids || ids.size === 0 || !judgedListObjects.has(objectName)) return;
+    const declaredIds = listViewIds.get(objectName);
+    if (!declaredIds || declaredIds.size === 0) return;
 
+    // Whose lists the object has beside those: the module header, "An object
+    // another package owns".
+    const inArtifact = artifactObjects.has(objectName);
+    const platformViews = platformObjectListViews(objectName);
+    const ownerKnown = inArtifact || platformViews !== undefined;
+    if (!ownerKnown && !ownListObjects.has(objectName)) return;
+
+    const ids = new Set([...declaredIds, ...(platformViews ?? []).map((key) => `${objectName}.${key}`)]);
     if (resolvesViewId(viewName, ids, objectName)) return;
+
+    // `requiresObject` is the author's word that another package provides the
+    // object. Without it the entry claims the object for this stack.
+    const ownerMayDeclare = !ownerKnown && !!nav.requiresObject;
 
     const navId =
       (typeof nav.id === 'string' && nav.id) || (typeof nav.label === 'string' && nav.label) || '(unnamed)';
@@ -418,18 +442,24 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       // [#22161] One verdict; how the name is matched and why the fallback is
       // silent are `os explain` text. The list views stay: they are the fix.
       message:
-        `Navigation entry opens view '${viewName}' on object '${objectName}', which has no such list view` +
+        `Navigation entry opens view '${viewName}' on object '${objectName}', which ` +
+        (ownerMayDeclare ? 'this stack does not declare' : 'has no such list view') +
         (isFormView ? ` (the name resolves to a FORM)` : '') +
-        `, so it silently opens the default view. List views: ${viewRoster(available)}`,
+        (ownerMayDeclare
+          ? `; unless the object's own package does, the default view opens`
+          : `, so it opens the default view`) +
+        `. List views: ${viewRoster(available)}`,
       hint:
-        `Correct the name, declare '${viewName}' in the object's \`listViews\`, or drop \`viewName\` ` +
-        `to open the default view.` +
+        `Correct the name, declare '${viewName}' in ` +
+        (inArtifact ? `the object's \`listViews\`` : `this stack's \`views\` for the object`) +
+        `, or drop \`viewName\` to open the default view.` +
+        (ownerMayDeclare ? ` Nothing to change when the package that owns '${objectName}' declares it.` : '') +
         (isFormView
           ? ` A form is reachable from a type:'form' action target, not from navigation.`
           : '') +
         suggestName(viewName, available),
       rule: VIEW_REF_NAV_VIEW_MISSING,
-      severity: 'error',
+      severity: ownerMayDeclare ? 'warning' : 'error',
     });
   };
 

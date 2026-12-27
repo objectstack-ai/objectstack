@@ -194,7 +194,7 @@ export function registerSecurityService(
       // from "not permitted" — which is how the analytics raw-SQL path served
       // a row count for an object whose `/data` door answers 403. Exposed
       // here so every door that bypasses the middleware asks BOTH halves.
-      canReadObject: (object: string, context?: any) => this.canReadObject(object, context),
+      canReadObject: (object: string, context?: any, question?: { readonly byGrant?: boolean }) => this.canReadObject(object, context, question),
       // [#3547] Readable-field projection for a context — the authoritative
       // column set for a read-derived export (`export ⊆ list`, #3391).
       // Same field mask as the read middleware (no drift). The REST export

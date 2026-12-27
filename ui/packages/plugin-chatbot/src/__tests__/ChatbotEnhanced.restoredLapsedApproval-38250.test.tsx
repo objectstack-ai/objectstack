@@ -38,6 +38,7 @@ import { uiMessagesToChatMessages } from '../mapMessages';
 import { useHitlInChat } from '../useHitlInChat';
 
 const ZH_EXPIRED = '已过期';
+const ZH_EXECUTED = '已通过，操作已执行。';
 
 /** A saved conversation's approval, restored: still `approval-requested`. */
 const restored = () =>
@@ -133,7 +134,7 @@ describe('a restored chat approval card reads where its pending action settled (
 
     const strip = await screen.findByTestId('tool-decision');
     expect(strip).toHaveAttribute('data-state', 'success');
-    expect(strip).toHaveTextContent('Rejected: lapsed');
+    expect(strip).toHaveTextContent('已拒绝：lapsed');
     expect(strip).not.toHaveTextContent(ZH_EXPIRED);
     expect(screen.queryByText('APPROVE')).not.toBeInTheDocument();
   });
@@ -158,7 +159,7 @@ describe('a restored chat approval card reads where its pending action settled (
     fireEvent.click(screen.getByText('APPROVE'));
     const strip = await screen.findByTestId('tool-decision');
     await waitFor(() => expect(strip).toHaveAttribute('data-state', 'success'));
-    expect(strip).toHaveTextContent('Approved — action executed.');
+    expect(strip).toHaveTextContent(ZH_EXECUTED);
 
     // Only now does the read answer, with a lapsed row.
     answerRead({
@@ -172,7 +173,7 @@ describe('a restored chat approval card reads where its pending action settled (
     // The press stands: the late read did not turn the card Expired.
     const after = screen.getByTestId('tool-decision');
     expect(after).toHaveAttribute('data-state', 'success');
-    expect(after).toHaveTextContent('Approved — action executed.');
+    expect(after).toHaveTextContent(ZH_EXECUTED);
     expect(after).not.toHaveTextContent(ZH_EXPIRED);
     expect(fetchMock.mock.calls.map(([u, i]) => `${i?.method} ${u}`)).toEqual([
       'GET /api/v1/ai/pending-actions/pa_9',
@@ -284,7 +285,7 @@ describe('a restored chat approval card shows a row approved, executed, failed o
 
     const strip = await screen.findByTestId('tool-decision');
     expect(strip).toHaveAttribute('data-state', 'success');
-    expect(strip).toHaveTextContent('Approved — action executed.');
+    expect(strip).toHaveTextContent(ZH_EXECUTED);
     expect(screen.queryByText('APPROVE')).not.toBeInTheDocument();
     expect(screen.queryByText('DENY')).not.toBeInTheDocument();
   });
@@ -296,7 +297,7 @@ describe('a restored chat approval card shows a row approved, executed, failed o
     const strip = await screen.findByTestId('tool-decision');
     expect(strip).toHaveAttribute('data-state', 'held');
     expect(strip).toHaveTextContent(ZH_HELD);
-    expect(strip).not.toHaveTextContent('Approved — action executed.');
+    expect(strip).not.toHaveTextContent(ZH_EXECUTED);
     expect(screen.queryByText('APPROVE')).not.toBeInTheDocument();
   });
 
@@ -313,7 +314,7 @@ describe('a restored chat approval card shows a row approved, executed, failed o
     renderZh();
     const bare = await screen.findByTestId('tool-decision');
     expect(bare).toHaveAttribute('data-state', 'error');
-    expect(bare).toHaveTextContent('Action approved but execution failed.');
+    expect(bare).toHaveTextContent('操作已通过，但执行失败。');
   });
 
   it('reads an approved row with no outcome yet as an approval under way, never as executed', async () => {
@@ -322,8 +323,8 @@ describe('a restored chat approval card shows a row approved, executed, failed o
 
     const strip = await screen.findByTestId('tool-decision');
     expect(strip).toHaveAttribute('data-state', 'pending');
-    expect(strip).toHaveTextContent('Approving…');
-    expect(strip).not.toHaveTextContent('Approved — action executed.');
+    expect(strip).toHaveTextContent('正在提交“通过”…');
+    expect(strip).not.toHaveTextContent(ZH_EXECUTED);
     expect(screen.queryByText('APPROVE')).not.toBeInTheDocument();
   });
 
@@ -337,6 +338,7 @@ describe('a restored chat approval card shows a row approved, executed, failed o
       message: 'Approved — action executed.',
       decision: 'approved',
       result: { deleted: 1 },
+      sentence: { say: 'executed' },
     });
   });
 });

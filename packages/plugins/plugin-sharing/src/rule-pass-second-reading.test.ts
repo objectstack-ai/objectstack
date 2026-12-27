@@ -9,8 +9,8 @@
  * (`__tests__/rule-pass.testkit.ts`). The SQLite cells always run, on a database file so
  * that a second server can open it. The PostgreSQL cells need
  * `OS_TEST_POSTGRES_URL`; the cells where a transaction is open on one
- * connection while another writes run there alone. No CI job sets it for this
- * package, so there they are named skips.
+ * connection while another writes run there alone. CI sets it in the `Temporal
+ * Conformance (live PG + MySQL)` job; without it they are named skips.
  */
 
 import { createHash } from 'node:crypto';

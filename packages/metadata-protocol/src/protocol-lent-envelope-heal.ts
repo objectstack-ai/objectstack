@@ -699,7 +699,8 @@ async function relayStoredViews(registry: LentEnvelopeRegistry, records: Records
         }
         // Where another caller opened the transaction, no commit retires the
         // overlay cache: the rows it holds may have been read ahead of the
-        // write that stopped the pass, under the generation it had already moved.
+        // commit of the write that stopped the pass, under the generation that
+        // write had already moved.
         retireMetaOverlayCache(host.engine);
     }
     records.relayCapSaid = undefined;

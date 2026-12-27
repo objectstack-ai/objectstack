@@ -103,6 +103,7 @@ import { localeChain } from './locale-chain.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
 import { overlayActionNotices, type ActionNoticeLike } from './i18n-action-notices.js';
+import { SYSTEM_FIELD_DESCRIPTIONS } from './system-field-descriptions.js';
 
 import type {
   PlatformTranslationBundle,
@@ -4449,6 +4450,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
+  nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
   [key: string]: any;
 }
@@ -4472,7 +4475,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description',
+  attr: 'label' | 'help' | 'description' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -4976,8 +4979,8 @@ function lookupObjectFieldOption(
  * `injectedSystemColumnDefs` (`../data/injected-system-column-provenance`)
  * spreads onto every eligible object with English labels: the tenant scope
  * anchor `organization_id`, the audit family `created_*` / `updated_*`,
- * `owner_id`, `owning_business_unit_id` and the ownership `queue` (ADR-0142
- * D3). Custom objects carry no
+ * `owner_id`, `owning_business_unit_id`, `owning_company_id` and the ownership
+ * `queue` (ADR-0142 D3). Custom objects carry no
  * per-object translation entries for these, so without a fallback every
  * localized surface — list headers, export files, import templates, the
  * `/meta` read exits — leaks the English default (e.g. an otherwise
@@ -4999,7 +5002,9 @@ function lookupObjectFieldOption(
  * `owning_business_unit_id` has no bundle leaf of its own (injected, hidden,
  * declared by no platform object), so its wording composes the bundles'
  * `sys_business_unit` label with the ownership qualifier their
- * `sys_user.primary_business_unit_id` leaves use.
+ * `sys_user.primary_business_unit_id` leaves use. `owning_company_id` has none
+ * either: its wording composes that qualifier with their `sys_business_unit`
+ * kind option `company`.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
@@ -5014,6 +5019,7 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
     'ja-JP': '所属ビジネスユニット',
     'es-ES': 'Unidad de negocio propietaria',
   },
+  owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
   queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
 };
 
@@ -5048,6 +5054,24 @@ function builtinSystemFieldLabel(
   const entry = SYSTEM_FIELD_LABELS[fieldName];
   if (!entry) return undefined;
   if (currentLabel !== undefined && currentLabel !== entry.en) return undefined;
+  return builtinRowText(entry, opts);
+}
+
+/**
+ * The same for the field's description ({@link SYSTEM_FIELD_DESCRIPTIONS}). A
+ * field that carries none is served none: only the injected text is translated.
+ */
+function builtinSystemFieldDescription(
+  fieldName: string,
+  currentDescription: string | undefined,
+  opts?: ResolveOptions,
+): string | undefined {
+  const entry = SYSTEM_FIELD_DESCRIPTIONS[fieldName];
+  return entry && currentDescription === entry.en ? builtinRowText(entry, opts) : undefined;
+}
+
+/** A built-in row's text for the first locale of the chain it carries. */
+function builtinRowText(entry: Readonly<Record<string, string>>, opts?: ResolveOptions): string | undefined {
   for (const code of localeChain(opts)) {
     const resolved = resolveBundleLocale(entry, code);
     if (resolved !== undefined) return entry[resolved];
@@ -5573,8 +5597,9 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * Apply the active locale to an object metadata document. Translates the
  * object's `label` / `pluralLabel` / `description`, walks each field to
  * translate its `label`, its authored `inlineHelpText` or else its
- * `description` (from the bundle's field `help` entry — see below), and per-option
- * `label`s, walks any
+ * `description` (from the bundle's field `help` entry — see below, else the
+ * built-in one of a platform-injected column), its
+ * authored `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -5790,8 +5815,18 @@ export function translateObject<T extends ObjectLike>(
     } else if (!authorsInlineHelpText(packagedField)) {
       const translatedHelp = lookupObjectFieldAttr(
         slotCatalog('description', def.description), objectName, name, 'help', opts,
-      );
+      ) ?? (valueOverridesPackagedBase(packagedField, 'description', def.description)
+        ? undefined
+        : builtinSystemFieldDescription(name, def.description, opts));
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The word an empty value reads. Only an authored one is translated: a
+    // catalog entry alone never gives a field a word its author did not.
+    if (typeof def.nullLabel === 'string' && def.nullLabel.length > 0) {
+      const translatedNullLabel = lookupObjectFieldAttr(
+        slotCatalog('nullLabel', def.nullLabel), objectName, name, 'nullLabel', opts,
+      );
+      if (translatedNullLabel) next.nullLabel = translatedNullLabel;
     }
     if (Array.isArray(def.options)) {
       // A picklist-bound field is served with its list's options resolved
@@ -7057,6 +7092,34 @@ export function resolveFlowApprovalStepLabel(
     // the map's prototype member.
     if (!Object.prototype.hasOwnProperty.call(entry, nodeId)) continue;
     const candidate = (entry as Record<string, { label?: unknown } | undefined>)[nodeId]?.label;
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+  }
+  return literal;
+}
+
+/**
+ * Resolve an approver group's name against
+ * `flows.<flow_name>.approvals.<node_id>.groups.<group>` — the group being the
+ * free text an approver's `group` carries — falling back to `literal`, and to
+ * `undefined` when none is given: the order, the locale chain and the
+ * document-free address of {@link resolveFlowApprovalStepLabel}.
+ */
+export function resolveFlowApprovalGroupLabel(
+  bundle: TranslationBundle | undefined,
+  flowName: string,
+  nodeId: string,
+  group: string,
+  literal?: string,
+  opts?: ResolveOptions,
+): string | undefined {
+  if (!bundle || !flowName || !nodeId || !group) return literal;
+  for (const code of localeChain(opts)) {
+    const steps = pickData(bundle, code)?.flows?.[flowName]?.approvals;
+    // Own keys only, for the reason the step label's reader states.
+    if (!steps || !Object.prototype.hasOwnProperty.call(steps, nodeId)) continue;
+    const groups = (steps as Record<string, { groups?: Record<string, unknown> } | undefined>)[nodeId]?.groups;
+    if (!groups || !Object.prototype.hasOwnProperty.call(groups, group)) continue;
+    const candidate = groups[group];
     if (typeof candidate === 'string' && candidate.length > 0) return candidate;
   }
   return literal;

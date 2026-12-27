@@ -398,6 +398,8 @@ export const CARD_CADENCES = Object.freeze({
   'Lint & Type Check': '4-hourly',
   // ui-coverage-nightly.yml (#25924): objectui's coverage lane, nightly.
   'UI Coverage': 'nightly',
+  // node-floor-nightly.yml: Test Core on the oldest Node `engines` accepts, nightly.
+  'Node 22 Floor': 'nightly',
 });
 
 // THE CADENCES A CADENCE REPLACED, newest first. `CI` and `Lint & Type Check`
@@ -839,6 +841,9 @@ export function renderBody({
   // failed -- read identically in the body without it, and they point in
   // opposite directions.
   rangeNote = null,
+  // The jobs of a CANCELLED run that reached their own `timeout-minutes`, as
+  // `{ name, detail }`, `detail` being GitHub's own sentence. Empty for a red run.
+  overLimit = [],
 }) {
   // The cadence's words. `cardIdentity` refuses a workflow with no cadence; an
   // identity built by hand without one is refused here for the same reason.
@@ -895,6 +900,16 @@ export function renderBody({
     '',
     ...words.about(identity.workflowName),
     '',
+    ...(overLimit.length > 0
+      ? [
+          '## Jobs cut off by their own time limit',
+          '',
+          'The jobs below ran out of time, so what they check has no result:',
+          '',
+          ...overLimit.map((job) => `- \`${job.name}\`: ${job.detail}`),
+          '',
+        ]
+      : []),
     `⛔ The remedy is never to narrow, skip or delete the failing check to make the ${identity.cadence} run green.`,
     `Fix what it names and let the next ${identity.cadence} run refresh this card; a card nobody reopens is closed by`,
     'the next green run being uneventful, not by editing this one.',
@@ -1046,10 +1061,11 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 // ---------------------------------------------------------------------------
 //
 // A PR or queue build carries the FAST SET since #22998 (ci.yml's THE TWO
-// SPEEDS; a queue build adds the three dogfood shards since #30461 and, since
+// SPEEDS; a queue build adds the dogfood shards since #30461 and, since
 // #43502, runs one package of Test Core and no Test UI);
-// `dogfood-verify` and the temporal leg run only on `main`'s push, 4-hourly
-// schedule and dispatch runs. "Tested before a release" is
+// `dogfood-verify` runs only on `main`'s push, 4-hourly schedule and dispatch
+// runs, and the two live-database jobs there and on a queue entry whose paths
+// name them. "Tested before a release" is
 // therefore a statement about those runs, and this half makes it a gate:
 // release.yml's `full-battery` job, which `publish` needs, so a refusal here
 // means no deployment is queued at the `release` environment at all.
@@ -1659,11 +1675,12 @@ const PR_EVENT_TERMS = "github.event_name != 'pull_request' && github.event_name
 export const QUEUE_VERDICT_IF = `${PR_EVENT_TERMS} && github.event_name == 'push'`;
 export const BORROWED_VERDICT_IF = `\${{ success() && ${PR_EVENT_TERMS} && needs.${QUEUE_VERDICT_JOB}.outputs.covered == 'true' }}`;
 // The jobs a push never borrows, because the queue does not run all of what they carry:
-// the three main-only jobs, and Test Core's and Test UI's plan, shards and
+// the main-only jobs, the two the queue runs by path, and Test Core's and Test UI's plan, shards and
 // aggregate (#43502). The aggregates do report on the queue, over one package or
 // a skip; that green is no verdict on the suite, so a push may not borrow it.
 export const MAIN_ONLY_JOBS = Object.freeze([
   'temporal-conformance',
+  'dogfood-live-databases',
   'dogfood-verify',
   'ui-published-artifacts',
   'test-plan',
@@ -2638,8 +2655,8 @@ async function selfTest() {
       }
     });
   }
-  // UI Coverage is the one NIGHTLY workflow the card watches (#25924): its card
-  // says nightly, never 4-hourly, and the workflow runs exactly one daily cron.
+  // The NIGHTLY workflows the card watches: each card says nightly, never
+  // 4-hourly, and each workflow runs exactly one daily cron.
   const uiCoverage = cardIdentity('UI Coverage');
   await check(() => {
     if (uiCoverage.cadence !== 'nightly' || uiCoverage.title !== 'nightly full run: red on main (UI Coverage)' || uiCoverage.marker !== 'os-nightly-full-run-ui-coverage') {
@@ -2652,16 +2669,20 @@ async function selfTest() {
       if (/every 4 hours|4 hours ago|every hour\b|an hour ago/.test(b)) throw new Error(`cadence: a nightly card body names another cadence:\n${b}`);
     }
   });
-  await check(() => {
-    const file = '.github/workflows/ui-coverage-nightly.yml';
-    const text = readFileSync(file, 'utf8');
-    const name = /^name:\s*(.+?)\s*$/m.exec(text)?.[1];
-    if (name !== 'UI Coverage') throw new Error(`cadence: ${file} is named '${name}', not the 'UI Coverage' CARD_CADENCES holds`);
-    const crons = [...text.matchAll(/^\s*-\s*cron:\s*'([^']+)'/gm)].map((m) => m[1]);
-    if (crons.length !== 1 || !/^\d{1,2} \d{1,2} \* \* \*$/.test(crons[0])) {
-      throw new Error(`cadence: ${file} declares ${JSON.stringify(crons)}, but CARD_CADENCES says nightly (one daily cron)`);
-    }
-  });
+  for (const [file, held] of [
+    ['.github/workflows/ui-coverage-nightly.yml', 'UI Coverage'],
+    ['.github/workflows/node-floor-nightly.yml', 'Node 22 Floor'],
+  ]) {
+    await check(() => {
+      const text = readFileSync(file, 'utf8');
+      const name = /^name:\s*(.+?)\s*$/m.exec(text)?.[1];
+      if (name !== held) throw new Error(`cadence: ${file} is named '${name}', not the '${held}' CARD_CADENCES holds`);
+      const crons = [...text.matchAll(/^\s*-\s*cron:\s*'([^']+)'/gm)].map((m) => m[1]);
+      if (crons.length !== 1 || !/^\d{1,2} \d{1,2} \* \* \*$/.test(crons[0])) {
+        throw new Error(`cadence: ${file} declares ${JSON.stringify(crons)}, but CARD_CADENCES says nightly (one daily cron)`);
+      }
+    });
+  }
   await check(() => {
     // Every name the watcher lists has a cadence, and every cadence is watched.
     const text = readFileSync('.github/workflows/scheduled-full-run-card.yml', 'utf8');
@@ -2801,6 +2822,18 @@ async function selfTest() {
     });
     if (!none.includes('No commit range could be named') || !none.includes('HTTP 422')) {
       throw new Error("body: a missing range, or the caller's reason for it, was not reported");
+    }
+  });
+
+  await check(() => {
+    const cut = { name: 'Test UI (coverage shard 1/8)', detail: 'The job has exceeded the maximum execution time of 40m0s' };
+    const args = { identity: ci, runUrl: 'u', headSha: 'a', conclusion: 'cancelled', sweptAt: 't', rangeNote: 'n' };
+    const named = renderBody({ ...args, overLimit: [cut] });
+    if (!named.includes(cut.name) || !named.includes(cut.detail)) {
+      throw new Error('body: a job cut off by its own limit, or its limit, is not named');
+    }
+    if (renderBody(args) !== renderBody({ ...args, overLimit: [] }) || renderBody(args).includes('time limit')) {
+      throw new Error('body: a run with no job over its limit still carries the time-limit section');
     }
   });
 

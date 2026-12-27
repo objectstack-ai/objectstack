@@ -125,6 +125,8 @@ function runningRegionRules(print: PagePrintDeclaration, page: string): string[]
     `${table} > * > tr { display: table-row !important; }`,
     `${table} > * > tr > td { display: table-cell !important; padding: 0 0 4mm 0; vertical-align: top; }`,
     `${table} > tfoot > tr > td { padding: 4mm 0 0 0; }`,
+    // Below the last region there is none to keep a distance to.
+    `${table} > tbody:last-child > tr:last-child > td { padding-bottom: 0; }`,
   ];
 }
 
@@ -197,8 +199,9 @@ export function buildPagePrintStylesheet(print: PagePrintDeclaration): string {
     // holds it, nor sits inside it is hidden.
     `body :not(:has(${page})):not(${page}):not(${page} *) { display: none !important; }`,
     // Release the viewport-height chain above the page, which otherwise clips
-    // it to one screen on paper.
-    `:has(${page}) { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; position: static !important; }`,
+    // it to one screen on paper, and the space it keeps below the page: with
+    // no room left on the last sheet, that space alone made another one.
+    `:has(${page}) { display: block !important; padding-bottom: 0 !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; position: static !important; }`,
     // The sheet margin is the page's inset on paper, so the screen padding and
     // the centred max-width are dropped.
     `${page} { padding: 0 !important; min-height: 0 !important; }`,

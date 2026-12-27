@@ -40,6 +40,13 @@ export interface MappingArtifactLike {
     upsertKey?: string[];
     /** The fields of `upsertKey` a row may leave blank (#44912). */
     blankKeyFields?: string[];
+    /** The lines a document of this mapping brings (#44963, `runDocumentImport`). */
+    children?: Array<{
+        targetObject: string;
+        relationshipField?: string;
+        fieldMapping: MappingArtifactLike['fieldMapping'];
+        absentLines?: 'delete';
+    }>;
 }
 
 export type MappingFailure = { ok: false; status: number; code: string; error: string };
@@ -332,6 +339,23 @@ export function fieldsWithoutSourceColumn(
         const present = rows.some((row) => sources.some((source) => columnOf(row, source) !== undefined));
         return present ? [] : [{ field, sources }];
     });
+}
+
+/**
+ * [#44963] For each raw row, does it fill a column this mapping reads? A
+ * `constant` entry fills no cell, and a blank cell is what cell coercion calls blank.
+ */
+export function rowsFillingMapping(
+    rows: ReadonlyArray<Record<string, unknown>>,
+    artifact: MappingArtifactLike,
+    nullValues?: string[],
+): boolean[] {
+    const columnOf = sourceColumnReader(artifact);
+    const sources = [...new Set(artifact.fieldMapping.flatMap(importMappingEntrySources))];
+    return rows.map((row) => sources.some((source) => {
+        const column = columnOf(row, source);
+        return column !== undefined && !isBlank(row[column], nullValues);
+    }));
 }
 
 /**

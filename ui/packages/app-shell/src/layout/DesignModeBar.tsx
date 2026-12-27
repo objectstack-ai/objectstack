@@ -26,7 +26,7 @@
 
 import * as React from 'react';
 import { CircleAlert, PencilRuler } from 'lucide-react';
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
+import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { DesignModeItemResult, DesignModeValue } from './designMode.js';
 import { DesignModeStudioReturn } from './DesignModeStudioReturn.js';
@@ -57,8 +57,10 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
       <PencilRuler className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="truncate text-sm font-semibold">{title}</span>
       {mode.dirty && (
-        <span className="hidden min-w-0 truncate text-xs text-primary-foreground/80 md:inline" data-testid="design-mode-not-kept">
-          {t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })}
+        <span className={cn('hidden min-w-0 truncate md:inline', mode.notes.length > 0 ? 'text-sm' : 'text-xs text-primary-foreground/80')} data-testid="design-mode-not-kept">
+          {mode.notes.length > 0
+            ? mode.notes.join(' ')
+            : t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })}
         </span>
       )}
       <div className="ms-auto flex shrink-0 items-center gap-2">

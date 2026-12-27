@@ -58,6 +58,7 @@ import { APPROVAL_APPROVERS_USER_TEXT } from './validate-approval-approvers.user
 import { FLOW_TRIGGER_READINESS_USER_TEXT } from './validate-flow-trigger-readiness.user-text.js';
 import { FLOW_TEMPLATE_PATHS_USER_TEXT } from './validate-flow-template-paths.user-text.js';
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
+import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
 import { READONLY_FLOW_WRITES_USER_TEXT } from './validate-readonly-flow-writes.user-text.js';
 import { APPROVAL_CLOSED_STATES_USER_TEXT } from './validate-approval-closed-states.user-text.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
@@ -72,8 +73,10 @@ import { OBJECT_REFERENCES_USER_TEXT } from './validate-object-references.user-t
 import { FORM_LAYOUT_USER_TEXT } from './validate-form-layout.user-text.js';
 import { VISIBILITY_PREDICATES_USER_TEXT } from './validate-visibility-predicates.user-text.js';
 import { COMPONENT_TYPES_USER_TEXT } from './validate-component-types.user-text.js';
+import { NESTED_COMPONENT_NODES_USER_TEXT } from './validate-nested-component-nodes.user-text.js';
 import { PAGE_FIELD_BINDINGS_USER_TEXT } from './validate-page-field-bindings.user-text.js';
 import { RECORD_PAGE_HEADER_USER_TEXT } from './validate-record-page-header.user-text.js';
+import { FORM_TOTAL_VISIBILITY_USER_TEXT } from './validate-form-total-visibility.user-text.js';
 import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-credential-literals.user-text.js';
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
@@ -192,6 +195,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FLOW_TRIGGER_READINESS_USER_TEXT,
   FLOW_TEMPLATE_PATHS_USER_TEXT,
   FLOW_NODE_WRITES_USER_TEXT,
+  FLOW_READ_SORTS_USER_TEXT,
   READONLY_FLOW_WRITES_USER_TEXT,
   APPROVAL_CLOSED_STATES_USER_TEXT,
   DECIDER_WRITE_UNGRANTED_USER_TEXT,
@@ -209,7 +213,9 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   PAGE_FIELD_BINDINGS_USER_TEXT,
   // The page writes: the near miss of a known block name.
   COMPONENT_TYPES_USER_TEXT,
+  NESTED_COMPONENT_NODES_USER_TEXT,
   RECORD_PAGE_HEADER_USER_TEXT,
+  FORM_TOTAL_VISIBILITY_USER_TEXT,
   // The connector, permission and form-view writes: the connector credential,
   // retired permission key and form predicate advisories.
   CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT,

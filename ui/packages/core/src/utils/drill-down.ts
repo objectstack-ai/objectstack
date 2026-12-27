@@ -22,7 +22,7 @@
  * synthesize an `event` object and rely on the same defaults / templating.
  */
 
-import { parseFilterAST } from '@objectstack/spec/browser-safe';
+import { isPlainRecord, parseFilterAST } from '@objectstack/spec/browser-safe';
 import type { DrillDownConfig } from '@object-ui/types';
 
 import { FilterOperatorError, mergeFilterNodes } from './filter-converter.js';
@@ -86,6 +86,37 @@ const WHOLE_TEMPLATE = /^\$\{event\.([a-zA-Z0-9_]+)\}$/;
  */
 const NO_VALUE = { $null: true } as const;
 
+/**
+ * A filter with each bare `null` under a field said as {@link NO_VALUE}.
+ *
+ * `null` compared for equality is the spec's "has no value", and the server
+ * counts the clicked number by it. The converter every list request goes
+ * through reads it as a cleared filter instead: alone it drops the condition,
+ * and as one branch of an `$or` it drops the whole `$or`. So a drill never
+ * hands a bare `null` on. An `undefined` states nothing and stays that.
+ *
+ * Read where that converter reads a field: this level and the members of
+ * `$and` / `$or`. A related record's condition is handed on as written, `null`
+ * included. A filter that says no such `null` comes back as it was.
+ */
+function withNoValueStated(filter: unknown): unknown {
+  if (!isPlainRecord(filter)) return filter;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(filter)) {
+    let stated: unknown = value;
+    if ((key === '$and' || key === '$or') && Array.isArray(value)) {
+      const members = value.map(withNoValueStated);
+      if (members.some((member, i) => member !== value[i])) stated = members;
+    } else if (value === null && !key.startsWith('$')) {
+      stated = { ...NO_VALUE };
+    }
+    if (stated !== value) changed = true;
+    out[key] = stated;
+  }
+  return changed ? out : filter;
+}
+
 /** Whether an event value is the empty group's. A pivot spells it `''`. */
 const isEmptyGroup = (raw: unknown): boolean => raw === null || raw === '';
 
@@ -125,16 +156,28 @@ function equalityCondition(
   return isEmptyGroup(event[key]) ? { ...NO_VALUE } : undefined;
 }
 
+/** Whether a comparand is a whole-string template naming a key the event does not have. */
+function namesNoEventKey(value: unknown, event: DrillEvent): boolean {
+  const key = typeof value === 'string' ? WHOLE_TEMPLATE.exec(value)?.[1] : undefined;
+  return key !== undefined && event[key] === undefined;
+}
+
 /**
  * Recursively walk a filter object/value and replace `${event.*}` strings
  * with the event values. Whole-string templates that resolve to a single
  * event field preserve the original (typed) value — e.g. `"${event.value}"`
  * stays a number — so backend filters can compare against the right type.
+ *
+ * A field compared with a key the event does not name states nothing, so it is
+ * `undefined`, never the `null` that says "has no value". Not under a
+ * relationship (`related`): a related condition with no comparand is one the
+ * server refuses.
  */
 function interpolateValue(
   value: unknown,
   event: DrillEvent,
   categoryCondition: Record<string, unknown> | undefined,
+  related = false,
 ): unknown {
   if (typeof value === 'string') {
     // Whole-string template (e.g. "${event.rowKey}") → keep typed value
@@ -148,7 +191,7 @@ function interpolateValue(
     return interpolate(value, event);
   }
   if (Array.isArray(value)) {
-    return value.map(v => interpolateValue(v, event, categoryCondition));
+    return value.map(v => interpolateValue(v, event, categoryCondition, related));
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
@@ -157,8 +200,11 @@ function interpolateValue(
       const comparand = v && typeof v === 'object' && Object.keys(v).join() === '$eq'
         ? (v as { $eq: unknown }).$eq
         : v;
-      const condition = k.startsWith('$') ? undefined : equalityCondition(comparand, event, categoryCondition);
-      out[k] = condition ?? interpolateValue(v, event, categoryCondition);
+      const isField = !k.startsWith('$');
+      const condition = isField ? equalityCondition(comparand, event, categoryCondition) : undefined;
+      out[k] = !condition && isField && !related && namesNoEventKey(comparand, event)
+        ? undefined
+        : condition ?? interpolateValue(v, event, categoryCondition, related || isField);
     }
     return out;
   }
@@ -294,6 +340,11 @@ export function isDrillEnabled(config: DrillDownConfig | undefined): boolean {
  * Returns `undefined` when neither source carries anything, so callers can omit
  * the key rather than send an empty filter.
  *
+ * ## No condition is lost to a bare `null` (objectstack-ai/objectstack#45832)
+ *
+ * Both filters and the result say "has no value" as `{ $null: true }`, never as
+ * a bare `null` the list's own converter would drop ({@link withNoValueStated}).
+ *
  * ⚠️ Refusals are the sink's, not this seam's: `mergeFilterNodes` rejects a
  * comparand the wire would also reject (a bare array on `=`, a `RegExp`) with
  * the `INVALID_FILTER` / 400 envelope. Such a filter already fails the widget's
@@ -324,12 +375,13 @@ export function composeDrillFilter(
   widgetFilter: unknown,
   drillFilter: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
-  const merged = mergeFilterNodes(widgetFilter, drillFilter);
+  const merged = mergeFilterNodes(withNoValueStated(widgetFilter), withNoValueStated(drillFilter));
   try {
     // `FilterCondition` is the spec's object-dialect filter; the drill sinks
     // type the same value as `Record<string, unknown>`, and this is the one
     // seam where the two names meet.
-    return parseFilterAST(merged) as Record<string, unknown> | undefined;
+    // The rule-array form and `{ $eq: null }` come out of it as a bare `null`.
+    return withNoValueStated(parseFilterAST(merged)) as Record<string, unknown> | undefined;
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code !== 'INVALID_FILTER') throw error;
     throw new FilterOperatorError((error as Error).message);

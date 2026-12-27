@@ -31,13 +31,12 @@
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
- * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; no CI job
- * provisions it for this package (the shared temporal conformance table in
- * `@objectstack/spec` carries the same last-day cases to the live PostgreSQL
- * and MySQL job). It owns one table, dropped before and after. An in-memory
- * cell is not here: `@objectstack/driver-memory` has no binding in this
- * package. The helper's own pins are
- * `packages/spec/src/data/calendar-day.test.ts`.
+ * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; CI sets it (the
+ * shared temporal conformance table in `@objectstack/spec` carries the same
+ * last-day cases to the live PostgreSQL and MySQL job). It owns one table,
+ * dropped before and after. An in-memory cell is not here:
+ * `@objectstack/driver-memory` has no binding in this package. The helper's own
+ * pins are `packages/spec/src/data/calendar-day.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

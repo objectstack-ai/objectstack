@@ -154,7 +154,7 @@ export function StoredJson({ label, text, className }: { label?: string; text: s
   return (
     <div>
       {label && <div className="text-xs text-muted-foreground mb-1">{label}</div>}
-      <pre className={cn('rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap break-words overflow-auto', className)}>
+      <pre dir="ltr" className={cn('rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap break-words overflow-auto', className)}>
         {pretty}
       </pre>
     </div>

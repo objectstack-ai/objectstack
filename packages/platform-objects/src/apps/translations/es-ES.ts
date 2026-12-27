@@ -128,6 +128,8 @@ export const esES: TranslationData = {
         nav_search_terms: { label: 'Términos de búsqueda' },
         nav_settings_lifecycle: { label: 'Retención de datos', keywords: ['Ciclo de vida de los datos'] },
         nav_recycle_bin: { label: 'Papelera' },
+        nav_job_runs: { label: 'Ejecuciones de tarea' },
+        nav_settings_failing_jobs: { label: 'Tareas que fallan' },
         nav_public_forms: { label: 'Formularios públicos' },
         nav_notification_preferences: { label: 'Preferencias de Notificación' },
         nav_notification_templates: { label: 'Plantillas de Notificación' },

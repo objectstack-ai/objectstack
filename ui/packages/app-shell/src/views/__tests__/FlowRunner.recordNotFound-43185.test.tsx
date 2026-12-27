@@ -87,7 +87,7 @@ describe('FlowRunner — a resume refused for a record it names (objectstack#431
     await user.type(screen.getByRole('textbox'), '2');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(resumes).toHaveBeenCalledTimes(2));
-    expect(resumes).toHaveBeenLastCalledWith({ inputs: { article: 'hidden2' } });
+    expect(resumes).toHaveBeenLastCalledWith({ inputs: { article: 'hidden2' }, screenNodeId: 'pick' });
   });
 
   it('an `object-form` step says its record was saved and withdraws its save, so no second one is written', async () => {
@@ -97,7 +97,7 @@ describe('FlowRunner — a resume refused for a record it names (objectstack#431
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(SAVED));
     expect(screen.queryByText(REFUSAL)).toBeNull();
     expect(toastError).toHaveBeenLastCalledWith(SAVED);
-    expect(resumes).toHaveBeenCalledExactlyOnceWith({ inputs: { accountId: 'acc_1' } });
+    expect(resumes).toHaveBeenCalledExactlyOnceWith({ inputs: { accountId: 'acc_1' }, screenNodeId: 'new_account' });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stub save' })).toBeNull());
   });
 });

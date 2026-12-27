@@ -149,9 +149,8 @@ it is never marked.
 - `{data}` is the whole selected value, so select the id itself with `path`.
   `{data.id}` is not a template variable.
 - The value comes from a `dataSource` on the same entry. A group's `dataSource`
-  is not shared with its children. On an entry with no `dataSource`, `{data}` is
-  the value of the app's context selector with the id `data`, if it has one. On
-  an entry with a `dataSource`, the entry's own value wins.
+  is not shared with its children. An entry that writes `{data}` and declares no
+  `dataSource` is refused when it is saved or validated.
 - `visible` can read the same value as `data`.
 
 ### Dashboard Navigation
@@ -726,7 +725,7 @@ still produces well-formed links.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `string` | ✅ | Selector id (`snake_case`) — **also the template-variable name**: `id: 'active_package'` is referenced as `{active_package}` |
+| `id` | `string` | ✅ | Selector id (`snake_case`) — **also the template-variable name**: `id: 'active_package'` is referenced as `{active_package}`. `data` is refused: `{data}` is the value a navigation entry's own `dataSource` selects |
 | `label` | `string` | ✅ | Dropdown label |
 | `icon` | `string` | optional | Icon name (Lucide) |
 | `optionsSource` | `object` | ✅ | Where the dropdown's options come from — see below |

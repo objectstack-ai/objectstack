@@ -15,6 +15,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
   runAfterBoot,
+  storedHookRow,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -53,7 +54,8 @@ import { inProcessSessionReadInput, resolveThrownHttpError, INTERNAL_ERROR_MESSA
 // [#32637] The private per-kernel route table `auth.handleRequest` answers through.
 import { Hono } from 'hono';
 import { postureEnforcesWall, type OrgScopingEntitlement } from '@objectstack/spec/security';
-import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, ISmsService } from '@objectstack/spec/contracts';
+import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, IScreenWatermarkService, ISmsService } from '@objectstack/spec/contracts';
+import { SCREEN_WATERMARK_SERVICE } from '@objectstack/spec/contracts';
 import {
   AuthManager,
   resolveOidcProviderEnabled,
@@ -1093,6 +1095,16 @@ export class AuthPlugin implements Plugin {
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
     this.authManager = new AuthManager(authConfig);
+    // The screen watermark's switch, on an edition that offers one. Looked up
+    // per session answer: the service may register after this plugin.
+    this.authManager.setScreenWatermarkSource(() => {
+      try {
+        return ctx.getService<IScreenWatermarkService>(SCREEN_WATERMARK_SERVICE);
+      } catch {
+        // Not registered: this edition has no screen watermark.
+        return undefined;
+      }
+    });
     // [#30300] Deleting the last identity provider is judged by the same
     // sign-in method floor as the auth settings save (`sign-in-method-floor.ts`).
     const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
@@ -2307,7 +2319,8 @@ export class AuthPlugin implements Plugin {
         engine.registerHook('afterInsert', async (hookCtx: any) => {
           try {
             if (hookCtx?.object !== 'sys_account') return;
-            const acct: any = hookCtx.result ?? {};
+            // The account row as stored.
+            const acct: any = storedHookRow(hookCtx).result ?? {};
             const providerId = acct.provider_id ?? acct.providerId;
             const userId = acct.user_id ?? acct.userId;
             // Only federated/SCIM accounts mark the user managed; a local

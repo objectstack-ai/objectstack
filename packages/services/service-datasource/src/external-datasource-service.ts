@@ -31,6 +31,7 @@ import { DEFAULT_DATASOURCE_NAME, type DatasourceConnectionState } from './datas
 // admin service so every by-name door answers an unknown name alike.
 import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
+import { fieldsWithDigits, newDigitLimits } from './external-import-digits.js';
 import { labelOfRemote, remoteColumnNames, remoteTableName, toFieldName, toLabel } from './remote-names.js';
 import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
@@ -71,7 +72,7 @@ export interface ObjectLike {
     columnMap?: Record<string, string>;
     ignoreColumns?: string[];
   };
-  fields?: Record<string, { type?: string; required?: boolean }>;
+  fields?: Record<string, { type?: string; required?: boolean; precision?: number; scale?: number }>;
 }
 
 export interface Logger {
@@ -594,20 +595,28 @@ type DraftField = { type: FieldType; label: string; reference?: string };
 const MAX_FIELD_SCALE = 100;
 
 /**
- * The digits a numeric column declares ({@link ObjectDraft.digits}): an integer has no decimal places, a decimal the ones it names. The producer
- * reports them apart from the type or inside it (`decimal(12,2)`); a float, and a
- * decimal reported with no digits, says nothing.
+ * The digits a numeric column declares: an integer has no decimal places, a
+ * decimal the ones it names. The producer reports them apart from the type or
+ * inside it (`decimal(12,2)`); a float, and a decimal reported with no digits,
+ * says nothing.
  */
 function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefined): NonNullable<ObjectDraft['digits']>[string] | undefined {
   const canonical = canonicalizeSqlType(column.type, dialect);
   if (canonical === 'integer' || canonical === 'bigint') return { scale: 0 };
   if (canonical !== 'decimal') return undefined;
-  const spelled = /\(\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(column.type);
+  const spelled = /\(\s*(\d+)\s*,\s*(-?\d+)\s*\)/.exec(column.type);
   const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
   const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
-  if (precision === undefined || scale === undefined) return undefined;
-  // PostgreSQL admits a scale from -1000 to 1000 and Oracle up to 127, which a field cannot declare.
-  return scale < 0 || scale > MAX_FIELD_SCALE ? undefined : { precision, scale };
+  return precision === undefined || scale === undefined ? undefined : { precision, scale };
+}
+
+/**
+ * Whether a field can declare these digits. SQLite keeps any spelling,
+ * `decimal(0,0)` too, and a field declares at least one digit. PostgreSQL
+ * admits a scale from -1000 to 1000 and Oracle up to 127.
+ */
+function fieldDeclares({ precision = 1, scale }: NonNullable<ObjectDraft['digits']>[string]): boolean {
+  return precision >= 1 && scale >= 0 && scale <= MAX_FIELD_SCALE;
 }
 
 /**
@@ -1411,7 +1420,14 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       if (isPk) primaryKeyFields.push(fieldName);
       if (fieldType === 'number') {
         const declared = numberDigits(col, dialect);
-        if (declared) digits[fieldName] = declared;
+        if (declared && fieldDeclares(declared)) digits[fieldName] = declared;
+        else if (declared) {
+          review.push({
+            column: col.name,
+            remoteType: col.type,
+            note: 'a field cannot declare the digits of this column, so it sets no limit — the database may round a longer value',
+          });
+        }
         const floor = lowestInteger(col, dialect);
         if (floor !== undefined) lowest[fieldName] = floor;
       }
@@ -1655,14 +1671,19 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       ...(draft.definition.external as NonNullable<ObjectLike['external']>),
       ...(opts.writable ? { writable: true } : {}),
     };
+    // [#45055] An import stores its columns' digits; a draft only names them.
+    const fields = fieldsWithDigits(draft);
     const definition: Record<string, unknown> = {
       ...draft.definition,
       name,
       // The draft's own label, unless the caller asked for another name.
       ...(opts.name === undefined || name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
       external,
+      fields,
       ...(opts.organizationScope === 'shared' ? { tenancy: { enabled: false } } : {}),
     };
+    const columns = this.findBoundTable(schema, external.remoteName!, external.remoteSchema)?.columns ?? [];
+    const review = [...draft.review, ...newDigitLimits(refreshed?.fields, fields, columns, external.columnMap)];
 
     await this.assertImportKeepsBinding(schema, datasource, name, external);
 
@@ -1670,11 +1691,11 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     await this.config.persistObject(name, definition, landing.packageId);
     this.logger?.info?.(`importObject: persisted '${name}' from ${datasource}.${remoteName}`, {
       writable: opts.writable === true,
-      review: draft.review.length,
+      review: review.length,
       package: landing.packageId ?? null,
     });
 
-    return { name, definition, review: draft.review };
+    return { name, definition, review };
   }
 
   /**

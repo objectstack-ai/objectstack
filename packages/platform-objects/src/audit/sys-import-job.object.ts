@@ -65,6 +65,12 @@ export const SysImportJob = ObjectSchema.create({
     updated_count: Field.number({ label: 'Updated', required: false, defaultValue: 0, group: 'Progress' }),
     skipped_count: Field.number({ label: 'Skipped', required: false, defaultValue: 0, group: 'Progress' }),
     error_count: Field.number({ label: 'Errors', required: false, defaultValue: 0, group: 'Progress' }),
+    document_counts: Field.json({
+      label: 'Documents and Lines',
+      required: false,
+      description: 'Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file',
+      group: 'Progress',
+    }),
 
     // ── request echo (so history is self-describing without the payload) ──
     write_mode: Field.select(

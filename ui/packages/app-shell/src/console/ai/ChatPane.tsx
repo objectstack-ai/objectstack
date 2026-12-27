@@ -386,8 +386,9 @@ export function ChatPane({
   // ADR-0013 D2: reconcile a stream-transport failure instead of blindly
   // retrying. Shared across chat surfaces — see useReconcileOnError.
   // objectstack#40046: and after the person's Stop, which never reaches onError.
-  const { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, resetSuppression } =
-    useReconcileOnError({ chatApi, conversationId });
+  const {
+    errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, handleChatLoading, resetSuppression,
+  } = useReconcileOnError({ chatApi, conversationId });
 
   // ADR-0028: plan-filtered selectable AI model on the full-page Build/Ask
   // surface. The footer <select> in ChatbotEnhanced renders only for 2+ models,
@@ -434,6 +435,8 @@ export function ChatPane({
     model: effectiveModelId,
     onError: handleChatError,
     onStopped: handleChatStop,
+    // objectstack#44342 — a Retry of a turn that Continue carried on: drawn as stored.
+    onRerunEnd: handleChatStop,
     body: {
       context: {
         // objectstack#30043 — the app the user has selected, never a constant:
@@ -467,6 +470,9 @@ export function ChatPane({
   // Assigned in render, not in an effect: a look after a Stop must see a
   // Regenerate that started in this very render as busy.
   busyRef.current = isLoading;
+  // objectstack#44342 — after `useObjectChat`, so its own report of the end is heard first.
+  const shownTurnId = messages[messages.length - 1]?.turnId ?? null;
+  useEffect(() => handleChatLoading(isLoading, shownTurnId), [isLoading, shownTurnId, handleChatLoading]);
 
   // ── The one conversion: where the hook's values enter this page's
   // runtime-typed world (objectui#4437) ──────────────────────────────────────

@@ -70,7 +70,7 @@ export const objectForm = defineMetadataForm({
         // it would offer an empty list. A misspelt entry is not dropped quietly:
         // the publish door refuses it (`object-field-ref-unknown`,
         // `searchable-field-unknown`, both at `error`), and so does `os validate`.
-        { field: 'highlightFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, cards, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish.' },
+        { field: 'highlightFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, the phone cards of a list that declares no columns and of a related list that names none, the cards of a board that names neither card fields nor columns, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish.' },
         // #27069 / #35897 / #35899 — the record page's tab list: inbound
         // relationship names (child object, or `object.field`), the three
         // built-in tabs by object name, or an entry's object form
@@ -82,9 +82,10 @@ export const objectForm = defineMetadataForm({
         // judged against the registry's children) and by `os validate` / `os build`.
         { field: 'relatedLists', widget: 'related-list-entries', colSpan: 2, helpText: 'The record page tabs after the overview, in order. Each entry is a child object name (e.g. task), object.field when that child has more than one relationship to this object, a built-in tab (sys_attachment, sys_approval_request, sys_activity), or an entry with its own title and columns, set in App Studio\'s object settings. Once anything is listed, a related list no entry names shows no tab, a list another package adds included, until this object names it; attachments show only when listed. Empty: every list shows in the default order. A name that matches no relationship pointing at this object is refused when the object is saved.' },
         // ADR-0085 (Note of 2026-11-27) — the record page layout switch beside
-        // the tab list it lays out. A boolean row: an untouched switch writes
-        // nothing, so an object keeps the derived pin until an author sets it.
-        { field: 'pinOverview', type: 'boolean', colSpan: 1, helpText: 'Whether the wide desktop record page pins the overview (the record\'s own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way.' },
+        // the tab list it lays out. A boolean row: an untouched switch reads on,
+        // the schema's declared default, and writes nothing, so an object keeps
+        // the derived pin until an author sets it.
+        { field: 'pinOverview', type: 'boolean', colSpan: 1, helpText: 'Whether the wide desktop record page pins the overview (the record\'s own fields) to a left column beside the other tabs. On, also when nothing is set: it pins wherever the page is wide enough and has other tabs. Off: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way.' },
         // ADR-0085 (Note of 2026-11-27, objectstack#37802) — the field tabs,
         // the second key of that ruling, beside the layout switch: a repeater
         // over the entry's two keys, as `fieldGroups` below. `groups` is a list
@@ -521,14 +522,14 @@ export const objectForm = defineMetadataForm({
           type: 'composite',
           helpText: 'Enable/disable system features',
           fields: [
-            { field: 'trackHistory', type: 'boolean' },
+            { field: 'trackHistory', type: 'boolean', helpText: 'Show changes to a record\'s fields on its timeline.' },
             { field: 'fieldHistory', widget: 'field-history', helpText: "Old → new values of changed fields on the record activity timeline. Default is on. Off turns values off for the whole object, whatever a field says." },
-            { field: 'searchable', type: 'boolean' },
-            { field: 'apiEnabled', type: 'boolean' },
-            { field: 'files', type: 'boolean' },
-            { field: 'feeds', type: 'boolean' },
-            { field: 'activities', type: 'boolean' },
-            { field: 'clone', type: 'boolean' },
+            { field: 'searchable', type: 'boolean', helpText: 'Include the records of this object in global search.' },
+            { field: 'apiEnabled', type: 'boolean', helpText: 'Serve the records of this object through the API. When this is off, pages that read them through the API stop working too.' },
+            { field: 'files', type: 'boolean', helpText: 'Show an attachments panel on records. When this is off, no file can be attached to them.' },
+            { field: 'feeds', type: 'boolean', helpText: 'Let people comment on records. When this is off, new comments are refused.' },
+            { field: 'activities', type: 'boolean', helpText: 'Keep a timeline of when a record was created, changed or deleted.' },
+            { field: 'clone', type: 'boolean', helpText: 'Let people make a copy of a record.' },
             {
               field: 'approvalsVisibleToReaders',
               type: 'boolean',
@@ -587,11 +588,11 @@ export const objectForm = defineMetadataForm({
         // `uiReadonlyWhen`, the two-tier field-lock model), beside the state
         // machine it usually follows: the same CEL code row the field form
         // gives the field key.
-        { field: 'uiReadonlyWhen', type: 'code', language: 'expression', colSpan: 2, helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person honours it too." },
+        { field: 'uiReadonlyWhen', type: 'code', language: 'expression', helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person honours it too." },
         // [ADR-0162 D1] The states that close a record, beside the state
         // machine and the hand lock: a map from a select field to its closing
         // values, the same JSON row `validations` is edited in.
-        { field: 'closedStates', widget: 'json', colSpan: 2, helpText: 'States in which a record is closed, as a map from a single-value select field of this object to the list of its option values that close the record, e.g. { "status": ["paid", "void"], "approval_status": ["approved"] }. While a record is closed, no one but the system edits or deletes it, or adds, edits, moves or removes its lines. Each field needs its options declared on it; each value must be one of them, listed once. A field or option named here cannot be removed or retyped until it is taken out of this map.' },
+        { field: 'closedStates', widget: 'json', helpText: 'States in which a record is closed, as a map from a single-value select field of this object to the list of its option values that close the record, e.g. { "status": ["paid", "void"], "approval_status": ["approved"] }. While a record is closed, no one but the system edits or deletes it, or adds, edits, moves or removes its lines. Each field needs its options declared on it; each value must be one of them, listed once. A field or option named here cannot be removed or retyped until it is taken out of this map.' },
         // #19332 (flight G2b of ruling record 5861442317) — the object's
         // declarative timeline milestones (ADR-0052 §5b.2), beside `validations`:
         // a milestone fires on a field reaching a value, the same transition a
@@ -673,6 +674,16 @@ export const objectForm = defineMetadataForm({
           { label: 'Organization', value: 'org' },
           { label: 'None — no per-record owner, neither anchor', value: 'none' },
         ] },
+        // [ADR-0117] Beside the ownership model: which related records give a new
+        // record its company: one list of lookup names, a tag box.
+        {
+          field: 'owningCompany',
+          type: 'composite',
+          helpText: 'Which related records give a new record its company, e.g. { "inheritFrom": ["sales_order", "contract"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created.',
+          fields: [
+            { field: 'inheritFrom', label: 'Lookup fields', helpText: 'Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record.' },
+          ],
+        },
         { field: 'sharingModel', type: 'select', helpText: 'Org-Wide Default record visibility for internal users. A custom object that omits it resolves to private at runtime (ADR-0090 D1).', options: [
           { label: 'Private — owner only', value: 'private' },
           { label: 'Public read — everyone reads, owner writes', value: 'public_read' },
@@ -807,13 +818,16 @@ export const objectForm = defineMetadataForm({
         // switch, ruling 7000907189 point 1) is the same union as the four CRUD
         // entries, so it takes their `json` face.
         //
-        // A switch reads `false` for an unset entry, which is not what the
-        // resolved default says for most buckets, so the composite's help text
-        // states the defaults the switch cannot show.
+        // `exportCsv` reads on while unset: every bucket offers it, so the schema
+        // declares that default. The other switches read `false` for an unset
+        // entry, which is not what the resolved default says for most buckets, and
+        // no one default fits them (it follows `managedBy`, for `transfer` the
+        // sharing model), so the composite's help text states the defaults those
+        // switches cannot show.
         {
           field: 'userActions',
           type: 'composite',
-          helpText: 'Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object\'s records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only and better-auth only Export. An untouched switch writes nothing, so it reads off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry).',
+          helpText: 'Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object\'s records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only, synced and better-auth only Export. An untouched switch writes nothing: Export reads on, since every default offers it, and the others read off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry).',
           fields: [
             { field: 'create', label: 'Create', widget: 'json', helpText: 'The New button: on shows it, off hides it. A stored {enabled, visibleWhen, disabledWhen} object is edited key by key; write one in source to gate the button on the record in scope, evaluated once per toolbar (the host record on a related list).' },
             { field: 'import', label: 'Import', widget: 'json', helpText: 'The CSV import entry: on shows it, off hides it. A stored {enabled, visibleWhen, disabledWhen} object is edited key by key; write one in source to gate the entry on the record in scope, evaluated once per toolbar.' },
@@ -824,16 +838,25 @@ export const objectForm = defineMetadataForm({
           ],
         },
         // [#36366, #36496] The action layout per scope. Each arm is an object of two
-        // name lists (`pinned`, `more`), edited as JSON; the design mode edits
+        // name lists (`pinned`, `more`), one tag box each; the design mode edits
         // it on the page.
         {
           field: 'actionLayout',
           type: 'composite',
-          helpText: 'The order of this object\'s actions and which are buttons, per scope: pinned (at most 3 buttons, in order) and more (the More menu\'s order; an action named in neither follows in its default order). Unset: each surface picks its buttons by the actions\' order, as before.',
+          helpText: 'Which of this object\'s actions are shown as buttons, and the order of all of them. Left empty, each place picks its buttons by the usual order of the actions.',
           fields: [
-            { field: 'list', label: 'List', widget: 'json', helpText: 'The list page toolbar, as {"pinned": [...], "more": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing.' },
-            { field: 'record', label: 'Record', widget: 'json', helpText: 'The record header (record page, side preview, phone bar), as {"pinned": [...], "more": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing.' },
-            { field: 'selection', label: 'Selection', widget: 'json', helpText: 'The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {"pinned": [...], "more": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar\'s More. With this set, a view\'s own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing.' },
+            { field: 'list', label: 'List', type: 'composite', helpText: 'The toolbar of the list page. Use the API names of actions that are placed on it; other names show nothing. $import and $export stand for Import and Export, and can only be buttons. Without them, the page shows its own menu for the two.', fields: [
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More.' },
+              { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
+            ] },
+            { field: 'record', label: 'Record', type: 'composite', helpText: 'The top of a record, on its page, in the side preview and in the bar on a phone. Use the API names of actions that are placed on the record page; other names show nothing.', fields: [
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More.' },
+              { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
+            ] },
+            { field: 'selection', label: 'Selection', type: 'composite', helpText: 'The bar that appears when two or more rows of a grid are selected. Use the API names of actions that are placed there; other names show nothing. Once this is set, the bulk actions of a view stand first under More.', fields: [
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More.' },
+              { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
+            ] },
           ],
         },
         { field: 'editMode', type: 'select', helpText: "Edit-interaction intent for records of this object. Absent, the renderer picks its own default. Cross-renderer intent, not styling.", options: [

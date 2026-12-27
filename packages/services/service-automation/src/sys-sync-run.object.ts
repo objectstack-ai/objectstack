@@ -77,8 +77,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   `./sync-purge.ts`) is the pull's opposite, and the two must never run at
  *   once, so both open their row here first and then look for the other's:
  *   `operation` says which a row is. A purge row commits no position; it takes
- *   the mapping's position away, and the open refused rows with it
- *   (`holds_position` false on its runs).
+ *   the position of every mapping on its target away, and the open refused
+ *   rows with it (`holds_position` false on their runs), and a pull it ran
+ *   beside commits a position that is recorded but not held.
  *
  * Writers: the automation plugin's pull (`./connector-pull.ts`,
  * `./datasource-pull.ts`), its purge and its boot close, under a system context.

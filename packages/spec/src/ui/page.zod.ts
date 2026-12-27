@@ -1105,7 +1105,7 @@ export const InterfacePageConfigSchema = lazySchema(() => strictObject({
     .describe("How clicking a record opens its detail (drawer | page | none). Default: drawer"),
 
   /** Record count */
-  showRecordCount: z.boolean().optional().describe('Show record count at page bottom'),
+  showRecordCount: z.boolean().optional().meta({ default: true }).describe('Show record count at page bottom'),
 
   /**
    * [#23005] What the list page draws in place of rows when it has none to

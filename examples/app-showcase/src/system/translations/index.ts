@@ -374,6 +374,13 @@ export const ShowcaseTranslationBundle = {
         },
       },
     },
+    // The expense flow writes its approver groups as keys, so English names
+    // them here too, as every other language does.
+    flows: {
+      showcase_expense_signoff: {
+        approvals: { dual_signoff: { groups: { manager: 'Manager', finance: 'Finance' } } },
+      },
+    },
   },
   'zh-CN': {
     // The package's own name, keyed by its manifest id (objectstack#35513).
@@ -1683,7 +1690,7 @@ export const ShowcaseTranslationBundle = {
       },
       showcase_expense_signoff: {
         label: '费用报告签批',
-        approvals: { dual_signoff: { label: '经理 + 财务签批' } },
+        approvals: { dual_signoff: { label: '经理 + 财务签批', groups: { manager: '经理', finance: '财务' } } },
         nodes: {
           start: { label: '提交时' },
           mark_approved: { label: '标记报销单为已批准' },

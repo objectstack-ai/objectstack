@@ -332,7 +332,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
     // leaves, the confirm prompt, the param dialog and the runner's `label`
     // read one language. The shared guard (`renderableLabel`) still stands
     // behind both for any other off-contract value.
-    const { language } = useObjectTranslation();
+    const { language, t } = useObjectTranslation();
     const localizeMember = useMemberTextLocalizer();
     const groupKey = dataObjId ?? 'action:group';
     const schema = React.useMemo(
@@ -521,7 +521,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
               {dropdownLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
               {!dropdownLoading && TriggerIcon && <TriggerIcon className="me-2 h-4 w-4" />}
-              {schema.label || 'Actions'}
+              {schema.label || t('common.actions', { defaultValue: 'Actions' })}
               <ChevronDown className="ms-2 h-3 w-3 opacity-50" />
             </Button>
           </DropdownMenuTrigger>

@@ -134,35 +134,33 @@ describe('settledAreaAddress — an area address where the area would put it (ob
   });
 });
 
-describe('areaItemOpensDesignerPage — a permission set opens its matrix full-screen (objectstack#36905)', () => {
-  it('on a package\'s leg only', () => {
-    // objectstack#36904, objectstack#36903 — and the object and flow designers (below).
-    expect(AREA_DESIGNER_PAGE_TYPES).toEqual(['permission', 'object', 'flow']);
-    expect(areaItemOpensDesignerPage({ packageId: PKG, type: 'permission' })).toBe(true);
-    // The cross-package leg keeps the matrix's environment presentation.
-    expect(areaItemOpensDesignerPage({ packageId: null, type: 'permission' })).toBe(false);
-    for (const type of ['position', 'view']) {
+describe('areaItemOpensDesignerPage — the types whose item opens a designer full-screen', () => {
+  it('on a package\'s leg only: the object and flow designers', () => {
+    // objectstack#36904, objectstack#36903 (below); objectstack#45242: a permission
+    // set and a position open the Access group's page instead.
+    expect(AREA_DESIGNER_PAGE_TYPES).toEqual(['object', 'flow']);
+    for (const type of ['permission', 'position', 'view']) {
       expect(areaItemOpensDesignerPage({ packageId: PKG, type }), type).toBe(false);
     }
   });
 
   it('areaDesignerItemOf reads the item off a designer page\'s address, for the copilot', () => {
-    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/permission/sales%20rep`, PKG)).toEqual({
-      type: 'permission',
+    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/flow/sales%20rep`, PKG)).toEqual({
+      type: 'flow',
       name: 'sales rep',
     });
-    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/permission/sales_rep/history`, PKG)).toEqual({
-      type: 'permission',
+    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/flow/sales_rep/history`, PKG)).toEqual({
+      type: 'flow',
       name: 'sales_rep',
     });
     // Not a designer page: another type, a list, the cross-package leg, another package's path.
     expect(areaDesignerItemOf(`/studio/${PKG}/metadata/hook/h1`, PKG)).toBeNull();
-    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/permission`, PKG)).toBeNull();
-    // The create page is no item: `new` is its route segment, not a set's name.
-    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/permission/new`, PKG)).toBeNull();
-    expect(areaDesignerItemOf('/studio/~all/metadata/permission/admin', '~all')).toBeNull();
-    expect(areaDesignerItemOf(`/studio/other/metadata/permission/a`, PKG)).toBeNull();
-    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/permission/%E0%A4%A`, PKG)).toBeNull();
+    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/flow`, PKG)).toBeNull();
+    // The create page is no item: `new` is its route segment, not a flow's name.
+    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/flow/new`, PKG)).toBeNull();
+    expect(areaDesignerItemOf('/studio/~all/metadata/flow/admin', '~all')).toBeNull();
+    expect(areaDesignerItemOf(`/studio/other/metadata/flow/a`, PKG)).toBeNull();
+    expect(areaDesignerItemOf(`/studio/${PKG}/metadata/flow/%E0%A4%A`, PKG)).toBeNull();
   });
 });
 

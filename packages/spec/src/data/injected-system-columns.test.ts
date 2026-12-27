@@ -21,10 +21,10 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
 
   it('gives a default business object every system column', () => {
     const plan = resolveInjectedSystemColumns(business);
-    expect(plan).toMatchObject({ tenant: true, audit: true, owner: true, owningBusinessUnit: true, queue: true });
+    expect(plan).toMatchObject({ tenant: true, audit: true, owner: true, owningBusinessUnit: true, owningCompany: true, queue: true });
     expect([...plan.names].sort()).toEqual([
       'created_at', 'created_by', 'id', 'organization_id', 'owner_id',
-      'owning_business_unit_id', 'queue', 'updated_at', 'updated_by',
+      'owning_business_unit_id', 'owning_company_id', 'queue', 'updated_at', 'updated_by',
     ]);
   });
 
@@ -37,12 +37,14 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
   // The whole reason the derivation is conditional rather than a blanket union:
   // a consumer resolving `record.owner_id` on one of these objects must still
   // report it, because the column genuinely is not there.
-  it.each(['org', 'none'])("withholds BOTH ownership anchors for ownership: '%s'", (ownership) => {
+  it.each(['org', 'none'])("withholds every ownership anchor for ownership: '%s'", (ownership) => {
     const plan = resolveInjectedSystemColumns({ ...business, ownership });
     expect(plan.owner).toBe(false);
     expect(plan.owningBusinessUnit).toBe(false);
     expect(plan.names.has('owner_id')).toBe(false);
     expect(plan.names.has('owning_business_unit_id')).toBe(false);
+    expect(plan.owningCompany).toBe(false);
+    expect(plan.names.has('owning_company_id')).toBe(false);
     // [ADR-0142 D3] The queue column rides with owner_id: no user owner, no queue.
     expect(plan.queue).toBe(false);
     expect(plan.names.has('queue')).toBe(false);
@@ -59,6 +61,8 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
     expect(plan.owningBusinessUnit).toBe(true);
     expect(plan.names.has('owner_id')).toBe(false);
     expect(plan.names.has('owning_business_unit_id')).toBe(true);
+    expect(plan.owningCompany).toBe(false);
+    expect(plan.names.has('owning_company_id')).toBe(false);
     expect(plan.names.has('queue')).toBe(false);
   });
 

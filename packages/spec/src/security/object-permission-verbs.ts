@@ -57,12 +57,17 @@ export const OBJECT_PERMISSION_KEY_ALIASES: Readonly<Record<string, string>> = {
  * permission evaluator reads for the engine's `restore` / `purge` operations.
  * No verb resolves to those two: `restore` and `purge` stay outside the verb
  * vocabulary (they carry the #12497 retirement guidance).
+ *
+ * `allowDeleteOwn` (ADR-0090 D5, note of 2026-12-24) is a bit no verb and no
+ * operation resolves to: "may delete" by it is a question about one record,
+ * and a verb names none. `can(object, 'delete')` keeps asking `allowDelete`.
  */
 export type ObjectPermissionVerbTarget =
   | 'allowRead'
   | 'allowCreate'
   | 'allowEdit'
   | 'allowDelete'
+  | 'allowDeleteOwn'
   | 'allowExport'
   | 'allowTransfer'
   | 'allowRestoreOwnDeleted'

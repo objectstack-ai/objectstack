@@ -141,6 +141,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recipient User",
         help: "The user the delivery is for. Empty when the recipient is an email address or phone number no user holds."
       },
+      recipient_address: {
+        label: "Recipient Address",
+        help: "The email address or phone number the delivery is sent to. Empty when the recipient is a user (computed on read)."
+      },
       channel: {
         label: "Channel"
       },

@@ -12,6 +12,7 @@
  * hold that the routed adapter still reads as the host to everything else.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { claimAnswerWarnings, parkAnswerWarnings } from '@object-ui/react';
 import {
   APPROVAL_ACTION_OBJECT,
   APPROVAL_REQUEST_OBJECT,
@@ -109,5 +110,18 @@ describe('lists of requests, and everything else, stay the adapter\'s (objectui#
     expect(source.find).toBe(source.find);
     void source.create();
     expect(host.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a save's notice reaches the save toast through the routed adapter (objectstack-ai/objectstack#45421)", () => {
+  it('a claim a save surface opens on the routed adapter takes what the channel parks on the host', () => {
+    const claim = claimAnswerWarnings(routed(), { operation: 'create', resource: 'showcase_invoice' });
+    const show = vi.fn();
+    const event = { operation: 'create' as const, resource: 'showcase_invoice', id: 'inv_1', notice: 'Sent for approval' };
+
+    expect(parkAnswerWarnings(host, event, show)).toBe(true);
+    expect(claim.take({ id: 'inv_1' })).toEqual({ warnings: [], notice: 'Sent for approval' });
+    claim.release();
+    expect(show).not.toHaveBeenCalled();
   });
 });

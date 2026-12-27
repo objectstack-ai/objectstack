@@ -57,7 +57,7 @@ import {
 } from './sql-driver-top-level.js';
 import type { AutoNumberReservation } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
-import { assertExactKeys } from './sql-driver-federated-key-text.js';
+import { assertExactKeys, assertExactRowKeys } from './sql-driver-federated-key-text.js';
 import { assertFieldsHaveRemoteColumn } from './sql-driver-field-mapping.js';
 
 /**
@@ -299,6 +299,8 @@ export class SequenceSemanticsFacet {
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
     // [#43013] An external table's key text the database would round names another row.
     await assertExactKeys(this, object, [id], options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, [data], options);
     this.auditMissingTenant(object, 'update', options);
     const rotationShards = this.rotationShardsOf(object);
     if (rotationShards) return this.rotatedUpdateById(object, rotationShards, id, data, options);
@@ -592,8 +594,8 @@ export class SequenceSemanticsFacet {
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, [toUpsert], options);
 
-    // [#43013] An external table's key text the database would round names another row.
-    await assertExactKeys(this, object, [toUpsert.id], options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, [toUpsert], options);
     this.auditMissingTenant(object, 'upsert', options);
     this.injectTenantOnInsert(object, toUpsert, options);
 

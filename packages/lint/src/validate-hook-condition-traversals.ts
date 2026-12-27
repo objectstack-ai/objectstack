@@ -38,7 +38,7 @@
  * a second hop with its first. The reference fields are the object's declared
  * ones plus the injected system columns it does not carry as fields
  * (`owner_id`, `created_by`, `updated_by`, `organization_id`,
- * `owning_business_unit_id`): `os build` reads objects as authored, a runtime
+ * `owning_business_unit_id`, `owning_company_id`): `os build` reads objects as authored, a runtime
  * door as served, and the two must give one verdict. A read of the reference
  * as a value (`record.parent == 'acc_1'`, `record.parent != null`) is not a
  * traversal and stays accepted.

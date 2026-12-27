@@ -191,7 +191,7 @@ const SWIMLANE_SCROLL_ROW_ATTR = 'data-swimlane-scroll-row'
  * ITS maximum, the header row CLAMPED, and every column title stopped tracking
  * its column — permanently, until the user scrolled back.
  *
- * ⚠️ `pl-36 sm:pl-44` must stay AFTER `px-2`, and both must stay in this one
+ * ⚠️ `ps-36 sm:ps-44` must stay AFTER `px-2`, and both must stay in this one
  * string. Tailwind emits `pl-*` after `px-*`, so the indent wins the left side
  * and `px-2`'s only live effect is the 8px on the RIGHT — measured, both rows
  * read `padding-left: 176px` at `sm`. Splitting them across two class lists is
@@ -209,7 +209,7 @@ const SWIMLANE_SCROLL_ROW_ATTR = 'data-swimlane-scroll-row'
  * the 1px title/cell baseline objectui#7303 and objectui#8448 already record.
  * Reported on objectui#8797 rather than compensated for with a magic offset.
  */
-const SWIMLANE_AXIS_X_PADDING = 'px-2 pl-36 sm:pl-44'
+const SWIMLANE_AXIS_X_PADDING = 'px-2 ps-36 sm:ps-44'
 
 // `KanbanCard` / `KanbanColumn` have ONE authority in this package: `./types`
 // (objectui#6172 / #6155). This file used to redeclare both, and the copies had
@@ -497,7 +497,7 @@ function SortableCard({ card, onCardClick, conditionalFormatting, objectFields }
     >
       {/* A card that is no control draws no pointer, no hover lift and no
           title hover (`group` drives the title's `group-hover:text-primary`). */}
-      <Card className={cn("mb-2 border-border border-l-4 border-l-primary/40 bg-card/60 transition-all duration-300 touch-manipulation", control && "group hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10", movable ? "cursor-grab active:cursor-grabbing" : opens && "cursor-pointer")} style={cardStyles}>
+      <Card className={cn("mb-2 border-border border-s-4 border-s-primary/40 bg-card/60 transition-all duration-300 touch-manipulation", control && "group hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10", movable ? "cursor-grab active:cursor-grabbing" : opens && "cursor-pointer")} style={cardStyles}>
         {card.coverImage && (
           <div className="w-full h-32 overflow-hidden rounded-t-lg">
             <img
@@ -1930,7 +1930,8 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
     const handle = () => {
       const colWidth = el.clientWidth
       if (colWidth <= 0) return
-      const idx = Math.round(el.scrollLeft / colWidth)
+      // Right to left, `scrollLeft` counts down from 0.
+      const idx = Math.round(Math.abs(el.scrollLeft) / colWidth)
       setActiveColumnIndex(Math.max(0, Math.min(boardColumns.length - 1, idx)))
     }
     handle()
@@ -2226,7 +2227,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
 
               The horizontal padding is shared with the lane content rows
               below, as the single `SWIMLANE_AXIS_X_PADDING` constant both class
-              lists interpolate — the `pl-36 sm:pl-44` half is what lines the
+              lists interpolate — the `ps-36 sm:ps-44` half is what lines the
               titles up with their columns, and the `px-2` half is what keeps
               the two rows' scroll RANGES equal (objectui#8797). It must move on
               both rows or neither, which is now a property of the source rather

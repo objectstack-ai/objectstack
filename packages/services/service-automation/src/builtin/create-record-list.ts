@@ -10,8 +10,8 @@
  *    reference checks and audit a record created alone passes. The records are
  *    handed to the engine in groups (`IDataEngine.insertMany`), which runs all
  *    of that per record and saves the trips to the store.
- *  - A record the engine REFUSES (a throw that declares a 4xx status, the rule
- *    of `refusalCarriedBy`) is a result, not a failure: the others are created,
+ *  - A record the engine REFUSES (a throw that declares a 4xx status,
+ *    `declaresRefusal`) is a result, not a failure: the others are created,
  *    and the flow reads which was refused and why. That holds when all are.
  *  - Anything else is a FAULT and fails the step where it is met. What may be
  *    stored is never written again.
@@ -50,7 +50,7 @@ import { isSummaryRecomputeRefusal, staleSummaryAnswerLines } from '@objectstack
 import type { AutomationEngine, NodeExecutionResult } from '../engine.js';
 import { dryRunActive } from '../dry-run.js';
 import { isGuardRefusal } from '../guard-refusal.js';
-import { refusalCarriedBy } from '../inner-refusal.js';
+import { declaresRefusal, refusalCarriedBy } from '../inner-refusal.js';
 import { foldDropEvents } from '../run-dropped-fields.js';
 import type { RunDataContext } from '../runtime-identity.js';
 import type { VariableMap } from './template.js';
@@ -431,10 +431,10 @@ async function writeOne(call: EngineCalls, writer: Writer, row: Row, tally: List
         return undefined;
     } catch (error) {
         if (writer === 'savepoint') {
-            if (codeOf(error) === LOCK_CONFLICT || !isRefusal(error)) return { error };
+            if (codeOf(error) === LOCK_CONFLICT || !declaresRefusal(error)) return { error };
         } else {
             if (call.stored(row)) return { error, unsettled: 'that record is stored: what failed runs after its write' };
-            if (!isRefusal(error)) return { error, unsettled: 'it is not known whether that record is stored' };
+            if (!declaresRefusal(error)) return { error, unsettled: 'it is not known whether that record is stored' };
             // An engine that is not the platform's cannot say whether a record
             // it refuses is stored all the same.
             if (!call.answersStored) return { error, unsettled: 'it is not known whether that record is stored' };
@@ -471,7 +471,7 @@ class EngineCalls {
         const outcomes = await this.landed(
             () => this.data.insertMany!(this.objectName, rows.map((row) => copyLiteral(row) as Row), { context: dataCtx }),
         ) as InsertManyOutcome[];
-        for (const outcome of outcomes) if (!outcome.ok && !isRefusal(outcome.error)) throw outcome.error;
+        for (const outcome of outcomes) if (!outcome.ok && !declaresRefusal(outcome.error)) throw outcome.error;
         return outcomes;
     }
 
@@ -507,11 +507,6 @@ function codeOf(error: unknown): unknown {
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
-}
-
-/** The rule every data node reads: a throw that declares a 4xx status. */
-function isRefusal(error: unknown): boolean {
-    return refusalCarriedBy(error).innerRefusal !== undefined;
 }
 
 /** The engine opened no unit: the driver declares none, or refused to begin one for that reason. */

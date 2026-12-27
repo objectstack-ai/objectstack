@@ -113,14 +113,16 @@ describe('a table and columns named in Chinese', () => {
     expect(ObjectSchema.safeParse(definition).success).toBe(true);
   });
 
-  it('imports it as drafted, and reads and filters the remote rows through the binding', async () => {
+  it('imports it as drafted with its columns\' digits, and reads and filters the remote rows through the binding', async () => {
     const driver = await remote(
       CUSTOMERS,
       `insert into "客户" values (1, '北京华星', '010-1', '工商银行'), (2, '上海远洋', '021-2', '建设银行')`,
     );
     const { draft, import: importTable } = await over(driver);
     const imported = await importTable('客户');
-    expect(imported).toEqual((await draft('客户')).definition);
+    const { definition, digits } = await draft('客户');
+    expect(digits).toEqual({ kehu_bianhao: { scale: 0 } });
+    expect(imported).toEqual({ ...definition, fields: { ...definition.fields, kehu_bianhao: { ...definition.fields.kehu_bianhao, scale: 0 } } });
 
     driver.registerExternalObject(imported as never);
     const all = await driver.find('crm_kehu', { orderBy: [{ field: 'kehu_bianhao', order: 'desc' }] } as never);

@@ -567,9 +567,20 @@ export class PlatformObjectsPlugin {
   }
 }
 
-/** What the i18n service holds for `locale` now; empty when it cannot say. */
+/**
+ * What the i18n service holds for exactly `locale` now; empty when it cannot
+ * say.
+ *
+ * The empty load comes first because `getTranslations` may answer a locale it
+ * does not hold with a related one's bundle: the in-memory provider answered
+ * zh-Hant with zh-CN, and laid over the platform's zh-Hant bundle that text
+ * replaced it. Once the locale is held, however little is in it, the answer is
+ * its own. ⛔ `getLocales()` cannot decide this: with `i18n.supportedLocales`
+ * declared it answers the declaration, not what is loaded.
+ */
 function readLoaded(i18n: II18nService, locale: string): Record<string, unknown> {
   try {
+    i18n.loadTranslations(locale, {});
     const loaded = i18n.getTranslations(locale);
     return isPlainRecord(loaded) ? loaded : {};
   } catch {

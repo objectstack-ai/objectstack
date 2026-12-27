@@ -22,6 +22,7 @@
 import * as React from 'react';
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { registerMetadataResource, anchorByField } from './registry.js';
+import { objectCell } from './objectCell.js';
 
 /**
  * objectstack#39710 — the report list's 数据来源 cell names the dataset by its
@@ -38,21 +39,6 @@ const datasetCell = (value: unknown): React.ReactNode =>
     React.Suspense,
     { fallback: typeof value === 'string' ? value : null },
     React.createElement(DatasetValueCell, { value }),
-  );
-
-/**
- * The action list's Object Name and the dataset and sharing-rule lists' Object
- * column name the object by its label (`./objectNameCell.tsx`), loaded on first draw for the
- * reason the dataset cell above is.
- */
-const ObjectValueCell = React.lazy(() =>
-  import('./objectNameCell.js').then((m) => ({ default: m.ObjectValueCell })),
-);
-const objectCell = (value: unknown): React.ReactNode =>
-  React.createElement(
-    React.Suspense,
-    { fallback: typeof value === 'string' ? value : null },
-    React.createElement(ObjectValueCell, { value }),
   );
 
 /**

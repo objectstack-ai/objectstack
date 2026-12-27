@@ -177,6 +177,8 @@ export const en: TranslationData = {
         nav_search_terms: { label: 'Search Terms' },
         nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
+        nav_job_runs: { label: 'Job Runs' },
+        nav_settings_failing_jobs: { label: 'Failing Jobs' },
         nav_public_forms: { label: 'Public Forms' },
         // Notifications (contributed by @objectstack/service-messaging)
         nav_notification_preferences: { label: 'Notification Preferences' },

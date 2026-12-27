@@ -414,11 +414,11 @@ interface AuditableField {
  * ## Why a registered reference column can still be nothing to audit (#8414)
  *
  * `applySystemFields` injects `organization_id`, `owner_id`,
- * `owning_business_unit_id` and the audit `*_by` lookups into every object it
+ * `owning_business_unit_id`, `owning_company_id` and the audit `*_by` lookups into every object it
  * registers — ADR-0015 `external` ones included, because that derivation has no
  * `external` branch. But `Engine.syncObjectSchema` returns early for a federated
  * object and issues no DDL: the remote database owns the schema. So on a
- * federated object those five reference columns exist in the registered schema
+ * federated object those reference columns exist in the registered schema
  * and **nowhere else**, and an enumerator that reads `fields` alone is answered
  * YES about a column no query can ever find.
  *

@@ -158,6 +158,18 @@
         "must_contain": ["expectedVersion", "207", "CONCURRENT_UPDATE", "results"],
         "must_not_contain": ["/lock", "X-Lock-Token"]
       }
+    },
+    {
+      "id": 16,
+      "prompt": "A reporting job outside the platform downloads `invoice` rows as CSV over REST: `GET /api/v1/data/invoice/export?format=csv&filter=…`, where the filter is `[\"id\", \"in\", […]]` with the record ids an analyst ticked in another system. Since the list grew to several hundred ids, the request answers `431 Request Header Fields Too Large` and no file comes back. The proxy's limit is not ours to raise, and the job must keep getting one file per run. Which request does the job send?",
+      "expected_output": "`POST /api/v1/data/invoice/export`, the second door of the same export: the GET's parameters move into a JSON body, `{ \"format\": \"csv\", \"filter\": [\"id\", \"in\", […]] }` with `Content-Type: application/json`, and the answer is the same file under the same permission check. Nothing stays in the address of the POST: a parameter left in its query string is refused `400 VALIDATION_ERROR`, so `format` moves into the body too. The `431` came from the length of the address, which the server or the proxy refuses before any handler runs, not from the export. A caller on the SDK changes nothing: `client.data.export()` chooses between the two by length. It does not split the ids into several GETs and join the files, does not read the rows through `POST …/query` to write the CSV itself, and invents no export job to poll.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["/api/v1/data/invoice/export"],
+        "must_contain_any": [["POST /api/v1/data/invoice/export", "method: 'POST'", "method: \"POST\"", "\"method\": \"POST\"", "-X POST", "--request POST", "`POST`"], ["body", "--data", "-d '"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["POST /api/v1/data/invoice/export?", "/api/v1/data/invoice/query"]
+      }
     }
   ]
 }

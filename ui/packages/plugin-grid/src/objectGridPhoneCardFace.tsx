@@ -110,8 +110,12 @@ export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
  * cell draws that declares an `options` list, whose label that cell reads too
  * (objectstack#28792). A text field a `format` promotes to a cell with a link
  * of its own (an email, a phone number) is neither, and keeps its stored text.
+ * Shared, like {@link titleFieldDrawsWidgetFace}, with the record pointer cell
+ * (objectstack#45507).
  */
-function titleFieldStoresOptionCode(def: { type?: unknown; options?: unknown }): boolean {
+export function titleFieldStoresOptionCode(fieldDef: unknown): boolean {
+  if (!fieldDef || typeof fieldDef !== 'object') return false;
+  const def = fieldDef as { type?: unknown; options?: unknown };
   if (typeof def.type !== 'string') return false;
   if (SINGLE_OPTION_TYPES.has(def.type) || MULTI_OPTION_TYPES.has(def.type)) return true;
   if (!Array.isArray(def.options) || def.options.length === 0) return false;
@@ -124,7 +128,7 @@ function titleFieldStoresOptionCode(def: { type?: unknown; options?: unknown }):
  * `recipient-picker`, `setting-ref`, ...). Shared, not copied, by every title
  * that draws such a field through its face: the phone card's, and the record
  * pointer cell's (objectstack#41947), which names a reference name field
- * through its own `$expand` read and so asks only this half.
+ * through its own `$expand` read and so asks only this half and the choice half.
  */
 export function titleFieldDrawsWidgetFace(fieldDef: unknown): boolean {
   if (!fieldDef || typeof fieldDef !== 'object') return false;
@@ -492,12 +496,17 @@ export function PhoneCardSubtitle({
  * list that has an amount column (`amountSlot`), draws a grey dash in that
  * column, so it keeps the same columns as its neighbours. On a narrow card
  * the label and the dash are hidden and the amount line keeps its own line.
+ *
+ * `amountIsWord` (objectstack#45528): the amount is empty and its field has a
+ * word for that ("Unlimited"). A figure names itself, a word alone does not, so
+ * the narrow line draws the field's label before it, and neither is bold.
  */
 export function PhoneCardFigures({
   subtitle,
   status,
   amount,
   amountLabel,
+  amountIsWord = false,
   amountSlot = false,
   emptyLabel,
   spread = false,
@@ -509,6 +518,8 @@ export function PhoneCardFigures({
   amount?: React.ReactNode;
   /** The amount field's label, drawn above it on a wide spread card. */
   amountLabel?: string;
+  /** The amount is its field's word for an empty value, not a figure. */
+  amountIsWord?: boolean;
   /** The list has an amount column: a spread card keeps it for an empty amount. */
   amountSlot?: boolean;
   /** The accessible name of the empty amount's grey dash. */
@@ -518,7 +529,12 @@ export function PhoneCardFigures({
   const hasAmount = amount !== undefined && amount !== null;
   const hasStatus = status !== undefined && status !== null && status !== false;
   const emptyAmountColumn = spread && amountSlot && !hasAmount;
-  const amountClass = 'shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums';
+  const amountClass = cn('shrink-0 whitespace-nowrap text-sm tabular-nums', !amountIsWord && 'font-semibold');
+  const wordLabel = amountIsWord && amountLabel !== undefined && (
+    <span data-testid="grid-card-amount-word-label" className={cn('text-xs text-muted-foreground', spread && '@xl:hidden')}>
+      {amountLabel}{' '}
+    </span>
+  );
   const amountColumn = (body: React.ReactNode) => (
     <div
       data-testid="grid-card-amount-column"
@@ -545,10 +561,10 @@ export function PhoneCardFigures({
       {hasAmount && (spread ? (
         amountColumn(
           /* Bold through the cell's own weight (a currency cell draws medium). */
-          <div data-testid="grid-card-amount" className={cn(amountClass, '**:font-semibold')}>{amount}</div>,
+          <div data-testid="grid-card-amount" className={cn(amountClass, !amountIsWord && '**:font-semibold')}>{wordLabel}{amount}</div>,
         )
       ) : (
-        <div data-testid="grid-card-amount" className={cn('ms-auto', amountClass)}>{amount}</div>
+        <div data-testid="grid-card-amount" className={cn('ms-auto', amountClass)}>{wordLabel}{amount}</div>
       ))}
       {emptyAmountColumn && amountColumn(
         <div data-testid="grid-card-amount-empty" className="whitespace-nowrap text-sm text-muted-foreground">

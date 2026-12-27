@@ -110,6 +110,17 @@ const OBJECT_BOUND_FLOW_NODE_TYPES: ReadonlySet<string> = new Set([
   'screen',
 ]);
 
+/**
+ * [#37838 N5] The key the runtime files an object-less action under
+ * (`GLOBAL_ACTION_OBJECT_KEY`, `@objectstack/objectql`). Written out as an
+ * action's `objectName` it is refused like any other name no object carries;
+ * what the author means by it is said by leaving the key out, so the finding
+ * says that instead of asking for an object.
+ */
+const OBJECT_LESS_ACTION_KEY = 'global';
+const OBJECT_LESS_ACTION_REMEDY =
+  'Remove `objectName`: an action that belongs to no object leaves it out, and "global" is not an object name';
+
 /** Materialized once for the repeated edit-distance scans in `suggestName`. */
 const PLATFORM_NAMES: readonly string[] = [...PLATFORM_PROVIDED_OBJECT_NAMES];
 
@@ -669,11 +680,13 @@ export function validateObjectReferences(
   // make a package that declares none one that owns every object it binds.
   const noUniverse = !closure && ownObjects.size === 0
     && artifactProvidedObjectNames(withoutTopLevelContext(stack)).length === 0;
-  const checkBound = (target: string | undefined, where: string, path: string, subject: string, advisory = false) => {
+  const checkBound = (
+    target: string | undefined, where: string, path: string, subject: string, advisory = false, remedy = '',
+  ) => {
     if (noUniverse) return;
     const name = strName(target);
     if (name && extended.has(name)) return;
-    check(name, where, path, subject, '', undefined, advisory);
+    check(name, where, path, subject, remedy, undefined, advisory);
   };
   // [#35143] A flow node's miss is refused only where this stack is enough to
   // know: under a stated closure, or against the whole served collection. On
@@ -716,6 +729,8 @@ export function validateObjectReferences(
       `action "${strName(action.name) ?? `#${ai}`}"`,
       `actions[${ai}].objectName`,
       'action object',
+      false,
+      action.objectName === OBJECT_LESS_ACTION_KEY ? OBJECT_LESS_ACTION_REMEDY : '',
     );
   }
 

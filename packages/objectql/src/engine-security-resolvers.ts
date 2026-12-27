@@ -46,6 +46,7 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { EvalOptionLabels } from '@objectstack/formula';
 import { declaredOptionLabels, readerOptionLabels } from './formula-option-labels.js';
+import { readRowBlanks } from './declared-fields.js';
 import { SECURITY_SERVICE_SOURCE_SLOT, applyFormulaPlan, computeStoredExpressions, planFormulaProjection, planStoredExpressions, undeclaredRelatedFields } from './engine-top-level.js';
 import type {
   FieldOwnedFileReadAuthorizer, FormulaFaultSink, FormulaPlanEntry, FormulaRelated, HeldFileResolver,
@@ -423,6 +424,7 @@ export class SecurityResolversFacet {
       relatedFor: (plan, records) => this.resolveFormulaRelated(schema, plan, records, context),
       optionLabelsFor: (plan) => declaredOptionLabels(schema, plan),
       workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, context),
+      blanks: readRowBlanks(schema),
     });
   }
 
@@ -434,8 +436,8 @@ export class SecurityResolversFacet {
    * serves the object to the same reader — see {@link readerOptionLabels}.
    * `undefined` when no formula of `plan` calls `label()`.
    */
-  static formulaOptionLabels(this: Pick<SecurityResolversHost, 'i18nService'>, schema: unknown, plan: FormulaPlanEntry[], context: { locale?: string } | undefined): EvalOptionLabels | undefined {
-    return readerOptionLabels(schema, plan, context?.locale, this.i18nService);
+  static formulaOptionLabels(this: Pick<SecurityResolversHost, 'i18nService' | '_registry'>, schema: unknown, plan: FormulaPlanEntry[], context: { locale?: string } | undefined): EvalOptionLabels | undefined {
+    return readerOptionLabels(schema, plan, context?.locale, this.i18nService, this._registry);
   }
 
   /**

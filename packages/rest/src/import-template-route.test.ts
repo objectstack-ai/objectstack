@@ -730,7 +730,8 @@ describe('the `*` agrees with the engine: starred exactly when the import door r
  * and the `Content-Disposition` stamp included, reproducible on any host
  * (measured identical under TZ=Asia/Shanghai and TZ=America/New_York).
  * `bytes` + `sha256` cover the whole body; the text bodies are also kept
- * verbatim so a difference reads as a diff.
+ * verbatim so a difference reads as a diff. `X-Export-Limit` alone is newer:
+ * without `limit` it says 1000000 since #45725, over the same bytes.
  */
 const FROZEN_NOW = '2026-09-29T12:34:56.000Z';
 const STAMP = '20260929-123456';
@@ -763,21 +764,21 @@ const PRE_CHANGE: Record<string, {
 }> = {
   csvDefault: {
     query: {},
-    headers: headersFor('csv', CSV, '10000'),
+    headers: headersFor('csv', CSV, '1000000'),
     sha256: 'f5287f81628967bd16e3dda468e3ff457fbbf7526432d3dc1fc5b8e63e7050fd',
     bytes: 126,
     text: CSV_MARK + 'ID,标题,完成,优先级,截止,负责人\r\n1,写代码,是,高,2026-06-30,张三\r\n2,写文档,否,低,2026-07-01,李四\r\n',
   },
   json: {
     query: { format: 'json' },
-    headers: headersFor('json', JSON_TYPE, '10000'),
+    headers: headersFor('json', JSON_TYPE, '1000000'),
     sha256: '6bb52c02c92995b7a80767a6aae481a0ede2cf57acf01f945cbab24f6cbbfc91',
     bytes: 355,
     text: '[{"id":"1","created_at":"2026-09-29T12:34:56.000Z","updated_at":"2026-09-29T12:34:56.000Z","title":"写代码","done":"是","priority":"高","due":"2026-06-30","owner":"张三"},{"id":"2","created_at":"2026-09-29T12:34:56.000Z","updated_at":"2026-09-29T12:34:56.000Z","title":"写文档","done":"否","priority":"低","due":"2026-07-01","owner":"李四"}]',
   },
   xlsxStyled: {
     query: { format: 'xlsx' },
-    headers: headersFor('xlsx', XLSX, '10000', 'applied'),
+    headers: headersFor('xlsx', XLSX, '1000000', 'applied'),
     sha256: '4f90c3cc545cad6f21f2df21eed705ac9e12fce6122fc0795ddad1d5203d9eaa',
     bytes: 6206,
   },
@@ -789,28 +790,28 @@ const PRE_CHANGE: Record<string, {
   },
   csvFields: {
     query: { format: 'csv', fields: 'title,owner' },
-    headers: headersFor('csv', CSV, '10000'),
+    headers: headersFor('csv', CSV, '1000000'),
     sha256: 'af30704ae43a9fe7e9acd573263506e0106c90533180381ac22e3fa15b277fdc',
     bytes: 57,
     text: CSV_MARK + '标题,负责人\r\n写代码,张三\r\n写文档,李四\r\n',
   },
   csvNoHeader: {
     query: { format: 'csv', header: 'false' },
-    headers: headersFor('csv', CSV, '10000'),
+    headers: headersFor('csv', CSV, '1000000'),
     sha256: '696b5d73315034609fdcdead91aee26f538cce8b953d6ee3cc3dc96947bc40d9',
     bytes: 81,
     text: CSV_MARK + '1,写代码,是,高,2026-06-30,张三\r\n2,写文档,否,低,2026-07-01,李四\r\n',
   },
   csvEmptyNoProjection: {
     query: { format: 'csv', filter: '{"title":"nope"}' },
-    headers: headersFor('csv', CSV, '10000'),
+    headers: headersFor('csv', CSV, '1000000'),
     sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     bytes: 0,
     text: '',
   },
   xlsxEmptyExplicitFields: {
     query: { format: 'xlsx', fields: 'id,title', filter: '{"title":"nope"}' },
-    headers: headersFor('xlsx', XLSX, '10000', 'applied'),
+    headers: headersFor('xlsx', XLSX, '1000000', 'applied'),
     sha256: '8bcba0e24aa4e17c410831c7ed31041bc94b4075bbe511dbefde5e17f4709c3b',
     bytes: 5934,
   },

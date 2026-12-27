@@ -14,7 +14,7 @@ import { retiredKey } from '../shared/retired-key';
 import { isValueDomainMember } from '../shared/value-domain.zod';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { HookBodyCapability, ScriptBodySchema } from '../data/hook-body.zod';
-import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from '../data/handler-function';
+import { handlerFunction, handlerScriptMemoryMb, refuseHandlerFunctionContradictions } from '../data/handler-function';
 import {
   identityAssignmentBodyWriteRefusal,
   identityAssignmentWritesNamedIn,
@@ -330,7 +330,7 @@ export const JobSchema = lazySchema(() => strictObject({
     // `org_id` and `tenant_id` are caught by the camelCase entries.
     organizationId: 'organization', orgId: 'organization', tenantId: 'organization', tenant: 'organization',
   },
-  guidance: { id: JOB_ID_RETIRED, memoryMb: MEMORY_LIMIT_ONLY_IN_BODY },
+  guidance: { id: JOB_ID_RETIRED },
 }, {
   // `id` removed in 17.0.0 (#4667) — see JOB_ID_RETIRED. `name` is the identity.
   name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Job name (snake_case)'),
@@ -369,6 +369,12 @@ export const JobSchema = lazySchema(() => strictObject({
    * function, `[]` when it uses nothing; refused without one.
    */
   capabilities: z.array(HookBodyCapability).optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required beside a function; refused beside `body` or a handler name. The build refuses a capability the code uses and this list does not name.'),
+  /**
+   * The memory limit of the script of a {@link handler} function, for one that
+   * needs more than the default 32 MB: the build moves it into `body.memoryMb`.
+   * Refused without a function.
+   */
+  memoryMb: handlerScriptMemoryMb,
   /**
    * Job Body (L2 sandboxed JS) — the hook body shape, reused by reference.
    *

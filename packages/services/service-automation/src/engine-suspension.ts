@@ -172,6 +172,7 @@ export class SuspensionModule {
             (run) => this.admission.claimFailedAncestor(run),
             (runId) => this.admission.releaseFailedAncestor(runId),
             (runId) => this.evictConsumedSuspension(runId),
+            (...a) => this.resolveResumeTarget(...a),
         );
     }
 
@@ -495,6 +496,11 @@ export class SuspensionModule {
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */
     getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
         return this.parked.getSuspendedScreen(runId, options);
+    }
+
+    /** `SuspendedRunsModule#isSuspendedRunReadyToContinue`; the method's docblock there is its contract. */
+    isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string): Promise<boolean> {
+        return this.parked.isSuspendedRunReadyToContinue(runId, screenNodeId);
     }
 
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */

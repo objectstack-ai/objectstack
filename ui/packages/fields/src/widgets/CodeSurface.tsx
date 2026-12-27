@@ -233,6 +233,8 @@ export function CodeSurface({
   return (
     <div
       data-slot="code-surface"
+      // Code reads left to right in every language.
+      dir="ltr"
       data-language={language || undefined}
       data-highlighted={tokens ? 'true' : 'false'}
       data-lines={lines}

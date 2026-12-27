@@ -136,6 +136,8 @@ export const ko: TranslationData = {
         nav_search_terms: { label: '검색어' },
         nav_settings_lifecycle: { label: '데이터 보존', keywords: ['데이터 수명 주기'] },
         nav_recycle_bin: { label: '휴지통' },
+        nav_job_runs: { label: '작업 실행' },
+        nav_settings_failing_jobs: { label: '작업 실패 알림' },
         nav_public_forms: { label: '공개 양식' },
         nav_notification_preferences: { label: '알림 기본 설정' },
         nav_notification_templates: { label: '알림 템플릿' },

@@ -325,6 +325,46 @@ export function closedFormAffordance({
 }
 
 /**
+ * `face` without the `lookupAutofill` pairs whose target `mayWrite` refuses;
+ * `face` itself when it declares none.
+ */
+function withoutRefusedPairs<T extends Record<string, any>>(face: T, mayWrite: FieldWriteGate): T {
+  const pairs: unknown = face.lookupAutofill;
+  if (!Array.isArray(pairs)) return face;
+  const kept = pairs.filter((pair) => typeof pair?.target !== 'string' || mayWrite(pair.target));
+  return kept.length === pairs.length ? face : { ...face, lookupAutofill: kept };
+}
+
+/**
+ * `fields` with each lookup's `lookupAutofill` pairs narrowed to the targets
+ * this person may write (objectstack#45325). The save leaves a refused field
+ * out, so a pick that filled it would show a value nobody stores.
+ *
+ * - Only the person's permission is asked: `mayWrite`, the predicate the save
+ *   strips by. A field only the author locked (`readonly` in the layout,
+ *   `readonlyWhen`) keeps its pair, and a pick still fills it.
+ * - The pair is dropped before the lookup is stamped, so every reader of the
+ *   declaration agrees: a pick, the fill of a create form's opening value and
+ *   the currency judgement of the other targets. A refused target the form
+ *   does not draw is covered too.
+ * - Both faces a widget may read are narrowed: the field and its `field`.
+ */
+function withoutRefusedPickTargets<T extends Record<string, any>>(
+  fields: T[] | undefined,
+  mayWrite: FieldWriteGate | undefined,
+): T[] | undefined {
+  if (!mayWrite || !Array.isArray(fields)) return fields;
+  return fields.map((f) => {
+    if (!f || typeof f !== 'object') return f;
+    const outer = withoutRefusedPairs(f, mayWrite);
+    const inner: unknown = outer.field;
+    if (!inner || typeof inner !== 'object') return outer;
+    const field = withoutRefusedPairs(inner as Record<string, any>, mayWrite);
+    return field === inner ? outer : { ...outer, field };
+  });
+}
+
+/**
  * The ONE field-gate step every `ObjectForm` layout draws its RESOLVED fields
  * through (objectui#10612): the default arm (flat and sectioned), `DrawerForm`
  * and `ModalForm` (sections, derived field groups and flat), and `TabbedForm`
@@ -355,6 +395,9 @@ export function closedFormAffordance({
  * and an already-built section entry as much as a field generated from the
  * object — which is what "blanket" says.
  *
+ * A lookup's pick fills no field the caller may not write
+ * ({@link withoutRefusedPickTargets}); the pairs are narrowed before the stamp.
+ *
  * For the same reason, the record form's stamp is applied here first
  * ({@link stampRecordFormFields}): every drawn field is a field of the record
  * being edited, so a `{ $record }` lookup filter resolves whatever produced the
@@ -371,7 +414,7 @@ export function gateFormFields<T extends Record<string, any>>(
   // the form's stamp is applied here, once, after the merge and the section
   // expansion (`recordFormStamp.ts`).
   const stamped = stampRecordFormFields(
-    fields,
+    withoutRefusedPickTargets(fields, fieldWriteGate(options.perms, options.objectName, options.mode)),
     (objectSchema as { fields?: Record<string, unknown> } | null | undefined)?.fields,
     options.mode === 'edit' ? previousValues?.id : undefined,
   );

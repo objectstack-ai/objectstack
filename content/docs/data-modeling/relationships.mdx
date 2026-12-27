@@ -77,12 +77,13 @@ price_book: Field.lookup('price_book', {
   that are not saved yet. Every other picker host leaves every `{ $record }` entry out: inline
   edit on a record page, a record page's header or related list, an action's parameter dialog,
   and a bulk action over selected rows.
-- **What a line knows.** A hop reads the stored row: change the order's customer without saving,
-  and a saved line's `{ $record: 'order.customer' }` still sends the stored customer. A line
-  started with Add holds its cells and, in the entry form and the record page's table, the child
-  object's static defaults. It does not hold its parent until it is saved, so a path through that
-  relationship is empty there. A copy of a line holds what its source held, the parent included,
-  except in a column the user may not edit.
+- **What a line knows.** A path through the line's relationship to its parent reads the parent as
+  it stands on screen: change the order's customer without saving, and
+  `{ $record: 'order.customer' }` sends the new customer, on a saved line and on one started with
+  Add. Any other hop reads the stored row. A line started with Add holds its cells and the child
+  object's static defaults. A copy of a line holds what its source held, except in a column the
+  user may not edit. A `record:line_items` whose parent is not the page's own record reads that
+  parent as stored on a saved line, and leaves the entry out on one started with Add.
 - **An empty value.** While the referenced value is empty (null, unset, an empty string, an
   empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left
   out of the candidate query: a quote whose account has no market is offered every book the other

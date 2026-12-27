@@ -24,7 +24,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
@@ -175,8 +175,8 @@ afterEach(() => {
 
 /** A landing marker that names the item it landed on. */
 function Landed({ testId }: { testId: string }) {
-  const { name } = useParams();
-  return <output data-testid={testId}>{name}</output>;
+  const [query] = useSearchParams();
+  return <output data-testid={testId}>{query.get('set')}</output>;
 }
 
 /** The object the header names: its machine name beside the label (objectstack#36904). */
@@ -198,9 +198,9 @@ async function openTask(): Promise<void> {
       <Routes>
         {/* objectstack#36904 — the pair's own object address (the request's landing on a read-only base). */}
         <Route path={`/studio/${PAIR}/metadata/object/:name`} element={<output data-testid="pair-landed" />} />
-        {/* objectstack#36909 — a permission set's matrix address, on the base and on its pair. */}
-        <Route path={`/studio/${PKG}/metadata/permission/:name`} element={<Landed testId="base-permission-landed" />} />
-        <Route path={`/studio/${PAIR}/metadata/permission/:name`} element={<Landed testId="pair-permission-landed" />} />
+        {/* objectstack#36909 — a permission set's Access page, on the base and on its pair. */}
+        <Route path={`/studio/${PKG}/access-sets`} element={<Landed testId="base-permission-landed" />} />
+        <Route path={`/studio/${PAIR}/access-sets`} element={<Landed testId="pair-permission-landed" />} />
         <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
         <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
       </Routes>
@@ -279,13 +279,13 @@ describe('a Pending changes request on a read-only base opens the pair\'s addres
 });
 
 /*
- * objectstack#36909 — a permission set the sheet names opens its matrix's own
- * address, in the package that holds the draft (`draftScope`): the package on
+ * objectstack#36909, #45242 — a permission set the sheet names opens its own
+ * Access page, in the package that holds the draft (`draftScope`): the package on
  * a writable base, the `.custom` pair on a read-only one. It used to go
  * through the retired Access pillar's address.
  */
-describe('a Pending changes request for a permission set opens its matrix address (objectstack#36909)', () => {
-  it('on a writable base: /studio/PKG/metadata/permission/NAME', async () => {
+describe('a Pending changes request for a permission set opens its Access page (objectstack#36909, #45242)', () => {
+  it('on a writable base: /studio/PKG/access-sets?set=NAME', async () => {
     await openTask();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pending permission/acme_sales_rep' }));
@@ -294,7 +294,7 @@ describe('a Pending changes request for a permission set opens its matrix addres
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it('on a read-only base with a pair: /studio/PAIR/metadata/permission/NAME', async () => {
+  it('on a read-only base with a pair: /studio/PAIR/access-sets?set=NAME', async () => {
     pkgs.readOnlyBase = true;
     await openTask();
     await waitFor(() => expect(fetchListedPackageSummaries).toHaveBeenCalled());

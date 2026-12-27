@@ -44,7 +44,6 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     'views/studio-design/PackageOwdOverviewPanel.tsx',
     'views/studio-design/StudioItemHeader.tsx',
     'views/studio-design/StudioPaletteGroups.tsx',
-    'views/studio-design/StudioPermissionSetPage.tsx',
   ])('%s', (file) => {
     const src = code(file);
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
@@ -66,12 +65,12 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     expect(code('views/metadata-admin/previews/flow-canvas-parts.tsx')).toMatch(/'group flex w-full items-center [^']* text-start /);
   });
 
-  // The matrix's pinned columns name a side of the scroll pane: `data-scrolled-x`,
-  // which draws their edge, is measured from the left.
-  it('views/metadata-admin/PermissionMatrixEditor.tsx: every side but the pinned columns', () => {
+  // The matrix's pinned columns too: `data-scrolled-x`, which draws their edge, is
+  // measured from the side the pane starts on (objectstack#44676).
+  it('views/metadata-admin/PermissionMatrixEditor.tsx: every side, the pinned columns included', () => {
     const src = code('views/metadata-admin/PermissionMatrixEditor.tsx');
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
-    expect(src.match(/sticky (?:left|right)-\d+/g)).toEqual(['sticky left-0', 'sticky right-0', 'sticky left-12']);
+    expect(src.match(/sticky (?:left|right|start|end)-\d+/g)).toEqual(['sticky start-0', 'sticky start-12']);
   });
 
   // Two left-to-right texts side by side in one line, a record's number and its

@@ -132,7 +132,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origen de la identidad",
-        help: "Cómo se creó esta identidad: idp_provisioned (JIT de SSO federado) o env_native (registro local / usuario final de la aplicación). Gestionado por el sistema; no editar.",
+        help: "Cómo se creó esta identidad: «Aprovisionada por IdP» (JIT de SSO federado o un directorio SCIM), «Cuenta local» (registro local, una contraseña local o un usuario final de la aplicación) o «Pendiente del primer inicio de sesión SSO» (añadida en un entorno gestionado, a la espera del primer inicio de sesión con el proveedor de identidad de la organización anfitriona). Gestionado por el sistema; no editar.",
         options: {
           idp_provisioned: "Aprovisionada por IdP",
           env_native: "Cuenta local",
@@ -1292,7 +1292,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Para agrupar e informar. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. El tipo no cambia el lugar de la unidad en la organización ni a quién abarca.",
+        help: "Un registro nuevo pertenece a una unidad de tipo Empresa, normalmente la más cercana por encima de su propietario; una unidad superior que tiene empresas por debajo nunca se usa. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. Los demás tipos sirven para agrupar y para los informes. El tipo no cambia la posición de la unidad en la organización ni a quién abarca.",
         options: {
           company: "Empresa",
           division: "División",
@@ -3543,6 +3543,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Tamaño (bytes)"
       },
+      version_number: {
+        label: "Versión",
+        help: "Qué versión es el archivo actual. Vacío hasta que se sube una segunda versión."
+      },
       uploaded_by: {
         label: "Subido por"
       },
@@ -3872,11 +3876,30 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Número de fallos"
       },
+      failures_in_a_row: {
+        label: "Fallos seguidos",
+        help: "Ejecuciones fallidas desde la última correcta. Una ejecución con reintentos cuenta una sola vez."
+      },
+      failing_since: {
+        label: "Falla desde",
+        help: "Inicio de la primera ejecución fallida tras la última correcta. Vacío mientras la tarea funciona."
+      },
+      failure_notice_at: {
+        label: "Último aviso de fallo",
+        help: "Cuándo se avisó por última vez a los administradores de que esta tarea sigue fallando"
+      },
       created_at: {
         label: "Creado el"
       },
       updated_at: {
         label: "Actualizado el"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Volver a ejecutar",
+        confirmText: "¿Volver a ejecutar {{ record.name }} ahora? Su última ejecución, del {{ record.last_run_at | datetime }}, no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
+        successMessage: "{{ result.job }} se ha iniciado. Su nueva ejecución está en esta lista."
       }
     }
   },
@@ -3927,6 +3950,22 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Creado el"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recientes",
+        emptyState: {
+          title: "Sin ejecuciones de tarea",
+          message: "Aún no se ha ejecutado ninguna tarea en segundo plano."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Volver a ejecutar",
+        confirmText: "¿Volver a ejecutar {{ record.job_name }} ahora? Su ejecución del {{ record.started_at | datetime }} no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
+        successMessage: "{{ result.job }} se ha iniciado. Su nueva ejecución está en esta lista."
       }
     }
   },
@@ -4053,6 +4092,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Errores"
+      },
+      document_counts: {
+        label: "Documentos y líneas",
+        help: "Se rellena cuando termina una importación de documentos con sus líneas: cuántos documentos y cuántas líneas. Una importación interrumpida puede dejarlo vacío. Los recuentos anteriores son filas del archivo"
       },
       write_mode: {
         label: "Modo de escritura",
@@ -5328,6 +5371,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Fuente",
         help: "La fuente tal como la nombran los llamadores: NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más."
+      },
+      source_label: {
+        label: "Nombre de la fuente",
+        help: "La etiqueta propia de la fuente, tal como la escribió su autor. Se vuelve a escribir cada vez que la fuente se registra con otra."
       },
       package_id: {
         label: "Paquete",

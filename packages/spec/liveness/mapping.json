@@ -50,6 +50,80 @@
       "evidence": "packages/rest/src/import-prepare.ts#prepareImportRequest (keeps the names the import's one key set carries and hands them to the runner) and packages/core/src/utils/match-key.ts#findExisting (a blank one is asked with `$empty`)",
       "note": "#44912: a row that leaves a named key field blank is matched to a record where the field is empty, instead of having no key. Not read with ordered key sets in the request's `matchFields`. Refused at parse for a name outside `upsertKey` and beside a source block; refused by the import door for a file without the column, and on an upsert for a field the object fills itself on a create (a default, a marked option, an autonumber, a count or sum roll-up, a column the platform stamps)."
     },
+    "children": {
+      "status": "live",
+      "verifiedAt": "2026-12-25",
+      "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments (reads the one entry and the lines out of the rows) and packages/core/src/utils/import-documents.ts#runDocumentImport (writes each document with its lines in one transaction)",
+      "note": "#44963: a row of the file is one line, and the mapping's own `fieldMapping` names the document it belongs to. One entry in this version. Refused beside a source block, at parse and by the import door (packages/spec/src/data/import-mapping-children.ts#documentMappingShapeRefusals).",
+      "children": {
+        "targetObject": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments (the object the lines are written to, whose own fields coerce their cells)",
+          "note": "Refused by `defineStack` and by the import door when it does not exist or has no `master_detail` field to the mapping's `targetObject`."
+        },
+        "relationshipField": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/spec/src/data/import-mapping-children.ts#documentRelationshipField (read by packages/rest/src/import-documents.ts#prepareImportDocuments; the import writes the document's id to it)",
+          "note": "Optional where the lines have one `master_detail` field to the document."
+        },
+        "fieldMapping": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments (applies it to every row with packages/core/src/utils/import-mapping.ts#applyMappingToRows)",
+          "note": "The pipeline of the mapping's own `fieldMapping`. A column is read for the document or for its lines, never for both.",
+          "children": {
+            "source": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the column or columns a line's cell is read from)",
+              "note": "A row is a line when it fills one of them (packages/core/src/utils/import-mapping.ts#rowsFillingMapping)."
+            },
+            "target": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the field the cell is written to)",
+              "note": "Refused before any row when the lines' object has no such field, or when it is the field that names the document."
+            },
+            "transform": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (dispatches on it)",
+              "note": "`javascript` is refused by the import door, as in the mapping's own `fieldMapping`."
+            },
+            "params": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (`separator`, `value` and `valueMap`, per transform)",
+              "children": {
+                "value": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-25",
+                  "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the value a `constant` entry writes on every line)"
+                },
+                "valueMap": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-25",
+                  "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (the table a `map` entry reads the cell through)"
+                },
+                "separator": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-25",
+                  "evidence": "packages/core/src/utils/import-mapping.ts#applyMappingToRows (what `split` and `join` cut or join by)"
+                }
+              }
+            }
+          }
+        },
+        "absentLines": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidence": "packages/rest/src/import-documents.ts#prepareImportDocuments and packages/rest/src/import-documents.ts#admitDocumentImport (a replace asks the lines' delete exposure too)",
+          "note": "Required with `mode: 'upsert'` and `'update'`, refused with `'insert'`. Maintainer ruling of 2026-12-25 on #44963: the lines of the file take the place of the stored ones. The stored lines are deleted by packages/core/src/utils/import-documents.ts before the new ones are written; with one entry in the enum, the runner reads the mapping's `mode`."
+        }
+      }
+    },
     "connectorSource": {
       "status": "live",
       "verifiedAt": "2026-10-01",

@@ -9,7 +9,7 @@ import { FilterConditionSchema } from '../data/filter.zod';
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from '../data/object-icon';
 import { refuseStageFieldWithoutKinds } from '../data/stage-field-kinds';
 import { SortDirectionEnum, SortItemSchema } from '../shared/enums.zod';
-import { VIEW_FILTER_OPERATORS, ViewFilterRuleSchema } from '../ui/view.zod';
+import { VIEW_FILTER_OPERATORS, ViewFilterRuleSchema, isViewFilterFieldReference } from '../ui/view.zod';
 
 /**
  * Solution Blueprint Schema (ADR-0033 §4 — plan-first authoring)
@@ -628,6 +628,27 @@ function refuseForeignViewQualifier(view: unknown, ctx: z.RefinementCtx): void {
 }
 
 /**
+ * [#45477] A blueprint view's filter compares a field with a written value only.
+ * `ListView.filter` also takes another field of the record (`value: { $field }`);
+ * the strict mirror below cannot carry that, and the applier that turns
+ * `filters` into the built view lives outside this repository, unmeasured on it.
+ */
+function refuseBlueprintFieldReference(view: unknown, ctx: z.RefinementCtx): void {
+  const filters = (view as { filters?: unknown } | null)?.filters;
+  if (!Array.isArray(filters)) return;
+  filters.forEach((rule: { value?: unknown } | null, i) => {
+    if (!isViewFilterFieldReference(rule?.value)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['filters', i, 'value'],
+      message:
+        `A blueprint view compares a field with a value, never with another field (\`$field: "${rule.value.$field}"\`). `
+        + 'Write the value here, or leave this rule out and add the comparison to the built view\'s `filter`.',
+    });
+  });
+}
+
+/**
  * A proposed list/form/kanban/calendar/gallery/gantt view over an object.
  *
  * `filters` and `sort` are what let a view keep the promise its name makes
@@ -657,14 +678,18 @@ export const BlueprintViewSchema = lazySchema(() => z.object({
   // model writes this key through the strict mirror below, which cannot carry a
   // union, and the applier that turns it into a built view lives outside this
   // repository; widening the lenient side alone would accept a shape no producer
-  // emits and no reader here was measured on.
+  // emits and no reader here was measured on. The same holds for a rule whose
+  // value names another field (#45477): {@link refuseBlueprintFieldReference}.
   filters: z.array(ViewFilterRuleSchema).optional()
-    .describe('Which records this view shows: the list-view filter rules [{ field, operator, value }] the built view carries, ANDed. REQUIRED whenever the view\'s name or label states a condition — an 「overdue / 逾期」, 「my open / 我的未完成」, 「待审批」 or 「本月」 view MUST carry the rules that make its name true, e.g. overdue → [{ field: "due_date", operator: "less_than", value: "{today}" }, { field: "status", operator: "not_equals", value: "completed" }]; my open → [{ field: "owner", operator: "equals", value: "{current_user_id}" }, { field: "status", operator: "equals", value: "open" }]. WITHOUT it the view shows EVERY record under a name that promises a subset. For a select field compare its option VALUE, never its label. Omit for a view that genuinely spans every record.'),
+    .describe('Which records this view shows: the list-view filter rules [{ field, operator, value }] the built view carries, ANDed. REQUIRED whenever the view\'s name or label states a condition — an 「overdue / 逾期」, 「my open / 我的未完成」, 「待审批」 or 「本月」 view MUST carry the rules that make its name true, e.g. overdue → [{ field: "due_date", operator: "less_than", value: "{today}" }, { field: "status", operator: "not_equals", value: "completed" }]; my open → [{ field: "owner", operator: "equals", value: "{current_user_id}" }, { field: "status", operator: "equals", value: "open" }]. WITHOUT it the view shows EVERY record under a name that promises a subset. For a select field compare its option VALUE, never its label. A rule here compares with a written value only: `{ $field }`, which names another field, is refused. Omit for a view that genuinely spans every record.'),
   sort: z.array(SortItemSchema).optional()
     .describe('Default record order: [{ field, order }] with order "asc" or "desc"; the first entry sorts first (e.g. an overdue list → [{ field: "due_date", order: "asc" }]). Omit for the platform default order.'),
   startDateField: z.string().regex(SNAKE_CASE).optional()
     .describe(VIEW_START_DATE_FIELD_RULE),
-}).superRefine(refuseForeignViewQualifier));
+}).superRefine((view, ctx) => {
+  refuseForeignViewQualifier(view, ctx);
+  refuseBlueprintFieldReference(view, ctx);
+}));
 export type BlueprintView = z.input<typeof BlueprintViewSchema>;
 /** Post-parse shape of {@link BlueprintView} — defaults applied, transforms run (ADR-0122). */
 export type BlueprintViewParsed = z.infer<typeof BlueprintViewSchema>;

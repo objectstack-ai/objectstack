@@ -321,7 +321,7 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
       { term: '营收', member: 'measures.revenue', matchedOn: 'label' },
       { term: 'Phase', member: 'dimensions.stage', matchedOn: 'synonym' },
       { term: 'deal_count', member: 'measures.deal_count', matchedOn: 'name' },
-      // Case-folded, `Revenue` is the member's NAME too: one member answers once, name first.
+      // Case-grouped, `Revenue` is the member's NAME too: one member answers once, name first.
       { term: 'Revenue', member: 'measures.revenue', matchedOn: 'name' },
     ]);
   });
@@ -387,8 +387,8 @@ describe('query_dataset', () => {
     expect((dataset as { name: string }).name).toBe('pipeline');
     expect(selection).toEqual({ ...input.selection, limit: 51 });
     expect(context).toBe(ME);
-    // The slots the tool hands down: the group count (`totalGroups`), [#42678] the row restriction and [#45042] the option labels.
-    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction', 'filterOptionLabels']);
+    // The slots the tool hands down: the group count (`totalGroups`), [#42678] the row restriction, [#45042] the option labels and [#45413] the values that are no option.
+    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction', 'filterOptionLabels', 'notAnOption']);
 
     expect(out.provenance).toEqual({
       kind: 'dataset',
@@ -2074,11 +2074,15 @@ describe('[#45042] query_dataset — the select values of the filter by their op
       },
       channels: { name: 'channels', label: 'Channels', type: 'multiselect', options: [option('web', 'Website'), option('phone', 'Phone call')] },
       regions: { name: 'regions', label: 'Sales regions', type: 'select', multiple: true, options: [option('emea', 'Europe')] },
-      priority: { name: 'priority', type: 'select', options: [option('p_high', 'High')] },
+      priority: { name: 'priority', label: 'Priority', type: 'select', options: [option('p_high', 'High')] },
+      note: { name: 'note', label: 'Internal note', type: 'text' },
       title: { name: 'title', type: 'text' },
-      account: { name: 'account', type: 'lookup', reference: ACCOUNT },
+      account: { name: 'account', label: 'Customer', type: 'lookup', reference: ACCOUNT },
     },
-    [ACCOUNT]: { tier: { name: 'tier', type: 'select', options: [option('key_account', 'Key Account')] } },
+    [ACCOUNT]: {
+      tier: { name: 'tier', type: 'select', options: [option('key_account', 'Key Account')] },
+      segment: { name: 'segment', label: 'Segment', type: 'select', options: [option('smb', 'Small business')] },
+    },
   };
   const DEALS = {
     name: 'opt_deals',
@@ -2099,8 +2103,8 @@ describe('[#45042] query_dataset — the select values of the filter by their op
   };
   const ZH_BUNDLE = {
     objects: {
-      [DEAL]: { label: '商机', fields: { stage: { label: '阶段', options: { prospecting: '初步接触', needs_analysis: '需求分析' } }, channels: { label: '渠道', options: { web: '官网', phone: '电话' } } } },
-      [ACCOUNT]: { label: '客户', fields: { tier: { label: '级别', options: { key_account: '重点客户' } } } },
+      [DEAL]: { label: '商机', fields: { stage: { label: '阶段', options: { prospecting: '初步接触', needs_analysis: '需求分析' } }, channels: { label: '渠道', options: { web: '官网', phone: '电话' } }, priority: { label: '优先级', options: { p_high: '高' } }, account: { label: '客户' } } },
+      [ACCOUNT]: { label: '客户', fields: { tier: { label: '级别', options: { key_account: '重点客户' } }, segment: { label: '细分', options: { smb: '小微企业' } } } },
     },
   };
   const i18n = {
@@ -2110,9 +2114,10 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     t: (key: string) => key,
   };
   const names = (object: string) => ['id', ...Object.keys(FIELDS[object] ?? {})];
-  /** `u_narrow` may read every object, and no field that stores several values. */
+  /** `u_narrow` may read every object, and none of these fields. */
+  const HIDDEN = ['channels', 'regions', 'priority', 'note', 'segment'];
   const served = (object: string, ctx?: ExecutionContext) =>
-    names(object).filter((n) => ctx?.userId !== 'u_narrow' || !['channels', 'regions'].includes(n));
+    names(object).filter((n) => ctx?.userId !== 'u_narrow' || !HIDDEN.includes(n));
   const openSecurity = {
     getReadFilter: async () => undefined,
     canReadObject: () => true,
@@ -2121,6 +2126,18 @@ describe('[#45042] query_dataset — the select values of the filter by their op
   };
   const EN = { userId: 'u_admin', tenantId: 'org_a', locale: 'en' } as ExecutionContext;
   const ZH = { ...EN, locale: 'zh-CN' } as ExecutionContext;
+  /** The plugin's own service over the engine, with `services` beside it. */
+  const wired = async (services: Record<string, unknown>) => {
+    const registered: Record<string, unknown> = {};
+    await new AnalyticsServicePlugin({} as never).init({
+      getService: (name: string) => ({ data: engine, i18n, ...services } as Record<string, unknown>)[name] ?? registered[name],
+      registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+      replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+      hook: () => {},
+      logger: tgQuiet,
+    } as never);
+    return registered.analytics as AnalyticsService;
+  };
   let engine: ObjectQL;
   let service: AnalyticsService;
 
@@ -2133,29 +2150,28 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     }
     await engine.syncSchemas();
     await installDefaultOrganization(engine as never);
-    await engine.insert(ACCOUNT, { id: 'a1', tier: 'key_account' } as never);
-    await engine.insert(DEAL, { id: 'd1', stage: 'needs_analysis', account: 'a1', channels: ['web', 'phone'], regions: ['emea'] } as never);
+    await engine.insert(ACCOUNT, { id: 'a1', tier: 'key_account', segment: 'smb' } as never);
+    await engine.insert(DEAL, { id: 'd1', stage: 'needs_analysis', account: 'a1', channels: ['web', 'phone'], regions: ['emea'], priority: 'p_high', note: 'vip' } as never);
     await engine.insert(DEAL, { id: 'd2', stage: 'prospecting', channels: ['phone'] } as never);
-    const registered: Record<string, unknown> = {};
-    await new AnalyticsServicePlugin({} as never).init({
-      getService: (name: string) => ({ data: engine, security: openSecurity, i18n } as Record<string, unknown>)[name] ?? registered[name],
-      registerService: (name: string, svc: unknown) => { registered[name] = svc; },
-      replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
-      hook: () => {},
-      logger: tgQuiet,
-    } as never);
-    service = registered.analytics as AnalyticsService;
+    service = await wired({ security: openSecurity });
   });
   afterAll(async () => {
     try { await engine?.destroy(); } catch { /* noop */ }
   });
 
-  /** The label `describe_object` shows for a field, in the caller's language. */
-  const readFieldLabel: DatasetToolsDeps['readFieldLabel'] = async (object, field, ctx) => ({
-    authored: FIELDS[object]?.[field]?.label,
-    translated: (i18n.getTranslations(ctx?.locale ?? 'en') as { objects?: Record<string, { fields: Record<string, { label?: string }> }> })
-      .objects?.[object]?.fields[field]?.label,
-  });
+  /** What `describe_object` shows for a field, in the caller's language, as the bridges read it. */
+  const readFieldLabel: DatasetToolsDeps['readFieldLabel'] = async (object, field, ctx) => {
+    if (!served(object, ctx).includes(field)) return { authored: undefined, translated: undefined };
+    const def = FIELDS[object]?.[field] as { label?: string; options?: Array<{ value: string; label: string }> } | undefined;
+    const bundle = (i18n.getTranslations(ctx?.locale ?? 'en') as {
+      objects?: Record<string, { fields: Record<string, { label?: string; options?: Record<string, string> }> }>;
+    }).objects?.[object]?.fields[field];
+    return {
+      authored: def?.label,
+      translated: bundle?.label ?? def?.label,
+      ...(def?.options ? { options: def.options.map((o) => option(o.value, bundle?.options?.[o.value] ?? o.label)) } : {}),
+    };
+  };
 
   const ask = async (
     runtimeFilter: Record<string, unknown>,
@@ -2260,42 +2276,146 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     await expect(ask({ channels: { $in: ['web', 'phone'] } })).rejects.toThrow(/multi-value/);
   });
 
-  it('[#45369] a multi-value field with no label is shown by its name; a fault in reading the label leaves the filter as sent', async () => {
+  it('[#45539] a field that no dimension reads is named by its own label, and a select value of it by its option\'s, in English and in Chinese', async () => {
+    const filter = { priority: 'p_high', note: { $contains: 'vip' }, stage: 'needs_analysis' };
+    const en = await ask(filter);
+    expect(en.shown).toEqual({ Priority: 'High', 'Internal note': { $contains: 'vip' }, Stage: 'Needs Analysis' });
+    expect(en.fields).toEqual([
+      { name: 'priority', label: 'Priority', options: [option('p_high', 'High')] },
+      { name: 'note', label: 'Internal note' },
+      { name: 'stage', label: 'Stage', options: [option('needs_analysis', 'Needs Analysis')] },
+    ]);
+    const zh = await ask(filter, ZH);
+    expect(zh.shown).toEqual({ 优先级: '高', 'Internal note': { $contains: 'vip' }, 阶段: '需求分析' });
+    expect([en.count, zh.count]).toEqual([1, 1]);
+    // The text a `$contains` looks for on a single-choice field is no option.
+    expect((await ask({ priority: { $contains: 'p_high' } })).shown).toEqual({ Priority: { $contains: 'p_high' } });
+  });
+
+  it('[#45539] a relationship path that no dimension reads is named by the labels along it', async () => {
+    const en = await ask({ 'account.segment': 'smb' });
+    expect(en.fields).toEqual([{ name: 'account.segment', label: 'Customer.Segment', options: [option('smb', 'Small business')] }]);
+    const zh = await ask({ 'account.segment': 'smb' }, ZH);
+    expect(zh.shown).toEqual({ '客户.细分': '小微企业' });
+    expect([en.count, zh.count]).toEqual([1, 1]);
+  });
+
+  it('[#45539] the options come from what the caller is served; a field they are not served, or a fault, stays as sent', async () => {
     const warn = vi.fn();
-    const named = [{ name: 'channels', label: 'channels', options: [option('web', 'Website')] }];
-    const filter = { channels: { $contains: 'web' } };
-    // A host that reads no field label, and one that finds none.
-    expect((await ask(filter, EN, service, {})).fields).toEqual(named);
-    expect((await ask(filter, EN, service, { readFieldLabel: async () => undefined })).fields).toEqual(named);
-    const failing = { readFieldLabel: async () => { throw new Error('metadata down'); }, logger: { warn } };
-    const { fields, shown, count } = await ask(filter, EN, service, failing);
-    expect([fields, shown, count]).toEqual([undefined, filter, 1]);
+    const filter = { priority: 'p_high' };
+    const via = (read: DatasetToolsDeps['readFieldLabel']) => ask(filter, EN, service, { readFieldLabel: read, logger: { warn } });
+    // Named by the served options, never by the declared ones beside them.
+    expect((await via(async () => ({ authored: 'Priority', options: [option('p_high', 'Urgent')] }))).shown).toEqual({ Priority: 'Urgent' });
+    expect((await via(async () => ({ authored: 'Priority', options: [] }))).shown).toEqual({ Priority: 'p_high' });
+    // Served with no label: by its name.
+    expect((await via(async () => ({ options: [option('p_high', 'High')] }))).fields)
+      .toEqual([{ name: 'priority', label: 'priority', options: [option('p_high', 'High')] }]);
+    // The object is not served, the field is not served, the read fails.
+    for (const read of [async () => undefined, async () => ({}), async () => { throw new Error('metadata down'); }]) {
+      const { fields, shown, count, out } = await via(read);
+      expect([fields, shown, count]).toEqual([undefined, filter, 1]);
+      expect(JSON.stringify(out)).not.toContain('High');
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('metadata down'));
   });
 
-  it('[#45369] only a filter on a multi-value field that no dimension reads costs a read of the label', async () => {
-    const read = vi.fn(readFieldLabel);
-    const reading = { readFieldLabel: read };
-    await ask({ stage: 'needs_analysis', priority: 'p_high', title: 'x' }, EN, service, reading);
-    await ask({ regions: { $contains: 'emea' } }, EN, service, reading);
-    expect(read).not.toHaveBeenCalled();
-    await ask({ $or: [{ channels: { $contains: 'web' } }, { channels: { $contains: 'phone' } }] }, EN, service, reading);
-    expect(read.mock.calls.map(([object, field]) => [object, field])).toEqual([[DEAL, 'channels']]);
+  it('[#45539] a host whose read leaves the options out, or that reads no label, names the values by the declared options', async () => {
+    const filter = { priority: 'p_high', channels: { $contains: 'web' }, note: 'vip' };
+    const older = await ask(filter, EN, service, { readFieldLabel: async (object, field) => ({ authored: FIELDS[object][field].label }) });
+    expect(older.shown).toEqual({ Priority: 'High', Channels: { $contains: 'Website' }, 'Internal note': 'vip' });
+    const none = await ask(filter, EN, service, {});
+    expect(none.shown).toEqual({ priority: 'High', channels: { $contains: 'Website' }, note: 'vip' });
   });
 
-  it('[#45369] a multi-value field that would read as another field of the filter is not named, and neither is the other', async () => {
-    const filter = { channels: { $contains: 'web' }, stage: 'needs_analysis' };
-    const { fields, shown } = await ask(filter, EN, service, { readFieldLabel: async () => ({ authored: 'Stage' }) });
-    expect([fields, shown]).toEqual([undefined, filter]);
+  it('[#45539] each field that no dimension reads costs one read of its label, and a hop of a path one more', async () => {
+    const read = vi.fn(readFieldLabel);
+    const reading = { readFieldLabel: read };
+    const reads = () => read.mock.calls.map(([object, field]) => [object, field]);
+    await ask({ stage: 'needs_analysis', title: 'x', regions: { $contains: 'emea' }, 'account.tier': 'key_account' }, EN, service, reading);
+    expect(reads()).toEqual([]);
+    await ask({ $or: [{ channels: { $contains: 'web' } }, { channels: { $contains: 'phone' } }, { priority: 'p_high' }] }, EN, service, reading);
+    expect(reads()).toEqual([[DEAL, 'channels'], [DEAL, 'priority']]);
+    read.mockClear();
+    await ask({ 'account.segment': 'smb' }, EN, service, reading);
+    expect(reads()).toEqual([[DEAL, 'account'], [ACCOUNT, 'segment']]);
+  });
+
+  it('[#45539] a field whose label another field of the filter reads by keeps its name, and takes no label from the other', async () => {
+    const same = { readFieldLabel: async () => ({ authored: 'Stage', options: [option('p_high', 'High')] }) };
+    const one = await ask({ priority: 'p_high', stage: 'needs_analysis' }, EN, service, same);
+    expect(one.shown).toEqual({ priority: 'p_high', Stage: 'Needs Analysis' });
+    // Two that share a label of their own: neither is named.
+    const two = await ask({ priority: 'p_high', note: 'vip' }, EN, service, same);
+    expect([two.fields, two.shown]).toEqual([undefined, { priority: 'p_high', note: 'vip' }]);
+    // A label that is the name of another field of the filter.
+    const named = await ask({ priority: 'p_high', note: 'vip' }, EN, service, {
+      readFieldLabel: async (_object, field) => (field === 'priority' ? { authored: 'note' } : undefined),
+    });
+    expect(named.shown).toEqual({ priority: 'p_high', note: 'vip' });
+  });
+
+  it('[#45539] where no answer comes about the fields a caller may read, a field of the filter stays as sent', async () => {
+    const silent = await wired({});
+    const filter = { priority: 'p_high', 'account.segment': 'smb' };
+    const { fields, shown, count } = await ask(filter, EN, silent);
+    expect([fields, shown, count]).toEqual([undefined, filter, 1]);
+    // A dimension's label is the dataset's own; the option's is the field's.
+    expect((await ask({ stage: 'needs_analysis' }, EN, silent)).shown).toEqual({ Stage: 'needs_analysis' });
+  });
+
+  describe('[#45539] a filter names a field only to a caller the field readers admit to it', () => {
+    const WRITTEN: Record<string, unknown> = {
+      // No dimension reads these.
+      channels: { $contains: 'web' }, priority: 'p_high', note: { $contains: 'vip' }, 'account.segment': 'smb',
+      // A dimension reads these.
+      regions: { $contains: 'emea' }, stage: 'needs_analysis', title: { $contains: 'x' }, 'account.tier': 'key_account',
+    };
+    const GROUPS: Array<(condition: Record<string, unknown>) => Record<string, unknown>> = [
+      (condition) => ({ $or: [{}, condition] }),
+      (condition) => ({ $or: [{ $and: [] }, condition] }),
+      (condition) => ({ $not: { $or: [{}, condition] } }),
+    ];
+    const all = async (object: string) => names(object);
+    /** The service of a caller from whom `hidden` is kept, by both field readers or by one. */
+    const keeping = (hidden: string, by: 'both' | 'readable' | 'queryable') => {
+      const some = async (object: string) => names(object).filter((n) => n !== hidden);
+      return wired({ security: { ...openSecurity, getReadableFields: by === 'queryable' ? all : some, getQueryableFields: by === 'readable' ? all : some } });
+    };
+    const cases = Object.keys(WRITTEN).flatMap((field) => field.split('.').map((hidden) => [field, hidden] as const));
+
+    it.each(cases)('%s, with %s kept from the caller, stays as sent on both kinds of host', async (field, hidden) => {
+      for (const by of ['both', 'readable', 'queryable'] as const) {
+        const analytics = await keeping(hidden, by);
+        for (const grouped of GROUPS) {
+          const filter = grouped({ [field]: WRITTEN[field] });
+          for (const host of [{ readFieldLabel }, {}]) {
+            const { fields, shown } = await ask(filter, EN, analytics, host);
+            expect([by, fields, shown]).toEqual([by, undefined, filter]);
+          }
+        }
+      }
+    });
+
+    it('a caller admitted to every field has each of them named', async () => {
+      for (const [field, value] of Object.entries(WRITTEN)) {
+        for (const grouped of GROUPS) expect((await ask(grouped({ [field]: value }))).fields).toMatchObject([{ name: field }]);
+      }
+    });
   });
 
   it('[#45369] a caller who may not read the field is refused the query, and told neither its label nor its options', async () => {
     const read = vi.fn(readFieldLabel);
     const narrow = { ...EN, userId: 'u_narrow' } as ExecutionContext;
-    for (const filter of [{ channels: { $contains: 'web' } }, { regions: { $contains: 'emea' } }]) {
-      const refused = await ask(filter, narrow, service, { readFieldLabel: read }).then(() => undefined, (e: unknown) => e as Error & { code?: string; status?: number });
-      expect([refused?.code, refused?.status]).toEqual(['PERMISSION_DENIED', 403]);
-      expect(`${refused?.message} ${JSON.stringify(refused)}`).not.toMatch(/Channels|Website|Sales regions|Europe/);
+    for (const filter of [
+      { channels: { $contains: 'web' } }, { regions: { $contains: 'emea' } }, { priority: 'p_high' }, { note: 'vip' }, { 'account.segment': 'smb' },
+    ]) {
+      // [#45539] The second host reads no label.
+      for (const host of [{ readFieldLabel: read }, {}]) {
+        const refused = await ask(filter, narrow, service, host).then(() => undefined, (e: unknown) => e as Error & { code?: string; status?: number });
+        expect([refused?.code, refused?.status]).toEqual(['PERMISSION_DENIED', 403]);
+        expect(`${refused?.message} ${JSON.stringify(refused)}`).not.toMatch(/Channels|Website|Sales regions|Europe|Priority|High|Internal note|Segment|Small business/);
+      }
     }
     expect(read).not.toHaveBeenCalled();
     // The object itself is readable: the same caller counts it by another field.
@@ -2324,10 +2444,6 @@ describe('[#45042] query_dataset — the select values of the filter by their op
   it('names no option of a field the caller is not told the label of (ADR-0149 D2)', async () => {
     const read = vi.spyOn(service, 'queryDataset');
     const asked = () => read.mock.calls.map(([, , , options]) => options?.filterOptionLabels?.fields);
-    // No dimension labels `priority`.
-    const bare = await ask({ priority: 'p_high' });
-    expect(bare.shown).toEqual({ priority: 'p_high' });
-    expect(JSON.stringify(bare.out)).not.toContain('High');
     // A dimension labels `stage`, another `regions`, and this caller is not admitted to them.
     const withheld = Object.create(service, {
       admitDatasetCatalogEntry: {
@@ -2340,25 +2456,24 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     const out = await ask({ stage: 'needs_analysis' }, EN, withheld);
     expect(out.shown).toEqual({ stage: 'needs_analysis' });
     expect(JSON.stringify(out.out)).not.toContain('Needs Analysis');
-    // The field with no dimension was asked about, in case it stores several
-    // values, and is not named; the withheld one was not asked about.
-    expect(asked()).toEqual([['priority'], []]);
+    // The withheld one was not asked about.
+    expect(asked()).toEqual([[]]);
     // [#45369] The same for a field that stores several values.
     const several = await ask({ regions: { $contains: 'emea' } }, EN, withheld);
     expect([several.fields, several.shown]).toEqual([undefined, { regions: { $contains: 'emea' } }]);
     expect(JSON.stringify(several.out)).not.toMatch(/Europe|Sales regions/);
-    expect(asked()[2]).toEqual([]);
+    expect(asked()[1]).toEqual([]);
     await ask({ stage: 'needs_analysis' });
-    expect(asked()[3]).toEqual(['stage']);
+    expect(asked()[2]).toEqual(['stage']);
     read.mockRestore();
   });
 
   it('a fault in reading the labels leaves the slot unset, and the answer stands without them', async () => {
     const warn = vi.fn();
     const request: FilterOptionLabelRequest = { fields: ['stage'], locale: 'en' };
-    answerFilterOptionLabels(request, DEAL, () => DEAL, {
+    await answerFilterOptionLabels(request, DEAL, () => DEAL, {
       getObjectFields: () => { throw new Error('registry down'); },
-    } as never, { warn });
+    } as never, async () => true, { warn });
     expect([request.labels, request.multiValue]).toEqual([undefined, undefined]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('registry down'));
 

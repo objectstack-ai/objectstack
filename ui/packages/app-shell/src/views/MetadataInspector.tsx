@@ -117,7 +117,7 @@ export function MetadataPanel({ sections, open }: Omit<MetadataInspectorProps, '
               {isExpanded && (
                 <div className="px-4 pb-4">
                   <div className="relative rounded-md border border-border/50 bg-muted/5 overflow-hidden">
-                    <pre className="text-[11px] leading-relaxed p-3 overflow-auto max-h-96 font-mono text-foreground/90">
+                    <pre dir="ltr" className="text-[11px] leading-relaxed p-3 overflow-auto max-h-96 font-mono text-foreground/90">
                       {JSON.stringify(section.data, null, 2)}
                     </pre>
                   </div>

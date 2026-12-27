@@ -14,7 +14,7 @@ A field whose `defaultValue` is a CEL expression, such as `today()` or a date co
 
 - It applies to every create surface: the page, drawer, modal, tabbed and wizard forms, the header and the lines of a master-detail form, and new rows of a record page's line table. Edit forms do not change.
 - A value a person typed or cleared is never replaced, and a value filled by a lookup's `lookupAutofill` wins over the computed default.
-- The computed default of a line's field that the person may not set is left to the server: the form puts none on the line, so it is never the reason a save is refused.
+- The computed default of a line's field that the person may not set is stored by the server: the form shows it where the person may read it and does not send it, so it is never the reason a save is refused.
 - Showing a default does not make the form dirty, and a line that holds nothing but computed defaults is still blank: it is not written and no total counts it.
 - A default the form cannot work out, `NOW()` and `now()` included, stays empty with "Set automatically when saved.", as before.
 

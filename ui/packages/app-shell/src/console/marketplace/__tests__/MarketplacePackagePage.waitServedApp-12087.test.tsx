@@ -23,8 +23,10 @@
  * after the install, then the post-install one: the stale-while-rebuild window
  * in miniature. Every sessionStorage write of the `app` seed is recorded, so
  * "never persisted" is asserted on what the provider actually wrote, not on a
- * spy of the page's own calls. `waitForServedApp` runs for real with its
- * interval and bound shrunk, and its sleeps recorded.
+ * spy of the page's own calls. `waitForServedApp` runs for real on a virtual
+ * clock: only its sleeps move the time it reads, and each sleep is a gate the
+ * test opens, so a slow runner can neither expire a wait nor end one early. The
+ * interval and the bound are the real ones; the expiry case shortens the bound.
  *
  * ## The cases
  *
@@ -39,7 +41,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 
 const navigate = vi.fn();
 vi.mock('react-router-dom', () => ({
@@ -90,6 +92,8 @@ vi.mock('../../../components/SuggestedBindingsPanel', () => ({
   SuggestedBindingsPanel: () => <div data-testid="suggested-bindings" />,
 }));
 
+/** The virtual clock the wait reads, the sleep it is parked on, and the bound a case sets (undefined: the real one). */
+const clock = { now: 0, pending: [] as Array<() => void>, capMs: undefined as number | undefined };
 const sleeps: number[] = [];
 vi.mock('../waitForServedApp', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../waitForServedApp')>();
@@ -98,12 +102,16 @@ vi.mock('../waitForServedApp', async (importOriginal) => {
     waitForServedApp: (o: Parameters<typeof actual.waitForServedApp>[0]) =>
       actual.waitForServedApp({
         ...o,
-        intervalMs: 20,
-        capMs: 200,
-        sleep: (ms: number) => {
-          sleeps.push(ms);
-          return new Promise<void>((resolve) => setTimeout(resolve, ms));
-        },
+        capMs: clock.capMs,
+        now: () => clock.now,
+        sleep: (ms: number) =>
+          new Promise<void>((resolve) => {
+            sleeps.push(ms);
+            clock.pending.push(() => {
+              clock.now += ms;
+              resolve();
+            });
+          }),
       }),
   };
 });
@@ -113,6 +121,9 @@ import { ActiveOrganizationStorage } from '@object-ui/auth';
 import { MetadataProvider } from '../../../providers/MetadataProvider';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
+import { SERVED_APP_POLL_INTERVAL_MS } from '../waitForServedApp';
+// Loaded here so its first load is paid during collection, not inside a case's clocked window.
+import '@objectstack/formula/eval-permissions';
 
 const PKG = 'com.acme.crm';
 const PACKAGE = {
@@ -201,6 +212,14 @@ async function install() {
   fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.install»' }));
 }
 
+/** Let one poll interval pass on the virtual clock: open the wait's one pending sleep. */
+async function elapseInterval() {
+  await waitFor(() => expect(clock.pending).toHaveLength(1));
+  await act(async () => {
+    clock.pending.shift()!();
+  });
+}
+
 const staleSeedWrites = () => seedWrites.filter((w) => w.afterInstall && !w.hasApp);
 
 beforeEach(async () => {
@@ -208,6 +227,9 @@ beforeEach(async () => {
   server.staleReads = 0;
   server.readsSinceInstall = 0;
   installs.length = 0;
+  clock.now = 0;
+  clock.pending.length = 0;
+  clock.capMs = undefined;
   sleeps.length = 0;
   navigate.mockReset();
   seedWrites = [];
@@ -246,6 +268,7 @@ describe('MarketplacePackagePage waits for the installed app to be served (objec
 
     // Closing the dialog does not hide what is still happening.
     fireEvent.click(screen.getByRole('button', { name: '«marketplace.action.close»' }));
+    for (let read = 0; read < server.staleReads; read++) await elapseInterval();
     const open = await screen.findByRole('button', { name: '«marketplace.install.openApp:Acme CRM»' });
     expect(screen.getByTestId('install-deploy-status')).toHaveTextContent('«marketplace.install.deployed»');
 
@@ -255,7 +278,7 @@ describe('MarketplacePackagePage waits for the installed app to be served (objec
     expect(staleSeedWrites()).toEqual([]);
     expect(seedWrites.some((w) => w.afterInstall && w.hasApp)).toBe(true);
     // The wait slept through the stale reads, one interval each.
-    expect(sleeps).toEqual([20, 20, 20]);
+    expect(sleeps).toEqual(Array(server.staleReads).fill(SERVED_APP_POLL_INTERVAL_MS));
 
     fireEvent.click(open);
     expect(navigate).toHaveBeenCalledWith(`/apps/${PKG}`);
@@ -263,11 +286,14 @@ describe('MarketplacePackagePage waits for the installed app to be served (objec
 
   it('on expiry says the app has not appeared, persists nothing, and "Check again" waits again', async () => {
     server.staleReads = Number.POSITIVE_INFINITY;
+    clock.capMs = 2 * SERVED_APP_POLL_INTERVAL_MS;
     renderPage();
     await waitFor(() => expect(screen.getByTestId('apps').textContent).toBe('setup'));
     await install();
 
-    expect(await screen.findByText('«marketplace.install.deployTimeout»', {}, { timeout: 2000 })).toBeInTheDocument();
+    await elapseInterval();
+    await elapseInterval();
+    expect(await screen.findByText('«marketplace.install.deployTimeout»')).toBeInTheDocument();
     expect(screen.queryByText('«marketplace.install.deployed»')).not.toBeInTheDocument();
     expect(screen.queryByText('«marketplace.install.success»')).not.toBeInTheDocument();
     expect(seedWrites.filter((w) => w.afterInstall)).toEqual([]);

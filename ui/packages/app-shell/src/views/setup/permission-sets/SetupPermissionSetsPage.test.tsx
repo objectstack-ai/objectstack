@@ -387,7 +387,7 @@ describe('[#41280] an own set is edited in place', () => {
     mount('/south_export/objects');
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
     fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
-    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(ZH['save.dirty'].replace('{n}', '3'));
+    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(ZH['save.dirty'].replace('{count}', '3'));
     fireEvent.click(screen.getByTestId('permission-set-discard'));
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
   });

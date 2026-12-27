@@ -10,6 +10,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { runImport, type ImportProtocolLike } from './import-runner';
+import { addStoredHookRowLookup, type StoredHookRow } from '../stored-hook-row.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 
 /**
@@ -267,5 +268,91 @@ describe('runImport — idempotent retry with natural keys (framework#3149)', ()
     expect(summary.created).toBe(2);
     expect(summary.errors).toBe(0);
     expect(summary.results.every((r) => r.ok && r.code === 'SUMMARY_RECOMPUTE_FAILED')).toBe(true);
+  });
+});
+
+describe('runImport — a refused write whose row is stored', () => {
+  /** The engine's own refusal: marked with the write it is about, and with the sentence for the person who made it. */
+  const storedRefusal = (object = 'task', message = 'refused', write: object = { object, event: 'afterInsert' }) =>
+    Object.defineProperty(
+      Object.assign(new Error(message), { userMessage: 'It was saved. Do not save it again.' }),
+      Symbol.for('objectstack.storedWriteRefusal'), { value: write },
+    );
+  /** A store that takes a second row under one id, and answers no read, so nothing but the refusal says what is stored. */
+  const rig = (refuse: () => Error, members: Array<'createManyData' | 'insertManyData'>) => {
+    const store: Array<Record<string, any>> = [];
+    const landed = (rows: any[]) => { store.push(...rows.map((r) => ({ ...r }))); };
+    const p: ImportProtocolLike = {
+      findData: async () => [],
+      createData: async (args) => { landed([args.data]); throw refuse(); },
+      updateData: async () => { throw refuse(); },
+      ...(members.includes('createManyData') ? { createManyData: async (args) => { landed(args.records); throw refuse(); } } : {}),
+      ...(members.includes('insertManyData') ? { insertManyData: async (args) => { landed(args.records); return { outcomes: args.records.map(() => ({ ok: false, error: refuse() })) }; } } : {}),
+    };
+    return { store, p };
+  };
+  const note = { ok: true, action: 'created', error: 'It was saved. Do not save it again.', code: 'INTERNAL_ERROR' };
+  const rows = [{ name: 'x' }, { name: 'y' }];
+
+  it.each([
+    ['insertManyData', ['createManyData', 'insertManyData']],
+    ['createManyData', ['createManyData']],
+    ['createData', []],
+  ] as const)('is created, with the note, and is sent once: %s', async (_door, members) => {
+    // The words of a lost connection, which alone would send the row again.
+    const { store, p } = rig(() => storedRefusal('task', 'The insert of "network_link" is stored: socket hang up'), [...members]);
+    const summary = await runImport({ ...baseOpts, p, writeMode: 'insert', matchFields: [], rows, captureUndo: true });
+    expect(store.map((r) => r.name)).toEqual(['x', 'y']);
+    expect(summary).toMatchObject({ ok: 2, created: 2, errors: 0, results: [note, note] });
+    const ids = store.map((r) => r.id).filter(Boolean);
+    expect(summary.undoLog!.created).toEqual(ids);
+    expect(summary.results.map((r) => r.id).filter(Boolean)).toEqual(ids);
+  });
+
+  /** The engine's refusal of a create, on a store that numbers its rows: the hook left `answer`, the engine kept the stored row. */
+  const numbered = (answer: unknown) => {
+    const kept = new WeakMap<object, StoredHookRow>();
+    addStoredHookRowLookup((context) => kept.get(context));
+    let last = 40;
+    return () => {
+      const write = { object: 'task', event: 'afterInsert', result: answer };
+      kept.set(write, { result: { id: ++last }, previous: undefined });
+      return storedRefusal('task', 'refused', write);
+    };
+  };
+
+  it.each([
+    ['the database makes the key', ['createManyData'], async () => true],
+    ['nobody makes one before the write', [], undefined],
+  ] as const)('is named, and undone, by the id of the stored record: %s', async (_case, members, databaseMakesKey) => {
+    const { store, p } = rig(numbered({ id: 'left by a hook' }), [...members]);
+    const summary = await runImport({ ...baseOpts, p: { ...p, databaseMakesKey }, writeMode: 'insert', matchFields: [], rows, captureUndo: true });
+    expect(store).toEqual(rows);
+    expect(summary).toMatchObject({ created: 2, errors: 0, results: [{ ...note, id: '41' }, { ...note, id: '42' }] });
+    expect(summary.undoLog!.created).toEqual(['41', '42']);
+  });
+
+  it('is created without an id where the stored record has none, and no undo covers it', async () => {
+    const { store, p } = rig(() => storedRefusal(), ['createManyData']);
+    const summary = await runImport({ ...baseOpts, p: { ...p, databaseMakesKey: async () => true }, writeMode: 'insert', matchFields: [], rows, captureUndo: true });
+    expect(store).toHaveLength(2);
+    expect(summary).toMatchObject({ created: 2, errors: 0, results: [note, note] });
+    expect(summary.undoLog!.created).toEqual([]);
+  });
+
+  it('is updated, and the undo log holds what it was', async () => {
+    const { p } = rig(() => storedRefusal(), []);
+    const summary = await runImport({
+      ...baseOpts, p: { ...p, findData: async () => [{ id: 'r1', name: 'x', note: 'old' }] },
+      writeMode: 'update', matchFields: ['name'], rows: [{ name: 'x', note: 'new' }], captureUndo: true,
+    });
+    expect(summary).toMatchObject({ ok: 1, updated: 1, errors: 0, results: [{ ...note, action: 'updated', id: 'r1' }] });
+    expect(summary.undoLog!.updated).toMatchObject([{ id: 'r1' }]);
+  });
+
+  it('a refusal about another object says nothing of the row, which fails', async () => {
+    const { p } = rig(() => storedRefusal('other'), ['createManyData', 'insertManyData']);
+    const summary = await runImport({ ...baseOpts, p, writeMode: 'insert', matchFields: [], rows });
+    expect(summary).toMatchObject({ created: 0, errors: 2, results: [{ ok: false, action: 'failed' }, { ok: false, action: 'failed' }] });
   });
 });

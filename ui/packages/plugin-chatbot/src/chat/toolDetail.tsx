@@ -26,6 +26,7 @@ import {
 } from '../elements/tool';
 import type { detectPackageRemovedResult } from '../mapMessages';
 import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation, ToolDecisionState } from './types';
+import { DecisionWords, ParametersHeading } from '../chatWords';
 import { PENDING_ACTION_SESSION_REQUIRED_REASON } from '../pendingActionLapse';
 import { SmartToolOutput, ToolRunningTimer, isPausedScreenRun } from './toolSummary';
 import {
@@ -138,15 +139,13 @@ export type ToolDetailContext = Required<
     detectPackageRemovedResult: typeof detectPackageRemovedResult;
   };
 
-/** The reason a refused decision carries, mapped to the reader's language. */
-function decisionErrorText(
-  decision: ToolDecisionState,
-  sessionRequiredLabel: string,
-): string | undefined {
-  if (decision.state !== 'error') return decision.message;
-  return decision.reason === PENDING_ACTION_SESSION_REQUIRED_REASON
-    ? sessionRequiredLabel
-    : decision.message;
+/** What a decision draws in the reader's language, a refusal's known reason first. */
+function decisionText(decision: ToolDecisionState, sessionRequiredLabel: string): React.ReactNode {
+  return decision.state === 'error' && decision.reason === PENDING_ACTION_SESSION_REQUIRED_REASON ? (
+    sessionRequiredLabel
+  ) : (
+    <DecisionWords decision={decision} />
+  );
 }
 
 export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolDetailContext) => {
@@ -291,7 +290,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
       />
       <ToolContent>
         {showPayload && tool.args !== undefined ? (
-          <ToolInput input={tool.args} />
+          <ToolInput input={tool.args} heading={<ParametersHeading />} />
         ) : null}
         {hidePendingPayload ? null : showPayload || state === 'output-error' ? (
           <SmartToolOutput
@@ -332,12 +331,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                 ? heldForApprovalLabel
                 : decision.state === 'expired'
                   ? `${expiredLabel} · ${expiredDetailLabel}`
-                  : decisionErrorText(decision, sessionRequiredLabel) ??
-                    (decision.state === 'pending'
-                      ? 'Submitting decision...'
-                      : decision.state === 'success'
-                        ? 'Action approved and executed.'
-                        : 'Decision failed.')}
+                  : decisionText(decision, sessionRequiredLabel)}
             </span>
           </div>
         ) : null}
@@ -595,7 +589,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                 {recordWriteOutcome === 'error' ? (
                   <>
                     <XCircle className="size-3.5" />
-                    {decisionErrorText(decision, sessionRequiredLabel)}
+                    {decision ? decisionText(decision, sessionRequiredLabel) : null}
                   </>
                 ) : recordWriteOutcome === 'held' ? (
                   <>

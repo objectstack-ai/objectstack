@@ -249,11 +249,11 @@ describe('/studio — every retired pillar address redirects once, to its new ad
     [`/studio/${PKG}/automations`, `/studio/${PKG}/metadata/flow?package=${PKG}`],
     [`/studio/${PKG}/automations?surface=flow%3Anotify`, `/studio/${PKG}/metadata/flow/notify?package=${PKG}`],
     // A package with no pair names its sets without a read.
-    [`/studio/${PKG}/access`, `/studio/${PKG}/metadata/permission?package=${PKG}`],
+    [`/studio/${PKG}/access`, `/studio/${PKG}/access-sets`],
     [`/studio/${PKG}/access?surface=owd%3Aoverview`, `/studio/${PKG}/owd`],
     // A pair's Access pillar is its base's (a set the pair holds is read for:
     // `StudioDesignSurface.accessPairCopy-29674.test.tsx`).
-    [`/studio/${PAIR}/access`, `/studio/${PKG}/metadata/permission?package=${PKG}`],
+    [`/studio/${PAIR}/access`, `/studio/${PKG}/access-sets`],
     [`/studio/${PKG}/interfaces?surface=page%3Ahome`, `/studio/${PKG}/metadata/object?package=${PKG}`],
     [`/studio/${PAIR}/interfaces`, `/studio/${PKG}/metadata/object?package=${PKG}`],
     // objectstack#38150 — the retired package-less scope: its bare leg, the pillar it had, a

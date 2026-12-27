@@ -155,25 +155,23 @@ export function refuseUnaskedSupply(
 }
 
 /**
- * Ask the door that hands `signal` on whether its caller may supply these
- * values to the step `run` is paused at ({@link RESUME_SUPPLIED_ADMISSION}).
+ * Ask the door that hands `signal` on whether its caller may answer the step
+ * `run` is paused at with these values, or with none
+ * ({@link RESUME_SUPPLIED_ADMISSION}).
  * It throws to refuse, and the error reaches the door as thrown: nothing has
  * been consumed yet.
  */
 export async function admitSuppliedValues(run: SuspendedRun, flow: FlowParsed, signal: ResumeSignal): Promise<void> {
     const admit = signal[RESUME_SUPPLIED_ADMISSION];
-    const variables = signal.variables ?? {};
-    const output = signal.output ?? {};
     if (!admit || isEngineBuilt(signal)) return;
-    if (Object.keys(variables).length === 0 && Object.keys(output).length === 0) return;
     await admit({
         runId: run.runId,
         flowName: run.flowName,
         flow,
         nodeId: run.nodeId,
         ...(run.screen ? { screen: run.screen } : {}),
-        variables,
-        output,
+        variables: signal.variables ?? {},
+        output: signal.output ?? {},
     });
 }
 

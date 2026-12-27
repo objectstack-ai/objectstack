@@ -82,14 +82,15 @@ function messaging(data: unknown, logger: any = silent): MessagingService {
     return service;
 }
 
-interface Delivery { recipient_id: string; recipient_user_id: string | null; channel: string; display_title: string | null }
+interface Delivery { recipient_id: string; recipient_user_id: string | null; recipient_address: string | null; channel: string; display_title: string | null }
 
 async function deliveries(ql: ObjectQL): Promise<Delivery[]> {
-    const rows = (await ql.find(DELIVERY_OBJECT, { fields: ['recipient_id', 'recipient_user_id', 'channel', 'display_title'] }, SYS)) ?? [];
+    const rows = (await ql.find(DELIVERY_OBJECT, { fields: ['recipient_id', 'recipient_user_id', 'recipient_address', 'channel', 'display_title'] }, SYS)) ?? [];
     return rows
         .map((r: any) => ({
             recipient_id: r.recipient_id,
             recipient_user_id: r.recipient_user_id ?? null,
+            recipient_address: r.recipient_address ?? null,
             channel: r.channel,
             display_title: r.display_title ?? null,
         }))
@@ -145,7 +146,12 @@ describe('the record title names the person, and the address where there is none
         await messaging(ql).emit({ topic: 'deal.won', audience: [bea, blank, 'outside@example.org'], channels: ['email'], title: 't', body: 'b' } as any);
         await messaging(ql).emit({ topic: 'deal.won', audience: ['+15550100'], channels: ['sms'], title: 't', body: 'b' } as any);
 
-        const titles = Object.fromEntries((await deliveries(ql)).map((d) => [d.recipient_id, d.display_title]));
+        const rows = await deliveries(ql);
+        // The address column is empty beside a person, whose id it would be.
+        expect(Object.fromEntries(rows.map((d) => [d.recipient_id, d.recipient_address]))).toEqual({
+            [bea]: null, [blank]: null, 'outside@example.org': 'outside@example.org', '+15550100': '+15550100',
+        });
+        const titles = Object.fromEntries(rows.map((d) => [d.recipient_id, d.display_title]));
         expect(titles).toEqual({
             [bea]: 'email → Bea Person',
             [blank]: 'email → no-name@example.com',
@@ -164,9 +170,10 @@ describe('the record title names the person, and the address where there is none
 
         await ql.delete('sys_user', { where: { id: eve }, context: { isSystem: true } });
 
-        // The delivery history stays; only the person leaves the title.
+        // The delivery history stays; only the person leaves the title. No name
+        // is known any more, so the address column holds the raw recipient.
         expect(await deliveries(ql)).toEqual([
-            { recipient_id: eve, recipient_user_id: null, channel: 'email', display_title: `email → ${eve}` },
+            { recipient_id: eve, recipient_user_id: null, recipient_address: eve, channel: 'email', display_title: `email → ${eve}` },
         ]);
     });
 });

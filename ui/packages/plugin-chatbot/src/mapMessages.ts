@@ -768,21 +768,31 @@ export function uiMessagesToChatMessages(
  * - Any other user message started a live turn, and its id IS the turn id:
  *   `withTurnId` sends the triggering user message's id as `turnId`.
  * - Any other assistant or system message belongs to the turn of the nearest
- *   user message above it, the one `withTurnId` read when that turn was sent;
- *   `null` when there is none.
+ *   user message above it, named as `withTurnId` named it when that turn was
+ *   sent ({@link questionTurnId}); `null` when there is none.
  */
 export function assignTurnIds<M extends Pick<ChatMessage, 'id' | 'role' | 'turnId'>>(
   messages: readonly M[],
   restored: ReadonlyMap<string, string | null>,
 ): M[] {
-  let lastUserId: string | null = null;
+  let lastTurnId: string | null = null;
   return messages.map((message) => {
-    if (message.role === 'user') lastUserId = message.id;
+    if (message.role === 'user') lastTurnId = questionTurnId(message.id, restored);
     const turnId = restored.has(message.id)
       ? (restored.get(message.id) ?? null)
       : message.role === 'user'
         ? message.id
-        : lastUserId;
+        : lastTurnId;
     return { ...message, turnId };
   });
+}
+
+/**
+ * The turn a request that runs the question `messageId` names: the turn its
+ * stored row carried, so a Retry or a Regenerate of a restored turn names the
+ * turn the server knows, never the row. A question asked in this chat, and one
+ * restored with no turn, is named by its own id.
+ */
+export function questionTurnId(messageId: string, restored?: ReadonlyMap<string, string | null>): string {
+  return restored?.get(messageId) ?? messageId;
 }

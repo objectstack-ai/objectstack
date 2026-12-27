@@ -29,7 +29,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "記錄",
-        help: "object_name 中被共用記錄的主鍵"
+        help: "被共用記錄的 ID，所屬物件見「物件」。"
       },
       recipient_type: {
         label: "接收方類型",
@@ -44,7 +44,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "接收方",
-        help: "取得存取權的使用者／群組／職位 ID"
+        help: "取得存取權的使用者／群組／職位／業務單位 ID"
       },
       access_level: {
         label: "存取層級",
@@ -224,7 +224,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "記錄",
-        help: "object_name 中被共用記錄的主鍵"
+        help: "被共用記錄的 ID，所屬物件見「物件」。"
       },
       permission: {
         label: "權限",

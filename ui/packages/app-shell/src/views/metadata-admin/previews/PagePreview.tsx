@@ -13,7 +13,7 @@ import * as React from 'react';
 import { Database } from 'lucide-react';
 import { SchemaRenderer, PreviewModeProvider, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
-import { buildExpandFields } from '@object-ui/core';
+import { buildExpandFields, withRestOfPage } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { buildDefaultPageSchema, RecordMetaFooter } from '@object-ui/plugin-detail';
 import type { MetadataPreviewProps } from '../preview-registry.js';
@@ -347,6 +347,15 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
       return schema;
     }
   }, [isSlotted, schema, draft, recordSchema, moreDetailsLabel, ungroupedLabel]);
+  // objectstack#45872 — the canvas draws the page's blocks one by one, so it is
+  // handed what the page draws in place of each block another one changes
+  // (`{ group: '*' }` in one details block, a group named in another). Read off
+  // the whole page: a slotted draft holds only its overrides.
+  const drawnBlocks = React.useMemo(() => {
+    const drawn = new Map<object, object>();
+    withRestOfPage(renderSchema, drawn);
+    return drawn;
+  }, [renderSchema]);
   /**
    * "Convert to full page" — the one explicit way a slotted record page takes
    * ownership of its whole layout. It writes the page the canvas shows — the
@@ -546,6 +555,7 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
           onSelectionChange={onSelectionChange}
           locale={locale}
           recordBinding={recordBinding}
+          drawnBlocks={drawnBlocks}
         />
       </PreviewShell>
     );

@@ -8,13 +8,11 @@
 
 ## Pages — Lightning-Style Page Layouts
 
-A **Page** is a layout of **regions** populated with **components**.
-
-Register under `defineStack({ pages: [...] })`.
+A **Page** lays out **components** in **regions**. Register: `defineStack({ pages: [...] })`.
 
 ### Page Types
 
-`PageTypeSchema` has exactly **five** values (ADR-0049 enforce-or-remove):
+`PageTypeSchema` values (ADR-0049 enforce-or-remove):
 
 | `type` | Purpose |
 |:----------|:--------|
@@ -45,12 +43,12 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 |:---------------------|:----|
 | `page:header` | `title` / `subtitle` templates + `actions` (ids of the bound object's actions, never action nodes) or `placedActions: true` (all placed, read live) |
 | `page:card` | Bordered/un-bordered card with `children: Component[]` (plus an optional `footer: Component[]` slot) |
-| `flex` | Generic styleable box (`properties.children`) — the workhorse for custom layout |
+| `flex` | Generic styleable box (`properties.children`) |
 | `element:text` | Text node — `properties.content` |
 | `element:button` | Button — `properties.label` + `variant`/`size` + optional `action`; an `api` / `script` / `flow` one may add `onSuccess: { navigate }` reading `${result.*}` ([Actions](./actions.md#examples)) |
 | `record:highlights` | Highlights strip of key fields (`properties.fields`) |
 | `record:path` | Stage progress bar — `statusField` + `stages: [{ value, label }]` |
-| `record:related_list` | Related-list (child records via lookup) |
+| `record:related_list` | Child records via lookup. Inside a `page:card`, `variant: 'bare'` drops the list's own outline, fill and inset; the related column and the enlarged tab ignore it |
 | `nav:menu` | Quick-create / nav menu bound to current context |
 | `object-metric` | Single KPI widget (count/sum/avg); trend colour = `polarity`, see [compareTo](dashboards.md#period-over-period--compareto) |
 | `object-chart` | Embedded chart |
@@ -85,11 +83,11 @@ dash; any other block is replaced whole.
 ### Print pages
 
 An invoice, delivery order, letter or report is an ordinary page with a
-**`print`** declaration — no template type; the page's own blocks are
-the document. Only a `kind: 'full'` page of `type: 'record'`, `'home'` or
-`'app'` with its blocks in `regions` may declare it: the parse refuses `print`
-on a `list` page (its switch is `interfaceConfig.allowPrinting`), a `utility`
-page and a `slotted` / `html` / `react` page.
+**`print`** declaration — no template type. Only a `kind: 'full'` page of
+`type: 'record'`, `'home'` or `'app'` with its blocks in `regions` may declare
+it: the parse refuses `print` on a `list` page (its switch is
+`interfaceConfig.allowPrinting`), a `utility` page and a `slotted` / `html` /
+`react` page.
 
 `print` keys, each mapped to print CSS: `paperSize` (`'A4'` default, `'A5'`,
 `'Letter'`, `'Legal'`) and `orientation` (`'portrait'` default, `'landscape'`);
@@ -100,6 +98,11 @@ number and count; the page-break hints `repeatTableHeaders` (default on)
 and `avoidBreakInside` (keep each block whole when it fits one sheet).
 Where sections may break between sheets, author one `record:details` block
 per section: a multi-section block moves to the next sheet whole.
+
+`imageSize: 'large'` on a `record:details` section prints every picture of its `image` and
+`signature` fields whole, two in a row; otherwise thumbnails, three at most.
+`hideEmpty: true` beside `readonly: true` on a `record:line_items` prints nothing, its title
+included, when there is no line; lines that could not be read still print the block.
 
 Every block, at any depth, must draw all it declares, the same at any
 width: the containers `page:section` / `page:card` /
@@ -150,7 +153,7 @@ the authoring tier:
 | `kind` | Author writes | JS runs? | Use when |
 |:--|:--|:--|:--|
 | `full` / `slotted` | structured `regions` / `slots` (no `source`) | — | record/detail/home layouts from the component catalogue |
-| `html` | constrained JSX, **parsed, never executed** | no | free-form layout / landing / dashboard that *composes* blocks — no interactivity |
+| `html` | constrained JSX, **parsed, never executed** | no | free-form layout / landing / dashboard that *composes* blocks |
 | `react` | **real React** (hooks, `.map`, `onClick`, expressions) | yes (main React tree) | interactive business UIs — master/detail, wizards, state-driven filters |
 
 In both source tiers `source` is the truth; `regions` is ignored. A
@@ -271,11 +274,9 @@ Rules:
 - **Font sizes are the scale** `var(--font-size-3xl|2xl|base|sm|xs|2xs)` (30/24/16/14/12/11px);
   a status colour is `hsl(var(--TONE-subtle))` / `-subtle-foreground`, never a hex.
 - **Breakpoints** — `large` (base, desktop-first),
-  then `medium` / `small` / `xsmall` as `max-width` overrides. **Never** author
-  `md:`-style variant classes.
+  then `medium` / `small` / `xsmall` as `max-width` overrides.
 - **Compose from generic styleable blocks** — `flex`, `element:text`,
-  `element:button` — and style each block's root. (`page:card` etc. are fine for
-  structure but style what you control.)
+  `element:button` — and style each block's root.
 
 <!-- os:check -->
 ```typescript
@@ -305,15 +306,15 @@ const card: PageComponent = {
 };
 ```
 
-**In the source tiers (`kind:'html'` / `kind:'react'`) the same rule holds — no
-Tailwind `className` — but the primitive differs:**
+**The source tiers (`kind:'html'` / `kind:'react'`) take no Tailwind `className`
+either; the primitive differs:**
 
 - **`kind:'html'`** — lay out with the components' structured props
   (`<flex direction="col" gap={6}>`, `<grid columns={4}>`) and add CSS with a **`style`
   object written as JSON**: `style={{"padding":"var(--space-6)"}}`.
   A JS-style object (`{{padding: 40}}`) is a deferred expression and will NOT apply.
 - **`kind:'react'`** — style with an ordinary inline
-  **`style={{}}`** object using `hsl(var(--token))` theme colors:
+  **`style={{}}`** object:
   `color: 'hsl(var(--foreground))'`, `background: 'hsl(var(--card))'`,
   `border: '1px solid hsl(var(--border))'`, `borderRadius: 'var(--radius)'`. Tokens
   are HSL **triplets**, so always wrap them, never bare
@@ -321,17 +322,15 @@ Tailwind `className` — but the primitive differs:**
   render `<ObjectForm formType="drawer"|"modal" open onOpenChange={…}>` — it ships a
   pre-styled Sheet/Dialog with backdrop + animation (`open`/`onOpenChange` are
   read by the component at runtime; they sit outside the contract's `data` prop
-  tables); never hand-roll a `fixed inset-0` overlay (its utility classes won't
-  compile).
+  tables); never hand-roll a `fixed inset-0` overlay.
 
 ---
 
 ## Docs — Package Documentation (ADR-0046)
 
-A **Doc** is a page of package documentation shipped *as metadata*. Author
+A **Doc** ships *as metadata*: author
 Markdown in `src/docs/`; `os build`
-compiles each `*.md` into a `doc` item that travels inside the package
-artifact. Docs are also the
+compiles each `*.md` into a `doc` item. Docs are also the
 grounding the AI assistant reads about a package.
 
 ### Authoring rules (each enforced by `os build`)
@@ -394,7 +393,7 @@ const navigation: NavigationItem[] = [
 A `metadata` fenced block embeds a **read-only** view of one metadata
 item, resolved from the *current* metadata at render time. The body is flat
 `key: value`
-**data, not code**, so it stays inside the §3.4 trust boundary.
+**data, not code**.
 
 | `type` | renders | required | optional |
 |:--|:--|:--|:--|

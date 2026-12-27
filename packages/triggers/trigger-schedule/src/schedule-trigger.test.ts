@@ -187,7 +187,7 @@ describe('ScheduleTrigger', () => {
         expect(seen[0].params).toMatchObject({ jobId: 'run42', flowName: 'nightly_health_sweep' });
     });
 
-    it('isolates flow errors so the job runner is never broken', async () => {
+    it('hands a flow error to the job service, which records the run as failed', async () => {
         const job = fakeJobService();
         const warn = vi.fn();
         const trigger = new ScheduleTrigger(() => job.service, { info: () => {}, warn, debug: () => {} });
@@ -197,7 +197,7 @@ describe('ScheduleTrigger', () => {
         });
         await flush();
 
-        await expect(job.fire('flow-schedule:nightly_health_sweep')).resolves.toBeUndefined();
+        await expect(job.fire('flow-schedule:nightly_health_sweep')).rejects.toThrow('flow blew up');
         expect(warn).toHaveBeenCalled();
     });
 

@@ -813,7 +813,7 @@ export default class OrganizationOwnershipCeremony extends Command {
       const liveStack = stack;
       const { siblings, homeOf } = await ceremonySiblings(stack);
       if (!json) for (const sibling of siblings) printInfo(describeTelemetryDatabase(sibling.database));
-      if (!json) printInstalledPackages(stack.composition, 'Its tables, permission sets, positions and sharing rules are unknown to this run.');
+      if (!json) printInstalledPackages(stack.composition, 'Its tables, permission sets, positions and sharing rules are unknown to this run. Run this command again once it loads.');
       report = await applyOrganizationOwnership({
         executor,
         siblings,

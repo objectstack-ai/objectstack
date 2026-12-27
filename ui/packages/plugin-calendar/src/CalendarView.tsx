@@ -343,7 +343,9 @@ function CalendarView({
     touchStart.current = e.touches[0].clientX
   }
   const handleTouchEnd = (e: React.TouchEvent) => {
-    const diff = touchStart.current - e.changedTouches[0].clientX
+    // A swipe toward the start brings the next page: to the left, or to the right in a right-to-left page.
+    const onward = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1
+    const diff = onward * (touchStart.current - e.changedTouches[0].clientX)
     if (Math.abs(diff) > 50) {
       const newDate = new Date(selectedDate)
       if (selectedView === "day") newDate.setDate(newDate.getDate() + (diff > 0 ? 1 : -1))

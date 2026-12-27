@@ -671,6 +671,9 @@ interface FlowBareNames {
  *   by design (ADR-0138 D1, ADR-0142 D3).
  * - `owning_business_unit_id`: nothing stamps it yet (ADR-0117 D1), so it is
  *   `NULL` on every row, both tiers that carry it, every writer.
+ * - `owning_company_id`: a create stores the record's company where one
+ *   answers (ADR-0117), and `NULL` where none does; a system-context insert and
+ *   a row from before the stamp hold `NULL`.
  * - `queue`: `NULL` until a queue write names one (ADR-0142 D3); a REST create
  *   naming none stores `NULL`.
  * - `organization_id`: every stored row on driver-sql carried it, a
@@ -745,14 +748,15 @@ function isStampedComparisonFinding(stamped: ReadonlySet<string> | undefined, fi
 /**
  * [#33246] The hook events on which a hook condition reads a STORED row the
  * platform has already stamped: `record` is the stored row (overlaid with the
- * write's payload) after the stamp on an `afterInsert`, and the prior row on
- * an update or a delete. Not here: `beforeInsert`, judged by the hook's
+ * write's payload) after the stamp on an `afterInsert`, the prior row on
+ * an update or a delete, and the deleted row, stamped when it was first
+ * stored, on a recycle-bin restore. Not here: `beforeInsert`, judged by the hook's
  * priority ({@link hookRunsBeforeStamp}); `beforeFind` / `afterFind`, which
  * carry no record at all. A hook keeps every stamped-column verdict unless
  * each of its events reads a stamped row.
  */
 const STAMPED_ROW_HOOK_EVENTS: ReadonlySet<string> = new Set([
-  'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
+  'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete', 'beforeRestore', 'afterRestore',
 ]);
 function hookReadsStampedRow(hookEvents: unknown, hookPriority: unknown): boolean {
   const afterStamp = !hookRunsBeforeStamp(['beforeInsert'], hookPriority);

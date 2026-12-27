@@ -32,7 +32,7 @@ export function StudioTitleRowFallback(): React.ReactElement {
       data-testid="studio-title-row-fallback"
       data-drawn={drawn ? 'true' : undefined}
       hidden={!drawn}
-      className={cn('absolute right-3 top-2.5 z-10 items-center gap-2', drawn && 'flex')}
+      className={cn('absolute end-3 top-2.5 z-10 items-center gap-2', drawn && 'flex')}
     >
       {save}
       {assistant}

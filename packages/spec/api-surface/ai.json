@@ -248,6 +248,8 @@
     "ModelSelectionCriteria (type)",
     "ModelSelectionCriteriaParsed (type)",
     "ModelSelectionCriteriaSchema (const)",
+    "NotAnOption (type)",
+    "NotAnOptionSchema (const)",
     "OBJECT_QUERY_SOURCE_TOOL_NAMES (const)",
     "ObjectKnowledgeSource (type)",
     "ObjectKnowledgeSourceSchema (const)",

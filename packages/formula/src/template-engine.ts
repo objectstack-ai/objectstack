@@ -39,6 +39,7 @@ type Formatter = (
   timeZone?: string,
   currency?: string,
   optionLabels?: OptionLabelTable,
+  unitNames?: UnitNameReader,
 ) => string;
 
 /**
@@ -50,6 +51,14 @@ type Formatter = (
  * metadata or translations.
  */
 export type OptionLabelTable = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/**
+ * What a declared refusal's render hands the `unit` formatter: the name of a
+ * unit code in the reader's language, or `undefined` for a code that has none
+ * to show. The caller that renders the refusal answers it (`@objectstack/runtime`);
+ * this package holds no unit names.
+ */
+export type UnitNameReader = (code: string) => string | undefined;
 
 /** One stored option value as its label from `labels`, or as stored when the labels hold no such value. */
 function optionLabelOf(value: unknown, labels: Readonly<Record<string, string>> | undefined): string {
@@ -187,6 +196,17 @@ const FORMATTERS: Record<string, Formatter> = {
     if (Array.isArray(v)) return labelEachOption(v, (item) => optionLabelOf(item, labels));
     return optionLabelOf(v, labels);
   },
+  // unit  → a declared refusal's sentence only (`UNIT_FORMATTER_RULE`): a unit
+  // code as the unit's name in the reader's language, read from the names the
+  // refusal's renderer hands in. A list names each code, in its order, joined
+  // with `, ` as `option` joins one. A code with no name prints as it is.
+  unit: (v, _arg, _locale, _timeZone, _currency, _optionLabels, unitNames) => {
+    const nameOf = (code: unknown): string => {
+      const text = baseString(code);
+      return (text === '' ? undefined : unitNames?.(text)) || text;
+    };
+    return Array.isArray(v) ? labelEachOption(v, nameOf) : nameOf(v);
+  },
 };
 
 /**
@@ -197,14 +217,26 @@ const FORMATTERS: Record<string, Formatter> = {
 const MAIL_ONLY_FORMATTERS: readonly string[] = ['option'];
 
 /**
+ * The formatters only a declared refusal's holes name (a hook's or an action's
+ * `refusals`). Its renderer holds the reader's language and reads the
+ * organization's own units; no other template's renderer does.
+ */
+const REFUSAL_ONLY_FORMATTERS: readonly string[] = ['unit'];
+
+/**
  * Public list of the template formatters an in-app template slot names (for
  * introspection/docs). A mail template names these and
- * {@link MAIL_TEMPLATE_FORMATTERS}' mail-only ones.
+ * {@link MAIL_TEMPLATE_FORMATTERS}' mail-only ones; a declared refusal names
+ * these and `unit`.
  */
-export const TEMPLATE_FORMATTERS: string[] = Object.keys(FORMATTERS).filter((name) => !MAIL_ONLY_FORMATTERS.includes(name));
+export const TEMPLATE_FORMATTERS: string[] = Object.keys(FORMATTERS)
+  .filter((name) => !MAIL_ONLY_FORMATTERS.includes(name) && !REFUSAL_ONLY_FORMATTERS.includes(name));
 
 /** Public list of the template formatters a mail template's holes name: {@link TEMPLATE_FORMATTERS}, then `option`. */
-export const MAIL_TEMPLATE_FORMATTERS: string[] = Object.keys(FORMATTERS);
+export const MAIL_TEMPLATE_FORMATTERS: string[] = [...TEMPLATE_FORMATTERS, ...MAIL_ONLY_FORMATTERS];
+
+/** The formatters a declared refusal's holes name: {@link TEMPLATE_FORMATTERS}, then `unit`. */
+const REFUSAL_FORMATTERS: string[] = [...TEMPLATE_FORMATTERS, ...REFUSAL_ONLY_FORMATTERS];
 
 // ───────────────────────── hole grammar both dialects share ───────────────
 //
@@ -244,6 +276,10 @@ export const MAIL_TEMPLATE_FORMATTERS: string[] = Object.keys(FORMATTERS);
 //   other argument names no option list and is refused (`option-field-shape`).
 //   Whether the object and field exist is judged against the app's objects
 //   by the mail grammar's caller (`judgeMailHoleGrammar`'s `objects`).
+// - `unit` is a declared refusal's formatter only (`UNIT_FORMATTER_RULE`): it
+//   prints a unit code as the unit's name. The other dialects refuse it as a
+//   formatter they do not know (`known-formatter`). It takes no argument, and
+//   one is refused (`unit-no-argument`) rather than dropped.
 
 /** The rule a refused hole breaks. */
 export type TemplateHoleGrammarRule =
@@ -257,7 +293,8 @@ export type TemplateHoleGrammarRule =
   | 'option-object-unknown'
   | 'option-object-outside-closure'
   | 'option-field-unknown'
-  | 'option-field-no-options';
+  | 'option-field-no-options'
+  | 'unit-no-argument';
 
 /**
  * The `currency` argument rule, in the one sentence the mail renderer, the
@@ -280,6 +317,12 @@ export const OPTION_ARGUMENT_RULE =
   + '`object.field` (`{{ stage | option:opportunity.stage }}`): the object is one the app has and the field one '
   + 'of its fields that declares options. A multi-select value prints the label of each of its values, joined '
   + 'with `, `, and a value outside the field\'s options prints as stored.';
+
+/** What the `unit` formatter is and where it is written, in the one sentence every refusal of it quotes. */
+const UNIT_FORMATTER_RULE =
+  'A `unit` hole, in a sentence of a hook\'s or an action\'s `refusals` only, prints the name of the unit whose '
+  + 'code it holds, in the reader\'s language (`{{ unit | unit }}`). It takes no argument. A list of codes prints '
+  + 'the name of each, joined with `, `, and a code with no name to show prints as it is.';
 
 /**
  * Why an `option` hole cannot be rendered, or `null` when it can: the hole
@@ -377,8 +420,12 @@ function isCurrencyCode(arg: string): boolean {
   return CURRENCY_CODE_RE.test(arg.trim());
 }
 
-/** The dialect a hole is judged in: the in-app template engine's (the default) or a mail template's. */
-export type TemplateHoleDialect = 'in-app' | 'mail';
+/**
+ * The dialect a hole is judged in: the in-app template engine's (the default),
+ * a mail template's, or a declared refusal's (a sentence of a hook's or an
+ * action's `refusals`), which is the in-app one with the `unit` formatter.
+ */
+export type TemplateHoleDialect = 'in-app' | 'mail' | 'refusal';
 
 /**
  * Why a `currency` hole with no argument cannot be formatted, or `null` when
@@ -494,6 +541,12 @@ function chainsASecondFormatter(formatterPart: string): boolean {
   return arg.includes('|');
 }
 
+/** The formatters a hole of `dialect` names. */
+function knownFormatters(dialect: TemplateHoleDialect): readonly string[] {
+  if (dialect === 'mail') return MAIL_TEMPLATE_FORMATTERS;
+  return dialect === 'refusal' ? REFUSAL_FORMATTERS : TEMPLATE_FORMATTERS;
+}
+
 /**
  * Judge one hole's formatter against the grammar both template dialects share.
  *
@@ -511,7 +564,7 @@ function chainsASecondFormatter(formatterPart: string): boolean {
  * @param formatter     the formatter name the dialect parsed
  * @param arg           the argument the dialect parsed, quotes removed; `undefined` when none was written
  * @param dialect       `'mail'` admits the `currency:@path` form ({@link CURRENCY_ARGUMENT_RULE}); the
- *                      in-app dialect (the default) refuses it by name
+ *                      in-app dialect (the default) refuses it by name. `'refusal'` admits `unit`
  * @returns the refusal, or `null` when the hole is within the grammar
  */
 export function judgeHoleFormatter(
@@ -521,7 +574,7 @@ export function judgeHoleFormatter(
   arg: string | undefined,
   dialect: TemplateHoleDialect = 'in-app',
 ): TemplateHoleGrammarRefusal | null {
-  const known = dialect === 'mail' ? MAIL_TEMPLATE_FORMATTERS : TEMPLATE_FORMATTERS;
+  const known = knownFormatters(dialect);
   if (chainsASecondFormatter(formatterPart)) {
     return {
       rule: 'one-formatter',
@@ -544,16 +597,24 @@ export function judgeHoleFormatter(
     };
   }
   if (!known.includes(formatter)) {
-    const mailOnly = MAIL_ONLY_FORMATTERS.includes(formatter)
+    const elsewhere = MAIL_ONLY_FORMATTERS.includes(formatter)
       ? `\`${formatter}\` formats only in a mail template, whose renderer reads what it needs per recipient; `
         + 'it is not a formatter of this template. '
-      : '';
+      : REFUSAL_ONLY_FORMATTERS.includes(formatter)
+        ? `It is not a formatter of this template. ${UNIT_FORMATTER_RULE} `
+        : '';
     return {
       rule: 'known-formatter',
       message:
         `the hole ${hole} names the formatter '${formatter}', which is not a template formatter, so it would `
-        + `never format the value. ${mailOnly}Known formatters: ${known.join(', ')}. Correct the name, or `
+        + `never format the value. ${elsewhere}Known formatters: ${known.join(', ')}. Correct the name, or `
         + 'format the value in the caller that supplies the data and pass the finished text as its own variable.',
+    };
+  }
+  if (formatter === 'unit' && arg !== undefined) {
+    return {
+      rule: 'unit-no-argument',
+      message: `the hole ${hole} gives the unit formatter an argument, and it reads none. ${UNIT_FORMATTER_RULE}`,
     };
   }
   if (formatter === 'option' && optionFieldReference(formatterPart) === undefined) {
@@ -604,6 +665,8 @@ export function judgeHoleFormatter(
  * one without that key, that call throws a `RangeError` carrying
  * {@link optionTableRefusal}'s sentence: it never prints the stored value
  * where a label was promised.
+ *
+ * `unit` is unknown here: only a declared refusal's render names units.
  */
 export function formatValue(
   name: string,
@@ -611,7 +674,7 @@ export function formatValue(
   arg: string | undefined,
   opts: { locale?: string; timeZone?: string; currency?: string; optionLabels?: OptionLabelTable } = {},
 ): string | undefined {
-  const fmt = FORMATTERS[name];
+  const fmt = REFUSAL_ONLY_FORMATTERS.includes(name) ? undefined : FORMATTERS[name];
   if (!fmt) return undefined;
   return fmt(value, arg, opts.locale ?? 'en-US', opts.timeZone, opts.currency, opts.optionLabels);
 }
@@ -705,12 +768,15 @@ export function exampleTemplateReadableName(raw: string, options?: { readonly do
   return /[^_.]/.test(name) ? name : 'total_amount';
 }
 
+/** The dialects this engine renders; a mail template's holes are the mail renderer's. */
+type TemplateEngineDialect = Exclude<TemplateHoleDialect, 'mail'>;
+
 /**
  * Parse a hole's inner content into a path + optional single formatter.
  * Returns null when the inner content is not a valid path[+formatter] form
  * (e.g. arbitrary CEL was written into a hole — rejected, ADR-0032 §3).
  */
-function parseHole(inner: string): ParsedHole | null {
+function parseHole(inner: string, dialect: TemplateEngineDialect = 'in-app'): ParsedHole | null {
   const pipe = inner.indexOf('|');
   if (pipe === -1) {
     const path = inner.trim();
@@ -721,7 +787,7 @@ function parseHole(inner: string): ParsedHole | null {
   const filterPart = inner.slice(pipe + 1).trim();
   // `name` or `name:arg` or `name:'arg'`
   const { name, arg } = splitHoleFormatter(filterPart);
-  const refusal = judgeHoleFormatter(`{{${inner}}}`, filterPart, name, arg);
+  const refusal = judgeHoleFormatter(`{{${inner}}}`, filterPart, name, arg, dialect);
   // A chained hole is refused by the one-formatter rule before its first
   // formatter's name is looked up (`upper | lower` names no formatter).
   if (refusal?.rule === 'one-formatter') return { path, refusal };
@@ -730,15 +796,15 @@ function parseHole(inner: string): ParsedHole | null {
 }
 
 /** The first hole of `source` that is `currency` with no argument, as written, braces included. */
-function firstTenantCurrencyHole(source: string): string | undefined {
+function firstTenantCurrencyHole(source: string, dialect: TemplateEngineDialect): string | undefined {
   for (const m of source.matchAll(HOLE_RE)) {
-    const parsed = parseHole(m[1]);
+    const parsed = parseHole(m[1], dialect);
     if (parsed?.filter?.name === 'currency' && parsed.filter.arg === undefined) return m[0];
   }
   return undefined;
 }
 
-function compileTemplate(source: string): EvalResult<ParsedHole[]> {
+function compileTemplate(source: string, dialect: TemplateEngineDialect): EvalResult<ParsedHole[]> {
   const open = (source.match(/\{\{/g) ?? []).length;
   const close = (source.match(/\}\}/g) ?? []).length;
   if (open !== close) {
@@ -748,7 +814,7 @@ function compileTemplate(source: string): EvalResult<ParsedHole[]> {
   let m: RegExpExecArray | null;
   HOLE_RE.lastIndex = 0;
   while ((m = HOLE_RE.exec(source)) !== null) {
-    const parsed = parseHole(m[1]);
+    const parsed = parseHole(m[1], dialect);
     if (!parsed) {
       return {
         ok: false,
@@ -757,7 +823,7 @@ function compileTemplate(source: string): EvalResult<ParsedHole[]> {
           message:
             `invalid template hole \`{{ ${m[1]} }}\` — holes are a field path with an optional ` +
             `formatter (\`{{ record.amount | currency }}\`), not arbitrary logic. ` +
-            `Move logic into a CEL field. Known formatters: ${TEMPLATE_FORMATTERS.join(', ')}.`,
+            `Move logic into a CEL field. Known formatters: ${knownFormatters(dialect).join(', ')}.`,
         },
       };
     }
@@ -769,14 +835,29 @@ function compileTemplate(source: string): EvalResult<ParsedHole[]> {
   return { ok: true, value: holes };
 }
 
-export const templateEngine: DialectEngine = {
+/**
+ * The template engine, as a {@link DialectEngine} and with the one thing a
+ * declared refusal's sentence adds: the `unit` formatter.
+ */
+export interface TemplateEngine extends DialectEngine {
+  /** Compile `source`. `'refusal'` admits the `unit` formatter; the in-app dialect (the default) refuses it. */
+  compile(source: string, dialect?: 'in-app' | 'refusal'): EvalResult<unknown>;
+  /**
+   * Render a template. With `unitNames` it is a declared refusal's sentence,
+   * and `unit` prints the names that function answers. Without, `unit` is
+   * refused as a formatter this template does not have.
+   */
+  evaluate<T = unknown>(expr: Expression, ctx: EvalContext & { unitNames?: UnitNameReader }): EvalResult<T>;
+}
+
+export const templateEngine: TemplateEngine = {
   dialect: 'template',
 
-  compile(source: string): EvalResult<unknown> {
-    return compileTemplate(source);
+  compile(source: string, dialect: 'in-app' | 'refusal' = 'in-app'): EvalResult<unknown> {
+    return compileTemplate(source, dialect);
   },
 
-  evaluate<T = unknown>(expr: Expression, ctx: EvalContext): EvalResult<T> {
+  evaluate<T = unknown>(expr: Expression, ctx: EvalContext & { unitNames?: UnitNameReader }): EvalResult<T> {
     if (expr.dialect !== 'template') {
       return {
         ok: false,
@@ -786,14 +867,16 @@ export const templateEngine: DialectEngine = {
     if (typeof expr.source !== 'string') {
       return { ok: false, error: { kind: 'parse', message: 'template Expression.source required' } };
     }
-    const check = compileTemplate(expr.source);
+    const { unitNames } = ctx;
+    const dialect = unitNames ? 'refusal' : 'in-app';
+    const check = compileTemplate(expr.source, dialect);
     if (!check.ok) return check as EvalResult<T>;
 
     // Tenant default currency for a `currency` hole with no argument: the
     // context's reserved `currency` channel only, never a root. Without one
     // such a hole refuses the whole sentence, before anything is rendered.
     const currency = typeof ctx.currency === 'string' ? ctx.currency : undefined;
-    const currencyHole = firstTenantCurrencyHole(expr.source);
+    const currencyHole = firstTenantCurrencyHole(expr.source, dialect);
     const currencyRefusal = currencyHole === undefined ? null : currencyDefaultRefusal(currencyHole, currency);
     if (currencyRefusal) {
       return { ok: false, error: { kind: 'runtime', message: `invalid template hole: ${currencyRefusal}` } };
@@ -808,11 +891,11 @@ export const templateEngine: DialectEngine = {
     const timeZone = typeof ctx.timezone === 'string' ? ctx.timezone : undefined;
 
     const out = expr.source.replace(HOLE_RE, (_match, inner) => {
-      const parsed = parseHole(String(inner));
+      const parsed = parseHole(String(inner), dialect);
       if (!parsed) return _match; // compile already validated; defensive
       const value = resolvePath(scope, parsed.path);
       if (parsed.filter) {
-        return FORMATTERS[parsed.filter.name](value, parsed.filter.arg, locale, timeZone, currency);
+        return FORMATTERS[parsed.filter.name](value, parsed.filter.arg, locale, timeZone, currency, undefined, unitNames);
       }
       return baseString(value);
     });

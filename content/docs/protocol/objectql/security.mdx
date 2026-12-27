@@ -100,6 +100,7 @@ Beyond the four CRUD flags, the schema also exposes lifecycle and super-user gra
 | Flag | Meaning |
 | --- | --- |
 | `allowCreate` / `allowRead` / `allowEdit` / `allowDelete` | Standard CRUD |
+| `allowDeleteOwn` | Delete, by id, a record whose `owner_id` is the caller, with its own `controlled_by_parent` lines, into the recycle bin. Bounded by read; implied by `allowDelete` and `modifyAllRecords`, and implies neither. Refused on `'*'` and on a `guest` binding |
 | `allowTransfer` | Change record ownership (assign/reassign/disown `owner_id`) — *enforced now via the insert/update `owner_id` guard; the dedicated `transfer` op is still M2* |
 | `allowRestoreOwnDeleted` | Recycle bin: restore the entries of this object the caller deleted (`restore`). Bounded by read; implied by `manageRecycleBin` and `modifyAllRecords`, not by `allowDelete` |
 | `manageRecycleBin` | Recycle bin administration: restore any entry, and `purge` (purging an entry, emptying the object's entries, the permanent delete). Bounded by read; implied by `modifyAllRecords` |

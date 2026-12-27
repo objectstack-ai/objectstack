@@ -1,7 +1,7 @@
 import React from 'react';
 import { EmptyValue } from '@object-ui/components';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
-import { isEmptyValue } from '@object-ui/core';
+import { isEmptyValue, nullLabelOf } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { formatNumberFieldValue, formatCurrency } from './number-format.js';
 import { resolveFieldCurrency, summaryDeclaresCurrency } from '../currency.js';
@@ -52,7 +52,7 @@ export function SummaryField({ value, field, dependentValues, ...props }: FieldW
   // accessible name here and the shared affordance in the table.
   const safe = coerceToSafeValue(value);
   if (isEmptyValue(safe)) {
-    return <EmptyValue className={props.className} />;
+    return <EmptyValue className={props.className} nullLabel={nullLabelOf(value, field)} />;
   }
 
   // Only a JS number is a number, the cell's rule for a field with no

@@ -47,7 +47,7 @@ const DRAFT: Record<string, unknown> = {
   type: 'autolaunched',
   version: 3,
   runAs: 'system',
-  errorHandling: { strategy: 'continue' },
+  errorHandling: { strategy: 'continue_on_error' },
   nodes: [
     { id: 'start', type: 'start', label: 'Start', config: {} },
     { id: 'end', type: 'end', label: 'End' },
@@ -79,7 +79,7 @@ const whole = {
   status: () => `${en('engine.flowPreview.pill.status')}: ${en('engine.studio.unpublishedDraft')}`,
   runAs: () => `${en('engine.flowPreview.pill.runAs')}: ${translateFlowMeta('runAs', 'system', LOCALE)}`,
   version: () => 'v3',
-  onError: () => `${en('engine.flowPreview.pill.onError')}: ${translateFlowMeta('onError', 'continue', LOCALE)}`,
+  onError: () => `${en('engine.flowPreview.pill.onError')}: ${translateFlowMeta('onError', 'continue_on_error', LOCALE)}`,
 };
 
 function renderHeaderAt(width: number, variant: 'header' | 'bar' = 'header') {

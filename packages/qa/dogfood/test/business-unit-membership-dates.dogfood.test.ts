@@ -10,8 +10,9 @@
  * answers the deleted row; the current one is the control at each.
  *
  * Two more people have a date that passes while the suite runs, with no write:
- * the periodic pass takes the stored share of the one away and gives it to the
- * other. And one approval request is opened before a membership ends: it stays
+ * the records shared with the unit are gone for the one and there for the other at
+ * that moment, and the periodic pass moves their primary unit. A third has a write that is refused each time: until that is repaired,
+ * an administrator reads in Setup that a date waits. And one approval request is opened before a membership ends: it stays
  * with the approver it was opened for.
  *
  * The last case is about the units themselves: three of them in a line, of which
@@ -84,7 +85,7 @@ const DELEGATES = [
   delegateOver('udt_delegate', 'UDT Unit'), delegateOver('udt_delegate_top', 'UDT Top'), delegateOver('udt_delegate_middle', 'UDT Middle'),
 ];
 
-const PEOPLE = ['owner', 'current', 'ended', 'future', 'deleted', 'leaves', 'joins', 'patched', 'leaver', 'delegate', 'standin',
+const PEOPLE = ['owner', 'current', 'ended', 'future', 'deleted', 'leaves', 'joins', 'patched', 'stuck', 'leaver', 'delegate', 'standin',
   // The delegates over a line of three units, and one person in each unit.
   'over_top', 'over_middle', 'in_top', 'in_middle', 'in_bottom'] as const;
 type Name = (typeof PEOPLE)[number];
@@ -195,7 +196,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     }
   });
 
-  it('an ended date an administrator saves takes the stored share away before the save returns; an open request stays', async () => {
+  it('an ended date an administrator saves takes the shared record away before the save returns; an open request stays', async () => {
     const [record] = await rows('udt_doc', { stage: 'business_unit' });
     expect(await reads('patched', 'udt_doc', record.id)).toBe('200');
     const { request, approvers } = await openApproval();
@@ -274,7 +275,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     expect(handed.status, JSON.stringify(handed.body)).toBe(201);
   });
 
-  it('a date that passes with no write: the periodic pass takes one stored share away and gives the other', async () => {
+  it('a date that passes with no write takes the shared record from the one and gives it to the other at once', async () => {
     const [record] = await rows('udt_doc', { stage: 'business_unit' });
     const passes = Date.now() + 8_000;
     await join('leaves', { effective_to: new Date(passes).toISOString() });
@@ -284,14 +285,57 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     expect(Date.now(), 'the share was read before the date passed').toBeLessThan(passes);
 
     await pause(passes - Date.now() + 50);
-    // The stored share stays until the pass runs: that is the delay the guide names.
-    expect(await reads('leaves', 'udt_doc', record.id)).toBe('200');
+    // The grant names the unit, and who is in it is read with each request: no pass is waited for.
+    const shared = async () => {
+      expect(await reads('leaves', 'udt_doc', record.id)).toBe('404 RECORD_NOT_FOUND');
+      expect(await reads('joins', 'udt_doc', record.id)).toBe('200');
+      expect(await reads('current', 'udt_doc', record.id)).toBe('200');
+    };
+    await shared();
+    // The primary unit is a column of the person: that one waits for the pass.
+    expect(await primaryOf('leaves')).toBe('bu_unit');
     await runPass();
-    expect(await reads('leaves', 'udt_doc', record.id)).toBe('404 RECORD_NOT_FOUND');
-    expect(await reads('joins', 'udt_doc', record.id)).toBe('200');
-    expect(await reads('current', 'udt_doc', record.id)).toBe('200');
+    await shared();
     expect(await primaryOf('leaves')).toBeNull();
     expect(await primaryOf('joins')).toBe('bu_unit');
+  });
+
+  it('a passed date that cannot be applied: the job runs in Setup say since when and for how many, until a run completes', async () => {
+    // What the Setup entry Job Runs asks for: this job's runs, newest first.
+    const lastRun = async (): Promise<{ status: string; error?: string }> => {
+      const { status, body } = await http(admin, 'GET', `/data/sys_job_run?job_name=${JOB}&sort=-started_at&limit=1`);
+      expect(status, JSON.stringify(body)).toBe(200);
+      return (body.data ?? body).records[0];
+    };
+    await runPass();
+    expect((await lastRun()).status).toBe('success');
+
+    // An app's own rule on the user refuses the write of the primary unit.
+    const passes = Date.now() + 3_000;
+    await join('stuck', { effective_to: new Date(passes).toISOString() });
+    await until('the primary unit of the person', async () => (await primaryOf('stuck')) === 'bu_unit');
+    ql.registerHook('beforeUpdate', (ctx: any) => {
+      if (JSON.stringify(ctx.input).includes(id.stuck)) throw new Error('refused by a rule of the app');
+    }, { object: 'sys_user', packageId: 'test.refuses' });
+    expect(Date.now(), 'the write was refused before the date passed').toBeLessThan(passes);
+    await pause(passes - Date.now() + 50);
+    const since = new Date(passes).toISOString().slice(0, 16).replace('T', ' ');
+    for (let run = 0; run < 2; run++) {
+      await runPass();
+      const waiting = await lastRun();
+      expect(waiting.status).toBe('failed');
+      expect(waiting.error).toContain(`Waiting for 1 person since ${since} (UTC): `);
+      for (const named of [id.stuck, membership.stuck, `udt.${posture}.stuck`]) expect(waiting.error).not.toContain(named);
+    }
+    const summary = async () => (await http(admin, 'GET', `/data/sys_job?name=${JOB}`)).body;
+    expect(JSON.stringify(await summary())).toContain('"failures_in_a_row":2');
+
+    ql.unregisterHooksByPackage('test.refuses');
+    await runPass();
+    expect(await lastRun()).toMatchObject({ status: 'success' });
+    expect((await lastRun()).error ?? null).toBeNull();
+    expect(JSON.stringify(await summary())).toContain('"failures_in_a_row":0');
+    expect(await primaryOf('stuck')).toBeNull();
   });
 
   it('a delegated administrator gives nothing in a unit that is switched off nor below it, and takes away there', async () => {

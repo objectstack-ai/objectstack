@@ -48,7 +48,7 @@ import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope, PressedRecordProvider } from '@object-ui/react';
-import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
+import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, ownRowDeleteOf, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -478,6 +478,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
     () => resolveAffordance('recordDelete', { objectSchema: null, objectName: rawSchema.objectName, perms }).allowed,
     [perms, rawSchema.objectName],
   );
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn`: Delete on the
+  // record they own, asked of the record's verdict as any other Delete.
+  const ownDelete = React.useMemo(
+    () => ownRowDeleteOf('recordDeleteOwn', { objectSchema, objectName: rawSchema.objectName, perms, userId: perms.userId }),
+    [objectSchema, perms, rawSchema.objectName],
+  );
+  const objectAllowsRecordDelete = objectAllowsDelete || (ownDelete?.through === 'data' && ownDelete.owns(data));
   const recordId =
     rawSchema.resourceId != null ? String(rawSchema.resourceId) : undefined;
   const canEditRecord = useRecordEditable(
@@ -490,7 +497,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     rawSchema.objectName,
     recordId,
     'delete',
-    objectAllowsDelete && !!gatedSchema.showDelete,
+    objectAllowsRecordDelete && !!gatedSchema.showDelete,
   );
 
   /**
@@ -587,14 +594,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
       // above are untouched, so a predicate that holds can never resurrect a
       // button the user is not allowed to press.
       showEdit: gatedSchema.showEdit && objectAllowsUpdate && canEditRecord && editVisible,
-      showDelete: gatedSchema.showDelete && objectAllowsDelete && canDeleteRecord && deleteVisible,
+      showDelete: gatedSchema.showDelete && objectAllowsRecordDelete && canDeleteRecord && deleteVisible,
     }),
     [
       gatedSchema,
       objectAllowsUpdate,
       canEditRecord,
       editVisible,
-      objectAllowsDelete,
+      objectAllowsRecordDelete,
       canDeleteRecord,
       deleteVisible,
     ],
@@ -1223,6 +1230,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
         sections={drawn.sections ?? []}
         data={{ ...data, ...editedValues }}
         isEditing={isInlineEditing}
+        objectFields={objectSchema?.fields}
       >
         {rendered}
       </EmptySectionsFold>
@@ -1599,7 +1607,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 pl-2 pr-2"
+                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 ps-2 pe-2"
                         aria-label={`${chipLabel}: ${display}`}
                         data-summary-chip={fieldName}
                       >
@@ -1608,7 +1616,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           aria-hidden
                         >
                           <span
-                            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+                            className="absolute inset-y-0 start-0 rounded-full bg-primary"
                             style={{ width: `${percentValue}%` }}
                           />
                         </span>
@@ -1684,7 +1692,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto">
             {/* Prev/Next Record Navigation */}
             {schema.recordNavigation && (
-              <div className="flex items-center gap-1 mr-2">
+              <div className="flex items-center gap-1 me-2">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -2042,7 +2050,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {saveError && (
             <div
               role="alert"
-              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-right"
+              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-end"
             >
               {saveError}
             </div>
@@ -2262,6 +2270,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                     data={{ ...data, ...editedValues }}
                     isEditing={isInlineEditing}
                     objectName={schema.objectName}
+                    objectFields={objectSchema?.fields}
                     renderSection={renderSectionAt}
                   />
                 ) : foldEmptySections(drawn.sections!.map(renderSectionAt));

@@ -476,7 +476,7 @@ export function StudioPackageOverviewPage({
                     if (!beforeNavigate()) return;
                     navigate(appHomePath(packageAppSegment(packageId, apps, firstApp)));
                   }}
-                  className="text-left underline underline-offset-2 hover:text-foreground/80"
+                  className="text-start underline underline-offset-2 hover:text-foreground/80"
                 >
                   {navItemLabelText(firstApp.label, locale) || firstApp.name}
                 </button>,
@@ -537,7 +537,7 @@ export function StudioPackageOverviewPage({
               {t('engine.studio.packageMenu.revert', locale)}
             </button>
             {revertReason !== null && (
-              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-right text-xs text-muted-foreground">
+              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-end text-xs text-muted-foreground">
                 {revertReason}
               </p>
             )}

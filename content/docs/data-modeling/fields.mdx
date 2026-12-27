@@ -301,6 +301,10 @@ product's `list_price`.
   form says why, naming both currencies and the picked amount so the price can be
   entered by hand. Nothing is converted. A `number` carries no currency and copies
   as before. The grid's same-named copy follows the same rule.
+- **Permission rule.** A pick fills no `target` the user may not edit (field-level
+  permission `editable: false`): the save would leave the value out, so the field
+  stays as it was. The other targets of the same pick still fill. In a line-item grid
+  the same holds for each line.
 - **Client-side only.** The fill edits the form, and the filled value is saved as an
   ordinary write. Nothing on the write path reads the key: an import or an API
   write that sets the lookup fills nothing.

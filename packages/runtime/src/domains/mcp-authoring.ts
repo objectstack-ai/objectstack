@@ -16,8 +16,8 @@
  * its `createSeed`, never a second derivation. A flag, not a sixth tool: it
  * costs `tools/list` fewer bytes (the PR states both). The default answer is
  * the schema's lean form, a one-level projection of that served schema;
- * `contractPath` drills into it, and no contract exceeds
- * `CONTRACT_REPLY_BYTE_CAP`.
+ * `contractPath` drills into it and is answered without the item listing, and
+ * no contract exceeds `CONTRACT_REPLY_BYTE_CAP`.
  *
  * ## Who is admitted (seat ruling D1 A)
  *
@@ -137,6 +137,18 @@
  *    save.
  *  - [#34774] `save_metadata_draft`'s optional `clientSpecVersion` is judged
  *    first ({@link clientSpecVersionVerdict}).
+ *  - A save and `list_drafts` answer `menuAdvisory` when nothing opens what was
+ *    drafted from a menu, because its package holds no `app` item
+ *    (`../mcp-authoring-menu-advisory.ts` says when, and when not). It costs one
+ *    list read of the apps with their drafts, and one of the installed packages
+ *    when it is about to speak. On the metadata store the first is at most four
+ *    statements (the published rows and the drafts of the type, each asked under
+ *    its other spelling when it holds none) and the second at most two; a host
+ *    with a metadata service adds what that service's own list reads. It is asked
+ *    after the verdict of a saved object, page, dashboard or report, and after
+ *    the last verdict of a list, so it spends none of the verdict budget. No read
+ *    is made for any other save, nor for a package this registry already saw an
+ *    app in.
  *  - `delete_metadata_draft` discards a pending draft through `deleteMetaItem`
  *    with `state: 'draft'`, never an active item.
  *  - Both ask the `/meta` type-level write admission (`metaTypeWriteRefusal`,
@@ -211,6 +223,7 @@ import type { ExplainDecision } from '@objectstack/spec/security';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
+import { editsPublished, mayOweAnApp, menuAdvisoryOf, opensFromMenu, packagesHoldingAnApp, withoutMenu, type MenuCandidate } from '../mcp-authoring-menu-advisory.js';
 import { FLOW_RUNTIME_STATE_KEY, flowRuntimeStateOf, studioChangesReviewLink, studioItemReviewLink } from '@objectstack/types';
 
 /** The read tools' names, in the order the registry lists them. */
@@ -346,7 +359,7 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
                 },
                 contractPath: {
                     type: 'string',
-                    description: 'With `contract: true`, a JSON Pointer such as `/properties/fields`: answers the full schema there, or its lean form marked `truncated` when over the reply cap.',
+                    description: 'With `contract: true`, a JSON Pointer such as `/properties/fields`: answers `contract` alone, without `items`: the full schema there, or its lean form marked `truncated` when over the reply cap.',
                 },
             },
             required: ['type'],
@@ -892,6 +905,8 @@ export function createOpenAuthoringRegistry(opts: {
     const { admitted, userId, getProtocol, getAutomation, readGate, writer } = opts;
     const surface: OpenAuthoringSurface = opts.surface ?? 'mcp';
     const logPrefix = surface === 'mcp' ? '[MCP]' : '[authoring]';
+    /** The packages this registry saw an `app` item in: `menuAdvisory` reads nothing for them. */
+    const packagesWithApp = new Set<string>();
     return {
         getAll: () => (admitted ? [...READ_TOOLS, ...WRITE_TOOLS] : []),
         async execute(toolCall, context) {
@@ -899,7 +914,9 @@ export function createOpenAuthoringRegistry(opts: {
                 type: 'tool-result',
                 toolCallId: toolCall.toolCallId,
                 toolName: toolCall.toolName,
-                output: { type: 'text', value: JSON.stringify(body, null, 2) },
+                // Written without indentation: the reader is a model, and an answer stays
+                // in its window for the rest of the turn.
+                output: { type: 'text', value: JSON.stringify(body) },
             });
             const refuse = (code: ErrorCode, message: string, status: number, issues?: unknown[]): OpenAuthoringToolResult => ({
                 ...answer({ error: { code, message, status, ...(issues ? { issues } : {}) } }),
@@ -956,6 +973,9 @@ export function createOpenAuthoringRegistry(opts: {
                         const contract = input.contract === true ? await typeContractOf(protocol, type, contractPath as string | undefined) : undefined;
                         if (contract === null) return unavailable();
                         if (contract && 'unresolved' in contract) return refuse(VALIDATION_ERROR, contract.unresolved, 400);
+                        // A drilled part is a follow-up to a `contract: true` read that
+                        // listed the items already, so the listing is not read or sent again.
+                        if (contract && contractPath !== undefined) return answer({ type, contract });
                         // `state: "draft"` reads the draft-overlaid list and keeps its
                         // drafts, rather than `listDrafts({ type })`: the list gate
                         // below judges each item's BODY (its `requiredPermissions`,
@@ -1097,6 +1117,10 @@ export function createOpenAuthoringRegistry(opts: {
                         const order = drafts.map((_, index) => index)
                             .sort((a, b) => (recency(drafts[b]!) - recency(drafts[a]!)) || a - b);
                         const verdicts: Array<Awaited<ReturnType<typeof gatedDraftVerdict>> | undefined> = [];
+                        // What `menuAdvisory` considers: the drafts judged below whose
+                        // body the item gate admitted. A listed `app` draft settles its package.
+                        const menuCandidates: MenuCandidate[] = [];
+                        for (const draft of drafts) if (draft.type === 'app' && draft.packageId) packagesWithApp.add(draft.packageId);
                         let judged = 0;
                         let budgetSpent = false;
                         for (const index of order) {
@@ -1105,7 +1129,7 @@ export function createOpenAuthoringRegistry(opts: {
                                 budgetSpent = true;
                                 break;
                             }
-                            verdicts[index] = await gatedDraftVerdict(protocol, drafts[index]!, packageClosures);
+                            verdicts[index] = await gatedDraftVerdict(protocol, drafts[index]!, packageClosures, menuCandidates);
                             judged += 1;
                         }
                         const unjudged = drafts.length - judged;
@@ -1118,6 +1142,8 @@ export function createOpenAuthoringRegistry(opts: {
                                 : `Not judged: one call judges at most ${LIST_DRAFTS_VERDICT_CAP} drafts.`,
                             status: 400,
                         };
+                        // After the last verdict: the budget above bounds verdicts alone.
+                        const menu = await menuAdvice(protocol, menuCandidates);
                         const rows = drafts.map((draft, index) => ({ ...draft, ...(verdicts[index] ?? { verdict: null, verdictWithheld: notJudged }) }));
                         // The counts ride ahead of the rows, so a reply cut short still says them.
                         return answer({
@@ -1131,6 +1157,7 @@ export function createOpenAuthoringRegistry(opts: {
                                         + 'they answer `verdict: null` with `verdictWithheld`. Pass `package` to list fewer drafts and judge those.',
                                 }
                                 : {}),
+                            ...menu,
                             drafts: rows,
                         });
                     }
@@ -1191,6 +1218,7 @@ export function createOpenAuthoringRegistry(opts: {
                             state: (saved as { state?: unknown } | undefined)?.state ?? 'draft',
                             ...((saved as { version?: unknown } | undefined)?.version !== undefined ? { version: (saved as { version?: unknown }).version } : {}),
                         };
+                        if (type === 'app') packagesWithApp.add(pkg);
                         const review = reviewRoutes(pkg, type, name);
                         // The verdict is a read of the stored draft: told only where the
                         // `/meta` type-level read admission admits this human.
@@ -1198,15 +1226,16 @@ export function createOpenAuthoringRegistry(opts: {
                         if (typeReadRefused) {
                             return answer({ saved: identity, verdict: null, verdictWithheld: typeReadRefused, review, ...advised });
                         }
+                        const menuCandidates = opensFromMenu(type, item) ? [{ packageId: pkg, type, name }] : [];
                         let judgement: OpenAuthoringDraftJudgement;
                         try {
                             judgement = await protocol.draftPublishJudgement({ type, name, packageId: pkg, userTextLocales: writer.userTextLocales });
                         } catch (error) {
                             // The draft is saved; only its verdict is missing, and the
                             // reply says so rather than reading as a refused save.
-                            return answer({ saved: identity, verdict: null, verdictError: verdictErrorOf(error), review, ...advised });
+                            return answer({ saved: identity, verdict: null, verdictError: verdictErrorOf(error), review, ...advised, ...await menuAdvice(protocol, menuCandidates) });
                         }
-                        return answer({ saved: identity, verdict: verdictOf(judgement), review, ...advised });
+                        return answer({ saved: identity, verdict: verdictOf(judgement), review, ...advised, ...await menuAdvice(protocol, menuCandidates) });
                     }
                     case 'delete_metadata_draft': {
                         if (typeof protocol?.deleteMetaItem !== 'function') return unavailable();
@@ -1222,6 +1251,7 @@ export function createOpenAuthoringRegistry(opts: {
                         if (!walled.allowed) return refuse(walled.code, walled.message, walled.status);
                         // `state: 'draft'`: the pending draft only, never an active item.
                         await protocol.deleteMetaItem({ type, name, state: 'draft', ...(pkg ? { packageId: pkg } : {}), actor: userId });
+                        if (type === 'app') packagesWithApp.clear();
                         return answer({ discarded: { type, name, package: pkg ?? null } });
                     }
                     case 'describe_object_access': {
@@ -1286,11 +1316,44 @@ export function createOpenAuthoringRegistry(opts: {
                 return refuse(SERVICE_UNAVAILABLE, 'This environment serves no metadata protocol this tool can use.', 503);
             }
 
+            /**
+             * `menuAdvisory`, or nothing. One read of the apps with their drafts
+             * in place of the published versions, only for a package not known
+             * to hold an app; then, only when the sentence is about to be said,
+             * one of the installed packages, which says whether the package is
+             * switched on and what it declares itself to be. That list is read
+             * as the missing-package refusal reads it, and nothing of it is told.
+             * A read that is refused or fails, or an answer with no list, says
+             * nothing: the reply it rides on stands without it.
+             */
+            async function menuAdvice(p: OpenAuthoringProtocol, candidates: readonly MenuCandidate[]): Promise<{ menuAdvisory?: string }> {
+                const asked = candidates.filter(({ packageId }) => !packagesWithApp.has(packageId) && mayOweAnApp(packageId));
+                if (asked.length === 0 || typeof p.getMetaItems !== 'function') return {};
+                try {
+                    if (await typeAdmission('read', 'app')) return {};
+                    const apps = (await p.getMetaItems({ type: 'app', previewDrafts: true }))?.items;
+                    if (!Array.isArray(apps)) return {};
+                    for (const holder of packagesHoldingAnApp(apps)) packagesWithApp.add(holder);
+                    const unopened = withoutMenu(asked, apps);
+                    if (unopened.length === 0) return {};
+                    const packages = (await p.getMetaItems({ type: 'package' }))?.items;
+                    if (!Array.isArray(packages)) return {};
+                    const menuAdvisory = menuAdvisoryOf(unopened, apps, packages);
+                    return menuAdvisory ? { menuAdvisory } : {};
+                } catch (error) {
+                    (opts.logger ?? console).warn?.(`${logPrefix} ${toolCall.toolName}: the apps or the packages could not be read, so the reply says nothing about the menu`, {
+                        error: error instanceof Error ? error.message : String(error),
+                    });
+                    return {};
+                }
+            }
+
             /** One draft's verdict, told where the item gate admits this human's strict draft read. */
             async function gatedDraftVerdict(
                 p: OpenAuthoringProtocol,
                 listed: { type: string; name: string; packageId?: string | null; member?: string },
                 packageClosures: Map<string, Promise<unknown>>,
+                menuCandidates: MenuCandidate[],
             ): Promise<{ verdict: ReturnType<typeof verdictOf> | null; verdictWithheld?: unknown; verdictError?: unknown }> {
                 // The gate and the judgement read the canonical singular, folded by
                 // the door's one helper; a row with no type keeps the row's own.
@@ -1325,6 +1388,9 @@ export function createOpenAuthoringRegistry(opts: {
                                 ? { code: RESOURCE_NOT_FOUND, message: `No '${draft.type}' draft named '${draft.name}' is readable here.`, status: 404 }
                                 : { code: refusal.code, message: refusal.message, status: refusal.status },
                         };
+                    }
+                    if (draft.packageId && opensFromMenu(draft.type, read.item) && !editsPublished(read.draftChanges)) {
+                        menuCandidates.push({ packageId: draft.packageId, type: draft.type, name: draft.name });
                     }
                     const judgement = await p.draftPublishJudgement!({
                         type: draft.type,
@@ -1604,12 +1670,12 @@ function personVerdictOf(decision: ExplainDecision): ObjectAccessPersonVerdict {
 }
 
 /**
- * [#35761] The most bytes a contract may take in a reply, measured as the
- * pretty-printed `{ contract }` the door answers. 24 KiB: MCP clients commonly
+ * [#35761] The most bytes a contract may take in a reply, measured as an
+ * indented `{ contract }` ({@link contractReplyBytes}). 24 KiB: MCP clients commonly
  * cap one tool result near 25,000 tokens (Claude Code's default), and JSON
  * dense with punctuation tokenizes at about two bytes a token at worst, so a
  * capped contract stays near half that budget and leaves the rest for the
- * item list it rides with. The served schemas of the most-written types are
+ * item list the first read carries. The served schemas of the most-written types are
  * far larger (`object` about 185 KB compact, `view` about 370 KB), which is
  * why the default answer is the lean form and the full schema is read one
  * `contractPath` at a time.
@@ -1696,7 +1762,11 @@ function fitContract(candidates: readonly TypeContract[], path: string): TypeCon
     };
 }
 
-/** The bytes a contract takes in the door's pretty-printed reply. */
+/**
+ * The bytes a contract takes when it is indented. The door's reply is not, so
+ * it is always smaller: the cap is measured this way to keep what fits under it
+ * unchanged, not to say how large a reply is.
+ */
 export function contractReplyBytes(contract: unknown): number {
     return new TextEncoder().encode(JSON.stringify({ contract }, null, 2)).length;
 }

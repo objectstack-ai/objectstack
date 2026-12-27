@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { FilterScopeProvider, RecordContextProvider } from '@object-ui/react';
@@ -96,6 +97,12 @@ const headerTexts = (dialog: HTMLElement) =>
     .map((th) => th.textContent?.trim() ?? '')
     .filter((text) => text !== '');
 const addButton = () => document.querySelector('[data-related-enlarged-toolbar] [data-related-add]') as HTMLElement;
+/** Opens the picker from Link existing in the tab's ⋮ (objectstack#45922). */
+async function openLinkPicker() {
+  await userEvent.click(document.querySelector('[data-related-tab-menu]')!);
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Link existing' }));
+  return screen.findByTestId('record-picker-dialog');
+}
 const pickerReads = (ds: ReturnType<typeof dataSourceFor>) =>
   ds.find.mock.calls.filter(([r, p]) => r === 'contract' && !JSON.stringify(p ?? {}).includes('O-1'));
 
@@ -148,8 +155,7 @@ describe('the opportunity\'s 合同 tab picker (objectstack#36707)', () => {
   it('lists only the account\'s own unlinked contracts, led by the contract number under its label', async () => {
     const { dataSource } = renderTab({ id: 'O-1', name: 'Initech Cloud Migration', account: 'A-1' });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
-    fireEvent.click(addButton());
-    const dialog = await screen.findByTestId('record-picker-dialog');
+    const dialog = await openLinkPicker();
     expect(await within(dialog).findByTestId('record-row-k-own')).toHaveTextContent('CTR-0003');
     expect(within(dialog).queryByTestId('record-row-k-other')).toBeNull();
     const reads = pickerReads(dataSource);
@@ -164,10 +170,11 @@ describe('the opportunity\'s 合同 tab picker (objectstack#36707)', () => {
     expect(headers).not.toContain('Name');
   });
 
-  it('a parent with no account offers no picker: 「+ 添加」 creates a contract', async () => {
+  it('a parent with no account offers no picker: New alone, and no ⋮', async () => {
     const onNew = vi.fn();
     const { dataSource } = renderTab({ id: 'O-1', name: 'Initech Cloud Migration', account: null }, { onNew });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
+    expect(document.querySelector('[data-related-tab-menu]')).toBeNull();
     fireEvent.click(addButton());
     expect(onNew).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
@@ -178,8 +185,7 @@ describe('the opportunity\'s 合同 tab picker (objectstack#36707)', () => {
     const { nameField: _drop, ...undeclared } = CONTRACT_SCHEMA;
     renderTab({ id: 'O-1', account: 'A-1' }, { schema: undeclared });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
-    fireEvent.click(addButton());
-    const dialog = await screen.findByTestId('record-picker-dialog');
+    const dialog = await openLinkPicker();
     await within(dialog).findByTestId('record-row-k-own');
     expect(headerTexts(dialog)).not.toContain('Name');
   });
@@ -282,5 +288,87 @@ describe('derivedAddOf — a required lookup relationship (objectstack#42846)', 
     renderTab({ id: 'O-1', account: 'A-1' }, { onNew: null, schema: REQUIRED_SCHEMA });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
     expect(addButton()).toBeNull();
+  });
+});
+
+/**
+ * objectstack#45600 — a line's Add lists the catalog its `lookup` names, and
+ * that lookup's own `lookupFilters` limit it as they limit the form's picker: a
+ * product no longer sold is offered by neither, searched for or not.
+ */
+describe('derivedAddOf — the catalog lookup\'s lookupFilters (objectstack#45600)', () => {
+  const lineFields = (product: Record<string, unknown> = {}) => ({
+    deal: { type: 'master_detail', reference: 'deal', label: 'Deal', required: true },
+    product: { type: 'lookup', reference: 'product', label: 'Product', required: true, ...product },
+    quantity: { type: 'number', label: 'Quantity' },
+  });
+  const ACTIVE = [{ field: 'is_active', operator: 'eq', value: true }];
+  const PRODUCTS = [
+    { id: 'p-on', name: 'Scanner', is_active: true },
+    { id: 'p-off', name: 'Scanner Classic', is_active: false },
+  ];
+
+  function renderLines(product: Record<string, unknown>) {
+    const dataSource = {
+      // The stand-in server honours the filter and the search it is sent.
+      find: vi.fn(async (resource: string, params?: any) => {
+        if (resource !== 'product') return { data: [], total: 0 };
+        const filtered = JSON.stringify(params?.$filter ?? {}).includes('"is_active"');
+        const text = String(params?.$search ?? '').toLowerCase();
+        const data = PRODUCTS.filter((r) => (!filtered || r.is_active) && r.name.toLowerCase().includes(text));
+        return { data, total: data.length };
+      }),
+      getObjectSchema: vi.fn(async (name: string) => (name === 'product'
+        ? { name, nameField: 'name', fields: { name: { type: 'text', label: 'Name' }, is_active: { type: 'boolean', label: 'Active' } } }
+        : { name, fields: lineFields(product) })),
+      batchTransaction: vi.fn(async () => ({ results: [] })),
+    };
+    render(
+      <RecordContextProvider objectName="deal" recordId="D-1" data={{ id: 'D-1' }} dataSource={dataSource as any}>
+        <RelatedListEnlargedContext.Provider value>
+          <RelatedList title="Lines" type="table" api="deal_line" objectName="deal_line" referenceField="deal" parentId="D-1"
+            columns={[{ field: 'product', label: 'Product' }]} dataSource={dataSource as never} />
+        </RelatedListEnlargedContext.Provider>
+      </RecordContextProvider>,
+    );
+    return dataSource;
+  }
+  const openPicker = async () => {
+    await waitFor(() => expect(addButton()).not.toBeNull());
+    fireEvent.click(addButton());
+    const dialog = await screen.findByTestId('record-picker-dialog');
+    await within(dialog).findByTestId('record-row-p-on');
+    return dialog;
+  };
+  const productReads = (ds: ReturnType<typeof renderLines>) => ds.find.mock.calls.filter(([r]) => r === 'product');
+
+  it('an excluded record is not offered, and a search for it does not bring it up', async () => {
+    const ds = renderLines({ lookupFilters: ACTIVE });
+    const dialog = await openPicker();
+    expect(within(dialog).queryByTestId('record-row-p-off')).toBeNull();
+
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'classic' } });
+    await waitFor(() => expect(productReads(ds).some(([, p]) => (p as any)?.$search === 'classic')).toBe(true));
+    await waitFor(() => expect(within(dialog).queryByTestId('record-row-p-on')).toBeNull());
+    expect(within(dialog).queryByTestId('record-row-p-off')).toBeNull();
+    for (const [, params] of productReads(ds)) expect((params as any)?.$filter).toEqual({ is_active: true });
+  });
+
+  it('every entry reaches the query as the form sends it, `orEmpty` included', async () => {
+    const ds = renderLines({ lookupFilters: [...ACTIVE, { field: 'price', operator: 'gte', value: 10 }, { field: 'sold_until', operator: 'gte', value: '{today}', orEmpty: true }] });
+    await openPicker();
+    expect((productReads(ds)[0][1] as any)?.$filter).toEqual({
+      is_active: true,
+      price: { $gte: 10 },
+      $and: [{ $or: [{ sold_until: { $gte: '{today}' } }, { sold_until: { $null: true } }] }],
+    });
+  });
+
+  it('CONTROL — a lookup without a filter lists the whole catalog, unfiltered', async () => {
+    const ds = renderLines({});
+    const dialog = await openPicker();
+    expect(within(dialog).getByTestId('record-row-p-off')).toBeInTheDocument();
+    for (const [, params] of productReads(ds)) expect((params as any)?.$filter).toBeUndefined();
+    expect(derivedAddOf(lineFields(), 'deal', 'deal_line')).toEqual({ picker: { object: 'product' }, linkField: 'product' });
   });
 });

@@ -1497,6 +1497,16 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // refusal-only mounts above as supported.
             domainDecidesEveryVerb('POST', `${prefix}/keys`);
 
+            // ── Background jobs (#45722) ────────────────────────────────
+            server.post(`${prefix}/jobs/run-again`, async (req: any, res: any) => {
+                try {
+                    const result = await dispatcher.dispatch('POST', '/jobs/run-again', deferRequestBody(req), req.query, { request: req });
+                    sendResult(result, res);
+                } catch (err: any) {
+                    errorResponse(err, res);
+                }
+            });
+
             // ── In-app notifications (ADR-0030) ─────────────────────────
             // The inbox list + receipt mark-read surface backed by the
             // messaging service. `handleNotification` + its discovery entry

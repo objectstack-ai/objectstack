@@ -35,6 +35,7 @@ import {
   elementDataSourceBlock,
   isElementDataSourceConfig,
   actionRecordPair,
+  ownRowDeleteOf,
   resolveAffordance,
   servedObjectPluralLabel,
   toPredicateRecord,
@@ -235,7 +236,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
     if (next !== null) setListEmpty(next);
   }, []);
   const i18n = useSafeFieldLabel();
-  const { language } = useObjectTranslation();
+  const { language, t } = useObjectTranslation();
   // A panel of the record page's related column (the fold rule below).
   const panel = React.useContext(RelatedListCompactContext);
   // The record page's body tables (the fold rule below).
@@ -281,7 +282,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
         humanizeLabel(objectName),
       )
     : '';
-  const title = pickLocalized(schema.title, language) || resolvedObjectLabel || 'Related';
+  const title = pickLocalized(schema.title, language) || resolvedObjectLabel || t('detail.related', { defaultValue: 'Related' });
 
   const perms = usePermissions();
   const { readableFields } = useFieldPermissions(objectName || '');
@@ -431,7 +432,9 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   const removeFallbackGranted =
     removeFallbackCandidate &&
     !relatedObjectMetaLoading &&
-    resolveAffordance('relatedRowDelete', { objectSchema: relatedObjectMeta, objectName, perms }).allowed;
+    (resolveAffordance('relatedRowDelete', { objectSchema: relatedObjectMeta, objectName, perms }).allowed
+      // ADR-0148 D2 — or on the rows the caller owns, which the list narrows it to.
+      || ownRowDeleteOf('relatedRowDelete', { objectSchema: relatedObjectMeta, objectName, perms, userId: perms.userId }) !== null);
   const localizeActionTexts = useActionTextLocalizer();
   const placedActions = React.useMemo((): PlacedRelatedListActions<RelatedRowActionDef> | null => {
     if (!actionsAuthored) return null;
@@ -535,7 +538,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
     return (
       <div className={className} {...designer} role="status" aria-live="polite">
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view related list.
+          {t('detail.notPermitted.relatedList', { defaultValue: 'Insufficient permissions to view related list.' })}
         </p>
       </div>
     );

@@ -98,6 +98,7 @@ import type {
   ISmsService,
   PrincipalSession,
   PrincipalSessionMintOptions,
+  ScreenWatermarkIdentity,
 } from '@objectstack/spec/contracts';
 import {
   resolveTenancyPosture,
@@ -135,6 +136,7 @@ import {
   type PrincipalSessionAuthContext,
 } from './principal-session-mint.js';
 import { isPlaceholderEmail } from './placeholder-email.js';
+import { resolveScreenWatermark, type ScreenWatermarkSource } from './screen-watermark.js';
 import { readTrustProxy, resolveClientAddress, type ClientAddressTrust } from './client-address.js';
 import {
   type MembershipPolicy,
@@ -143,6 +145,7 @@ import {
 import type { TenancyService } from './tenancy-service.js';
 import { OtpSendGuard, assertOtpCooldownSeconds } from './otp-send-guard.js';
 import { assertPasswordResetEndsSessions } from './password-reset-ends-sessions.js';
+import { warnRetiredProvidersArray } from './retired-providers-notice.js';
 import { assertIdentityLinkConfig, type IdentityLinkConfig } from './identity-link.js';
 import { assertNoHostSessionCache } from './host-session-cache-retired.js';
 import type { CounterStore } from './rate-limit-storage.js';
@@ -1992,6 +1995,8 @@ export class AuthManager {
   // settings service is bound; unset, every organization reads as setting
   // nothing and the deployment's values alone hold.
   private orgAccessPolicySource: OrganizationAccessPolicySource | undefined;
+  /** The screen watermark's switch, when the composition offers one ({@link setScreenWatermarkSource}). */
+  private screenWatermarkSource: ScreenWatermarkSource | undefined;
   // Per-organization policy, read through `orgAccessPolicySource`, kept for
   // ORG_ACCESS_POLICY_TTL_MS and dropped whenever the namespace changes.
   private readonly _orgAccessPolicyCache = new Map<string, { policy: OrganizationAccessPolicy; at: number }>();
@@ -2124,6 +2129,10 @@ export class AuthManager {
     // provider are refused here, never dropped (`identity-link.ts`).
     // `applyConfigPatch` re-runs it on the merged result.
     assertIdentityLinkConfig(config as IdentityLinkConfig);
+
+    // The retired `providers` array is named, not refused: nothing read it,
+    // so the deployment runs exactly as it did (`retired-providers-notice.ts`).
+    warnRetiredProvidersArray(config, config.logger);
 
     // WebContainer (StackBlitz) compatibility — install a synchronous
     // AsyncLocalStorage polyfill for better-auth's request-state global
@@ -2455,6 +2464,7 @@ export class AuthManager {
       resolveAuthSecret: (...a) => this.resolveAuthSecret(...a),
       resolveMembershipRole: (...a) => this.resolveMembershipRole(...a),
       resolveTwoFactorAccountLockout: (...a) => this.resolveTwoFactorAccountLockout(...a),
+      screenWatermarkFor: (...a) => this.screenWatermarkFor(...a),
       assertPasswordNotReused: (...a) => this.assertPasswordNotReused(...a),
       recordPasswordHistory: (...a) => this.recordPasswordHistory(...a),
       stampPasswordChangedAt: (...a) => this.stampPasswordChangedAt(...a),
@@ -8129,6 +8139,30 @@ export class AuthManager {
   public setOrganizationAccessPolicySource(source: OrganizationAccessPolicySource | undefined): void {
     this.orgAccessPolicySource = source;
     this.clearOrganizationAccessPolicyCache();
+  }
+
+  /**
+   * @internal Package-internal: set by `AuthPlugin`; not a supported entry point.
+   *
+   * Where the screen watermark's switch is asked. The source is read per
+   * question, so a service registered later in the boot is found.
+   */
+  public setScreenWatermarkSource(source: ScreenWatermarkSource | undefined): void {
+    this.screenWatermarkSource = source;
+  }
+
+  /**
+   * @internal Package-internal: read by the session payload; not a supported
+   * entry point.
+   *
+   * What the console draws over this session's pages, or `undefined` for no
+   * mark (`screen-watermark.ts`).
+   */
+  public async screenWatermarkFor(
+    user: { id: string; name?: unknown; email?: unknown },
+    session: { activeOrganizationId?: unknown; impersonatedBy?: unknown } | undefined,
+  ): Promise<ScreenWatermarkIdentity | undefined> {
+    return resolveScreenWatermark({ source: this.screenWatermarkSource, engine: this.config.dataEngine, user, session });
   }
 
   /**

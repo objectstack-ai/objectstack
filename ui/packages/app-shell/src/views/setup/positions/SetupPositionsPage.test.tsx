@@ -1307,6 +1307,24 @@ describe('[#41800] an app position adjusted in place', () => {
     expect(door.calls.filter(([d, type]) => type === 'position_extension' && d !== 'getDraft' && d !== 'layered')).toEqual([]);
   });
 
+  it('[#45294] a save that breaks an approval step says so in its one toast, in the server\'s words', async () => {
+    catalog.positions = withAdjustment(none);
+    const finding = {
+      rule: 'flow-decider-write-ungranted', path: 'flows.f.nodes[2]', where: 'flow "f"', message: 'm', hint: 'h',
+      severity: 'warning', userMessage: '「请求审批」的审批人没有编辑权限',
+    };
+    adjustDoor.submit = async () => ({ kind: 'published', advisories: [finding] });
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    await mount('/sales_rep/sets');
+    fireEvent.click(screen.getByTestId('position-set-remove'));
+    fireEvent.click(within(await screen.findByTestId('position-save-confirm')).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.warning).mock.calls[0][1]).toMatchObject({ description: finding.userMessage });
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('a refused save stays open with the server\'s sentence', async () => {
     catalog.positions = withAdjustment(none);
     adjustDoor.submit = async () => ({

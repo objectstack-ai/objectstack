@@ -93,6 +93,7 @@ import {
   useAccessDraftReview,
   useAccessToolTabs,
 } from './StudioAccessItemTools.js';
+import { StudioAccessEnvironmentTools, keepingAccessScope } from './StudioAccessEnvironmentTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
 import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
@@ -147,8 +148,12 @@ export function StudioAccessPositionPage({
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;
   const dirty = !!(edit && base && definitionsDiffer(edit, base));
-  const readAgain = React.useCallback(() => setReadNonce((n) => n + 1), []);
-  const noteRead = useReadWithList(listedKey, dirty, readAgain);
+  // The page takes no edit from here on, not only once the read below has started.
+  const readAgain = React.useCallback(() => {
+    setLoaded({ kind: 'loading' });
+    setReadNonce((n) => n + 1);
+  }, []);
+  const { noteRead, behind } = useReadWithList(listedKey, dirty, readAgain);
   React.useEffect(() => {
     let cancelled = false;
     noteRead();
@@ -166,7 +171,8 @@ export function StudioAccessPositionPage({
     };
   }, [client, name, packageId, readNonce, noteRead]);
 
-  React.useEffect(() => {
+  // Before the browser takes its next event, so it drops no edit made over what was just read.
+  React.useLayoutEffect(() => {
     setEdit(null);
   }, [loaded]);
 
@@ -188,7 +194,7 @@ export function StudioAccessPositionPage({
   }, []);
 
   const listPath = studioAccessPositionsPath(packageId);
-  if (loaded.kind === 'loading' || (data.loading && !listed)) {
+  if (loaded.kind === 'loading' || behind || (data.loading && !listed)) {
     return (
       <div className="space-y-3 p-4 sm:p-6" role="status" aria-label={c('loading')} data-testid="studio-access-position-loading">
         <Skeleton className="h-6 w-48" />
@@ -227,8 +233,8 @@ export function StudioAccessPositionPage({
     setSaving(true);
     setSaveError(null);
     const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin, type: 'position' });
-    setSaving(false);
     if (outcome.kind === 'refused') {
+      setSaving(false);
       if (isWriteConflict(outcome.error)) {
         setSaveError(c('pos.conflict'));
         readAgain();
@@ -241,6 +247,7 @@ export function StudioAccessPositionPage({
     toast.success(c('save.saved'));
     onDraftSaved?.();
     await data.refresh();
+    setSaving(false);
     readAgain();
   }
 
@@ -283,7 +290,8 @@ export function StudioAccessPositionPage({
     await data.refresh();
   }
 
-  const tabHref = (t: StudioAccessPositionTab | StudioAccessToolAddress) => studioAccessPositionPath(packageId, name, t);
+  const tabHref = (t: StudioAccessPositionTab | StudioAccessToolAddress) =>
+    keepingAccessScope(studioAccessPositionPath(packageId, name, t), searchParams);
   const tabLabel = (t: StudioAccessPositionTab): string => (t === 'what' ? c('pos.tabWhat') : c('pos.tabDefinition'));
 
   return (
@@ -304,7 +312,7 @@ export function StudioAccessPositionPage({
             <AccessItemPager
               names={orderAccessItems(data.positions).map((p) => p.name)}
               current={name}
-              hrefOf={(to) => studioAccessPositionPath(packageId, to)}
+              hrefOf={(to) => keepingAccessScope(studioAccessPositionPath(packageId, to), searchParams)}
             />
             {canWrite && loaded.removable && (
               <AccessItemMenu>
@@ -343,7 +351,8 @@ export function StudioAccessPositionPage({
           <AccessToolTabLinks tools={tools} hrefOf={tabHref} testIdPrefix="studio-access-position-tab" />
         </nav>
       </div>
-      <div className="flex-1 space-y-3 p-4 sm:p-6">
+      {/* No edit while a save is out: what is read after it replaces the edit it carried, and any made since. */}
+      <div className="flex-1 space-y-3 p-4 sm:p-6" inert={saving} aria-busy={saving}>
         <StudioAccessReadOnlyLine reason={readOnlyReason} />
         {customized && (
           <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground" data-testid="studio-access-position-customized-line">
@@ -391,6 +400,7 @@ export function StudioAccessPositionPage({
             reloadKey={`${publishNonce}:${listedKey}`}
           />
         )}
+        {!tools.open && <StudioAccessEnvironmentTools type="position" name={name} packageId={packageId} label={label} />}
       </div>
       {canWrite && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-position-save-bar" role="region">

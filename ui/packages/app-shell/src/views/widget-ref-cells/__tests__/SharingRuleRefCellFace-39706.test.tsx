@@ -132,8 +132,8 @@ describe('objectstack#39706 — a rule grant names its sharing rule', () => {
     // No label: the machine name, never blank.
     expect(cell(2)).toHaveTextContent('crm_unlabelled_rule');
     await waitFor(() => expect(cell(3)).toHaveTextContent('apac_accounts'));
-    // The stored value stays one hover away.
-    expect(cell(1).querySelector('[title]')).toHaveAttribute('title', 'EU accounts to EU sales (shr_101)');
+    // The hover text is the same name, not the stored id (objectstack#45396).
+    expect(cell(1).querySelector('[title]')).toHaveAttribute('title', 'EU accounts to EU sales');
     // One declared-list read, one `$in` over the two ids no declaration holds.
     expect(store.ensureType).toHaveBeenCalledTimes(1);
     expect(ds.find).toHaveBeenCalledTimes(1);

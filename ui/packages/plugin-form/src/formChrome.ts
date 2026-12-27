@@ -65,6 +65,7 @@ const FORM_CHROME_DEFAULTS = {
   'form.masterDetail.lineItem': 'Line item',
   'form.masterDetail.rowTitle': '{{title}} — row {{row}}',
   'form.masterDetail.applyRow': 'Apply',
+  'form.masterDetail.openLineChanged': 'The open line has changes that are not applied. Choose {{apply}} or {{cancel}} there first.',
   'detail.add': 'Add',
   'common.close': 'Close',
   'detail.saving': 'Saving…',
@@ -103,6 +104,9 @@ const FORM_CHROME_DEFAULTS = {
   'form.lineItems.untouchedNotSaved': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_one': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_other': '{{count}} blank lines were not saved',
+  // The total a save could not bring up to the lines it stored (objectstack#45942).
+  'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
+  'fields.grid.totalAwaitsSave': 'Lines without an amount are added to the total when you save',
   'detail.bodyTableRow': 'Row {{row}}',
 };
 

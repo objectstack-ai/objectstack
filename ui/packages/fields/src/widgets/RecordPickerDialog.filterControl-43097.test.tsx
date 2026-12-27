@@ -249,11 +249,12 @@ describe('a picker that declares its own filter columns', () => {
       filterColumns,
       lookupFilters: [{ field: 'stage', operator: 'notIn', value: ['lost'] }],
     });
-    expect(columns).toEqual([
+    expect(columns).toMatchObject([
       { field: 'close_date', type: 'text' },
       { field: 'bare_stage', type: 'select' },
       { field: 'stage', type: 'select', options: FIELDS.stage.options },
     ]);
+    expect(columns[1].options).toBeUndefined();
   });
 
   it('sends a day on a date field as it is stored', async () => {

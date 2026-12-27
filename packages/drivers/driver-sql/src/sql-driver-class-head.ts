@@ -45,6 +45,7 @@ import { UnsupportedDialectEmissionError } from './dialect-emission-refusal.js';
 import type { Knex } from 'knex';
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
+import { serveByArrival } from './connection-line.js';
 import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
 import { withLockWaitLimits } from './sql-driver-lock-wait-limit.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
@@ -504,8 +505,13 @@ export class ClassHeadFacet {
    * carries `?` placeholders — the bindings live separately and are NEVER
    * recorded) is additionally captured so the admin-only detail payload can list
    * the slowest queries by shape. Literal row values never enter the collector.
+   *
+   * [#45653] The constructor calls this once, over the knex instance it just
+   * built, so the order of the line for that instance's connections is set here
+   * too ({@link serveByArrival}). SQLite keeps the pool's own order.
    */
-  static installQueryTiming(this: Pick<ClassHeadHost, 'knex'>): void {
+  static installQueryTiming(this: Pick<ClassHeadHost, 'isSqlite' | 'knex'>): void {
+    if (!this.isSqlite) serveByArrival(this.knex.client?.pool);
     // uid → { start, collector }, populated only while a collector is active,
     // and always removed when the query settles (bounded by in-flight queries).
     const inflight = new Map<string, { t0: number; timing: PerfTiming }>();

@@ -12,7 +12,12 @@
  *
  * On an item's page `tab` also opens an item tool: `references`, `history`,
  * `source`, and the second views `audit` and `layers` (`ItemToolTabs.tsx`'s
- * address values, so a link written for any item page reads the same here).
+ * address values, so a link written for any item page reads the same here),
+ * and `review=1` its draft review. On a list, `new=1` opens the create dialog.
+ *
+ * An "All types" address of a package's permission set or position lands on
+ * these pages too ({@link studioAccessAreaAddress}, objectstack#45242): one
+ * page edits an item, whichever menu it is opened from.
  *
  * The retired Access pillar's segment (`access`) keeps redirecting
  * (`accessPillarRedirect.ts`); these sections are new names, so no old
@@ -29,6 +34,9 @@ export const STUDIO_ACCESS_SETS_TYPE = 'permission';
 
 /** The query key naming the open set. */
 export const STUDIO_ACCESS_SET_PARAM = 'set';
+/** The query key, and its value, that open a list's create dialog. */
+export const STUDIO_ACCESS_NEW_PARAM = 'new';
+export const STUDIO_ACCESS_NEW_VALUE = '1';
 /** The query key naming the set page's tab. */
 export const STUDIO_ACCESS_TAB_PARAM = 'tab';
 
@@ -54,6 +62,33 @@ export type StudioAccessPositionTab = (typeof STUDIO_ACCESS_POSITION_TABS)[numbe
 
 /** The access overview's section: per object of the package, who can use it and who sees its records. */
 export const STUDIO_ACCESS_OVERVIEW_SECTION = 'access-overview';
+
+/** The metadata types whose items the Access group's pages edit. */
+export type StudioAccessItemType = typeof STUDIO_ACCESS_SETS_TYPE | typeof STUDIO_ACCESS_POSITIONS_TYPE;
+
+export function isStudioAccessItemType(type: string | null | undefined): type is StudioAccessItemType {
+  return type === STUDIO_ACCESS_SETS_TYPE || type === STUDIO_ACCESS_POSITIONS_TYPE;
+}
+
+/**
+ * Where an "All types" address of a package's permission set or position
+ * lands: the item's page, or with no `name` the list with its create dialog
+ * open. The query is carried (`tab`, `review`, `changes`) but for `package`,
+ * which the path names.
+ */
+export function studioAccessAreaAddress(
+  packageId: string,
+  type: StudioAccessItemType,
+  name: string | null,
+  search: string | URLSearchParams,
+): string {
+  const sets = type === STUDIO_ACCESS_SETS_TYPE;
+  const query = new URLSearchParams(search);
+  query.delete('package');
+  if (name === null) query.set(STUDIO_ACCESS_NEW_PARAM, STUDIO_ACCESS_NEW_VALUE);
+  else query.set(sets ? STUDIO_ACCESS_SET_PARAM : STUDIO_ACCESS_POSITION_PARAM, name);
+  return studioPillarPath(packageId, sets ? STUDIO_ACCESS_SETS_SECTION : STUDIO_ACCESS_POSITIONS_SECTION, { query });
+}
 
 /** Every section the Access group draws. */
 export const STUDIO_ACCESS_SECTIONS: readonly string[] = Object.freeze([

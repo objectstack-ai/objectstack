@@ -763,6 +763,8 @@ describe('the extension\'s Save asks before a live field goes (objectstack#45312
     await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
     expect(asked).toHaveLength(2);
     expect(extensionSaves().map(([, , body]) => body.fields ?? {})).toEqual([{}]);
+    // objectstack#45355 — the door asks too: agreed to here, the save says so.
+    expect(extensionSaves()[0]![3]).toMatchObject({ packageId: PAIR, force: true });
   });
 
   it('a live field given another type is asked about by its old and new type', async () => {
@@ -783,6 +785,11 @@ describe('the extension\'s Save asks before a live field goes (objectstack#45312
       ),
     ]);
     expect(mockClient.save).not.toHaveBeenCalled();
+
+    agree = true;
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(extensionSaves().map(([, , , opts]) => opts)).toEqual([expect.objectContaining({ force: true })]);
   });
 
   it('an added field, a label edit and a base field\'s patch ask nothing', async () => {
@@ -798,6 +805,8 @@ describe('the extension\'s Save asks before a live field goes (objectstack#45312
       fieldPatches: { name: { label: 'Account Name (legal)' } },
     });
     expect(asked).toEqual([]);
+    // objectstack#45355 — nothing was asked, so nothing is forced past the door.
+    expect(extensionSaves()[0]![3]).not.toHaveProperty('force');
   });
 
   it('a field added on this page and removed before any Save asks nothing; once saved, removing it asks', async () => {

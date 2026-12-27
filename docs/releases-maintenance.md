@@ -331,10 +331,46 @@ runs on later commits are not what you are waiting for. The release lanes chose
 against coordinated freezes, and a Version Packages PR merged behind `main` is
 already handled by `annotate-shipped` (#23818); neither changes.
 
+**After a stable publish, objectstack.ai follows by itself** at the next scheduled run:
+[The docs site](#the-docs-site).
+
 **After a stable `@objectstack/spec` publish, refresh both published-release censuses** (#20390) and commit what they rewrite in one ordinary PR. Prefix each command with `NODE_USE_ENV_PROXY=1` behind a proxy; add `--check` to either to re-derive and compare without writing (a missing stable release reads as drift).
 
 - **The retired-after census:** `pnpm --filter @objectstack/spec exec tsx scripts/build-retired-after-census.ts` rewrites `packages/spec/src/conversions/retired-after.census.json`. Until it lands, the census test holds an unpublished entry's `retiredAfter` only to the range from the last censused release to the label, not to the label exactly.
 - **The first-shipped census:** `pnpm --filter @objectstack/spec exec tsx scripts/build-first-shipped-census.ts` rewrites `packages/spec/src/migrations/first-shipped.census.json`. Until it lands, the newest release's semantic migration entries read as unreleased, so `os migrate meta --from N.m` replays them for every minor: a stale census errs toward replaying more upgrade notes, never fewer — noisier output, not missed notes.
+
+## The docs site
+
+[objectstack.ai](https://objectstack.ai) is the docs site of the version npm serves as `latest`. The
+whole site, the home page and the redirects included, is built from the tag `@objectstack/spec@VERSION`.
+`docs-deploy.yml` builds it every six hours and on **Actions → Docs Deploy → Run workflow** with `main`
+selected. A new stable release is on the site after the next run, and nobody has to do anything for it.
+
+**A correction** to a page or to the site code is on the site with the next release from `main`, which
+carries everything pending there. Nothing shorter exists: a release cut beside `main` is refused. Text
+that is not released yet is `content/docs` on GitHub.
+
+**A red run** leaves objectstack.ai as it is, and says why:
+
+- npm did not answer (it is asked twice), or its `latest` is not a stable version. The next run asks again.
+- GitHub did not answer. The next run asks again.
+- There is no tag for `latest`. The release pushes it.
+- The tag is not in `main`'s history (hardening). A stable release is cut from `main`.
+- The release's own tree does not install or build. The site stays at the release before it; the fix goes
+  to `main` and is on the site with the next release.
+- The secret `VERCEL_TOKEN` is not visible, or the run was started from another branch than `main`.
+
+To build the same site on your machine:
+
+```bash
+V=$(npm view @objectstack/spec dist-tags.latest) &&
+git fetch origin tag "@objectstack/spec@$V" --no-tags &&
+git worktree add --detach ../docs-released "@objectstack/spec@$V" &&
+cd ../docs-released &&
+pnpm install --frozen-lockfile &&
+OS_DOCS_CHANNEL=released pnpm turbo run build --filter=@objectstack/docs --force &&
+pnpm docs:start
+```
 
 ## Drift guard
 

@@ -15,6 +15,12 @@
  * hook runs, so its one run is already the run after the commit and nothing is
  * repeated.
  *
+ * Where a grant to a business unit is one row (`unit-row-storage.ts`), a write
+ * of a rule always has a transaction, and then its pass runs after the commit
+ * alone (`SharingRuleService.passFollowsCommit`). Only the rows that name a unit
+ * go in the write itself; a rule for people withdraws after it, as a rule write
+ * with no transaction does.
+ *
  * The one exception is the engine's own (`runAwaitedAfterOpenUnitsCommit` in
  * objectql's `unit-detach.ts`): a transaction opened on the driver directly,
  * whose end the engine is never told of, and one the engine opened whose

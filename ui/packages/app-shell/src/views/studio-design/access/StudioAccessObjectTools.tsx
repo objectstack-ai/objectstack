@@ -3,8 +3,8 @@
 /**
  * What Studio's permission-set page adds to the object-permission table
  * (`ObjectTabTools`, objectstack#45242): set a whole row at once, set every
- * field of an object at once, find a row by name, and a field entry's row
- * condition. Each writes the same definition the boxes write, so what it did
+ * field of an object at once, find a row by name, a field entry's row
+ * condition, and the object's default sharing under its name. Each writes the same definition the boxes write, so what it did
  * is undone the way a box's edit is.
  */
 
@@ -19,10 +19,14 @@ import {
   cn,
 } from '@object-ui/components';
 import { ChevronDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { t, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { applyFieldBulk, type FieldBulkAction, type FieldPerm, type ObjectPerm } from '../../metadata-admin/permission-slice.js';
 import type { ObjectTabTools } from '../../setup/permission-sets/objectTabTools.js';
 import { withObjectBulk, type ObjectBulkAction, type SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
+import { studioOwdOverviewPath } from '../studioAddress.js';
+import { useStudioAccessCopy } from './studioAccessCopy.js';
+import type { StudioOverviewSharingModel } from './studioAccessOverviewModel.js';
 
 const ROW_ACTIONS: ReadonlyArray<{ action: ObjectBulkAction; key: string }> = [
   { action: 'all', key: 'perm.bulk.all' },
@@ -141,6 +145,40 @@ function NoObjectMatches(): React.ReactElement {
   );
 }
 
+/**
+ * Who sees an object's records before positions and sharing rules, under its name: the row's boxes
+ * say what a holder may do, and this which records that reaches. An object of the package leads to
+ * where its default is changed; another package's is only named.
+ */
+export function ObjectSharingNote({
+  packageId,
+  object,
+  served,
+}: {
+  packageId: string;
+  object: string;
+  /** The served object, or `undefined` while it is unread: then there is nothing to say. */
+  served: { packageId?: string; sharingModel: StudioOverviewSharingModel } | undefined;
+}): React.ReactElement | null {
+  const { c } = useStudioAccessCopy();
+  if (!served) return null;
+  const words = c('obj.sharing', { value: c(`owd.${served.sharingModel}`) });
+  const className = 'block text-2xs font-normal text-muted-foreground';
+  return served.packageId === packageId ? (
+    <Link
+      to={studioOwdOverviewPath(packageId, { object })}
+      className={cn(className, 'hover:underline')}
+      data-testid="studio-access-object-sharing"
+    >
+      {words}
+    </Link>
+  ) : (
+    <span className={className} data-testid="studio-access-object-sharing">
+      {words}
+    </span>
+  );
+}
+
 /** The heading over the row conditions. */
 function FieldConditionHead(): React.ReactElement {
   const locale = useMetadataLocale();
@@ -189,8 +227,8 @@ function FieldConditionCell({
   );
 }
 
-/** The parts that hold no state of the page; the condition's editor is the page's own. */
-export const STUDIO_OBJECT_TOOLS: Omit<ObjectTabTools, 'conditionEditor'> = {
+/** The parts that hold no state of the page; the condition's editor and the row's note are the page's own. */
+export const STUDIO_OBJECT_TOOLS: Omit<ObjectTabTools, 'conditionEditor' | 'rowNote'> = {
   Filter: ObjectFilterInput,
   NoMatches: NoObjectMatches,
   RowMenu: ObjectRowBulkMenu,

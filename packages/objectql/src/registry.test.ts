@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SchemaRegistry, applySystemFields, reconcileManagedApiMethods, warnStrippedLegacyApiMethods, warnFunctionalCompleteness, computeFQN, parseFQN } from './registry';
-import { AUDIT_PROVENANCE_FIELDS, checkManagedApiMethodAffordances, type ServiceObject } from '@objectstack/spec/data';
+import { AUDIT_PROVENANCE_FIELDS, OWNING_COMPANY_FIELD_DEF, checkManagedApiMethodAffordances, type ServiceObject } from '@objectstack/spec/data';
 
 describe('SchemaRegistry', () => {
     let registry: SchemaRegistry;
@@ -1023,6 +1023,26 @@ describe('applySystemFields', () => {
             const out = applySystemFields(declared, { multiTenant: false });
             expect(out.fields.owning_business_unit_id.label).toBe('Dept');
             expect(out.fields.owning_business_unit_id.readonly).toBe(false);
+        });
+    });
+
+    describe('[ADR-0117] owning_company_id injection', () => {
+        it('is added beside owning_business_unit_id on a user-owned object, and nowhere else', () => {
+            for (const ownership of [undefined, 'user', 'business_unit', 'org', 'none'] as const) {
+                const out = applySystemFields({ ...baseLead, ownership }, { multiTenant: false });
+                const wanted = ownership === undefined || ownership === 'user';
+                expect('owning_company_id' in out.fields, String(ownership)).toBe(wanted);
+                if (wanted) expect(out.fields.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
+            }
+            const managed: any = { name: 'proj_thing', managedBy: 'platform', fields: { msg: { type: 'text' } } };
+            expect(applySystemFields(managed, { multiTenant: false }).fields.owning_company_id).toBeUndefined();
+        });
+
+        it('leaves an author-declared owning_business_unit_id to the author', () => {
+            const declared: any = { ...baseLead, fields: { owning_business_unit_id: { type: 'text', label: 'Mine' } } };
+            const out = applySystemFields(declared, { multiTenant: false });
+            expect(out.fields.owning_business_unit_id).toEqual({ type: 'text', label: 'Mine' });
+            expect(out.fields.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
         });
     });
 

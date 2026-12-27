@@ -994,6 +994,11 @@ export const ERROR_CODE_LEDGER = {
     // message names the currency and the date. No 1:1 rate, later rate or empty
     // home amount is stored in its place. Fixed by adding a rate row.
     'ERR_EXCHANGE_RATE_MISSING',
+    // [#45882] A `beforeRestore` hook changed the record a recycle-bin restore
+    // writes back as it was deleted (`restoredRowChangedRefusal`,
+    // `recycle-bin/restore-hooks.ts`). Nothing is restored. The hook needs the
+    // fix, not the caller, so it has no status of its own.
+    'ERR_HOOK_CHANGED_RESTORED_ROW',
     // [#8846] a `before*` hook moved or cleared the id the engine resolved a
     // by-id (or per-row predicate) write against — refused rather than
     // silently writing a different record (`HOOK_TARGET_REBIND_ERROR_CODE`,
@@ -1466,6 +1471,11 @@ export const ERROR_CODE_LEDGER = {
     // nothing can tell, so it is not sent again. A row's `code`, never a
     // response status.
     'IMPORT_ROW_OUTCOME_UNKNOWN',
+    // [#44963] The rows of an import that brings documents with their lines
+    // (`utils/import-documents.ts`): a document is written whole or not at all.
+    // Row codes, never a response status.
+    'DOCUMENT_REFUSED',           // another row of the same document is at fault, named in the row's `error`
+    'DOCUMENT_ROWS_INVALID',      // the rows of one document do not form one: they disagree, stand apart, have no head, or are too many
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a

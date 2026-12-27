@@ -830,9 +830,10 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
       // Act
       await kernel.bootstrap();
 
-      // Assert - syncSchemasBatch should have been called twice (Phase 1: built-in schemas,
-      // Phase 3: schemas hydrated from DB) with all app objects present in at least one call
-      expect(batchCalls.length).toBe(2);
+      // Assert - one syncSchemasBatch with every app object. The second pass, for objects the
+      // boot reads from the database, asks for nothing here: it leaves out what the first
+      // covered (#46070), and this database held none.
+      expect(batchCalls.length).toBe(1);
       const allBatchedObjects = batchCalls.flat().map((s) => s.object);
       expect(allBatchedObjects).toContain('alpha');
       expect(allBatchedObjects).toContain('beta');
@@ -1660,7 +1661,11 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
     it('rejects the whole batch on a prior-free format rule (#5574: the row set IS read once)', async () => {
       const { objectql, bulkUpdates, getFindCalls } = await bootWithValidationCapture([], {
         name: 'vr_acct', label: 'VR Acct', datasource: 'vr-capture',
-        fields: { email: { name: 'email', label: 'Email', type: 'text' } },
+        // `status` is the multi-write predicate below; declared so the
+        // write's undeclared-field guard passes to the format rule under test.
+        // (An external-datasource object that declares a schema is judged by it
+        // like any other — only a schema-less object is refused as such.)
+        fields: { email: { name: 'email', label: 'Email', type: 'text' }, status: { name: 'status', label: 'Status', type: 'text' } },
         validations: [{ type: 'format', name: 'email_format', message: 'email must be a valid email', field: 'email', format: 'email' }] as any,
       });
       await expect(objectql.update(

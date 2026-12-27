@@ -14,6 +14,7 @@ import { Columns3, Download, KeyRound, LogIn, ShieldAlert, TriangleAlert } from 
 import type { ImportRecordsResult } from '@object-ui/types';
 import type { ImportWizardProps } from '@object-ui/plugin-grid';
 import { useSafeTranslate } from '@object-ui/i18n';
+import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
 import { csvBlob, resolveFieldAffordance } from '@object-ui/core';
 import { importTargetFields, type ImportFieldPerms } from './importTargetFields.js';
 import {
@@ -158,6 +159,20 @@ export function IdentityImportResultExtra({
       <IdentityImportIgnoredColumns serverResult={serverResult} objectFields={objectFields} />
     </>
   );
+}
+
+/**
+ * The Business Unit target's label, for the one identity word the wizard takes
+ * as a prop (`identityImportFields`) rather than in a slot it draws.
+ * `console.identityImport.*` is in the wizard's own lazy catalogue
+ * (objectstack#46053), which the page that opens the wizard is outside of. This
+ * asks for that catalogue and hands the label again once it has landed; until
+ * then the wizard draws no field, so the English default is never on the screen.
+ */
+export function IdentityImportUnitLabel({ children }: { children: (businessUnitLabel: string) => React.ReactNode }) {
+  useGridImportNamespace();
+  const t = useSafeTranslate();
+  return <>{children(t('console.identityImport.notSaved.businessUnit', 'Business Unit'))}</>;
 }
 
 /** Users who were imported while an added field, the business unit, a position
@@ -330,7 +345,7 @@ function IdentityImportPasswords({ serverResult }: { serverResult?: ImportRecord
       </div>
       <div>
         <Button variant="outline" size="sm" onClick={handleDownload} data-testid="identity-import-passwords-download">
-          <Download className="mr-1 h-4 w-4" />
+          <Download className="me-1 h-4 w-4" />
           {t('console.identityImport.passwordsDownload', 'Download CSV')} ({entries.length})
         </Button>
       </div>

@@ -86,7 +86,7 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     const built = readFileSync(fileURLToPath(worker.url), 'utf8');
     const loaded = [...built.matchAll(/^(?:import|export)\b[^;"']*["']([^"'\n]+)["'];$/gm)].map(([, from]) => from);
     expect(loaded).toContain('worker_threads');
-    expect(loaded.filter((from) => !isBuiltin(from))).toEqual(['quickjs-emscripten']);
+    expect([...new Set(loaded.filter((from) => !isBuiltin(from)))]).toEqual(['quickjs-emscripten']);
     expect(built).not.toMatch(/\b(?:import|require)\(\s*["']/);
   });
 

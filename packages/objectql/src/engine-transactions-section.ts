@@ -144,7 +144,7 @@ export class TransactionsSectionFacet {
       throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(cause) : rolledBackRefusal(cause));
     }
     // Outside the `try`: the unit has committed, and nothing a waiting run
-    // does may reach the rollback path. Each run is started, never awaited,
+    // does may reach the rollback path. Each run is released, never awaited,
     // but for the ones the unit's owner owes a wait (#42804): those run now,
     // one by one, with the unit's connection released.
     settleUnitCommitQueue(commitQueue, true);

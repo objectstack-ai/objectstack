@@ -783,7 +783,7 @@ function inheritedNavItemLabel(
 }
 
 // ---------------------------------------------------------------------------
-// Default evaluators (always-visible, always-permitted)
+// Default evaluators — the one definition; a wrapper passes `undefined` through
 // ---------------------------------------------------------------------------
 
 const defaultVisibility: VisibilityEvaluator = (expr, entry) => {
@@ -804,7 +804,7 @@ const defaultCapability: CapabilityChecker = () => true;
 
 /** Guard callbacks for {@link hasVisibleNavigationItems}. */
 export interface NavigationVisibilityOptions {
-  /** Evaluator for item `visible` expressions. Defaults to always-visible. */
+  /** Evaluator for item `visible` expressions. The default hides a literal `false` and an entry with an API `dataSource`. */
   evaluateVisibility?: VisibilityEvaluator;
   /** Checker for item `requiredPermissions`. Defaults to always-permitted. */
   checkPermission?: PermissionChecker;

@@ -207,6 +207,11 @@ currency it was not entered in.
    shell command with no REST door. If the save also removes `homeAmount`, nothing
    re-rates them.
 
+Removing or re-pointing the [`rateFrom`](#reversals-and-corrections) of a stored amount is
+answered in the same way, with the finding `home_amount_rate_source_changed`: a stored
+reversal converts at another rate the next time it is written or recomputed, and may no
+longer cancel the record it reverses.
+
 ### Aggregating a record-mode amount
 
 Amounts in different currencies do not add. A `sum`, `avg`, `min` or `max` over a
@@ -333,7 +338,8 @@ amount.
 
 A record-mode amount declares `currencyConfig.homeAmount` to have the engine store its
 value converted into the home currency, together with the rate it used. The declaration
-names three fields of the same object, all required:
+names three fields of the same object, all required (a fourth pointer, `rateFrom`, is
+optional and is for [reversals and corrections](#reversals-and-corrections)):
 
 | Pointer | Names | Declared as |
 |:---|:---|:---|
@@ -400,8 +406,9 @@ reading `import` to mark the rows imported, since an omitted one takes the defau
 
 ### What a write stores
 
-When a record is inserted, and whenever an update changes its amount, its code or its
-document date, the engine computes the home amount:
+When a record is inserted, and whenever an update writes its amount, its code, its
+document date or the lookup of its [`rateFrom`](#reversals-and-corrections), the engine
+computes the home amount:
 
 - **The rate** is the row for the record's currency with the latest effective date **on
   or before** the document date. A row dated after the document never applies, and
@@ -428,13 +435,70 @@ supplies is computed over. A batch insert and an import convert every row throug
 same path as a single write.
 
 A rate row corrected later does not rewrite the amounts already converted with it: an
-update that does not touch the amount, its code or its document date leaves the stored
-home amount and rate as they are. To bring stored rows up to the rates in force now, run
+update that touches none of those fields leaves the stored home amount and rate as they
+are. To bring stored rows up to the rates in force now, run
 the [recompute](#recomputing-stored-home-amounts).
 
 An update by filter (`multi: true`) writes one patch to every matched row, so it is
 refused, with `VALIDATION_FAILED`, when the patch would convert the rows to different home
 amounts. Update those rows by id instead, and each is converted from its own row.
+
+### Reversals and corrections
+
+A bill of EUR 133.33 converts at 0.80 and stores 166.66. The rate for that day is then
+corrected to 0.90, and the bill is reversed. Converted at the rate of its date, the
+reversal would store −148.14, and the two would leave 18.52 on the books. `rateFrom` makes
+the reversal take over the rate the bill stored:
+
+```typescript
+reverses: Field.lookup('invoice', { label: 'Reverses', deleteBehavior: 'restrict' }),
+amount: Field.currency({
+  label: 'Amount',
+  currencyConfig: {
+    currencyMode: 'record',
+    currencyField: 'currency_code',
+    homeAmount: {
+      field: 'amount_home',
+      rateDate: 'invoice_date',
+      rateField: 'amount_rate',
+      rateFrom: 'reverses.amount',
+    },
+  },
+}),
+```
+
+`rateFrom` is `LOOKUP.AMOUNT`: a lookup field of this object, and the amount on the object
+it references whose stored rate is taken over. That amount declares its own `homeAmount`,
+and may be on this object or on another one. The lookup holds one record and declares
+`deleteBehavior: 'restrict'`, so the original cannot be deleted while a reversal names it.
+A `master_detail` is refused here.
+
+- **While the lookup is filled**, the amount converts at the rate the named record stored.
+  The document date is not read, and no exchange rate has to exist. An amount of the same
+  size as the original, with either sign, stores the original's home amount with that sign,
+  so the two always cancel.
+- **While it is empty**, the amount converts at the rate of its own document date, as every
+  other amount does. Filling, clearing or changing the lookup later converts the amount
+  again.
+- **The original keeps what decides its rate.** While a record names it, a record in the
+  recycle bin included, an update that changes its document date, its currency or the record
+  it takes its own rate from is refused with `VALIDATION_FAILED`. After its rate was corrected,
+  so is any update that would convert it again, one that writes the amount or repeats the same
+  date for example; [recompute](#recomputing-stored-home-amounts) first, then write again.
+- **A [recompute](#recomputing-stored-home-amounts) moves both.** Each reversal is recomputed
+  after the record it names. When reversals are an object of their own, run the command for
+  that object too: the first run names it and exits 1 until you do.
+
+Several partial reversals each round once, so their home amounts together can differ from the
+original's by up to about half a unit of the last decimal place for each part. Book such a remainder
+as you would any rounding difference.
+
+The reversal's rate and home amount are fields of its own object, with their own
+[field permissions](/docs/permissions/field-level-security). Give them the same field
+permissions as the original's.
+
+Two amounts can share one `rateField` only when both take their rate through the same lookup,
+from amounts that share one rate field too.
 
 ### What a write refuses
 
@@ -445,6 +509,8 @@ Each refusal is answered before anything is written, and the row is not stored:
 | **`ERR_EXCHANGE_RATE_MISSING` / 400** | No rate row for the record's currency has an effective date on or before its document date. The message names the currency and the date. | Add a rate for that currency effective on or before that date, then write again. The engine never stores a rate of 1, a later rate or an empty home amount in its place. |
 | **`ERR_HOME_CURRENCY_UNSET` / 400** | The organization has no home currency: `localization.currency` is not set. | Set **Setup → Company Settings → Language & Region → Default currency**, then write again. The platform never assumes a home currency. |
 | `VALIDATION_FAILED` / 400, `required` on the date field | A foreign-currency amount has a blank document date. | Write the document date in the same write. |
+| `VALIDATION_FAILED` / 400 on the lookup of a `rateFrom` | `reference_not_found`: the record it names does not exist, or the writer cannot read it. `invalid_value`: that record is in another currency or another organization, its currency cannot be read, it stores no rate, or it is the record itself. | Name a record in the same currency that has an amount, or clear the lookup to convert at the rate of the document date. The engine never falls back to that rate by itself. |
+| `VALIDATION_FAILED` / 400, `invalid_value` on a field of a reversed record | The update would change the rate that [a reversal took over](#reversals-and-corrections). | Reverse the record with a new one instead. Where the message says the update converts the amount at the rate in force now, recompute first. |
 | `VALIDATION_FAILED` / 400, `invalid_value` on `currency` | An exchange rate is created for the organization's home currency, or an update writes the currency, the rate or the effective date of one. | Choose a foreign currency. A rate row for the home currency that was stored earlier is never read: give it a foreign currency, or delete it. |
 
 The `validate()` preview, and an import's dry run, answer the same refusals for the same

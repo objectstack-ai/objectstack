@@ -11,6 +11,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
+import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { RecordDetailDrawer } from '../RecordDetailDrawer';
 
@@ -168,5 +169,40 @@ describe('RecordDetailDrawer: a quantity and its unit (objectstack#44732)', () =
     );
     const value = screen.getByTestId('record-detail-body').querySelector('dd');
     expect((value?.textContent ?? '').replace(/\u00a0/g, ' ')).toBe('12.0 kilogram');
+  });
+});
+
+describe('RecordDetailDrawer: a field is named as the table names its column (objectstack#45180)', () => {
+  const partSchema = {
+    fields: {
+      weight: { type: 'number', label: '重量' },
+      shelf: { type: 'text', label: { en: 'Shelf', 'zh-CN': '货架' } },
+      weight_unit: { type: 'text' },
+    },
+  };
+
+  /** The names the drawer shows in `language`; `bundle` translates fields of the object `parts`. */
+  function namesIn(language: string, bundle?: Record<string, string>) {
+    const instance = createI18n({ defaultLanguage: language, detectBrowserLanguage: false });
+    if (bundle) instance.addResourceBundle(language, 'translation', { shop: { fields: { parts: bundle } } }, true, true);
+    render(
+      <I18nProvider instance={instance}>
+        <RecordDetailDrawer
+          record={{ id: 'p-1', weight: 3, shelf: 'A1', weight_unit: 'kg' }}
+          objectName="parts"
+          objectSchema={partSchema}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    return [...screen.getByTestId('record-detail-body').querySelectorAll('dt')].map((dt) => dt.textContent);
+  }
+
+  it('by the label the field declares, in the reader language, else by its name', () => {
+    expect(namesIn('zh')).toEqual(['重量', '货架', 'Weight Unit']);
+  });
+
+  it('by its translation before the declared label', () => {
+    expect(namesIn('ja', { weight: '重さ' })).toEqual(['重さ', 'Shelf', 'Weight Unit']);
   });
 });

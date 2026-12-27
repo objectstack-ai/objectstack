@@ -34,6 +34,7 @@ import type { ItemToolTabPanelProps } from '../../item-tools/ItemToolTabs.js';
 import type { SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
 import type { PermissionSetCloned } from '../../metadata-admin/permission-set-clone.js';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
+import { permissionSetsCopy } from '../../setup/permission-sets/permissionSetsCopy.js';
 import { studioAccessCopy } from './studioAccessCopy.js';
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
@@ -46,9 +47,11 @@ const served = vi.hoisted(() => ({
       name: 'crm_account',
       label: '客户',
       _packageId: 'com.acme.crm',
+      sharingModel: 'public_read',
       fields: { name: { type: 'text', label: '名称' }, phone: { type: 'text', label: '电话' } },
     },
     { name: 'crm_contact', label: '联系人', _packageId: 'com.acme.crm' },
+    { name: 'hr_leave', label: '请假', _packageId: 'com.acme.hr' },
   ],
   none: [] as unknown[],
 }));
@@ -151,9 +154,10 @@ function Address() {
   return <output data-testid="address">{`${pathname}${search}`}</output>;
 }
 const address = () => screen.getByTestId('address').textContent ?? '';
-function open(page: Page, query = '', props: Partial<React.ComponentProps<typeof StudioAccessSetPage>> = {}, strict = false) {
+type SetPageProps = React.ComponentProps<typeof StudioAccessSetPage>;
+function treeOf(page: Page, query: string, props: Partial<SetPageProps>) {
   const shared = { packageId: PKG, data: data(), readOnlyReason: null, customized: false, ...props };
-  const tree = (
+  return (
     <MemoryRouter initialEntries={[`${HOME[page]}${query}`]}>
       <Address />
       <Routes>
@@ -166,6 +170,9 @@ function open(page: Page, query = '', props: Partial<React.ComponentProps<typeof
       </Routes>
     </MemoryRouter>
   );
+}
+function open(page: Page, query = '', props: Partial<SetPageProps> = {}, strict = false) {
+  const tree = treeOf(page, query, props);
   return render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree);
 }
 const bodyOf: Record<Page, Record<string, unknown>> = { set: REP, position: LEAD };
@@ -386,6 +393,60 @@ describe('[objectstack#45242] the set page', () => {
     expect((await savedBody()).fields).toEqual({ 'crm_account.phone': { readable: true, editable: false, when: 'name == "a"' } });
   });
 
+  it('names each object’s default sharing, with the way to change it for the package’s own', async () => {
+    const objects = { crm_account: { allowRead: true }, hr_leave: { allowRead: true } };
+    writes.readSetForDraft.mockResolvedValue(read('set', { body: { ...REP, objects } }));
+    open('set');
+    const notes = await screen.findAllByTestId('studio-access-object-sharing');
+    expect(notes.map((note) => note.textContent)).toEqual(['默认共享：所有人能看', '默认共享：只有负责人能看']);
+    expect(notes[0]).toHaveAttribute('href', `/studio/${PKG}/owd?object=crm_account`);
+    expect(notes[1]).not.toHaveAttribute('href');
+  });
+
+  it('asks before the link to the default sharing drops an unsaved edit', async () => {
+    open('set');
+    fireEvent.click(await screen.findByTestId('permission-set-flag-allowEdit'));
+    await screen.findByTestId('studio-access-set-save-bar');
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    fireEvent.click(screen.getByTestId('studio-access-object-sharing'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(address()).toBe(HOME.set);
+    vi.unstubAllGlobals();
+  });
+
+  it('offers an object only a draft holds, says so, and lists its fields', async () => {
+    const draft = { name: 'crm_quote', label: '报价', _packageId: PKG, _draft: true, fields: { total: { type: 'number', label: '总额' } } };
+    client.list.mockImplementation((async (type: string, options?: { packageId?: string }) =>
+      type === 'object' && options?.packageId === PKG ? [served.object[0], draft] : []) as never);
+    open('set');
+    await waitFor(() => expect(client.list).toHaveBeenCalledWith('object', { packageId: PKG }));
+    const user = userEvent.setup();
+    await user.click(within(await screen.findByTestId('permission-set-object-add')).getByRole('combobox'));
+    const option = await screen.findByRole('option', { name: /报价/ });
+    expect(option).toHaveTextContent('未发布');
+    expect(screen.getByRole('option', { name: /联系人/ })).not.toHaveTextContent('未发布');
+    await user.click(option);
+    const added = await waitFor(() => document.querySelector<HTMLElement>('[data-object="crm_quote"]')!);
+    expect(added).toHaveTextContent('报价');
+    fireEvent.click(within(added).getByTestId('permission-set-fields-toggle'));
+    fireEvent.click(await screen.findByText(permissionSetsCopy('zh-CN')['obj.restrictField']));
+    fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'total' } });
+    fireEvent.click(screen.getByTestId('studio-access-set-save'));
+    const body = await savedBody();
+    expect(body.objects).toHaveProperty('crm_quote');
+    expect(Object.keys(body.fields ?? {})).toContain('crm_quote.total');
+  });
+
+  it('reads the object drafts again after a publish that adds no object', async () => {
+    const { rerender } = open('set');
+    const reads = () => (client.list.mock.calls as unknown[][]).filter(([type]) => type === 'object').length;
+    await waitFor(() => expect(reads()).toBeGreaterThan(0));
+    const before = reads();
+    rerender(treeOf('set', '', { publishNonce: 1 }));
+    await waitFor(() => expect(reads()).toBe(before * 2));
+  });
+
   it('filters the objects by label or name', async () => {
     writes.readSetForDraft.mockResolvedValue(
       read('set', { body: { ...REP, objects: { crm_account: { allowRead: true }, crm_contact: { allowRead: true } } } }),
@@ -512,6 +573,7 @@ it('[objectstack#45242] the object table Setup draws has none of the Studio tool
   );
   fireEvent.click(screen.getByTestId('permission-set-fields-toggle'));
   expect(screen.getByTestId('permission-set-field-rows')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-access-object-sharing')).toBeNull();
   for (const id of ['object-filter', 'object-bulk', 'field-bulk-writable', 'field-condition']) {
     expect(screen.queryByTestId(`permission-set-${id}`)).toBeNull();
   }

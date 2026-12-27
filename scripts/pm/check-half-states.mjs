@@ -10925,8 +10925,8 @@ export function renderDanglingReferences(report, { markdown = false } = {}) {
 // row of its own a pull nobody marked ready waits without a word. The draft
 // clause (`h43DueHandoffStillDraft`, the sentence in `handoff-suites.mjs`) is
 // that row, filed under H43: it fires on DUE and `draft`, with the remedy "run
-// `--handoff --dry-run`, and mark it ready only when its refusal is the draft
-// one" (DUE here is the patrol's reading; the door asks more of both records).
+// `label-write.mjs --issue PR --handoff --dry-run`, and mark it ready only when
+// its refusal is the draft one" (DUE here is the patrol's reading; the door asks more of both records).
 // It stands down on a pull whose head is not in its base repository, or whose
 // head repository was not read (`h43HeadInBaseRepo`): no seat readies a fork
 // (AGENTS.md Prime Directive #14), and the door refuses one before any row.
@@ -10938,6 +10938,9 @@ export function renderDanglingReferences(report, { markdown = false } = {}) {
 // every Tier H draft, which is H48's fetch class and bought there anyway, and
 // one submitted-review page per DUE draft for the bounce. A bounced draft is
 // quiet: it is fixed and reviewed again before it is marked ready.
+// Bound: the sweep reads the pull's own thread and the path register, so a PASS
+// filed on the card, or a draft that lands as Tier H by its size or a declared
+// narrowing alone, is not named here; the dry run names both.
 //
 // Only DUE with the test side met can fire the request row, and only that buys
 // its submitted-review page. The two
@@ -19118,10 +19121,11 @@ export function h66SpeaksAbout(issue) {
  *
  * The standing caller is `.github/workflows/half-state-patrol.yml` on
  * `PATROL_CRON` — `37 1,7,13,19 * * *`, FOUR runs a day — under the Actions
- * token's **1000 requests per hour per repository**. Each run already spends
+ * token's **15,000 requests per hour per repository**, the limit this
+ * repository's own run logs print. Each run already spends
  * the label pages, the unscoped listing, the PR windows, H50's walks, H43's
  * review probes, H45's parent reads and the seat pages; 100 is a ceiling that
- * adds at most a tenth of one hour's budget to a run that happens at most once
+ * adds under a hundredth of one hour's budget to a run that happens at most once
  * every six hours, and it covers the whole measured population of unassigned
  * `pm:queue` cards on this board with room to spare (194 candidates, of which
  * the overwhelming majority are old and quiet — see the ordering below).
@@ -19492,8 +19496,8 @@ export const H67_TIMELINE_PAGE_SIZE = 100;
  * no free half, its ROW ceiling too.
  *
  * The standing caller is `.github/workflows/half-state-patrol.yml` on
- * `PATROL_CRON` — FOUR runs a day — under the Actions token's 1000 requests per
- * hour per repository. 120 is a little over a tenth of one hour's budget added
+ * `PATROL_CRON` — FOUR runs a day — under the Actions token's 15,000 requests per
+ * hour per repository. 120 is under a hundredth of one hour's budget added
  * to a run that happens at most once every six hours, and it covers 59% of the
  * 202 open unassigned `pm:queue` cards measured on this board on 2026-09-17,
  * taken in the order a dispatching seat reaches them. ⚠️ The remaining 41% are
@@ -20751,7 +20755,7 @@ export function summaryLine(counts, findingCount) {
           '(a draft, or a head short of either green or unread, is handed to nobody and its row is quiet; in a ' +
           'repository that carries neither suite every one of them counts), ' +
           `${counts.governedHandoffDraft ?? 0} Tier H draft(s), covered or not, carry both records and are named by the ` +
-          'row\'s draft clause (remedy: run `--handoff --dry-run`, and mark it ready only when its refusal is the draft one), ' +
+          'row\'s draft clause (remedy: run `label-write.mjs --issue PR --handoff --dry-run`, and mark it ready only when its refusal is the draft one), ' +
           `${counts.governedHandoffBounced ?? 0} of those read sent back for changes (H48's bounce reading) and owe ` +
           'no request until a PASS on their current head newer than the bounce, ' +
           'and the submitted-review leg answered on ' +
@@ -27683,7 +27687,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // leg that leaves the row as it was, the one-wiring source pin and the clause.
   // 118 → 120 (#36356): the seat record read through the same author binding — a newer one it does not admit changes
   // nothing, a trusted one still decides.
-  'H43 hand-off timing': 137,
+  'H43 hand-off timing': 138,
   // Registered with the seat-patrol rows (#28642), pin just under the count: two
   // free readings, each with its firing controls and its out-of-scope arms inside;
   // H71's intake readers (seat title, card labels and epic parent) add five.
@@ -35362,13 +35366,14 @@ async function selfTest() {
   const d43row = (...args) => String(d43(...args) ?? '');
   const AWAITING43 = { ...h43pr(19, { draft: true, requested: APP43 }), labels: [{ name: GOVERNED_PR_AWAITING_MERGE_LABEL }] };
   t43('⭐ H43 draft: ACCEPT and a same-head PASS on a pull nobody marked ready FIRES, and the remedy is the flip', [typeof d43(h43pr(19, { draft: true })), d43row(h43pr(19, { draft: true })).includes('still a DRAFT'), d43row(h43pr(19, { draft: true })).includes('The flip: mark it ready (relay `pr_ready`)'), d43row(h43pr(19, { draft: true })).includes('no queue and no auto-merge before the authorized approval')].join(), 'string,true,true,true');
-  t43('⭐ H43 draft: from the sweep the remedy is the dry run FIRST, and the flip only on its draft refusal — the bare "Remedy: mark it ready" is the door\'s, past its own records check', [d43row(h43pr(19, { draft: true })).includes('Remedy: run `label-write.mjs --handoff --dry-run` on it first, and flip only when its refusal is the draft one'), d43row(h43pr(19, { draft: true })).includes('Remedy: mark it ready'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43, DRAFT43, true)).includes('Remedy: mark it ready (relay `pr_ready`)'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43, DRAFT43, true)).includes('--handoff --dry-run')].join(), 'true,false,true,false');
+  t43('⭐ H43 draft: from the sweep the remedy is the dry run FIRST, and the flip only on its draft refusal — the bare "Remedy: mark it ready" is the door\'s, past its own records check', [d43row(h43pr(19, { draft: true })).includes('Remedy: run `label-write.mjs --issue PR --handoff --dry-run` on it first, and flip only when its refusal is the draft one'), d43row(h43pr(19, { draft: true })).includes('Remedy: mark it ready'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43, DRAFT43, true)).includes('Remedy: mark it ready (relay `pr_ready`)'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43, DRAFT43, true)).includes('--handoff --dry-run')].join(), 'true,false,true,false');
   t43('⭐ H43 draft: a FORK draft with both records — its head in another repository, deleted, or not read — is quiet and buys no thread: no seat readies a fork', [d43(h43pr(19, { draft: true, headRepo: 'someone/r' })), d43(h43pr(19, { draft: true, headRepo: null })), d43({ ...h43pr(19, { draft: true }), head: {}, base: {} }), d43({ ...h43pr(19, { draft: true }), base: {} }), h43NeedsDraftRead(h43pr(19, { draft: true, headRepo: 'someone/r' }), GOV43), h43NeedsDraftRead(h43pr(19, { draft: true, headRepo: null }), GOV43), h43NeedsDraftRead({ ...h43pr(19, { draft: true }), head: {}, base: {} }, GOV43), typeof d43(h43pr(19, { draft: true, headRepo: 'o/r' })), h43NeedsDraftRead(h43pr(19, { draft: true, headRepo: 'o/r' }), GOV43)].join(), ',,,,false,false,false,string,true');
   t43('⭐ H43 draft: a draft handed over under the old rule — the label on and every approver requested — FIRES too, where the request row is covered and quiet', [typeof d43(AWAITING43), h43Gap(AWAITING43, GOV43, APP43, [], DUE43, DRAFT43), d43row(AWAITING43).includes('the `pm:awaiting-merge` label and a pending review request to `os-zhuang`, `hotlong`'), d43row(AWAITING43).includes('handed to a person as a DRAFT, under the rule before this one')].join(), 'string,,true,true');
   t43('H43 draft: …the label alone, or one pending request alone, is named for what it is; a draft never handed over carries neither clause', [d43row({ ...h43pr(19, { draft: true }), labels: [{ name: GOVERNED_PR_AWAITING_MERGE_LABEL }] }).includes('It already carries the `pm:awaiting-merge` label:'), d43row(h43pr(19, { draft: true, requested: ['hotlong'] })).includes('It already carries a pending review request to `hotlong`:'), d43row(h43pr(19, { draft: true, requested: ['somebody-else'] })).includes('It already carries'), d43row(h43pr(19, { draft: true })).includes('It already carries')].join(), 'true,true,false,false');
   t43('⭐ H43 draft: a draft WITHOUT the PASS, without the ACCEPT, or with its thread unread is quiet — nobody is told to flip an unreviewed pull', [d43(h43pr(19, { draft: true }), BEFORE43), d43(h43pr(19, { draft: true }), h43HandoffReading(rows43(PASS43), HEAD43, AUTH43)), d43(h43pr(19, { draft: true }), h43HandoffReading(null, HEAD43, AUTH43)), h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, undefined, CLEAR43, DRAFT43)].join(), ',,,');
   t43('⭐ H43 draft: a READY pull is quiet — green, waiting, red or unread, the flip is not what it is owed', [GREEN43, suites43({}, { status: 'in_progress', conclusion: null }), suites43({ conclusion: 'failure' }, {}), handoffSuitesReading({ draft: false, runs: { 'Test Core': null, 'Test UI': null } })].map((sx) => d43(h43pr(19), DUE43, CLEAR43, sx)).join(), ',,,');
   t43('H43 draft: a repository that carries neither suite, and a reading never consulted, are quiet — a draft is the terminal state there', [d43(h43pr(19, { draft: true }), DUE43, CLEAR43, NC43(true)), h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43)].join(), ',');
+  t43('H43 draft: the remedy says what a draft with an authorized approval already on record is owed — the landing, not the hand-off', d43row(h43pr(19, { draft: true })).includes('If an authorized approval is already on record, it is owed `label-write.mjs --issue PR --land` instead'), true);
   t43('H43 draft: a draft SENT BACK for changes is quiet; an unread bounce leaves the row standing and it says the leg is unread', [d43(h43pr(19, { draft: true }), DUE43, { state: 'bounced' }), d43row(h43pr(19, { draft: true }), DUE43, { state: 'unread' }).includes('was NOT read here'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, undefined, DRAFT43)).includes('was NOT read here'), d43row(h43pr(19, { draft: true })).includes('was NOT read here')].join(), ',true,true,false');
   t43('H43 draft: the scope is the row\'s — a Tier S slice, an empty slice and an empty approver list are out', [d43(h43pr(19, { draft: true }), DUE43, CLEAR43, DRAFT43, [{ id: 'x', glob: '.claude/**', tier: 'S', files: ['.claude/a.md'] }]), d43(h43pr(19, { draft: true }), DUE43, CLEAR43, DRAFT43, []), d43(h43pr(19, { draft: true }), DUE43, CLEAR43, DRAFT43, GOV43, [])].join(), ',,');
   t43('H43 draft: the sentence names the two records, the head and the bound it cannot see past', [d43row(h43pr(19, { draft: true })).includes('`## 席位核对` ACCEPT'), d43row(h43pr(19, { draft: true })).includes('`## Contract review` PASS naming head `7cc88889e229` (comment 901)'), d43row(h43pr(19, { draft: true })).includes('converted back to draft for a red on this same head'), d43row(h43pr(19, { draft: true })).includes('Report-only patrol INPUT')].join(), 'true,true,true,true');
@@ -35377,7 +35382,7 @@ async function selfTest() {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
     t43('H43 draft wiring: only where the suites are carried, the sweep reads the thread of each Tier H draft the request pass skipped, buys ONE review page per due draft, and files the clause under H43, never beside the request row', [src.includes(['const carriesSuites = ', 'repoCarriesHandoffSuites(OWNER_REPO);'].join('')), src.includes(['const draftUnread = carriesSuites ? ', '[...seenPrs.values()].filter((pr) => !handoffByPr.has(pr.number) && h43NeedsDraftRead(pr, governedByPr.get(pr.number))) : [];'].join('')), src.includes(['const handoffDraft = carriesSuites ? ', "[...seenPrs.values()].filter((pr) => h43NeedsDraftRead(pr, governedByPr.get(pr.number)) && handoffByPr.get(pr.number)?.state === 'due') : [];"].join('')), src.includes('reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? \'\'), authors: recordAuthors }));'), src.includes(['const stillDraft = gap ? null : ', 'h43DueHandoffStillDraft(pr, governed, GOVERNED_REGISTER.approvers, handoffByPr.get(pr.number), bounceByPr.get(pr.number), suitesByPr.get(pr.number));'].join('')), src.includes(['findings.push(', "[pr, 'H43', stillDraft]);"].join('')), src.includes(['const reading = handoffSuitesReading(', '{ repo: OWNER_REPO, draft: pr.draft, runs });'].join('')), src.includes(['if (carriesSuites && ', 'pr.draft === false) {'].join(''))].join(), 'true,true,true,true,true,true,true,true');
   }
-  t43('H43 draft summary: the count rides the forwarding contract and the clause says what the row asks for', [SWEEP_COUNT_KEYS.includes('governedHandoffDraft'), saidBy('h43GovernedReviews', summaryLine({ governedPrs: 8, governedReviewCandidates: 5, governedHandoffRead: 5, governedHandoffDue: 4, governedHandoffGreen: 1, governedHandoffDraft: 2 }, 0)).includes('2 Tier H draft(s), covered or not, carry both records and are named by the row\'s draft clause (remedy: run `--handoff --dry-run`, and mark it ready only when its refusal is the draft one)'), saidBy('h43GovernedReviews', summaryLine({}, 0)).includes('in a repository that carries neither suite every one of them counts')].join(), 'true,true,true');
+  t43('H43 draft summary: the count rides the forwarding contract and the clause says what the row asks for', [SWEEP_COUNT_KEYS.includes('governedHandoffDraft'), saidBy('h43GovernedReviews', summaryLine({ governedPrs: 8, governedReviewCandidates: 5, governedHandoffRead: 5, governedHandoffDue: 4, governedHandoffGreen: 1, governedHandoffDraft: 2 }, 0)).includes('2 Tier H draft(s), covered or not, carry both records and are named by the row\'s draft clause (remedy: run `label-write.mjs --issue PR --handoff --dry-run`, and mark it ready only when its refusal is the draft one)'), saidBy('h43GovernedReviews', summaryLine({}, 0)).includes('in a repository that carries neither suite every one of them counts')].join(), 'true,true,true');
 
   // ⛔ No name and no surface is hardcoded: an entirely different approver set
   // drives the row, which is what "imported, never restated" has to mean.
@@ -36475,7 +36480,7 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   // draft or ready, as it was before the suites were read.
   const NC48 = (draft) => handoffSuitesReading({ repo: 'objectstack-ai/hotcrm', draft, runs: null });
   t('⭐ H48 repos: a hotcrm Tier H DRAFT with ACCEPT, the brief and no label is asked for the label, where the same draft in objectstack is clean', [h48row(pr48([], { draft: true }), GOV48, WHOLE48, CLEAR48, NC48(true)).includes('Remedy: add `pm:awaiting-merge`.'), h48at(pr48([], { draft: true }), GOV48, WHOLE48, CLEAR48, handoffSuitesReading({ repo: 'objectstack-ai/objectstack', draft: true }))].join(), 'true,');
-  t('H48 repos: …and a ready one there is asked the same, with no check run read', h48row(pr48([]), GOV48, WHOLE48, CLEAR48, NC48(false)), h48row(pr48([], { draft: true }), GOV48, WHOLE48, CLEAR48, NC48(true)));
+  t('H48 repos: …and a ready one there reads the same sentence as the draft', h48row(pr48([]), GOV48, WHOLE48, CLEAR48, NC48(false)), h48row(pr48([], { draft: true }), GOV48, WHOLE48, CLEAR48, NC48(true)));
   {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
     t('H48 repos wiring: the label half asks the test side through `handoffSuitesMet`, on the sweep\'s one cached reading', [src.includes(['|| !handoffSuites', 'Met(suites);'].join('')), src.includes(['const suites = bounce?.state ', "=== 'clear' && labelOff ? await prSuitesFor(pr) : undefined;"].join(''))].join(), 'true,true');

@@ -124,6 +124,8 @@
  * must name an `approval` node (`APPROVAL_NODE_TYPE`), at any depth. A node of
  * another type and an id the flow does not declare are each an orphan, with
  * its own diagnosis — a `screen` node pointed at its `screens.<node_id>.title`.
+ * Under it, `groups.<group>` must name a group the node's request can show by
+ * its written text (`approvalGroupsOf`).
  * The reverse slip, a `screens` or `refusals` key written over an approval
  * node, is pointed at `approvals.<node_id>.label` rather than told only that
  * the node is not a screen.
@@ -345,6 +347,7 @@ import { checkTranslationPackageKeys, declaredPackageIds } from './validate-tran
 import { SYSTEM_FIELDS } from './system-fields.js';
 import { withoutTopLevelContext } from './top-level-context.js';
 import { viewObjectName } from './view-walk.js';
+import { approvalGroupsOf } from './approval-groups.js';
 
 /**
  * The `FlowNode.type` a `flows.<name>.screens.*` key addresses.
@@ -675,9 +678,10 @@ interface FlowFacts {
   records: Map<string, Set<string>>;
   /**
    * The ids of the `approval` nodes — the nodes a
-   * `flows.<name>.approvals.<node_id>` key addresses, at any depth.
+   * `flows.<name>.approvals.<node_id>` key addresses, at any depth — each with
+   * the groups its approvers carry, the ones its `groups.<group>` key names.
    */
-  approvals: Set<string>;
+  approvals: Map<string, Set<string>>;
   /**
    * [#22507] The terminal toasts the flow AUTHORS (`successMessage` /
    * `errorMessage` declared as a string) — the only ones a
@@ -1833,7 +1837,7 @@ function buildUniverse(stack: AnyRec): Universe {
     const refusals = new Set<string>();
     const notices = new Set<string>();
     const records = new Map<string, Set<string>>();
-    const approvals = new Set<string>();
+    const approvals = new Map<string, Set<string>>();
     const otherNodes = new Map<string, string>();
     const messages = new Set<string>(FLOW_TERMINAL_MESSAGE_KEYS.filter((key) => typeof flow[key] === 'string'));
     for (const { node } of walkFlowNodes(flow, '')) {
@@ -1847,7 +1851,7 @@ function buildUniverse(stack: AnyRec): Universe {
         if (nodeType === END_NODE_TYPE && isRec(node.config) && node.config.outcome === REFUSED_OUTCOME) {
           refusals.add(nodeId);
         }
-        if (nodeType === APPROVAL_NODE_TYPE) approvals.add(nodeId);
+        if (nodeType === APPROVAL_NODE_TYPE) approvals.set(nodeId, approvalGroupsOf(node.config));
         if (nodeType === SAVE_NOTICE_NODE_TYPE) notices.add(nodeId);
         if (nodeType && RECORD_WRITE_NODE_TYPES.has(nodeType) && !records.has(nodeId)) {
           const marked = new Set<string>();
@@ -2909,8 +2913,22 @@ export function validateTranslationReferences(
           }
         }
         // ── flows.<name>.approvals.<node_id> ──────────────────────────────
-        for (const nodeId of Object.keys(asRecord(rawFlow.approvals))) {
-          if (flow.approvals.has(nodeId)) continue;
+        for (const [nodeId, rawStep] of Object.entries(asRecord(rawFlow.approvals))) {
+          const groups = flow.approvals.get(nodeId);
+          if (groups) {
+            for (const group of Object.keys(asRecord(isRec(rawStep) ? rawStep.groups : undefined))) {
+              if (groups.has(group)) continue;
+              orphan(
+                `${inLocale} · flow "${flowName}" · approval step "${nodeId}" · group "${group}"`,
+                `${flowPath}.approvals.${nodeId}.groups.${group}`,
+                `Translations are keyed to approver group "${group}" of approval step "${nodeId}" in flow ` +
+                  `"${flowName}", but the step's request shows no group by that name.` +
+                  suggest(group, groups),
+                `Key it by the \`group\` of an approver or fallback approver; the groups a \`resolveAs\` expression forms have no key.`,
+              );
+            }
+            continue;
+          }
           const nodeType = flow.screens.has(nodeId) ? SCREEN_NODE_TYPE : flow.otherNodes.get(nodeId);
           orphan(
             `${inLocale} · flow "${flowName}" · approval step "${nodeId}"`,
@@ -2923,7 +2941,7 @@ export function validateTranslationReferences(
                   `\`${nodeType}\` node, not an \`approval\`; its label is keyed \`nodes.${nodeId}.label\`.`
                 : `Translations are keyed to approval step "${nodeId}", which flow "${flowName}" declares no ` +
                   `node for, so the step keeps its source-locale label.` +
-                  suggest(nodeId, flow.approvals),
+                  suggest(nodeId, flow.approvals.keys()),
             `Approval-step translations are keyed by the \`id\` of an \`approval\` node.`,
           );
         }

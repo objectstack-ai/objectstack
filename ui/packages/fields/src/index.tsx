@@ -8,7 +8,7 @@
 
 import React from 'react';
 import type { DateFieldMetadata, DateTimeFieldMetadata, FieldMetadata, SelectOptionMetadata } from '@object-ui/types';
-import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
+import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, nullLabelOf, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
 // The platform's own value-shape contract, asked rather than restated
 // (objectui#6744). See `locationStoredValueSchemaFor` below for why the
 // location rule asks `valueSchemaFor` and not a hand-written coordinate range;
@@ -950,7 +950,7 @@ export function NumberCellRenderer({ value, field, dependentValues }: CellRender
   // Tested on the coerced text, not on `value == null` (objectui#8490): `[]`
   // and `''` both coerce to `''`, and `Number('')` is `0` — a digit the record
   // never held, indistinguishable from a real stored zero.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const num = Number(safe);
   // A quantity (ADR-0158): its unit's label and display width, through the
@@ -1024,7 +1024,7 @@ export function CurrencyCellRenderer({ value, field, dependentValues }: CellRend
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490), one step worse:
   // a currency column sums and aligns a fabricated `0` like money.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // Resolve the display currency via the shared precedence: field `currency` →
   // `currencyConfig.defaultCurrency` → the tenant default (ADR-0053). When none
@@ -1073,7 +1073,7 @@ export function PercentCellRenderer({ value, field }: CellRendererProps): React.
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490): `[]` drew a 0%
   // progress bar with a `progressbar` role and `aria-valuenow` of 0.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const percentField = field as any;
   // Decimal places come from `scale`, NOT `precision` — the same correction
@@ -2791,7 +2791,7 @@ export function FormulaCellRenderer({ value, field, dependentValues }: CellRende
   const safe = coerceToSafeValue(value);
   // THE FLOOR by name and nothing more (objectui#8496), on the coerced text —
   // same relation as `TextCellRenderer`, which this renderer's text face mirrors.
-  if (isEmptyValue(safe)) return <EmptyValue />;
+  if (isEmptyValue(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // A NUMERIC result is drawn by the number cell (objectui#11683). This
   // renderer printed every result as raw monospace text, so the showcase's
@@ -3522,6 +3522,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'queue-ref',
   'sharing-rule-ref',
   'setting-ref',
+  'job-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4100,18 +4101,29 @@ export function isMaskedFieldType(fieldType: string | undefined): boolean {
  * called filled. A clause for a value the contract cannot produce would also be
  * the renderer-side tolerance AGENTS.md #0.1 refuses.
  *
- * The populated face is byte-for-byte what it was. Whether a stored vector or
+ * The populated face is the pack's word, and English when no language provider is
+ * mounted (objectstack#44828). Whether a stored vector or
  * grid deserves a face richer than a literal is a separate question.
  */
 function VectorCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Vector]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.vector', { defaultValue: '[Vector]' })}
+    </span>
+  );
 }
 
 /** See {@link VectorCellRenderer}: the same rule, with `grid`'s literal. */
 function GridCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Grid]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.grid', { defaultValue: '[Grid]' })}
+    </span>
+  );
 }
 
 /**
@@ -4289,6 +4301,9 @@ registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // A setting's key within the row's `namespace`: the host's face names it by the
 // settings manifest's label, in the reader's language (objectstack#41947).
 registerFieldRenderer('setting-ref', TextCellRenderer);
+// The name a job is scheduled under: the host's face names a platform job in the
+// reader's language (objectstack#45905).
+registerFieldRenderer('job-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4885,6 +4900,8 @@ export {
   resolveActionParam,
   resolveActionParams,
   resolveParamWidgetType,
+  borrowedFieldSettings,
+  missingParamOwners,
   withKnownObjects,
   RESOLVED_ONLY_PARAM_KEYS,
 } from './resolveActionParams.js';
@@ -5478,7 +5495,7 @@ export * from './widgets/VectorField.js';
 // `GridField` / `LineItemsField` are the grid's lazy face: the body loads on
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
-export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, totalAwaitsSave, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
 export { decimalSum } from './widgets/decimalSum.js';
 export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
@@ -5494,8 +5511,9 @@ export { PERMISSION_SET_GRANT_COLUMNS } from './widgets/permissionSetHolders.js'
 export { FORM_OBJECT_KEY, withFormObject } from './widgets/permissionSetHolders.js';
 // A record form stamps any lookup whose `lookupFilters` read `{ $record }`: one record is being edited here,
 // with the object each hop points at. Only a field carrying a stamp `withRecordBeingEdited` issued resolves a
-// `{ $record }`; the key written as data is no stamp.
-export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited } from './widgets/lookupRecordReference.js';
+// `{ $record }`; the key written as data is no stamp. A host that edits lines under a header adds that header, as
+// the user has it, to the stamp of each line lookup (`withLineHeader`).
+export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited, withLineHeader, headerFieldsRead, type LineHeader } from './widgets/lookupRecordReference.js';
 // New widgets according to @objectstack/spec
 export * from './widgets/ColorField.js';
 export * from './widgets/SliderField.js';

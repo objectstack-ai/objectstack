@@ -13,6 +13,9 @@
  * `__fixtures__/permission-set-adjustment-rig.ts`.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
 import {
@@ -29,8 +32,8 @@ const TYPE = 'position_extension';
 const MEMBER_SET = { name: 'crm_member', package: CRM };
 
 /** The rig, with the position door and the position rows and history beside it. */
-async function boot() {
-    const rig = await bootAdjustmentRig();
+async function boot(filename?: string) {
+    const rig = await bootAdjustmentRig(filename === undefined ? {} : { filename });
     const sys = { isSystem: true };
     const put = (body: unknown, ctx: HttpProtocolContext = ADMIN()) =>
         rig.dispatcher.handleSecurity(`/positions/${POSITION}/adjustment`, 'PUT', body, {}, ctx);
@@ -91,6 +94,70 @@ describe('[ADR-0168 D3.2] each position adjustment leaves one history row with i
         expect(stale.response?.status).toBe(409);
         expect(await rig.history()).toHaveLength(1);
     }, 60_000);
+});
+
+/**
+ * [#44842] Two servers over one database, with nothing telling one of the
+ * other's writes. A server that answered one adjustment holds the row it read;
+ * the version a request states is the store's (the console reads it through the
+ * layered read), so the door must judge it by the store too.
+ */
+describe('[#44842] a request that states the version stored now is taken, whichever server changed the row last', () => {
+    const folders: string[] = [];
+    afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
+
+    /** Both servers, after `here` saved and read the row, and `there` changed it. */
+    async function changedElsewhere() {
+        const folder = mkdtempSync(join(tmpdir(), 'os-44842-position-'));
+        folders.push(folder);
+        const filename = join(folder, 'shared.db');
+        const [here, there] = [await boot(filename), await boot(filename)];
+        expect((await here.put({ addSets: [MEMBER_SET] })).response?.body?.data?.outcome).toBe('saved');
+        // Answered without a write, so nothing retires the row it read.
+        expect((await here.put({ addSets: [MEMBER_SET] })).response?.body?.data?.outcome).toBe('unchanged');
+        const first = await versionOn(here);
+        expect((await there.put({ addSets: [MEMBER_SET], removeSets: [SALES_USER], parentVersion: first })).response?.body?.data?.outcome).toBe('saved');
+        const now = await versionOn(here);
+        expect(now).toEqual(expect.any(String));
+        expect(now).not.toBe(first);
+        return { here, first, now };
+    }
+    /** The version the console reads on this server: the layered read's, asked of the store. */
+    const versionOn = async (server: Awaited<ReturnType<typeof boot>>) =>
+        (await server.protocol.getMetaItemLayered({ type: TYPE, name: POSITION, packageId: CRM_PAIR }, { withVersion: true })).overlayVersion as string | null;
+    const storedBody = async (server: Awaited<ReturnType<typeof boot>>) => {
+        const [row] = await server.engine.find('sys_metadata', { where: { type: TYPE, name: POSITION, state: 'active' }, context: { isSystem: true } }) as any[];
+        return row === undefined ? null : JSON.parse(row.metadata);
+    };
+
+    it('a change is saved; the version before the other server\'s write is still refused', async () => {
+        const { here, first, now } = await changedElsewhere();
+        const stale = await here.put({ removeSets: [SALES_USER], parentVersion: first });
+        expect(stale.response?.status).toBe(409);
+        expect(stale.response?.body?.error).toMatchObject({ code: 'RESOURCE_CONFLICT', details: { reason: 'changed_meanwhile' } });
+
+        const saved = await here.put({ removeSets: [SALES_USER], parentVersion: now });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(saved.response?.body?.data?.outcome).toBe('saved');
+        expect(await storedBody(here)).toMatchObject({ removeSets: [SALES_USER] });
+        expect(await storedBody(here)).not.toHaveProperty('addSets');
+    }, 120_000);
+
+    it('a change back to the row this server still holds is a change, not `unchanged`', async () => {
+        const { here, now } = await changedElsewhere();
+        const back = await here.put({ addSets: [MEMBER_SET], parentVersion: now });
+        expect(back.response?.status, JSON.stringify(back.response?.body)).toBe(200);
+        expect(back.response?.body?.data?.outcome).toBe('saved');
+        expect(await storedBody(here)).not.toHaveProperty('removeSets');
+    }, 120_000);
+
+    it('the app\'s own position is restored', async () => {
+        const { here, now } = await changedElsewhere();
+        const restored = await here.put({ parentVersion: now });
+        expect(restored.response?.status, JSON.stringify(restored.response?.body)).toBe(200);
+        expect(restored.response?.body?.data?.outcome).toBe('deleted');
+        expect(await storedBody(here)).toBeNull();
+    }, 120_000);
 });
 
 describe('[#41804] the clearing request removes the row of a position the app no longer ships', () => {

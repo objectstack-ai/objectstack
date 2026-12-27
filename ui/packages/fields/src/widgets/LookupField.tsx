@@ -24,6 +24,7 @@ import type { DataSource, FormField, QueryParams, LookupColumnDef, LookupFieldMe
 import { RecordPickerDialog, lookupFiltersToRecord } from './RecordPickerDialog.js';
 import {
   collapseReference,
+  dependsOnValue,
   isRecordReference,
   readRecordBeingEdited,
   readsRecord,
@@ -620,16 +621,19 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     [dependentValuesProp],
   );
 
+  /** The host's statement that one record is being edited here, or `undefined`. */
+  const recordBeingEdited = readRecordBeingEdited(fieldMeta);
+
   /** True when at least one dependency is missing (empty). The picker is gated
    *  in that state so we never issue an unfiltered query that ignores the
    *  user's earlier choices. */
   const dependenciesMissing = useMemo(() => {
     if (dependsOn.length === 0) return false;
     return dependsOn.some(({ field }) => {
-      const v = resolvedDependentValues[field];
+      const v = dependsOnValue(resolvedDependentValues, field, recordBeingEdited);
       return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
     });
-  }, [dependsOn, resolvedDependentValues]);
+  }, [dependsOn, resolvedDependentValues, recordBeingEdited]);
 
   /**
    * `lookupFilters` as the candidate queries send them: every `{ $record }`
@@ -637,7 +641,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * same host record `dependsOn` reads — and every entry whose value is empty
    * left out (`resolveLookupFilters`). A one-hop path (`account.cb_market`)
    * reads the lookup's target row once per id, unless the record already
-   * holds it expanded; the queries wait for that read and go out once, with
+   * holds it expanded or the host holds that row itself (a line's header,
+   * `withLineHeader`); the queries wait for that read and go out once, with
    * the value in them.
    *
    * The referenced fields are not `dependsOn` parents and gate nothing. A
@@ -664,7 +669,6 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * it reads no hop either way.
    */
   const filtersReadRecord = readsRecord(lookupFilters);
-  const recordBeingEdited = readRecordBeingEdited(fieldMeta);
   const editedRecord = recordBeingEdited ? resolvedDependentValues : NO_EDITED_RECORD;
   const [hopsWanted, setHopsWanted] = useState(!props.compact);
   if (!hopsWanted && filtersReadRecord && (isOpen || isPickerOpen)) setHopsWanted(true);
@@ -673,6 +677,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     editedRecord,
     recordBeingEdited?.hopObjects,
     dataSource,
+    recordBeingEdited?.hopRows,
   );
   const recordReadsPending = recordHops.pending;
   const resolvedFiltersKey = filtersReadRecord && lookupFilters
@@ -880,12 +885,12 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     for (const { field, param } of dependsOn) {
       // A record page hands over the record as the server returned it, so a
       // lookup parent can arrive populated — its id is what the filter compares.
-      const v = collapseReference(resolvedDependentValues[field]);
+      const v = collapseReference(dependsOnValue(resolvedDependentValues, field, recordBeingEdited));
       if (v === undefined || v === null || v === '') continue;
       f[param] = typeof v === 'number' ? v : String(v);
     }
     return Object.keys(f).length > 0 ? f : undefined;
-  }, [dependsOn, resolvedDependentValues]);
+  }, [dependsOn, resolvedDependentValues, recordBeingEdited]);
 
   // Determine which options to display
   // Quick-select popover fetch — the shared record-query kernel (same one the

@@ -189,8 +189,11 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     const count = await lines();
     const refused = await post('/batch', order('refused', 3, { note: 'taken' }));
     expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.failedOperation ?? refused.body.error?.details?.failedOperation).toMatchObject({ index: 3 });
     expect([await stored('refused'), await lines()]).toEqual([0, count]);
-    expect(opened - before).toBe(2);
+    // One for the save, and two for the refused one: its lines, refused in one
+    // insert, are run again one by one, so the answer names the line (#32500).
+    expect(opened - before).toBe(3);
   });
 
   it('an atomic batch on one object: the same', async () => {

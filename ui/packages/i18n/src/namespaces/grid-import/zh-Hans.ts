@@ -2,8 +2,8 @@
  * 简体中文 (zh-Hans) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/zh-Hans.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -79,11 +79,14 @@ const zh = {
       rowsCorrected_one: '已修正 {{count}} 行',
       rowsCorrected_other: '已修正 {{count}} 行',
       clickToFix: '— 点击高亮单元格可直接修改。',
+      cellForRow: '第 {{row}} 行的{{field}}',
       showingRows: '显示第 {{shown}} 行，共 {{total}} 行',
       importing: '导入中… {{progress}}%',
       importComplete: '导入完成',
       importPartial: '导入完成，但有错误',
       importFailed: '导入失败',
+      importInterrupted: '导入在完成前中断，至少已处理 {{processed}}/{{total}} 行。已写入的行会保留，之后的行可能未导入。',
+      importInterruptedUndo: '可以撤销此次导入：重新打开此对话框，选择“历史”，再选择“撤销导入”。',
       imported: '已导入 {{count}} 条',
       skippedCount: '已跳过 {{count}} 条',
       moreErrors: '…还有 {{count}} 个错误',
@@ -129,6 +132,13 @@ const zh = {
       validatePassed: '全部 {{ok}} 行均有效。',
       validateFailed: '{{ok}} 条有效，{{errors}} 条有错误。',
       validateAppMayFill: '这些空白字段可能由应用在保存时补上：{{fields}}。保存时仍为空的行不会导入。',
+      documentTemplate: '下载模板：{{name}}',
+      documentRowsNote: '文件的每一行是一条明细（{{lines}}）。同一个“{{object}}”的所有行会一起导入；只要有一行出错，就都不导入。',
+      documentReplaceNote: '如果文件中的“{{object}}”已经存在，文件里的明细会整体替换它原有的明细。文件中没有明细的，保留原有明细。',
+      documentOutcome: '导入将会：',
+      documentsRefused: '{{number}} 条未导入',
+      linesDeleted: '删除 {{number}} 条',
+      documentWithRows: '{{document}}（第 {{from}}–{{to}} 行）',
       errorCount: '{{count}} 个错误',
       errorCount_one: '{{count}} 个错误',
       errorCount_other: '{{count}} 个错误',
@@ -219,6 +229,53 @@ const zh = {
       undoPartial_other: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
       undoUnrecorded: '已尽可能撤销。导入在写入文件第 {{from}} 到 {{to}} 行时中断，这些行对应的记录可能仍是导入后的值，请核对。',
       undoConfirm: '撤销此次导入？它新建的记录将被删除，它更新的记录将恢复为之前的值。',
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: '导入用户的登录方式',
+      policy: {
+        auto: '自动（推荐）',
+        invite: '发送邀请',
+        temporary: '临时密码',
+        none: '不设密码（仅身份）',
+      },
+      policyHint: {
+        auto: '可触达的用户收到邀请（邮件或短信）；无法触达的行生成一次性密码，仅在结果页显示一次。无论是否配置邮件/短信服务都可用。',
+        invite: '为每个新建用户发送"设置密码"邮件（仅手机号的行发送邀请短信）。需要已配置邮件/短信服务——无法触达的行会失败。',
+        temporary: '适用于未配置邮件/短信的部署：为每个新建用户生成一次性密码，仅在结果页显示一次，首次登录强制修改。',
+        none: '用户通过手机验证码、魔法链接或重置链接首次登录，之后自行设置密码。',
+      },
+      passwordsNote: '临时密码——仅显示一次，不会被保存。请立即保存；用户首次登录时必须修改。',
+      passwordsMore: '更多条目已省略——请使用下载。',
+      positionsHint: '岗位：可映射一列岗位机器名，多个用“;”分隔。每个岗位按 Setup 中指派岗位的同样规则分配；不存在或你无权指派的岗位会在该行报错，用户照常创建。',
+      businessUnitHint: '业务单元：可映射一列每位用户所属的业务单元（部门），填编码或名称。用户加入该业务单元，同一行的岗位也任职在那里。找不到、或有多个业务单元匹配时，会在该行报错，业务单元和岗位都不分配，用户照常创建。',
+      managerHint: '上级：可映射一列每位用户的上级，填上级的邮箱(开启手机号登录时也可填手机号)。所有行导入后才关联上级，所以文件后面的上级也算数；找不到或无法关联的上级会在该行报错，用户照常创建。',
+      passwordsDownload: '下载 CSV',
+      deliveryTitle: '每位新建用户的登录方式',
+      delivery: {
+        email: '邮件邀请',
+        sms: '短信邀请',
+        temporary: '一次性密码',
+      },
+      notSavedTitle: '用户已导入，但该行有内容没有保存',
+      notSaved: {
+        fields: '字段',
+        businessUnit: '业务单元',
+        positions: '岗位',
+        manager: '上级',
+        notAllowed: '你无权修改',
+        duplicate: '该值已被占用',
+        notFound: '不存在',
+        ambiguous: '有多个业务单元匹配',
+        switchedOff: '该业务单元已停用',
+        membershipEnded: '该用户以前在这个业务单元，任职已到期；要重新加入，请修改「失效时间」',
+        unitNotAssigned: '业务单元没有分配',
+        heldElsewhere: '已在另一个业务单元任职',
+        heldWithoutUnit: '已任职，但没有指定业务单元',
+        unreadable: '单元格内容无法识别',
+      },
+      ignoredTitle: '没有保存的列，以及有值的行数',
     },
   },
 };

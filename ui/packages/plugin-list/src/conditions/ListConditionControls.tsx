@@ -54,7 +54,7 @@ import {
 import { useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
-import { isMultiValueField } from '@objectstack/spec/browser-safe';
+import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import { FieldList, type RelatedFieldGroup } from './FieldList';
@@ -62,7 +62,9 @@ import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './Filter
 import {
   addSortLevel,
   chipsAreIndependent,
+  comparedFieldLabel,
   defaultQuickOperator,
+  fieldNamesOf,
   isValuelessOperator,
   newConditionId,
   quickFilterFamily,
@@ -72,6 +74,7 @@ import {
   removeCondition,
   seedValueFor,
   upsertCondition,
+  valueRowOn,
   type ConditionField,
   type ViewConditionChip,
 } from './conditionModel';
@@ -122,9 +125,13 @@ export function describeConditionValue(
   nameOf: LookupValueName | undefined,
   // Required, so no caller formats a date in the runtime's default locale by omission.
   locale: string,
+  /** Where the label of a second field the condition compares with is found. */
+  fields: ReadonlyArray<ConditionField> = [],
 ): string {
   if (field?.related?.gone) return t('listConditions.related.goneValue');
   const opLabel = quickOperatorLabel(operator, t);
+  // The operator is always named here: 「equals Billing City」, never a bare label that reads as a value.
+  if (isViewFilterFieldReference(value)) return `${opLabel} ${comparedFieldLabel(field, value.$field, fields)}`;
   if (isValuelessOperator(operator)) return opLabel;
   const family = quickFilterFamily(field);
   const joiner = t('listConditions.chips.listJoiner');
@@ -160,12 +167,13 @@ function chipText(
   t: Translate,
   nameOf: LookupValueName | undefined,
   locale: string,
+  fields: ReadonlyArray<ConditionField>,
 ) {
   // Its icon and the list's own line say it is not in force.
   if (field?.related?.gone) return field.label;
   return t('listConditions.chips.pattern', {
     field: field?.label ?? fieldName ?? '',
-    value: describeConditionValue(field, operator, value, t, nameOf, locale),
+    value: describeConditionValue(field, operator, value, t, nameOf, locale, fields),
   });
 }
 
@@ -189,16 +197,17 @@ function viewChipText(
     // its label where one is known and its raw name where none is. No record
     // name is read for it (`nameOf` names the list's own lookups only).
     const related = relatedFieldOf?.(chip.field);
+    const compared = isViewFilterFieldReference(chip.value) ? relatedFieldOf?.(`${path.lookup}.${chip.value.$field}`) : undefined;
     const label = t('listConditions.chips.relationPath', {
       lookup: fields.find((f) => f.value === path.lookup)?.label ?? path.lookup,
       field: related?.label ?? path.field,
     });
     return t('listConditions.chips.pattern', {
       field: label,
-      value: describeConditionValue(related, chip.operator, chip.value, t, undefined, locale),
+      value: describeConditionValue(related, chip.operator, chip.value, t, undefined, locale, compared ? [compared] : []),
     });
   }
-  return chipText(held, chip.field, chip.operator, chip.value, t, nameOf, locale);
+  return chipText(held, chip.field, chip.operator, chip.value, t, nameOf, locale, fields);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,7 +481,7 @@ export function withRelatedConditionFields<T extends ConditionField>(
  * its row reads and can be changed or removed.
  */
 export function advancedFilterFields<T extends ConditionField>(fields: ReadonlyArray<T>, group: FilterBuilderRowGroup): T[] {
-  const held = new Set((group.conditions ?? []).map((c) => c.field));
+  const held = fieldNamesOf(group.conditions);
   return fields.filter((f) => !f.disabled || held.has(f.value));
 }
 
@@ -640,7 +649,7 @@ export function FilterPanel({
   const rows = value.conditions ?? [];
   /** The row a pick of `name` opens: the one already held on that field, else a new one. */
   const rowOn = (name: string): FilterBuilderRow => {
-    const held = rows.find((c) => c.field === name);
+    const held = valueRowOn(rows, name);
     if (held) return held;
     const operator = defaultQuickOperator(fields.find((f) => f.value === name));
     return { id: newConditionId(), field: name, operator, value: seedValueFor(operator, undefined) };
@@ -685,6 +694,7 @@ export function FilterPanel({
     return (
       <FilterValuePanel
         field={field}
+        fields={fields}
         row={step.row}
         onChange={commit}
         onBack={conditionId ? undefined : () => setStep({ kind: 'fields' })}
@@ -956,7 +966,7 @@ export function ConditionChipRow({
   React.useEffect(() => {
     if (!filterAsked || answered.current === filterAsked) return;
     answered.current = filterAsked;
-    const held = independent ? chipRows.find((c) => c.field === filterAsked.field) : undefined;
+    const held = independent ? valueRowOn(chipRows, filterAsked.field) : undefined;
     openPanel(held?.id ?? 'add', filterAsked.field);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one request, one opening
   }, [filterAsked]);
@@ -1112,7 +1122,8 @@ export function ConditionChipRow({
           <span
             key={chip.key}
             className={cn(CHIP_CLASS, 'border-dashed bg-muted/60 text-muted-foreground')}
-            title={t('listConditions.chips.viewOwn')}
+            // The words too: the chip cuts a long one, and two field labels are long.
+            title={`${text} · ${t('listConditions.chips.viewOwn')}`}
             aria-label={`${text} · ${t('listConditions.chips.viewOwn')}`}
             data-testid="view-condition-chip"
             data-locked="true"
@@ -1127,7 +1138,7 @@ export function ConditionChipRow({
       {independent
         ? chipRows.map((row, at) => {
             const field = fieldOf(rowFields, row.field);
-            const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale);
+            const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale, rowFields);
             return (
               <span
                 key={row.id}
@@ -1138,7 +1149,7 @@ export function ConditionChipRow({
                 {goneOf(row.field) && <GoneIcon />}
                 {filterPopover(
                   row.id,
-                  <button type="button" className="min-w-0 truncate focus-visible:outline-none" data-testid={`filter-chip-open-${row.field}`} {...FILTER_STOP}>
+                  <button type="button" className="min-w-0 truncate focus-visible:outline-none" title={text} data-testid={`filter-chip-open-${row.field}`} {...FILTER_STOP}>
                     {text}
                   </button>,
                   row.id,

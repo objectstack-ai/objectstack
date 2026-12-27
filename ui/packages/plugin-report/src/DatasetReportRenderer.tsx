@@ -149,6 +149,8 @@ import {
   // The report's served package, sent as the reader's package (`callerPackage`,
   // ADR-0150 D3) on its dataset queries and its dataset definition read.
   servedPackageId,
+  comparePeriodLabelKey,
+  COMPARE_PERIOD_LABELS,
   type DatasetResultField,
   type DatasetDrillRange,
 } from '@object-ui/core';
@@ -1442,7 +1444,7 @@ function DatasetReportTable({
         <thead className="bg-muted/40">
           <tr>
             {columns.map((c) => (
-              <th key={c} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+              <th key={c} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">
                 {headerLabel(c)}
               </th>
             ))}
@@ -2025,8 +2027,9 @@ function DatasetReportChart({
   const measureLabel = authoredSeriesLabel(chart.series, yAxis, language) ?? headerLabel(yAxis);
 
   // The earlier window's caption: the dashboard's own words for the same
-  // `previousPeriod` comparison, so a report and a dashboard tile read alike.
-  const compareLabel = tt('dashboard.trend.vsPreviousPeriod', 'vs previous period');
+  // comparison over the same window, so a report and a dashboard tile read alike.
+  const compareLabelKey = comparePeriodLabelKey(compareTo ?? { kind: 'previousPeriod' }, timeWindow?.dateRange);
+  const compareLabel = tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey]);
   const compareKey = `${yAxis}${COMPARE_SUFFIX}`;
 
   if (plan.kind === 'single_value') {
@@ -2837,7 +2840,7 @@ function DatasetMatrixTable({
         <thead className="bg-muted/40">
           <tr>
             {rows.map((d) => (
-              <th key={d} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+              <th key={d} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">
                 {headerLabel(d)}
               </th>
             ))}

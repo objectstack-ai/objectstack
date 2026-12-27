@@ -228,6 +228,29 @@ separators follow `useGrouping`:
 The input is a native number box, so the browser filters what is typed. See
 [What a number input silently rewrites](#what-a-number-input-silently-rewrites).
 
+#### A word for an empty value
+
+An empty number is drawn as a dash. Where empty means something, `nullLabel` gives it a word:
+
+```typescript
+{ name: 'credit_limit', label: 'Credit Limit', type: 'currency', nullLabel: 'Unlimited' }
+```
+
+It is accepted on `number`, `currency`, `percent`, `formula` and `summary` fields and refused on
+every other type. List cells, the record page and read-only form fields draw it. A detail section
+keeps such a row in view instead of folding it with the empty ones, and a related list keeps
+the column.
+
+- **Translation**: the field's translation entry carries the word per language, under the same
+  key (`objects.<object>.fields.<field>.nullLabel`). A language with no entry reads the authored word.
+- **Display only**: the value stays `null` in the API, filters, sorting, reports and exports. A
+  form that edits the field still shows an empty input; use `placeholder` there.
+- **Only `null` reads it**: a value the answer does not carry, such as a field of a record still
+  being created, keeps the dash.
+- **On a `formula`**, a result that cannot be computed is also `null`: a fault in the expression, or
+  a related record the reader may not read. It reads the same word, so declare `nullLabel` on a
+  formula only where `null` can mean nothing else.
+
 ### `currency`
 Monetary value. The stored value is a bare number in every mode; the currency
 code lives in `currencyConfig`, or under `record` in a sibling code field, never in
@@ -242,7 +265,7 @@ what a record-currency amount refuses.
 | `currencyConfig.currencyMode` | `'dynamic' \| 'fixed' \| 'record'` | `'dynamic'` | Whether the column is pinned to `defaultCurrency` (`fixed`), displays in the tenant default currency, the `localization.currency` setting (`dynamic`), or takes each record's own code from the field `currencyField` names (`record`); the value is a bare number in every mode |
 | `currencyConfig.defaultCurrency` | `string` | — | The column's currency code under `fixed`, where it is required; not the displayed currency under `dynamic`; refused under `record` |
 | `currencyConfig.currencyField` | `string` | — | `record` only, and required there: the field on the same object holding each record's ISO 4217 code, a `text` field with `valueDomain: 'iso_4217_currency'` (conventionally `currency_code`); refused under `dynamic` and `fixed` |
-| `currencyConfig.homeAmount` | `object` | — | `record` only, and optional there: where the engine stores the amount converted into the home currency (the `localization.currency` setting) and the rate it used. Three required pointers into the same object: `field`, a `dynamic`-mode `currency` field declaring `readonly: true`; `rateDate`, a `date` or `datetime` field holding the document date that picks the rate; `rateField`, a `number` field declaring `readonly: true`. Refused under `dynamic` and `fixed`. See [Declaring the home amount](/docs/data-modeling/currency#declaring-the-home-amount) |
+| `currencyConfig.homeAmount` | `object` | — | `record` only, and optional there: where the engine stores the amount converted into the home currency (the `localization.currency` setting) and the rate it used. Three required pointers into the same object: `field`, a `dynamic`-mode `currency` field declaring `readonly: true`; `rateDate`, a `date` or `datetime` field holding the document date that picks the rate; `rateField`, a `number` field declaring `readonly: true`. An optional fourth, `rateFrom`, takes over the rate another record stored; see [Reversals and corrections](/docs/data-modeling/currency#reversals-and-corrections). Refused under `dynamic` and `fixed`. See [Declaring the home amount](/docs/data-modeling/currency#declaring-the-home-amount) |
 
 ```typescript
 { name: 'price', label: 'Price', type: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } }
@@ -263,7 +286,8 @@ amount declares `precision: 18` — and is never compared with the currency.
 grid cell, the input's `step` and the rounding applied when the input loses focus all use the
 currency's CLDR fraction digits, so a JPY amount shows no decimals and a KWD amount shows three. With no
 currency resolved at all, an amount shows two decimals. A `record`-mode amount resolves only
-its own record's code, never the tenant default. A field-level `currency` key is
+its own record's code, never the tenant default; while the record names no code, the input
+does not round what is typed. A field-level `currency` key is
 refused: the currency is `currencyConfig`. The input is a native number box; see
 [What a number input silently rewrites](#what-a-number-input-silently-rewrites).
 
@@ -636,6 +660,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   thumbnails for images; `accept` and `multiple` restrict it. Derived columns map `file`,
   `image` and `avatar` child fields to `file` cells, an image field accepting `image/*`. Shown as
   text, a file cell reads the file's name, or a count when it holds several.
+- **Addresses.** An `address` child field is edited in a panel under its cell, with the form's
+  address inputs and the field's `requiredParts`. Any other value of several parts (a `location`,
+  a `composite`) is shown in the grid and edited in the row's full form.
 - **Booleans.** A derived `boolean` or `toggle` child field becomes a checkbox cell storing
   `true` / `false`; read-only, it shows the session language's yes / no word. A column authored
   as `type: 'select'` over a boolean field keeps the select.
@@ -650,7 +677,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   added, removed, duplicated or dragged, so the order is saved with the rows.
 - **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
   be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
-  formula amount is still worked out as the lines are edited.
+  formula amount is still worked out as the lines are edited. An amount that reads more than its line
+  (`record.product.list_price`, `today()`) is known only after the save: until then such a line has no
+  amount, and the footer says it is added when you save.
 
 Without the group's `inlineEdit` the form factor is the grid, whatever the child's fields: it is never picked
 from the child's shape, so adding a long-text or JSON field to the child does not turn its rows
@@ -775,7 +804,7 @@ Roll-up summary from child records.
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
 
 The platform gives a business object lookups of its own: `created_by`, `updated_by` and
-`owner_id` to Users, `owning_business_unit_id` to business units, `organization_id` to
+`owner_id` to Users, `owning_business_unit_id` and `owning_company_id` to business units, `organization_id` to
 organizations. To roll up through one of them, name it: `relationshipField: 'created_by'`
 on a Users field counts the records that person created. When such a column is the child's
 only link to the parent, an unnamed roll-up uses it and the publish check warns
@@ -1331,6 +1360,29 @@ namespace, or a list that cannot be read, draws the stored key.
 
 `sys_setting.key` and `sys_platform_setting.key` declare both. The face only reads. The field stays
 a text field, and nothing else is stored.
+
+### Naming a background job (`job-ref`)
+
+A `text` field that stores the name a background job is scheduled under can declare
+`widget: 'job-ref'`. A list cell and the record page then draw the job by a name in the reader's
+language: "Update access after dates pass" where the row stores
+`sharing_passed_dates_recompute`. The tooltip is the same name. The name is the first of these that
+the job has:
+
+1. The message `jobName_` followed by the stored name, in the translations (`messages`) of the
+   package that schedules the job. The platform's own jobs are named this way, and an app can
+   translate its jobs the same way.
+2. For a job that a flow schedules, the label of the flow, translated as `flows.<flow_name>.label`.
+   That covers a scheduled flow, a flow that goes through records by date, and the timer of a run
+   that waits.
+3. For an app's own job, the `label` of the job, or its name when it has none.
+
+A job that has none of these is drawn as stored: its flow or its app is gone, or two packages use
+one name for different things and the stored name does not say which. The list of flows or jobs is
+read once, when a cell first needs it.
+
+`sys_job_run.job_name` and `sys_job.name` declare it. The face only reads. The field stays a text
+field, and a filter or a search still takes the stored name.
 
 ### A widget's face on the record heading
 

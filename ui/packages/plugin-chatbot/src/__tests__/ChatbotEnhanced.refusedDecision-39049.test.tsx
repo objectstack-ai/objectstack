@@ -143,7 +143,7 @@ describe('ChatbotEnhanced — a refused decision says why (objectstack#39049)', 
     expect(strip).not.toHaveTextContent('HTTP 403');
   });
 
-  it('a failed rejection with no body says Rejection failed, never Approval failed', async () => {
+  it('a failed rejection with no body says the rejection failed, never the approval, in the page’s language', async () => {
     stubDecision(reply(502, undefined));
     renderZh(<Harness />);
 
@@ -151,8 +151,8 @@ describe('ChatbotEnhanced — a refused decision says why (objectstack#39049)', 
 
     const strip = await screen.findByTestId('tool-decision');
     await waitFor(() => expect(strip).toHaveAttribute('data-state', 'error'));
-    expect(strip).toHaveTextContent('Rejection failed: HTTP 502');
-    expect(strip).not.toHaveTextContent('Approval failed');
+    expect(strip).toHaveTextContent('“拒绝”提交失败：HTTP 502');
+    expect(strip).not.toHaveTextContent('通过');
   });
 });
 

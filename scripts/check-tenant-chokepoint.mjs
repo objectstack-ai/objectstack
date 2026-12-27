@@ -301,6 +301,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-schema-sync-section.ts',
   'packages/drivers/driver-sql/src/sql-driver-schema-sync.ts',
   'packages/drivers/driver-sql/src/sql-driver-sequence-semantics.ts',
+  'packages/drivers/driver-sql/src/sql-driver-skip-locked.ts',
   'packages/drivers/driver-sql/src/sql-driver-sqlite-serialisation.ts',
   'packages/drivers/driver-sql/src/sql-driver-top-level.ts',
   'packages/drivers/driver-sql/src/sql-driver-transactions.ts',

@@ -20,6 +20,7 @@
 
 import React, { useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@object-ui/components';
+import { percentDisplayValue } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 
 export interface FormSubmissionMetric {
@@ -78,7 +79,7 @@ export const FormAnalytics: React.FC<FormAnalyticsProps> = ({
     if (!metrics.abandonedSubmissions) return 100;
     const total = metrics.totalSubmissions + metrics.abandonedSubmissions;
     if (total === 0) return 0;
-    return Math.round((metrics.totalSubmissions / total) * 100);
+    return Math.round(percentDisplayValue(metrics.totalSubmissions / total, 'fraction'));
   }, [metrics.totalSubmissions, metrics.abandonedSubmissions]);
 
   // Find max count for bar chart scaling

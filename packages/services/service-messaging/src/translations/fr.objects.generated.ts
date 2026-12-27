@@ -141,6 +141,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Utilisateur destinataire",
         help: "L’utilisateur destinataire de la livraison. Vide quand le destinataire est une adresse e-mail ou un numéro de téléphone qu’aucun utilisateur ne possède."
       },
+      recipient_address: {
+        label: "Adresse du destinataire",
+        help: "L’adresse e-mail ou le numéro de téléphone auquel la livraison est envoyée. Vide quand le destinataire est un utilisateur (calculé à la lecture)."
+      },
       channel: {
         label: "Canal"
       },

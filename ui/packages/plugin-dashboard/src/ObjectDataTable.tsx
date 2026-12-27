@@ -1099,14 +1099,12 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
         // author's, so it takes the same fallback as a raw-key header.
         const shorthand = typeof schema.columns?.[i] === 'string';
         const authoredHeader = !shorthand && col.header && col.header !== col.accessorKey ? col.header : undefined;
-        // Below an authored header, the same precedence as `buildHeader`: the
-        // field's declared label, then the humanized key, so a whitelisted
-        // column and the same auto-derived column never disagree.
-        const fallback = authoredHeader ?? declaredLabel(col.accessorKey) ?? humanizeFieldKey(col.accessorKey);
-        // The i18n wrapper is unchanged: a bundle entry still wins, and this is
-        // only its fallback — the same shape `buildHeader` above already has,
-        // including its `objectName` guard.
-        const header = objectName ? fieldLabel(objectName, col.accessorKey, fallback) : fallback;
+        // A header the author wrote IS the heading, as in a list
+        // (`objectGridGenerateColumns`): as `fieldLabel`'s fallback it lost to
+        // any bundle that names the field, which a deployed app's bundle does.
+        // With none, the auto-derived header, so a whitelisted column and the
+        // same auto-derived column never disagree.
+        const header = authoredHeader ?? buildHeader(col.accessorKey);
         // Unchanged entries stay BY REFERENCE, the property objectui#4618 made
         // load bearing for data-table's column-state re-seed.
         return header === col.header ? col : { ...col, header };
@@ -1221,9 +1219,16 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // over rows that were on screen BECAUSE the bind had been honoured. Stop the
   // key where it was spent, the same shape `DashboardGridLayout` already uses
   // for `data`. Pinned by `ObjectDataTable.bindNotForwarded-6575.test.tsx`.
-  const { bind: _consumedBind, ...schemaWithoutBind } = schema;
+  //
+  // `properties` is consumed the same way. `SchemaRenderer` copies the bag a
+  // page block writes its config in onto the node and keeps the bag; handed on,
+  // the inner `SchemaRenderer` copies it again, over the `columns` and `data`
+  // written below, and the table draws the authored entries: a plain field name
+  // has no heading and no cell. Every key of the bag is on the node already.
+  // Pinned by `ObjectDataTable.propertiesBag-45846.test.tsx`.
+  const { bind: _consumedBind, properties: _consumedBag, ...forwarded }: ObjectDataTableSchema & { properties?: unknown } = schema;
   const tableSchema: DataTableSchema = {
-    ...schemaWithoutBind,
+    ...forwarded,
     type: 'data-table',
     data: finalData,
     columns: derivedColumns,

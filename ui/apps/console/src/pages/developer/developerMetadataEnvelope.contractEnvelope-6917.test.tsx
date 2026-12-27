@@ -96,7 +96,7 @@ describe('FlowRunsPage — meta.getItems envelope (objectui#6917)', () => {
     state.answer = { items: [FLOW] };
     render(<FlowRunsPage />);
     await waitFor(() => {
-      expect(screen.getByText('Reassign (reassign_wizard)')).toBeInTheDocument();
+      expect(screen.getByText('Reassign')).toBeInTheDocument();
     });
   });
 
@@ -104,7 +104,7 @@ describe('FlowRunsPage — meta.getItems envelope (objectui#6917)', () => {
     state.answer = [FLOW];
     render(<FlowRunsPage />);
     await waitFor(() => {
-      expect(screen.getByText('Reassign (reassign_wizard)')).toBeInTheDocument();
+      expect(screen.getByText('Reassign')).toBeInTheDocument();
     });
   });
 
@@ -116,7 +116,7 @@ describe('FlowRunsPage — meta.getItems envelope (objectui#6917)', () => {
     await waitFor(() => {
       expect(screen.getByText('No flow definitions found.')).toBeInTheDocument();
     });
-    expect(screen.queryByText('Reassign (reassign_wizard)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reassign')).not.toBeInTheDocument();
   });
 
   it('does NOT read `data` either — `extractItems` pins that to empty as well', async () => {

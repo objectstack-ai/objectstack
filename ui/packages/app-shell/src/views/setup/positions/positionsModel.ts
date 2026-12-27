@@ -356,13 +356,14 @@ export function definitionOf<T extends Record<string, unknown>>(item: T): Record
 }
 
 /** The capabilities a set's object rows carry, as the summary names them. */
-export type SummaryOp = 'read' | 'create' | 'edit' | 'delete' | 'export';
+export type SummaryOp = 'read' | 'create' | 'edit' | 'delete' | 'deleteOwn' | 'export';
 
 const OP_FLAGS: Array<[SummaryOp, string]> = [
   ['read', 'allowRead'],
   ['create', 'allowCreate'],
   ['edit', 'allowEdit'],
   ['delete', 'allowDelete'],
+  ['deleteOwn', 'allowDeleteOwn'],
   ['export', 'allowExport'],
 ];
 
@@ -377,7 +378,10 @@ export function objectGrantGroups(set: ServedPermissionSet): Array<{ objects: st
   const objects = set.objects && typeof set.objects === 'object' ? set.objects : {};
   for (const [object, perm] of Object.entries(objects)) {
     if (!perm || typeof perm !== 'object') continue;
-    const ops = OP_FLAGS.filter(([, flag]) => (perm as Record<string, unknown>)[flag] === true).map(([op]) => op);
+    const ops = OP_FLAGS.filter(([, flag]) => (perm as Record<string, unknown>)[flag] === true)
+      .map(([op]) => op)
+      // Delete already covers the person's own records.
+      .filter((op, _i, all) => op !== 'deleteOwn' || !all.includes('delete'));
     if (ops.length === 0) continue;
     const key = ops.join(',');
     const group = groups.find((g) => g.ops.join(',') === key);

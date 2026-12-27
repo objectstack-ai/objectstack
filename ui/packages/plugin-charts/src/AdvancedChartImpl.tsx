@@ -78,9 +78,18 @@ import {
 } from './chartNotes';
 import { fitRadarLabel, radarOuterRadius, RadarBoxReporter, type RadarBox } from './radarLabels';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
-import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
-import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
+import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type MeasureValueFormat, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
+import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMeasure, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
 import { createSafeTranslation, useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
+
+/**
+ * `value` as a table prints the measure `measure` describes. `undefined` when
+ * the measure declares no format and no currency.
+ */
+function formatInMeasure(value: unknown, measure: MeasureValueFormat | undefined, locale: string): string | undefined {
+  if (!measure?.format && !measure?.currency) return undefined;
+  return formatMeasure(value, measure.format, measure.currency, measure.percentScale, locale);
+}
 
 // Default color fallback for chart series
 const DEFAULT_CHART_COLOR = 'hsl(var(--primary))';
@@ -2714,6 +2723,20 @@ function AdvancedChartImplInner({
     },
     [axisValues, slotSeries, displayLocale],
   );
+
+  /**
+   * A tooltip value in the full format of the measure its series plots, as the
+   * table of that measure prints it (an axis tick is that format shortened).
+   * `undefined` for a series whose measure declares no format and no currency:
+   * its tooltip keeps the plain number.
+   */
+  const tooltipValueTextOf = (item: { dataKey?: unknown; value?: unknown }): string | undefined =>
+    formatInMeasure(item.value, series.find((s) => s.dataKey === item.dataKey)?.measureFormat, displayLocale);
+  // A treemap leaf or a sankey link carries no series key. Its series are the
+  // groups of one measure, so the first one's format is every leaf's.
+  const flowTooltipFormatter = series[0]?.measureFormat
+    ? (value: any) => formatInMeasure(value, series[0].measureFormat, displayLocale) ?? value
+    : undefined;
   const yTickFormatter = React.useMemo(
     () => valueAxisTickFormatter(primaryY, soleYSlot),
     [valueAxisTickFormatter, primaryY, soleYSlot],
@@ -3148,7 +3171,7 @@ function AdvancedChartImplInner({
     const pieChart = (
       <ChartContainer config={pieConfig} className={className} {...containerProps}>
         <PieChart>
-          <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+          <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel valueTextOf={tooltipValueTextOf} />} />
           <Pie
             data={data}
             dataKey={pieDataKey}
@@ -3251,7 +3274,7 @@ function AdvancedChartImplInner({
     const funnelChart = (
       <ChartContainer config={config} className={className} {...containerProps}>
         <FunnelChart>
-          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartTooltip content={<ChartTooltipContent valueTextOf={tooltipValueTextOf} />} />
           <Funnel
             dataKey={dataKey}
             data={funnelData}
@@ -3312,7 +3335,7 @@ function AdvancedChartImplInner({
         >
           <ChartContainer config={config} className={className} {...containerProps}>
             <Treemap data={cells.nodes} dataKey="size" nameKey="name" {...animProps} content={<TreemapCell />} {...treemapCellClickProps}>
-              <Tooltip />
+              <Tooltip formatter={flowTooltipFormatter} />
             </Treemap>
           </ChartContainer>
         </ChartFootnote>
@@ -3341,7 +3364,7 @@ function AdvancedChartImplInner({
     const treemapChart = (
       <ChartContainer config={config} className={className} {...containerProps}>
         <Treemap data={tmData} dataKey="size" nameKey="name" {...animProps} content={<TreemapCell />} {...treemapClickProps}>
-          <Tooltip />
+          <Tooltip formatter={flowTooltipFormatter} />
         </Treemap>
       </ChartContainer>
     );
@@ -3398,7 +3421,7 @@ function AdvancedChartImplInner({
               node={SankeyNodeShape}
               {...sankeyFlowClickProps}
             >
-              <Tooltip />
+              <Tooltip formatter={flowTooltipFormatter} />
             </Sankey>
           </ChartContainer>
         </ChartFootnote>
@@ -3531,7 +3554,7 @@ function AdvancedChartImplInner({
             node={SankeyNodeShape}
             {...sankeyClickProps}
           >
-            <Tooltip />
+            <Tooltip formatter={flowTooltipFormatter} />
           </Sankey>
         </ChartContainer>
       </ChartFootnote>
@@ -3570,7 +3593,7 @@ function AdvancedChartImplInner({
             )}
           />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} axisLine={{ stroke: GRID_STROKE }} />
-          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} valueTextOf={tooltipValueTextOf} />} />
           <ChartLegend
             itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
@@ -3730,7 +3753,7 @@ function AdvancedChartImplInner({
               prop sitting here. Variable-area marks remain possible — they need
               a `dataKey` and a schema key to feed it, which is a new capability
               and its own card, not a prop restored here (objectui#9681). */}
-          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent />} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent valueTextOf={tooltipValueTextOf} />} />
           {/* `nameKey` is REQUIRED here, for a reason unique to scatter
               (objectui#7248). `ChartLegendContent` resolves a label as
               `config[nameKey || item.dataKey || 'value']`, and a `<Scatter>`
@@ -3808,7 +3831,7 @@ function AdvancedChartImplInner({
               only, and its title is not drawn on both sides (objectui#10654). */}
           <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
           <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
-          {tooltipsEnabled ? <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+          {tooltipsEnabled ? <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} valueTextOf={tooltipValueTextOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
               itemSorter={LEGEND_IN_DRAWN_ORDER}
@@ -4037,7 +4060,7 @@ function AdvancedChartImplInner({
             )}
           </>
         )}
-        {tooltipsEnabled ? <ChartTooltip cursor={chartType === 'bar' || chartType === 'horizontal-bar' ? HOVER_BAND : HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+        {tooltipsEnabled ? <ChartTooltip cursor={chartType === 'bar' || chartType === 'horizontal-bar' ? HOVER_BAND : HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} valueTextOf={tooltipValueTextOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
             itemSorter={LEGEND_IN_DRAWN_ORDER}

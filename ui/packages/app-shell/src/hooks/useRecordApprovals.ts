@@ -298,8 +298,8 @@ export interface ApprovalDecisionProgress {
   got: number;
   /** Approvals required — total GROUPS when `behavior` is `per_group`. */
   need: number;
-  /** Per-group tally, `per_group` only. */
-  groups?: Array<{ group: string; got: number; need: number; satisfied: boolean }>;
+  /** Per-group tally, `per_group` only. `label` is the group's name in the reader's locale, where the app names it. */
+  groups?: Array<{ group: string; label?: string; got: number; need: number; satisfied: boolean }>;
 }
 
 /**

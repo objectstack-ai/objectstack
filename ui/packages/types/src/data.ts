@@ -40,11 +40,19 @@ import type { Dataset, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
 
 export type { ImportJobStatus, ImportWriteMode, ValidationError };
 
+/** The part of an expanded record a read asks for; see {@link QueryParams.$expandFields}. */
+export interface ExpandedRecordFields {
+  /** The object the relation points at. */
+  object: string;
+  /** The fields to bring; the whole record without it. */
+  fields?: readonly string[];
+}
+
 /**
  * Query parameters for data fetching.
  * Follows OData/REST conventions for universal compatibility.
  *
- * The key set is CLOSED: the nine `$`-prefixed members below are the whole
+ * The key set is CLOSED: the ten `$`-prefixed members below are the whole
  * contract. Every reader in this repository reads members of this set and
  * nothing outside it — `convertQueryParams` and `rawFindWithPopulate`
  * (`@object-ui/data-objectstack`), `queryParamsToRecord` (`@object-ui/core`'s
@@ -136,6 +144,15 @@ export interface QueryParams {
    * @example ['author', 'comments']
    */
   $expand?: string[];
+
+  /**
+   * How much of each expanded record to bring: for every relation in `$expand`,
+   * the object it points at and the fields to ask of it (no `fields`: the whole
+   * record). An adapter that cannot ask for part of a record ignores this and
+   * brings whole records, as `$expand` alone does.
+   * @example { author: { object: 'sys_user', fields: ['id', 'name', 'image'] } }
+   */
+  $expandFields?: Readonly<Record<string, ExpandedRecordFields>>;
 
   /**
    * Search query (full-text search)
@@ -881,6 +898,14 @@ export interface DataSource<T = any> {
   getObjectSchema(objectName: string): Promise<any>;
 
   /**
+   * What {@link getObjectSchema} would answer, when it is in hand now: no
+   * request, and `undefined` when it is not. A list asks it for the objects its
+   * lookups point at, and asks for whole related records while it answers
+   * `undefined`. Optional: without it every related record is asked for whole.
+   */
+  peekObjectSchema?(objectName: string): unknown;
+
+  /**
    * List the platform's registered objects (lightweight `{ name, label }`
    * headers) for object-picker widgets — e.g. a sharing rule's `object-ref`
    * field. Backed by the metadata-registry list endpoint, so it includes both
@@ -1292,9 +1317,12 @@ export interface DataSource<T = any> {
    *   import fills the relationship field, objectstack#42538). The server takes
    *   a named list as sent, so it carries only columns an import can write.
    *   Left out, the server's own column rule decides.
+   * @param options.mappingName - The saved mapping a file filled from this
+   *   template is imported with: its columns are the mapping's. Not beside
+   *   `fields`, which the server refuses.
    * @returns Promise resolving to the template file as a Blob.
    */
-  downloadImportTemplate?(resource: string, options?: { fields?: readonly string[] }): Promise<Blob>;
+  downloadImportTemplate?(resource: string, options?: { fields?: readonly string[]; mappingName?: string }): Promise<Blob>;
 
   /**
    * Initiate an **asynchronous** import job — the large-file counterpart to
@@ -1471,6 +1499,10 @@ export interface ImportRecordsResult {
   created: number;
   updated: number;
   skipped: number;
+  /** What became of the documents, on an import whose mapping brings them with their lines. The counts above then count lines. */
+  documents?: ImportJobProgress['documents'];
+  /** What became of their lines. There whenever `documents` is. */
+  lines?: ImportJobProgress['lines'];
   results: ImportRowResult[];
 }
 
@@ -1515,6 +1547,9 @@ export interface ImportJobProgressInfo {
   updated: number;
   skipped: number;
   errors: number;
+  /** What became of the documents and of their lines ({@link ImportRecordsResult.documents}), once the import ran to its end or was cancelled. */
+  documents?: ImportJobProgress['documents'];
+  lines?: ImportJobProgress['lines'];
   /** 0–100 completion. */
   percentComplete: number;
   /** Whether this job can still be logically rolled back (see {@link DataSource.undoImportJob}). */
@@ -1525,6 +1560,8 @@ export interface ImportJobProgressInfo {
   undo?: ImportJobProgress['undo'];
   /** Failure detail when `status === 'failed'`. */
   error?: string;
+  /** Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`. */
+  code?: ImportJobProgress['code'];
   /** ISO-8601 start timestamp. */
   startedAt?: string;
   /** ISO-8601 completion timestamp. */

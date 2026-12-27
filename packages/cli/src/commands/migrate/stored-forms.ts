@@ -29,6 +29,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
+import { formsOfUnreadPackages, formsOfUnreadPackagesText, planChangesRows } from '../../utils/unread-installed-forms.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -49,9 +50,7 @@ const EMPTY: StoredFormCensus = {
  */
 export function storedFormRunRefusal(census: StoredFormCensus, engine: unknown): string | undefined {
   if (!census.precheck.canSwitch) return undefined;
-  const writes = census.forms.some((plan) => plan.outcome === 'move' || plan.outcome === 'remove'
-    || (plan.outcome === 'keep' && (plan.carries !== undefined || plan.behind.length > 0)));
-  if (!writes || engineCanRollBack(engine)) return undefined;
+  if (!census.forms.some(planChangesRows) || engineCanRollBack(engine)) return undefined;
   const driver = (engine as { getDefaultDriverName?: () => string | undefined } | null | undefined)?.getDefaultDriverName?.();
   return `The upgrade's run will be refused on this database: the default driver${driver !== undefined ? ` '${driver}'` : ''} cannot roll back a transaction, and the upgrade moves stored forms all or nothing. `
     + 'Run the upgrade against a database whose driver supports transactions, or stay on the release you are running.';
@@ -322,6 +321,8 @@ export default class MigrateStoredForms extends Command {
     const { precheck } = census;
     const runRefused = storedFormRunRefusal(census, (protocol as { engine?: unknown }).engine);
     const bodyRefusals = storedFormBodyRefusals(census);
+    // [#44990] The forms of an installed app that could not be read: the switch waits for them.
+    const unreadForms = await formsOfUnreadPackages(stack, census);
 
     if (json) {
       reads.notice(true);
@@ -329,11 +330,12 @@ export default class MigrateStoredForms extends Command {
         database: stack.dbLabel,
         hostConfig: stack.composition.hostConfigPath,
         installedPackages: installedPackagesOf(stack.composition),
-        canSwitch: precheck.canSwitch && bodyRefusals.length === 0,
+        canSwitch: precheck.canSwitch && bodyRefusals.length === 0 && unreadForms.length === 0,
         ...(runRefused !== undefined ? { runRefused } : {}),
         counts: precheck.counts,
         holds: precheck.holds,
         bodyRefusals,
+        formsOfUnreadPackages: unreadForms,
         forms: census.forms,
         unreadable: census.unreadable,
         drafts: census.drafts,
@@ -387,6 +389,8 @@ export default class MigrateStoredForms extends Command {
     } else if (bodyRefusals.length > 0) {
       // Never green over a body the runtime would serve invalid (ADR-0159 D2).
       printWarning(storedFormBodyRefusalSummary(bodyRefusals));
+    } else if (precheck.canSwitch && unreadForms.length > 0) {
+      printWarning(formsOfUnreadPackagesText(19, unreadForms));
     } else if (precheck.canSwitch && incomplete !== null) {
       printWarning(incomplete);
     } else if (precheck.canSwitch) {

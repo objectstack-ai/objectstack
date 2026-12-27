@@ -414,7 +414,7 @@ export function PersonalExceptionsSection({
                 </div>
                 {row.reason && !row.system && <div className="text-sm">{row.reason}</div>}
                 <div className="text-xs text-muted-foreground">
-                  {c('ex.addedBy')}: <AddedBy row={row} people={people} zone={zone} c={c} inline />
+                  <AddedBy row={row} people={people} zone={zone} c={c} inline />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <RowActions row={row} canEdit={canEdit} c={c} onFix={() => setDialog({ kind: 'fix', row })} onEnd={() => setDialog({ kind: 'end', row })} />
@@ -510,7 +510,7 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
       {left !== null && left <= ENDING_SOON_DAYS && (
         <span className={cn('whitespace-nowrap', soon)} data-testid="permission-set-exception-soon">
           {' '}
-          {c('ex.left', { n: left })}
+          {c('ex.left', { count: left })}
         </span>
       )}
     </span>
@@ -534,7 +534,7 @@ function AddedBy({
   // reconcile attributed its row to the person whose change triggered it.
   const who = row.grantedBy && !row.system ? personLabel(people, row.grantedBy) : c('ex.systemBy');
   const on = row.createdAt !== null && !Number.isNaN(row.createdAt) ? dayOf(row.createdAt, zone) : null;
-  if (inline) return <span>{on ? `${who} · ${on}` : who}</span>;
+  if (inline) return <span>{c('ex.addedByLine', { who: on ? `${who} · ${on}` : who })}</span>;
   return (
     <>
       <div>{who}</div>
@@ -665,7 +665,7 @@ function AddExceptionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="permission-set-exceptions-add-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('ex.addTitle', { set: setLabel })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
@@ -816,7 +816,7 @@ function FixExceptionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-md" data-testid="permission-set-exceptions-fix-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('ex.fixTitle', { name })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">

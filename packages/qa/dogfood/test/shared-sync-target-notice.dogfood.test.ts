@@ -111,7 +111,7 @@ describe('two pull jobs that fill one object by one key', () => {
     await pulled(COPY, names.job);
     const purge = await ok('POST', '/automation/_sync-purge', { object: ORDER, mapping: names.mapping, package: COPY });
     expect(purge).toMatchObject({ rows: 2, sharedWith: [{ name: 'sync_hourly', packageId: ORIGINAL, mapping: 'sync_orders', mappingPackage: ORIGINAL }] });
-    expect(purge.message).toContain('The next pull of this mapping reads from the start.');
+    expect(purge.message).toContain('The next pull of every mapping into the object reads from the start.');
     expect(purge.message).toContain(`${ORIGINAL}/sync_hourly`);
     await ended(String(purge.runId));
   }, 60_000);

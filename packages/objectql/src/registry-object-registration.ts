@@ -46,6 +46,7 @@
  */
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
+import { foldInheritFrom, objectOwningCompanyColumnRefusal, withoutExtensionOwningCompanyColumn } from './owning-company-declaration.js';
 import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
 import { noteExtensionResults } from './extension-results.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
@@ -246,6 +247,10 @@ export class ObjectRegistrationFacet {
     if (ownership !== 'extend') {
       const queueRefusal = objectQueueColumnRefusal(schema);
       if (queueRefusal) return { refusal: queueRefusal };
+      // [ADR-0117] …and an object's own `owning_company_id`, the column
+      // the platform writes a record's company in.
+      const companyRefusal = objectOwningCompanyColumnRefusal(schema);
+      if (companyRefusal) return { refusal: companyRefusal };
     }
 
     // [ADR-0095 D1 note; ruling E′ item 4] An `extend` contribution never sets
@@ -953,6 +958,10 @@ export class ObjectRegistrationFacet {
       if (contrib.ownership === 'extend') {
         let extension = governAudit ? applyAuditFieldGovernance(contrib.definition) : contrib.definition;
         if (governQueue) extension = this.withoutExtensionQueueField(extension, contrib.packageId);
+        // [ADR-0117] …and its own `owning_company_id`, likewise.
+        const companyColumn = withoutExtensionOwningCompanyColumn(baseDefinition, extension, contrib.packageId);
+        extension = companyColumn.extension;
+        this.reportExtensionPlacements(companyColumn.notes);
         // [#28809] The judge, asked of the owner's fields as the OWNER declares
         // them (what the install door and `os validate` read), never as an
         // extension's `fields` redeclared them; the merge applies only what it
@@ -1025,6 +1034,10 @@ export class ObjectRegistrationFacet {
       merged = placed.object;
       this.reportExtensionPlacements(placed.notes);
     }
+    // [ADR-0117] The lookups the extensions add to the list a new record's company is read from.
+    const inheriting = foldInheritFrom(merged, contributors);
+    merged = inheriting.object;
+    this.reportExtensionPlacements(inheriting.notes);
     // [ADR-0146 D10] The third layer, last: where the base's paired `.custom`
     // package writes `fieldGroups` or `relatedLists`, that key replaces the
     // arrangement the owner and the placements above gave, whole. The pair is

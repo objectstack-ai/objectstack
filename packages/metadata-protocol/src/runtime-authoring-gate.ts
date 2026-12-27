@@ -1351,7 +1351,7 @@ export function stampHtmlPageRequires(type: string, body: unknown, sduiManifest:
  * Present only when the rule authors a sentence for this finding; the six
  * other keys are copied as before.
  */
-const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
+export const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
     const userMessage = findingUserMessage(f, locales);
     return {
         rule: f.rule,
@@ -1428,6 +1428,15 @@ export function evaluateRuntimeAuthoringGate(args: {
      * whole-stack run's 4 (PR #7886).
      */
     permissions?: readonly unknown[];
+    /**
+     * On a `permission` write: `permissions` with what an administrator changed
+     * in Setup on an installed app's sets joined in, as the impure caller read
+     * them (`accessInForce`). Only the flows the write is judged for are judged
+     * by these; the set's own rules keep `permissions`. The written set is as
+     * listed there. Ignored on every other write type. Absent, the flows are
+     * judged by `permissions`.
+     */
+    permissionsInForce?: readonly unknown[];
     /**
      * [#8309] Live documentation-book declarations, so a `book` write is
      * judged with its siblings present and book-derived findings cancel in
@@ -1660,7 +1669,8 @@ export function evaluateRuntimeAuthoringGate(args: {
     servedApps?: readonly unknown[];
     /**
      * On a `flow` or `permission` write: the positions the host serves, as the
-     * impure caller read them. The batch's own position drafts
+     * impure caller read them, with the sets each gives after what was changed
+     * in Setup. The batch's own position drafts
      * (`pending.positions`) are folded in by name before the rules run, and the
      * result is handed to the shared rules as `servedPositions`, where
      * `flow-decider-write-ungranted` reads the permission sets an approver named
@@ -1780,7 +1790,7 @@ export function evaluateRuntimeAuthoringGate(args: {
     // The same for a permission-set write that carries subjects: its stored
     // self is the LIVE set, so a right this draft takes away is its own.
     const subjectPermissions = args.type === 'permission' && subjectFlows !== undefined && subjectFlows.length > 0
-        ? mergePendingDeclarations(args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
+        ? mergePendingDeclarations(args.permissionsInForce ?? args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
         : undefined;
 
     // [#33378] An object write is judged with its own package's extension

@@ -292,9 +292,8 @@ export function assembleMetadataProtocol(
             // without them (`createRuntimeIndexesAtSchemaSync`).
             const ensureRuntimeIndexes = createRuntimeIndexesAtSchemaSync(ql, ctx.logger);
             (ctx as any)?.hook?.('objectql:schema-synced', async () => {
-                await ensureGrantGuard();
-                await ensureConnectionGuard();
-                await ensureRuntimeIndexes();
+                // Three different sets of tables: together, so a remote database is asked once.
+                await Promise.all([ensureGrantGuard(), ensureConnectionGuard(), ensureRuntimeIndexes()]);
             });
 
             // The `kernel:ready` platform-table repairs this assembly arms: #8629

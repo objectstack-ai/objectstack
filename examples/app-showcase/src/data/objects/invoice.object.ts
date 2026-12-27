@@ -187,9 +187,17 @@ export const Invoice = ObjectSchema.create({
     // (invoice.account ↔ showcase_contact.account). Until an account is
     // chosen the picker has nothing to scope by; after switching accounts the
     // candidate list changes with it.
+    //
+    // `restrict`: an invoice keeps the contact it was billed to, so a contact
+    // an invoice names cannot be deleted, and the refusal names the invoice
+    // object and this field. The default, `set_null`, would not clear it
+    // either: `no_invoice_for_churned_account` below reads through `account`,
+    // which a rule cannot do while a delete clears references, so the delete
+    // would be refused, and the person deleting would not be told the field.
     contact: Field.lookup('showcase_contact', {
       group: 'invoice',
       label: 'Contact',
+      deleteBehavior: 'restrict',
       descriptionField: 'email',
       dependsOn: ['account'],
     }),
@@ -209,9 +217,12 @@ export const Invoice = ObjectSchema.create({
     // Read live, as the person opening the invoice: a company renamed today
     // reads its new name on an old invoice. An app whose signed documents must
     // not change stores the values on the document instead.
+    //
+    // `restrict`, as on `contact`: a company that issued an invoice stays.
     seller_company: Field.lookup('sys_business_unit', {
       group: 'invoice',
       label: 'Seller Company',
+      deleteBehavior: 'restrict',
       lookupFilters: [{ field: 'kind', operator: 'eq', value: 'company' }],
     }),
     // Empty when the invoice names no seller, and when the company left the

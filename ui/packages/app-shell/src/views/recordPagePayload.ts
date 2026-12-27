@@ -815,6 +815,46 @@ function seedRecordPageRelatedList(
 }
 
 /**
+ * objectstack#45359 — hand the lists of an answer already here to the parts that
+ * show them, as the reads those parts take next. Each badge takes its count from
+ * it too. `lists` is what the answer was asked, in order.
+ */
+export function seedRecordPageRelatedLists(page: RecordPagePayload, recordId: string, lists: RecordPageRelatedList[]): void {
+  const answered = Promise.resolve(page);
+  lists.forEach((list, index) => seedRecordPageRelatedList(answered, recordId, list, index));
+}
+
+/**
+ * objectstack#28470 — the Attachments tab badge's count and the panel's rows,
+ * under the badge's key: the badge's probe joins the answer, and the panel takes
+ * its rows on its next read. `top` is how many rows the answer was asked.
+ */
+export function seedRecordPageAttachments(
+  answer: Promise<RecordPagePayload | null>,
+  objectName: string,
+  recordId: string,
+  top: number,
+): void {
+  RelatedCountStore.seed(
+    'sys_attachment',
+    recordAttachmentsCountField(objectName),
+    recordId,
+    undefined,
+    top,
+    answer.then((page) => {
+      const part = page?.attachments;
+      if (!page || !part) return { total: 0, rows: [] };
+      if (isRefused(part)) {
+        const thrown = streamRefusal(part.error, 'Attachments refused');
+        if (thrown) throw thrown;
+        return { total: 0, rows: [] };
+      }
+      return { total: part.total ?? 0, rows: part.records ?? [] };
+    }),
+  );
+}
+
+/**
  * Hand each part of the payload to the reader that asks it. Call it before any
  * reader's effect runs (a layout effect of the page), so each reader joins its
  * part instead of reading. Idempotent for one payload. The record's field
@@ -877,26 +917,7 @@ export function seedRecordPageReaders(args: {
     })));
   }
   if (args.attachments !== undefined) {
-    // objectstack#28470 — the Attachments tab badge's count and the panel's
-    // rows, under the badge's key: the badge's probe joins it, the panel
-    // takes it on its first read.
-    RelatedCountStore.seed(
-      'sys_attachment',
-      recordAttachmentsCountField(objectName),
-      recordId,
-      undefined,
-      args.attachments,
-      followUp.then((page) => {
-        const part = page?.attachments;
-        if (!page || !part) return { total: 0, rows: [] };
-        if (isRefused(part)) {
-          const thrown = streamRefusal(part.error, 'Attachments refused');
-          if (thrown) throw thrown;
-          return { total: 0, rows: [] };
-        }
-        return { total: part.total ?? 0, rows: part.records ?? [] };
-      }),
-    );
+    seedRecordPageAttachments(followUp, objectName, recordId, args.attachments);
   }
   if (args.approvals) {
     seedRecordApprovals(objectName, recordId, quiet(followUp.then((page) => {

@@ -87,10 +87,10 @@ describe('a handler function of logic/ becomes the body', () => {
     'objectstack.config.ts': `
       import { postAgain } from './src/logic/again.js';
       import keep from './src/logic/keep.js';
-      const Post = { name: 'post', label: 'Post', type: 'script', handler: postAgain, capabilities: [], timeoutMs: 9000 };
-      const hooks = [{ name: 'keep', object: 'a', events: ['beforeInsert'], handler: keep, capabilities: ['log'], timeoutMs: 5000 }];
+      const Post = { name: 'post', label: 'Post', type: 'script', handler: postAgain, capabilities: [], timeoutMs: 9000, memoryMb: 64 };
+      const hooks = [{ name: 'keep', object: 'a', events: ['beforeInsert'], handler: keep, capabilities: ['log'], timeoutMs: 5000, memoryMb: 48 }];
       const stack = { hooks, actions: [Post], objects: [{ name: 'a', actions: [Post] }, { name: 'b' }],
-        jobs: [{ name: 'sweep', schedule: { type: 'interval', intervalMs: 60000 }, handler: keep, capabilities: [], timeoutMs: 600000 }],
+        jobs: [{ name: 'sweep', schedule: { type: 'interval', intervalMs: 60000 }, handler: keep, capabilities: [], timeoutMs: 600000, memoryMb: 256 }],
         packages: [{ manifest: { id: 'com.example.a', hooks } }] };
       Object.defineProperty(stack.packages[0].manifest, 'provenance', { value: 'kept', enumerable: false });
       export default stack;
@@ -104,10 +104,12 @@ describe('a handler function of logic/ becomes the body', () => {
     const { hooks, actions, objects, jobs, packages } = loaded.config;
     expect(Object.keys(hooks[0])).toEqual(['name', 'object', 'events', 'timeoutMs', 'body']);
     expect(hooks[0].timeoutMs).toBe(5000);
-    expect(hooks[0].body).toMatchObject({ language: 'js', capabilities: ['log'], timeoutMs: 5000 });
+    expect(hooks[0].body).toMatchObject({ language: 'js', capabilities: ['log'], timeoutMs: 5000, memoryMb: 48 });
     expect(Object.keys(actions[0])).toEqual(['name', 'label', 'type', 'body']);
-    expect(actions[0].body).toMatchObject({ capabilities: [], timeoutMs: 9000 });
+    expect(actions[0].body).toMatchObject({ capabilities: [], timeoutMs: 9000, memoryMb: 64 });
     expect(jobs[0].timeoutMs).toBe(600000);
+    expect(jobs[0]).not.toHaveProperty('memoryMb');
+    expect(jobs[0].body).toMatchObject({ memoryMb: 256 });
     expect(jobs[0].body).not.toHaveProperty('timeoutMs');
     expect(objects[0].actions[0]).toBe(actions[0]);
     expect(packages[0].manifest.hooks[0]).toBe(hooks[0]);
@@ -319,6 +321,7 @@ describe('what is refused, with the definition, the file and the reason', () => 
     expect(handlerBundling.warnings.map((w) => w.message)).toEqual([
       expect.stringMatching(/^hook "older" \(src\/logic\/a\.ts, run\): without `capabilities` the function is not bundled\./),
     ]);
+    expect(handlerBundling.warnings.map((w) => w.severity)).toEqual(['warning']);
     const older = named(config.hooks, 'older');
     expect(Object.keys(older)).toEqual(['name', 'object', 'events', 'handler']);
     expect(String(older.handler)).toBe('(ctx) => {\n  ctx.input.seen = 1;\n}');
@@ -371,12 +374,13 @@ describe('what is refused, with the definition, the file and the reason', () => 
     });
   });
 
-  it('a bundle that is too large, and warns about a large hook', async () => {
+  it('a bundle that is too large, and only remarks on a large hook', async () => {
     const text = (kilobytes: number) => `export const run = () => ${JSON.stringify('x'.repeat(kilobytes * 1024))};`;
     const { config, handlerBundling: { refusals, warnings } } = await load(appOfHooks({ large: text(10), huge: text(40) }));
     expect(warnings.map((w) => w.message)).toEqual([
       expect.stringMatching(/^hook "large" .*: the bundle is 10\.\d KB\. .* under 8 KB\. The largest files: src\/logic\/large\.ts \(10 KB\)/),
     ]);
+    expect(warnings.map((w) => w.severity)).toEqual(['info']);
     expect(refusals.map((r) => r.message)).toEqual([
       expect.stringMatching(/^hook "huge" .*: the bundle is 40\.\d KB, and a hook may have 32 KB\. The largest files: src\/logic\/huge\.ts \(40 KB\)/),
     ]);

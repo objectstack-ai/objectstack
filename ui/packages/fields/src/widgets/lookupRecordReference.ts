@@ -47,6 +47,12 @@
  *   ("none of these"); a single value there is left out and said the same way.
  *   An empty list leaves the entry out, which offers what "none of nobody"
  *   offers.
+ * - A `dependsOn` entry that names a line's relationship to its header reads
+ *   the header's id the same way ({@link dependsOnValue}): a line not saved
+ *   yet does not hold it.
+ * - A line's hop through the relationship to its header reads the header as
+ *   its host holds it, unsaved values included (`withLineHeader`), whether or
+ *   not the line is saved. Any other hop reads the stored row.
  * - A hop whose row cannot be read is left out the same way: the picker
  *   narrows the choice only, and the save is the server's to judge.
  * - ⛔ No `{ $record }` value ever reaches the wire: `lookupFiltersToRecord`
@@ -88,6 +94,8 @@ const ISSUED_STAMPS = new WeakSet<object>();
 /** What a record form stamps under {@link RECORD_BEING_EDITED_KEY}. */
 export interface RecordBeingEdited {
   hopObjects: Readonly<Record<string, string>>;
+  /** The hop rows the host holds itself, by lookup: a line's header ({@link withLineHeader}). */
+  hopRows?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
 /** One `{ $record }` hop: the lookup on the edited record and the field read on its target. */
@@ -129,6 +137,9 @@ export function recordReferenceHops(filters: readonly LookupFilterEntry[] | unde
 
 const isRow = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const holds = (row: Readonly<Record<string, unknown>> | undefined, field: string): boolean =>
+  !!row && Object.prototype.hasOwnProperty.call(row, field);
 
 /** Empty by the `dependsOn` gate's own test. */
 function isEmptyValue(v: unknown): boolean {
@@ -181,6 +192,79 @@ export function withRecordBeingEdited<T extends object>(
   return { ...def, [RECORD_BEING_EDITED_KEY]: stamp };
 }
 
+/** The header a line is entered under, as its host has it: `field` is the line's relationship to it. */
+export interface LineHeader {
+  field: string;
+  record: Readonly<Record<string, unknown>>;
+}
+
+/** The `dependsOn` of a lookup or person `def`, when it names `field`. */
+function dependsOnNaming(def: unknown, field: string): object | undefined {
+  const entries = (def as { dependsOn?: unknown } | null | undefined)?.dependsOn;
+  if (!Array.isArray(entries) || !referenceTargetOf(def)) return undefined;
+  return entries.some((e) => (typeof e === 'string' ? e : e?.field) === field) ? entries : undefined;
+}
+
+/**
+ * The fields of the header that the `{ $record }` entries of the lookups
+ * `defs` read through their relationship `field`; `id` where an entry, or a
+ * `dependsOn`, names the relationship itself.
+ */
+export function headerFieldsRead(defs: Iterable<unknown>, field: string): string[] {
+  const names = new Set<string>();
+  for (const def of defs) {
+    if (dependsOnNaming(def, field)) names.add('id');
+    const filters = (def as { lookupFilters?: unknown } | null | undefined)?.lookupFilters;
+    if (!Array.isArray(filters)) continue;
+    for (const entry of filters as LookupFilterEntry[]) {
+      const path = recordPath(entry?.value);
+      if (path === field) names.add('id');
+      else if (path?.startsWith(`${field}.`)) names.add(path.slice(field.length + 1));
+    }
+  }
+  return [...names];
+}
+
+/** What a lookup whose filters read no record is stamped over: it has no hop to name. */
+const NO_HOPS: RecordBeingEdited = Object.freeze({ hopObjects: Object.freeze({}) });
+
+/** The last stamp {@link withLineHeader} issued over a stamp or a `dependsOn`, so equal header values keep one identity. */
+const HEADER_STAMPS = new WeakMap<object, { key: string; stamp: RecordBeingEdited }>();
+
+/**
+ * `def`, a stamped lookup of a line, with the header its host holds: a path
+ * through `header.field` then reads that record, unsaved values included, and
+ * a line not saved yet reads it too. Only the header fields the filters name
+ * travel, with its id. A field the header does not hold is read off the stored
+ * header by that id. `def` itself when it carries no stamp or reads no header.
+ *
+ * A lookup whose filters read no record carries no stamp, and gets one here
+ * when its `dependsOn` names the header. One whose filters do read a record
+ * and that no host stamped stays as it is.
+ */
+export function withLineHeader<T extends object>(def: T, header: LineHeader | undefined): T {
+  const scoped = header && dependsOnNaming(def, header.field);
+  const base = readRecordBeingEdited(def)
+    ?? (scoped && !readsRecord((def as { lookupFilters?: LookupFilterEntry[] }).lookupFilters) ? NO_HOPS : undefined);
+  const names = base && header ? headerFieldsRead([def], header.field) : [];
+  if (!base || !header || names.length === 0) return def;
+  const row: Record<string, unknown> = {};
+  for (const name of new Set(['id', ...names])) {
+    if (holds(header.record, name)) row[name] = header.record[name] ?? null;
+  }
+  const key = JSON.stringify([header.field, row]);
+  // One per lookup: every unstamped one shares `NO_HOPS`.
+  const issuedFor = base === NO_HOPS && scoped ? scoped : base;
+  let issued = HEADER_STAMPS.get(issuedFor);
+  if (issued?.key !== key) {
+    const hopRows = Object.freeze({ [header.field]: Object.freeze(row) });
+    issued = { key, stamp: Object.freeze({ hopObjects: base.hopObjects, hopRows }) };
+    ISSUED_STAMPS.add(issued.stamp);
+    HEADER_STAMPS.set(issuedFor, issued);
+  }
+  return { ...def, [RECORD_BEING_EDITED_KEY]: issued.stamp };
+}
+
 /**
  * The record-being-edited stamp a form put on `field`, or `undefined` when
  * none did. A value under the key that {@link withRecordBeingEdited} did not
@@ -190,6 +274,20 @@ export function readRecordBeingEdited(field: unknown): RecordBeingEdited | undef
   const value = (field as Record<string, unknown> | null | undefined)?.[RECORD_BEING_EDITED_KEY];
   if (!isRow(value) || !ISSUED_STAMPS.has(value)) return undefined;
   return value as unknown as RecordBeingEdited;
+}
+
+/**
+ * The value of a `dependsOn` parent on the record being edited. A line not
+ * saved yet does not hold its header; the host names it, as for a
+ * `{ $record }` path to the relationship itself.
+ */
+export function dependsOnValue(
+  record: Readonly<Record<string, unknown>>,
+  parent: string,
+  edited: RecordBeingEdited | undefined,
+): unknown {
+  const own = record[parent];
+  return isEmptyValue(own) ? edited?.hopRows?.[parent]?.id : own;
 }
 
 /** The one operator whose `{ $record }` names a list (`LookupFilterRecordReferenceSchema`, Operator). */
@@ -217,9 +315,9 @@ function comparandAt(held: unknown, path: string, where: string, takesList: bool
  * The comparand a `{ $record }` path names, or `undefined` when it is empty,
  * cannot be read, or is not what the operator takes (a list under a scalar
  * comparison, one value under `notIn` — `takesList`). `hopRows` holds the rows
- * read for each hop's lookup, by `via`; an expanded row on the record itself
- * is read first, so a host that already holds the related record costs no
- * request.
+ * read for each hop's lookup, by `via`, and those the host holds
+ * (`RecordBeingEdited.hopRows`); a hop in neither reads the row the record
+ * itself holds expanded.
  */
 function readRecordPath(
   path: string,
@@ -228,13 +326,16 @@ function readRecordPath(
   takesList: boolean,
 ): unknown {
   const dot = path.indexOf('.');
-  if (dot < 0) return comparandAt(record[path], path, `"${path}"`, takesList);
+  if (dot < 0) {
+    const own = record[path];
+    // A line not saved yet does not hold its header; the host names it.
+    return comparandAt(isEmptyValue(own) ? hopRows[path]?.id : own, path, `"${path}"`, takesList);
+  }
   const via = path.slice(0, dot);
   const field = path.slice(dot + 1);
   const held = record[via];
   if (Array.isArray(held)) return warnMultiValuedPath(path, `the lookup "${via}" holds a list of records`);
-  if (isEmptyValue(held)) return undefined;
-  const row = isRow(held) && Object.prototype.hasOwnProperty.call(held, field) ? held : hopRows[via];
+  const row = holds(hopRows[via], field) ? hopRows[via] : isRow(held) ? held : undefined;
   if (!row) return undefined;
   return comparandAt(row[field], path, `"${field}" on the "${via}" row`, takesList);
 }
@@ -357,8 +458,9 @@ interface HopRead {
 
 /**
  * Read the rows the `{ $record }` hops of `filters` need, once per lookup id:
- * the target's hop fields alone. A hop the record already holds expanded, an
- * unset lookup, and a hop whose object no form stamped are not read.
+ * the target's hop fields alone. A hop the record already holds expanded, one
+ * the host holds (`heldRows`), an unset lookup, and a hop whose object no form
+ * stamped are not read. The answer carries the host's rows over the read ones.
  *
  * `pending` is true while a read the record calls for has not landed, so the
  * caller holds its candidate query and sends it once, with the value in it.
@@ -368,6 +470,7 @@ export function useRecordHopRows(
   record: Readonly<Record<string, unknown>>,
   hopObjects: Readonly<Record<string, string>> | undefined,
   dataSource: unknown,
+  heldRows?: RecordBeingEdited['hopRows'],
 ): { rows: Readonly<Record<string, Record<string, unknown> | undefined>>; pending: boolean } {
   const ctx = useContext(SchemaRendererContext);
   const source = (dataSource ?? ctx?.dataSource) as HopSource | null | undefined;
@@ -376,8 +479,9 @@ export function useRecordHopRows(
   const reads: HopRead[] = [];
   const byVia = new Map<string, HopRead>();
   for (const { via, field } of recordReferenceHops(filters)) {
-    const held = record[via];
-    if (isRow(held) && Object.prototype.hasOwnProperty.call(held, field)) continue;
+    if (holds(heldRows?.[via], field)) continue;
+    const held = isEmptyValue(record[via]) ? heldRows?.[via]?.id : record[via];
+    if (isRow(held) && holds(held, field)) continue;
     const object = hopObjects?.[via];
     const id = referencedId(held);
     if (id !== undefined && (!object || !canRead)) warnUnreadableHop(via, field, object);
@@ -421,14 +525,15 @@ export function useRecordHopRows(
     }
   }, [readsKey, source]);
 
-  const rows: Record<string, Record<string, unknown> | undefined> = {};
+  const rows: Record<string, Record<string, unknown> | undefined> = { ...heldRows };
   let pending = false;
   for (const read of reads) {
     if (!(read.key in answers)) {
       pending = true;
       continue;
     }
-    rows[read.via] = answers[read.key] ?? undefined;
+    const answer = answers[read.key];
+    if (answer) rows[read.via] = { ...answer, ...heldRows?.[read.via] };
   }
   const rowsKey = JSON.stringify(rows);
   // Stable across renders that read the same rows (AGENTS.md #10: keyed on the payload).

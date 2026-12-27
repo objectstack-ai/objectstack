@@ -396,7 +396,7 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
 import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
-import { writePermissionSetAdjustment, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
+import { judgePermissionSetAdjustment, writePermissionSetAdjustment, type PermissionSetAdjustmentJudgeRequest, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
 import { writePositionAdjustment, type PositionAdjustmentWriteOutcome, type PositionAdjustmentWriteRequest } from './protocol-position-adjustment-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
@@ -614,7 +614,7 @@ import {
 } from './protocol-exact-qualifier.js';
 import { getMetaItemLayered, packagelessLayeredReadRefusal } from './protocol-meta-layered-reads.js';
 // [#25467 E2 section 3] The single-record data writes.
-import { assertRecordVersion, createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
+import { assertRecordVersion, createData, createRowsData, deleteData, updateData, validateData } from './protocol-data-writes.js';
 // [#29985 codemod] Class head: fields, stored-row conversion, resolvers, registration hooks, authoring gates, mutation pub/sub, overlay index: the members below delegate to its facet, `ProtocolClassHeadFacet`.
 import { ProtocolClassHeadFacet } from './protocol-class-head.js';
 import type { StoredExtensionReading } from './protocol-object-extension-item.js';
@@ -5338,9 +5338,9 @@ export class ObjectStackProtocolImplementation implements
         return updateData(protocolHost(this), request);
     }
 
-    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        return deleteData(protocolHost(this), request);
-    }
+    /** Several records of one object with one insert, each answered as `createData` answers it; all or none, in the caller's transaction. */
+    async createRowsData(request: { object: string, records: any[], context?: any, onBatchHookRefusal?: () => void }) { return createRowsData(protocolHost(this), request); }
+    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) { return deleteData(protocolHost(this), request); }
     async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }
 
     /**
@@ -8023,7 +8023,7 @@ export class ObjectStackProtocolImplementation implements
      * naming no package serves ([#23715] {@link strictDraftReadAddress}).
      *
      * The address is the draft save's, read from the item's ACTIVE rows
-     * ({@link packagelessAddress}):
+     * ({@link packagelessAddress}; none but a disabled package's: {@link shipperBesideHiddenRowsOf}):
      *
      *  - [ADR-0150 D4] an `action` whose body (the saved body, else the
      *    stored package-unbound draft's) binds an object none of those rows
@@ -8131,9 +8131,9 @@ export class ObjectStackProtocolImplementation implements
      * value the sentence names (the keyed head, or `null` when no row is
      * there), which the REST door serializes beside the sentence
      * (`MetadataConflictErrorSchema` in `@objectstack/spec`). For the save
-     * door it is the version the next item read at the same address serves
-     * ({@link readVersionToken}), so a client re-pins from the refusal without
-     * parsing prose. A head with no served form sets neither attribute.
+     * door it is the version the store holds there ({@link readVersionToken}),
+     * the one the layered read answers; an item read served from an older held
+     * row answers that row's. A head with no served form sets neither attribute.
      *
      * [#23406] `firstWritePin` — the lifecycle a save's first-write pin (a
      * present `null` parent, `If-None-Match: *` on the REST door) asserted had
@@ -8340,10 +8340,10 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /**
-     * [#13407] The object a runtime view container binds: its own top-level
-     * `object`, then `list.data.object`, `form.data.object`, and its own
-     * `name`. See {@link expandRuntimeViewContainer}'s "Object-name
-     * derivation".
+     * [#13407] The object a runtime view container binds, as the spec's
+     * `deriveViewContainerObject` answers it: `object`, `list.data.object`, `form.data.object`,
+     * `name`, or the one object every `listViews` entry reads. See
+     * {@link expandRuntimeViewContainer}'s "Object-name derivation".
      */
     private runtimeViewContainerObject(container: Record<string, any>): string | undefined {
         // [#25467 cut 33] The body moved to `protocol-registry-view-predicates.ts`; it reads no member.
@@ -11502,9 +11502,9 @@ export class ObjectStackProtocolImplementation implements
         return writeObjectDefaultVisibility.call(protocolHost(this), request);
     }
     /** [ADR-0168 D3.3] The Setup door's audited write of an app permission set's adjustment: `protocol-permission-set-adjustment-write.ts`. */
-    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> {
-        return writePermissionSetAdjustment.call(protocolHost(this), request);
-    }
+    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> { return writePermissionSetAdjustment.call(protocolHost(this), request); }
+    /** [ADR-0151 D3, ADR-0168 D3.3] The same row judged by the type's authoring gate, never written: throws its refusal (`protocol-permission-set-adjustment-write.ts`). */
+    judgePermissionSetAdjustment(request: PermissionSetAdjustmentJudgeRequest): Promise<void> { return judgePermissionSetAdjustment.call(protocolHost(this), request); }
     /** [ADR-0168 D3.2] The Setup door's audited write of an app position's adjustment: `protocol-position-adjustment-write.ts`. */
     writePositionAdjustment(request: PositionAdjustmentWriteRequest): Promise<PositionAdjustmentWriteOutcome> {
         return writePositionAdjustment.call(protocolHost(this), request);

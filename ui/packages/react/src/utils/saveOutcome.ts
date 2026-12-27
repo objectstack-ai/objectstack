@@ -7,9 +7,9 @@
  */
 
 /**
- * What a person reads when a save of several records was not simply stored or
- * refused for its content (objectstack#44545): nobody can tell yet, an earlier
- * attempt is stored, others are saving, or it is too much for one save.
+ * What a person reads when a save was not simply stored or refused for its
+ * content (objectstack#44545): nobody can tell yet, an earlier attempt is
+ * stored, others are saving, or it is too much for one save.
  */
 
 import { isSaveAlreadyStored, isSaveNotConfirmed } from '@object-ui/core';
@@ -29,9 +29,21 @@ const EN = {
   tooLarge: 'Too large to save in one go, so this was not saved. Save it with fewer lines, then add the rest.',
 } as const;
 
+/** What the browsers say for a request that got no answer: Chromium, Firefox, WebKit (three), Node. */
+const NO_ANSWER =
+  /failed to fetch|networkerror|load failed|network connection was lost|connection appears to be offline|fetch failed/i;
+
+/**
+ * Whether `err` is `fetch`'s own rejection. A save of one record is not
+ * repeated by the adapter, so it arrives as it is (objectstack#42846). The
+ * words are read as well as the class: a fault in the code is a `TypeError` too.
+ */
+const gotNoAnswer = (err: unknown): boolean => err instanceof TypeError && NO_ANSWER.test(err.message);
+
 function sentenceOf(err: unknown, inForm: boolean): keyof typeof EN | null {
   if (isSaveNotConfirmed(err)) return inForm && err.canAskAgain !== false ? 'unconfirmed' : 'unconfirmedList';
   if (isSaveAlreadyStored(err)) return 'alreadySaved';
+  if (gotNoAnswer(err)) return 'unconfirmedList';
   switch ((err as { code?: unknown } | null | undefined)?.code) {
     // From a server that does not store one save per key: nothing to ask again.
     case 'ERR_TRANSACTION_OUTCOME_UNKNOWN':

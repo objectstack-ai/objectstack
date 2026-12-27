@@ -105,7 +105,7 @@ import { extensionFieldSuffixRefusalError, judgeExtensionFieldSuffix } from './p
 import { clientFacingFailureCode, clientFacingFailureText, declaresClientRefusal } from './protocol-client-failures.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { withWrittenVersions } from './protocol-commit-changed-since.js';
+import { REVERT_COMMIT_SOURCE, withWrittenVersions } from './protocol-commit-changed-since.js';
 import { commitPlanKey } from './protocol-bundle-members.js';
 
 /** What the door is asked, after the route parsed the body. */
@@ -139,6 +139,80 @@ type MoveHost = Pick<ProtocolHost,
     | 'storedOverlayEntries'
     | 'uninstalledNamedBaseRefusal'
 >;
+
+/** What {@link ProtocolPackageMoveInFacet.undoLanded} and {@link ProtocolPackageMoveInFacet.replayRestored} read of the host. */
+type UndoHost = Pick<ProtocolHost,
+    | 'applyRegistryWriteThrough'
+    | 'emitMetadataMutation'
+    | 'facade'
+    | 'getOverlayRepo'
+    | 'runMutationProjector'
+    | 'storedOverlayEntries'
+>;
+
+/** What {@link ProtocolPackageMoveInFacet.moveBackOut} reads of the host. */
+export type MoveBackHost = UndoHost & Pick<ProtocolHost, 'findEnvironmentRows' | 'receiptVersion'>;
+
+/**
+ * [#44491] The message of the package commit this door records. A commit
+ * records no other mark of the door that wrote it, so a revert recognises a
+ * move by this message ({@link isMoveInCommit}); every move commit recorded
+ * since the door landed carries it, unchanged.
+ */
+export function moveInCommitMessage(count: number, target: string): string {
+    return `Move ${count} loose item(s) into package '${target}'`;
+}
+
+const MOVE_IN_COMMIT_MESSAGE = /^Move \d+ loose item\(s\) into package '(.+)'$/;
+
+/** The prefix `revertCommit` gives its own commit's message: `Revert: ` and the message of the commit it reverts. */
+const REVERT_MESSAGE_PREFIX = 'Revert: ';
+
+/** A stored commit row, as much of it as tells which door recorded it. */
+interface CommitRowFace { readonly operation?: unknown; readonly message?: unknown; readonly package_id?: unknown }
+
+/** The package a move commit's message names, when the message is this door's. */
+function movedIntoPackageOf(message: unknown): string | undefined {
+    return typeof message === 'string' ? MOVE_IN_COMMIT_MESSAGE.exec(message)?.[1] : undefined;
+}
+
+/**
+ * [#44491] Whether a stored commit row is one this door recorded: an `apply`
+ * commit of the package its message names. Its plan records each item as one
+ * the package did not hold before (`existedBefore: false`), which is true of
+ * the package; the item itself stood, loose, and a revert moves it back out
+ * ({@link ProtocolPackageMoveInFacet.moveBackOut}) rather than removing it.
+ */
+export function isMoveInCommit(commit: CommitRowFace): boolean {
+    return (commit.operation ?? 'apply') === 'apply' && movedIntoPackageOf(commit.message) === String(commit.package_id);
+}
+
+/** [#44491] Whether a stored commit row is a revert of a move commit: the revert that moved its items back out. */
+export function isMoveInRevertCommit(commit: CommitRowFace): boolean {
+    return commit.operation === 'revert' && typeof commit.message === 'string'
+        && commit.message.startsWith(REVERT_MESSAGE_PREFIX)
+        && movedIntoPackageOf(commit.message.slice(REVERT_MESSAGE_PREFIX.length)) === String(commit.package_id);
+}
+
+/** What moving one item of a move commit back out answers. */
+export type MoveBackOutcome =
+    /** The package's rows of it are gone and the loose rows stand again, with the bodies the package held. */
+    | { readonly outcome: 'moved_back'; readonly states: ReadonlyArray<'active' | 'draft'> }
+    /** Nothing was written, for the reason given. */
+    | { readonly outcome: 'refused'; readonly error: string }
+    /** A step failed; `error` is what it threw, and the steps before it were taken. */
+    | { readonly outcome: 'failed'; readonly error: unknown; readonly states: ReadonlyArray<'active' | 'draft'> };
+
+/** How {@link ProtocolPackageMoveInFacet.undoLanded} records its writes: as the undo of a refused move, or as a revert. */
+interface PutBackAs {
+    /** The revert's commit id: each write records it in its change note, and the put records the revert's source. */
+    readonly revertOf: string;
+    readonly source: string;
+    /** The version each state's row in the target is pinned to: a write in between answers `METADATA_CONFLICT`. */
+    readonly pins: Partial<Record<'active' | 'draft', string>>;
+    /** Receives each step's failure, in place of the log line the undo of a refused move writes. */
+    readonly onFailure: (state: 'active' | 'draft', error: unknown) => void;
+}
 
 /** A stored `sys_metadata` row, as the system-context read answers it. */
 interface StoredRow extends Record<string, unknown> {
@@ -580,7 +654,7 @@ export class ProtocolPackageMoveInFacet {
             const commit = await host.recordPackageCommit({
                 packageId: target,
                 operation: 'apply',
-                message: `Move ${items.length} loose item(s) into package '${target}'`,
+                message: moveInCommitMessage(items.length, target),
                 ...(request.actor ? { actor: request.actor } : {}),
                 // [ADR-0067 D3] Each item with the version its row in the
                 // target stands at now, read back: what a revert of this
@@ -699,7 +773,7 @@ export class ProtocolPackageMoveInFacet {
      * it is handed, so the order leaves it serving the package-less row.
      */
     static async replayRestored(
-        host: MoveHost,
+        host: UndoHost,
         item: LooseItem,
         state: 'active' | 'draft',
         body: Record<string, unknown>,
@@ -737,23 +811,33 @@ export class ProtocolPackageMoveInFacet {
      * package-less address. Answers the steps it could not undo, as
      * `TYPE/NAME`; a step whose target-side delete fails stops there, so the
      * loose row is never put back beside a target row still stored.
+     *
+     * [#44491] With `as`, the same steps move an item of a recorded move
+     * commit back out, for `revertCommit` ({@link moveBackOut}): each step's
+     * row is the target's row as it stands, its delete is pinned to the
+     * version the revert compared, its writes name the revert, and a
+     * failure is handed to `as.onFailure`, never logged as a stopped move.
      */
     static async undoLanded(
-        host: MoveHost,
+        host: UndoHost,
         landed: ReadonlyArray<{ item: LooseItem; state: 'active' | 'draft' }>,
         target: string,
         actor: string | undefined,
+        as?: PutBackAs,
     ): Promise<string[]> {
         const repo = host.getOverlayRepo();
         const unrestored: string[] = [];
         for (const { item, state } of [...landed].reverse()) {
             const row = state === 'active' ? item.active : item.draft;
             const body = bodyOf(row);
+            const pin = as?.pins[state];
             try {
                 await host.facade.deleteMetaItem({
                     type: item.type, name: item.name, state, packageId: target, dropStorage: false,
                     // The put below stores the same definition again.
                     heldNameExemption: 'move-in',
+                    ...(pin !== undefined ? { parentVersion: pin } : {}),
+                    ...(as ? { message: `revert commit ${as.revertOf}: ${item.type}/${item.name} moves back out of '${target}'` } : {}),
                     ...(item.bundleMember ? { member: item.bundleMember } : {}),
                     ...(actor ? { actor } : {}),
                 });
@@ -765,9 +849,11 @@ export class ProtocolPackageMoveInFacet {
                     state,
                     // The delete above left no head at the package-less address.
                     parentVersion: null,
-                    source: 'protocol.moveIntoPackage',
+                    source: as ? as.source : 'protocol.moveIntoPackage',
                     actor: actor ?? null,
-                    message: `undo the move of ${item.type}/${item.name}: the move into '${target}' was refused`,
+                    message: as
+                        ? `revert commit ${as.revertOf}: ${item.type}/${item.name} is loose again, as before the move into '${target}'`
+                        : `undo the move of ${item.type}/${item.name}: the move into '${target}' was refused`,
                     intent: 'runtime-only',
                     packageId: null,
                     ...(item.bundleMember ? { member: item.bundleMember } : {}),
@@ -789,6 +875,11 @@ export class ProtocolPackageMoveInFacet {
                 if (body) await ProtocolPackageMoveInFacet.replayRestored(host, item, state, body, target, false);
             } catch (err: any) {
                 unrestored.push(`${item.type}/${item.name}`);
+                if (as) {
+                    as.onFailure(state, err);
+                    // A revert stops at the first step that fails: the item's other row stays where it is.
+                    break;
+                }
                 console.error(
                     `[Protocol] moveIntoPackage: the stopped move of ${item.type}/${item.name} into '${target}' could `
                     + `not be undone (a write no transaction covered): ${err?.message ?? err}. The item may now be `
@@ -798,5 +889,91 @@ export class ProtocolPackageMoveInFacet {
             }
         }
         return unrestored;
+    }
+
+    /**
+     * [#44491] One item of a recorded move commit ({@link isMoveInCommit}),
+     * moved back out of `target` by `revertCommit`: the package's rows of it,
+     * active and draft, are removed through the delete door (storage kept, so
+     * an object's records stay), and each is stored again as the loose row it
+     * was, with the body the package holds now, through the steps a refused
+     * move takes back ({@link undoLanded}). The commit wrote no content of its
+     * own, so a revert of it changes no content: an edit made in the package
+     * since stays with the item.
+     *
+     * Refused, nothing written, when the item cannot go back where it was: a
+     * loose row of it is stored again since the move (putting the package's
+     * row beside it would make two definitions of one name), its history
+     * records no removal of a loose row (the commit is no move of it), or the
+     * package's stored body cannot be read. It is never removed instead.
+     */
+    static async moveBackOut(host: MoveBackHost, request: {
+        readonly type: string;
+        readonly name: string;
+        /** The plan item's bundle member: absent for the canonical one and for a type with no members. */
+        readonly member?: string;
+        readonly target: string;
+        /** The commit the revert reverts; each write names it. */
+        readonly commitId: string;
+        readonly actor?: string;
+        /** The version of the target's active row the revert compared: its removal is pinned to it. */
+        readonly activeVersion: string;
+    }): Promise<MoveBackOutcome> {
+        const type = canonicalMetaType(request.type);
+        const { name, target } = request;
+        const stored = overlayMemberValue(type, request.member);
+        const bundleMember = stored === undefined ? request.member : stored ?? undefined;
+        const spellings = typeSpellings([type]);
+        const rows = ((await host.findEnvironmentRows('sys_metadata', {
+            where: { type: { $in: spellings }, name },
+            context: { isSystem: true },
+        })) as StoredRow[]).filter((r) => canonicalMetaType(String(r.type)) === type && r.name === name
+            && (stored === undefined || (r[OVERLAY_MEMBER_COLUMN] || null) === stored));
+        const refused = (why: string): MoveBackOutcome => ({
+            outcome: 'refused',
+            error: `Commit item '${request.type}/${name}' moved a loose item into package '${target}', and was not moved `
+                + `back out: ${why} Nothing was written for it, and it stays in the package.`,
+        });
+        if (rows.some((r) => isPackageLessRow(r) && !isPlatformRecordRow(r))) {
+            return refused(`a loose ${type} '${name}' is stored again since the move, and moving the package's one beside `
+                + 'it would make two definitions of one name. Delete or rename the loose one, then revert again.');
+        }
+        const active = rows.find((r) => r.package_id === target && r.state === 'active');
+        const draft = rows.find((r) => r.package_id === target && r.state === 'draft');
+        const activeBody = bodyOf(active);
+        if (!active || !activeBody || (draft && !bodyOf(draft))) {
+            return refused(`its stored body in the package cannot be read. Read it (GET /meta/${type}/${name}?package=${target}).`);
+        }
+        // The move's own trace: it removed a loose row of the item before it wrote the package's.
+        const removals = ((await host.findEnvironmentRows('sys_metadata_history', {
+            where: { type: { $in: spellings }, name, operation_type: 'delete' },
+            fields: ['id', 'type', 'name', 'package_id', 'operation_type'],
+            context: { isSystem: true },
+        })) as StoredRow[]).filter((r) => isPackageLessRow(r));
+        if (removals.length === 0) {
+            return refused('its history records no loose row of it that a move removed, so there is no loose item to '
+                + `put back. Restore it from its own versions instead (GET /meta/${type}/${name}/history).`);
+        }
+        const item: LooseItem = {
+            type, name,
+            ...(request.member ? { member: request.member } : {}),
+            ...(bundleMember ? { bundleMember } : {}),
+            active,
+            ...(draft ? { draft } : {}),
+        };
+        const pins: Partial<Record<'active' | 'draft', string>> = { active: await host.receiptVersion(request.activeVersion) };
+        if (draft) pins.draft = await host.receiptVersion(draft.checksum ?? hashSpec(bodyOf(draft), type));
+        let failure: { state: 'active' | 'draft'; error: unknown } | undefined;
+        // Newest first, so the active row goes back first: a failure there leaves the draft where it is.
+        await ProtocolPackageMoveInFacet.undoLanded(host, [...(draft ? [{ item, state: 'draft' as const }] : []), { item, state: 'active' as const }], target, request.actor, {
+            revertOf: request.commitId,
+            source: REVERT_COMMIT_SOURCE,
+            pins,
+            onFailure: (state, error) => { failure = { state, error }; },
+        });
+        const states: Array<'active' | 'draft'> = [];
+        if (failure?.state !== 'active') states.push('active');
+        if (draft && !failure) states.push('draft');
+        return failure ? { outcome: 'failed', error: failure.error, states } : { outcome: 'moved_back', states };
     }
 }

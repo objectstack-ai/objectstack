@@ -27,6 +27,7 @@ import {
   rlsOperationForVerb,
   credentialUseClientFor,
   runAfterBoot,
+  storedHookRow,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -135,7 +136,11 @@ import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
 import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner-report.js';
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
-import { reportUnitRowStorageAtBoot } from './unit-row-storage.js';
+import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
+import { reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
+import { CallerUnits } from './caller-units.js';
+import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
+import { UNIT_GRANTS_SERVICE, UnitGrantReader, type UnitGrantsService } from './unit-grant-reader.js';
 
 /**
  * One page of the boot's organization enumeration. A PAGE size, not a cap: the
@@ -536,6 +541,11 @@ export class SharingServicePlugin implements Plugin {
   /** The pass over membership and assignment dates that passed, and the job service it is scheduled on. */
   private passedDates?: PassedDateRecompute;
   private passedDatesJobs?: IJobService;
+  /** [ADR-0170 D7] Where grants name a unit: what keeps them so beside servers of an earlier release, and where it is scheduled. */
+  private unitRowUpkeep?: UnitRowUpkeep;
+  private unitRowUpkeepJobs?: IJobService;
+  /** The declared-rule backfill has ended, or this start had none to run. */
+  private declaredRuleBackfillDone = false;
   /** Where each rule's whole-rule recompute stands, across restarts. */
   private rulePasses?: RulePassProgress;
   /** Set by {@link destroy}: the backfill stops at its next organization or rule, the passes over passed dates and a changed zone at their next person or rule. */
@@ -676,7 +686,11 @@ export class SharingServicePlugin implements Plugin {
 
     const makeHandler = (event: string) => async (hookCtx: any) => {
       const deleted = event === 'afterDelete';
-      await rebindOrWarn();
+      // [ADR-0170 D5] ⛔ Then nothing here may wait for the chain: a pass on it may be waiting for what this
+      // write's transaction holds, the rule's row, or on SQLite the connection. All of it runs after the commit.
+      const afterCommitAlone = this.ruleService?.passFollowsCommit?.() === true;
+      if (!afterCommitAlone) await rebindOrWarn();
+      else if (!this.ruleGrantsBootReconciled) await repeatAfterCommit(engine, hookCtx, 'rule-rebind', [], rebindOrWarn);
       // [#4433] Skip only while the boot backfill still owes this table a
       // pass. Declared-rule seeding and package bootstrap run before
       // `kernel:bootstrapped`, and that pass reconciles every rule, so
@@ -685,14 +699,16 @@ export class SharingServicePlugin implements Plugin {
       // seeding from an admin's `POST /sharing/rules` (both arrive as
       // SYSTEM_CTX from `defineRule`).
       if (!this.ruleGrantsBootReconciled) return;
-      const data = hookCtx?.result ?? hookCtx?.input?.data ?? {};
-      const ruleId = String(data?.id ?? hookCtx?.input?.id ?? '');
+      // The rule as stored, before and after, whatever an app's hook answered.
+      const stored = storedHookRow(hookCtx) as { previous: any; result: any };
+      const data = stored.result ?? hookCtx?.input?.data ?? {};
+      const ruleId = String(stored.previous?.id ?? data?.id ?? hookCtx?.input?.id ?? '');
       if (!ruleId) return;
-      const previous = hookCtx?.previous && typeof hookCtx.previous === 'object'
-        ? hookCtx.previous as Record<string, unknown>
+      const previous = stored.previous && typeof stored.previous === 'object'
+        ? stored.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
-      if (event !== 'afterInsert') {
+      if (event !== 'afterInsert' || afterCommitAlone) {
         await repeatAfterCommit(engine, hookCtx, `rule-rebind:${ruleId}`, [], async () => {
           await rebindOrWarn();
           try {
@@ -709,6 +725,7 @@ export class SharingServicePlugin implements Plugin {
           }
         });
       }
+      if (afterCommitAlone) return;
       try {
         await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {
@@ -999,6 +1016,8 @@ export class SharingServicePlugin implements Plugin {
     // leaves its watermark where the next boot's run starts.
     try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
     await this.passedDates?.idle();
+    try { await this.unitRowUpkeepJobs?.cancel?.(UNIT_ROW_UPKEEP_JOB_NAME); } catch { /* as above */ }
+    await this.unitRowUpkeep?.idle();
     await this.declaredRuleBackfill;
   }
 
@@ -1007,7 +1026,8 @@ export class SharingServicePlugin implements Plugin {
    * dates as they pass (`passed-date-recompute.ts`), and run it once after the
    * boot, so a date that passed while nothing ran does not wait for the first
    * tick. The job service leader-elects each fire, so one node of a cluster
-   * runs it.
+   * runs it. Its run history is where an administrator reads that dates wait;
+   * the run after the boot is not in it, the first tick says the same.
    */
   private async startPassedDateRecompute(engine: IObjectQLEngine, ctx: PluginContext): Promise<void> {
     const ruleService = this.ruleService;
@@ -1049,6 +1069,28 @@ export class SharingServicePlugin implements Plugin {
         { error: err?.message },
       );
     }
+  }
+
+  /**
+   * [ADR-0170 P3] Decide how a grant to a business unit is stored here, and say it in
+   * one line. ⛔ Before the rule hooks are bound: the seeds of this start write records
+   * through them, and a record saved the other way would lose its unit's row.
+   */
+  private async startUnitRowStorage(engine: IObjectQLEngine, ruleService: SharingRuleService, ctx: PluginContext): Promise<boolean> {
+    if (!storesUnitRows(reportUnitRowStorageAtBoot(engine as any, ctx.logger as any))) return false;
+    ruleService.storeUnitRows();
+    this.unitRowUpkeep = new UnitRowUpkeep({
+      engine,
+      rules: ruleService,
+      passes: this.rulePasses!,
+      logger: ctx.logger as any,
+      shouldStop: () => this.stopping,
+      bootPassesDone: () => this.ruleGrantsBootReconciled && this.declaredRuleBackfillDone,
+    });
+    let jobs: IJobService | undefined;
+    try { jobs = ctx.getService<IJobService>('job'); } catch { /* not composed — said by the scheduler */ }
+    this.unitRowUpkeepJobs = await scheduleUnitRowUpkeep(this.unitRowUpkeep, jobs, ctx.logger as any);
+    return true;
   }
 
   async start(ctx: PluginContext): Promise<void> {
@@ -1107,6 +1149,10 @@ export class SharingServicePlugin implements Plugin {
         },
       });
       ctx.registerService('sharing', this.service);
+      // [ADR-0170 D4] What a grant row that names a business unit gives a
+      // person, for the access explanation in plugin-security.
+      const unitGrants: UnitGrantsService = { forOperation: () => new UnitGrantReader(engine as SharingEngine, ctx.logger as any) };
+      ctx.registerService(UNIT_GRANTS_SERVICE, unitGrants);
 
       // [ADR-0142 D1] The authored queue tables' name guards — data hygiene on
       // tables this plugin owns — and the boot report of an authored queue a
@@ -1194,9 +1240,12 @@ export class SharingServicePlugin implements Plugin {
       // SecurityPlugin boots only with this middleware installed
       // (plugin-security's sharing floor refuses it otherwise). The share-link
       // service below is registered beside it.
-      const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx));
+      const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx), () => new CallerUnits(engine as SharingEngine, ctx.logger as any));
       if (typeof engine.registerMiddleware === 'function') {
-        engine.registerMiddleware(mw, { object: '*' });
+        // [ADR-0148 D2] `judgesDelete`: it refuses a delete before `next()` and
+        // only reads on the way there, so the engine may ask it about a
+        // cascade's rows before the first of them goes.
+        engine.registerMiddleware(mw, { object: '*', judgesDelete: true });
         // [#27175] The by-id write gate now meets every by-id write, so a
         // reader asking `admitsByIdWrite` is asking a gate that is enforced.
         this.service.byIdWriteGateInstalled = true;
@@ -1279,6 +1328,7 @@ export class SharingServicePlugin implements Plugin {
         }
 
         if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
+          const unitRows = await this.startUnitRowStorage(engine, this.ruleService, ctx);
           // Bound per OBJECT, never per organization: an organization the
           // middleware above serves later needs no rebind (`bindRuleHooks`).
           await this.bindRuleHooks(engine, ctx);
@@ -1341,7 +1391,9 @@ export class SharingServicePlugin implements Plugin {
 
           // [#30621] …and so must the refusal of a rule whose object is not
           // under record-sharing enforcement: it would save and share nothing.
-          if (this.service) bindRuleObjectEnforcementGuard(engine, this.service);
+          // [ADR-0170 D3] So must that of a rule for a business unit where
+          // the object's storage cannot match a person to one.
+          if (this.service) bindRuleObjectEnforcementGuard(engine, this.service, this.ruleService);
 
           // [#38254] …and so must the refusal of a `user` recipient that
           // names no user the rule could share with (`defineRule`'s own
@@ -1359,7 +1411,8 @@ export class SharingServicePlugin implements Plugin {
           // under another name plus the declared rule switched off in the
           // activation ledger, whose writes reconcile its grants at once.
           bindDeclaredRuleNameGuard(engine, this.ruleService);
-          bindSharingRuleActivationReconcile(engine, this.ruleService);
+          // [ADR-0170 D5] Under unit rows the switch and what it removes are one transaction.
+          bindSharingRuleActivationReconcile(engine, this.ruleService, unitRows ? { requireTransaction: true } : {});
 
           // [#2909 T1] Stamp `customized` on admin edits of seeded rules so
           // a customized copy keeps answering for its name — the declared
@@ -1653,12 +1706,6 @@ export class SharingServicePlugin implements Plugin {
       }
     });
 
-    // [ADR-0170 P3] How a grant to a business unit is stored here, and why, in
-    // one line. Before the rule passes below, whose rows it is about.
-    ctx.hook('kernel:bootstrapped', () => {
-      if (this.service) reportUnitRowStorageAtBoot(this.engine as any, ctx.logger as any);
-    });
-
     // [#2926 ③] Materialize sharing grants for rows already present at boot.
     // [#13533] SeedLoader rows used to be the headline case, because the rule
     // hooks short-circuited on `isSystem` and so never produced a
@@ -1752,6 +1799,19 @@ export class SharingServicePlugin implements Plugin {
 
       const ruleService = this.ruleService;
       if (!ruleService) return;
+      // [ADR-0170 D3, D7] Where grants name a unit: the rules that share nothing
+      // because their object's storage cannot serve such a grant, and what the
+      // passes below have to move. See `unit-row-upgrade.ts`.
+      if (this.unitRowUpkeep) {
+        try {
+          reportUnservedUnitRules(
+            await ruleService.listEveryRule({}, { isSystem: true } as any), (rule) => ruleService.unitRuleRefusal(rule), ctx.logger as any,
+          );
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: the report of business-unit rules that share nothing failed', { error: err?.message });
+        }
+        await this.unitRowUpkeep.beforeBootPasses();
+      }
       try {
         // [#4433] EVERY stored rule, not `activeOnly` — a deactivated rule's
         // grants are withdrawn by reconciling it, so excluding inactive rules
@@ -1835,7 +1895,10 @@ export class SharingServicePlugin implements Plugin {
       const ruleService = this.ruleService;
       const engine = this.engine;
       const plan = this.declaredRuleBackfillPlan;
-      if (!ruleService || !engine || !plan) return;
+      if (!ruleService || !engine || !plan) {
+        this.declaredRuleBackfillDone = true;
+        return;
+      }
       this.declaredRuleBackfillPlan = null;
       this.declaredRuleBackfill = runDeclaredRuleBackfill({
         engine,
@@ -1847,7 +1910,7 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: declared rule backfill failed — no rule version was recorded ' +
           'past the failure, so the next boot runs it again', { error: err?.message });
         return null;
-      });
+      }).finally(() => { this.declaredRuleBackfillDone = true; });
     });
 
     // [ADR-0155 ② ruled R2, ADR-0111 D10] The visible trail of the storage
@@ -1959,6 +2022,12 @@ export function buildSharingMiddleware(
    * catalog. See {@link userFacingWriteDenial}.
    */
   messageTranslator?: () => ValidationMessageTranslator | undefined,
+  /**
+   * [ADR-0170 D2] A person's business units, a new reader for each operation.
+   * Without it a person's own read of `sys_record_share` is the rows that name
+   * them or that they granted. {@link SharingServicePlugin} always passes it.
+   */
+  callerUnits?: () => CallerUnits,
 ): EngineMiddleware {
   return async function sharingMiddleware(ctx: OperationContext, next: () => Promise<void>) {
     const op = ctx.operation;
@@ -1968,30 +2037,22 @@ export function buildSharingMiddleware(
     if (op === 'find' || op === 'findOne' || op === 'count' || op === 'aggregate') {
       // [ADR-0111 D5] `sys_record_share` sits on the sharing BYPASS list (the
       // enforcement queries must not recurse through their own gate), which
-      // used to leave its read surface wide open — any authenticated caller
+      // used to leave its read surface wide open: any authenticated caller
       // could enumerate every share row via `/data/sys_record_share` ("who can
-      // see what", plus the share ids the revoke gate protects). Non-system
-      // callers without sharing-admin capability are scoped to rows that NAME
-      // them (as recipient or grantor); principal-less callers see nothing.
-      // The Setup admin views hold `manage_sharing` (seeded into
-      // `admin_full_access`; `manage_platform_settings` honoured as the legacy
-      // gate those pages used) and keep the tenant-wide list.
-      if (ctx.object === 'sys_record_share' && !exec?.isSystem) {
-        const caps: string[] = Array.isArray(exec?.systemPermissions) ? exec.systemPermissions : [];
-        if (!caps.includes('manage_sharing') && !caps.includes('manage_platform_settings')) {
-          const selfScope = exec?.userId
-            ? { $or: [{ recipient_id: exec.userId }, { granted_by: exec.userId }] }
-            : { id: '__deny_all__' };
-          const ast: any = ctx.ast ?? {};
-          // [#8430] Same two marks as the general read merge below — this
-          // branch is a merge boundary too, and its scope is as
-          // platform-authored as any sharing filter.
-          markFilterSubtreeProvenance(selfScope, 'policy');
+      // see what", plus the share ids the revoke gate protects). What a
+      // non-system caller is served instead, and what "granted to me" means in
+      // its filter, is `own-share-read.ts`.
+      if (ctx.object === OWN_SHARE_READ_OBJECT && !exec?.isSystem) {
+        const ast: any = ctx.ast ?? {};
+        const own = await ownShareRead(exec, ast.where, (ctx.options as any)?.where, callerUnits?.());
+        if (own.where !== ast.where || own.scope) {
+          // [#8430] The caller's half of the two marks, as in the general read
+          // merge below; the module above marks what it adds.
           vouchCallerWhereBeforeRewrite(ast, ctx.options);
           // [ADR-0155 plan step 6] `where` only, as in the general read merge
           // below: the AST's `filter` key is not walked by the executor seam
           // and no driver reads it, so the scope is no longer mirrored there.
-          ast.where = composeAnd(ast.where, selfScope);
+          ast.where = own.scope ? composeAnd(own.where, own.scope) : own.where;
           ctx.ast = ast;
         }
         return next();

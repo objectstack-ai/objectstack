@@ -195,7 +195,7 @@ describe('#34579 — a hook refusal on the step after an approval decision', () 
       decision: 'approve',
       runId,
       repairable: true,
-      innerRefusal: { code: 'VALIDATION_FAILED', message: hookRefusal().message },
+      innerRefusal: { code: 'VALIDATION_FAILED', message: HOOK_USER_TEXT },
       userMessage: HOOK_USER_TEXT,
     });
   });

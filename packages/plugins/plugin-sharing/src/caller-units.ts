@@ -31,7 +31,7 @@
  * never the organizations that happened to answer. Owner, queue and person
  * grants do not come from here and go on deciding.
  *
- * Nothing calls this yet: the read side of ADR-0170 is its first caller.
+ * The sharing gates ask it through `unit-share-arms.ts`.
  */
 
 import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';

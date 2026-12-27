@@ -137,6 +137,10 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: '`from` names the slot being moved (the taken slot by default); outside the override it must also be one of actorAddresses(the named actor), the own-slot reader in READERS',
   },
+  'approval-service.ts · reassign · pending.filter((a) => !next.includes(a))': {
+    role: 'slot-vs-slot',
+    why: 'the slots the hand-off takes off the slate, old slate against new, whose snapshot entries move to the new approver — no caller identity involved',
+  },
   "approval-service.ts · remind · pending.filter(a => a && !a.includes(':'))": {
     role: 'slot-vs-slot',
     why: 'partitions the slate by shape for the reminder fan-out',

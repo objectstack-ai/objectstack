@@ -5,7 +5,9 @@
  *
  * A hosted environment's file storage and its AI provider are provided and
  * configured by the hosting platform, so an administrator of the environment
- * neither sees nor changes them. Whether this process is hosted is
+ * neither sees nor changes them. A hosted environment sends no text messages
+ * either: no `sms` service is mounted there, so its page is not offered (see
+ * "The refusal" for how that differs). Whether this process is hosted is
  * `isCloudManaged()` from `@objectstack/core` (`OS_CLOUD_MANAGED=1`) and
  * nothing else; a self-hosted deployment never sets it, and there every door
  * answers exactly as before.
@@ -106,9 +108,16 @@
  * `404 UNKNOWN_NAMESPACE` by its code, and `details.managedBy: 'platform'`
  * names the reason, so the console can draw "managed by the platform" instead
  * of "no such page".
+ *
+ * A namespace the platform does NOT provide (`provides: null`, the `sms`
+ * channel) is refused as an unregistered one instead: `404 UNKNOWN_NAMESPACE`,
+ * so the console says the page does not exist. "Managed by the platform" would
+ * promise a channel nobody runs. The registry stays whole for it too: `os
+ * secret orphans` attributes stored secrets by the registered manifests.
  */
 
 import { isCloudManaged } from '@objectstack/core';
+import { UnknownNamespaceError } from './settings-service.types.js';
 
 /** What a cloud-managed environment hides of one namespace. */
 export interface CloudManagedNamespaceRule {
@@ -116,8 +125,12 @@ export interface CloudManagedNamespaceRule {
   readonly keys: '*' | readonly string[];
   /** The actions refused (`'*'` = every action). */
   readonly actions: '*' | readonly string[];
-  /** What the platform provides here, for the refusal's sentence. */
-  readonly provides: string;
+  /**
+   * What the platform provides here, for the refusal's sentence. `null`: it
+   * provides nothing, the feature is absent from a hosted environment, and the
+   * doors answer as for an unregistered namespace. Only with `keys: '*'`.
+   */
+  readonly provides: string | null;
 }
 
 /**
@@ -136,6 +149,12 @@ export const CLOUD_MANAGED_HIDDEN_SETTINGS: Readonly<Record<string, CloudManaged
     keys: '*',
     actions: '*',
     provides: 'file storage',
+  },
+  // No `sms` service is mounted on a hosted environment, so nothing would send.
+  sms: {
+    keys: '*',
+    actions: '*',
+    provides: null,
   },
   ai: {
     keys: Object.freeze([
@@ -223,6 +242,7 @@ function prefix(rule: CloudManagedNamespaceRule): string {
 export function assertNamespaceServed(namespace: string, verb: 'read' | 'write'): void {
   const rule = cloudManagedRule(namespace);
   if (rule?.keys !== '*') return;
+  if (rule.provides === null) throw new UnknownNamespaceError(namespace);
   throw new SettingsCloudManagedError(
     `${prefix(rule)}, so its settings are not ${verb === 'read' ? 'shown' : 'changed'} here.`
       + (verb === 'write' ? ' Nothing was written.' : ''),
@@ -249,6 +269,7 @@ export function assertActionServed(namespace: string, actionId: string): void {
   const rule = cloudManagedRule(namespace);
   if (!rule) return;
   if (rule.actions !== '*' && !rule.actions.includes(actionId)) return;
+  if (rule.provides === null) throw new UnknownNamespaceError(namespace);
   throw new SettingsCloudManagedError(
     `${prefix(rule)}, so '${actionId}' is not run here.`,
     { namespace, managedBy: 'platform', actionId },

@@ -5,10 +5,11 @@
 // calls → the report a sync is built from.
 //
 //   1. the connector list says which declared instances a sync can read;
-//   2. the test sends two GETs and writes nothing: no run, no record;
+//   2. the test sends three GETs and writes nothing: no run, no record;
 //   3. a mapping saved from what the report says reads every page;
 //   4. a source that refuses its caller is a report, not an error;
-//   5. nobody without a session, and no member, tests a source.
+//   5. a source that counts its pages from 0 shows no way to every page;
+//   6. nobody without a session, and no member, tests a source.
 
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -26,7 +27,7 @@ const CUSTOMERS = Array.from({ length: 7 }, (_, i) => ({
   id: `c${i + 1}`, name: `Customer ${i + 1}`, updated_at: `2026-01-0${i + 1}T08:00:00Z`, address: { city: 'Oslo' },
 }));
 
-/** The upstream: `/customers` pages by `page`, `/private` refuses its caller. */
+/** The upstream: `/customers` pages by `page`, `/from-zero` counts its pages from 0, `/private` refuses its caller. */
 let upstream: Server;
 let origin = '';
 const asked: string[] = [];
@@ -53,6 +54,11 @@ beforeAll(async () => {
     const url = new URL(req.url!, 'http://upstream');
     res.setHeader('content-type', 'application/json');
     if (url.pathname === '/private') { res.statusCode = 401; res.end('{}'); return; }
+    if (url.pathname === '/from-zero') {
+      const at = Number(url.searchParams.get('page') ?? 0) * PAGE;
+      res.end(JSON.stringify(CUSTOMERS.slice(at, at + PAGE)));
+      return;
+    }
     const from = (Number(url.searchParams.get('page') ?? 1) - 1) * PAGE;
     res.end(JSON.stringify({ customers: CUSTOMERS.slice(from, from + PAGE), has_more: from + PAGE < CUSTOMERS.length }));
   });
@@ -82,11 +88,11 @@ describe('POST /automation/_source-trial', () => {
     expect(listed.body.data.connectors.find((c: any) => c.name === 'trial_api')).toMatchObject({ provider: 'rest', origin: 'declarative', state: 'ready' });
   });
 
-  it('reads two pages, says what it found, and writes nothing', async () => {
+  it('reads two pages and the start a pull asks for, says what it found, and writes nothing', async () => {
     const report = await trial();
-    expect(asked).toEqual(['GET /customers', 'GET /customers?page=2']);
+    expect(asked).toEqual(['GET /customers', 'GET /customers?page=2', 'GET /customers?page=1']);
     expect(report).toMatchObject({
-      outcome: 'records', sourceStatus: 200, calls: 2, recordsPath: 'body.customers', records: PAGE,
+      outcome: 'records', sourceStatus: 200, calls: 3, recordsPath: 'body.customers', records: PAGE,
       keys: expect.arrayContaining(['id']),
       changeTimes: [{ field: 'updated_at', testFrom: '2026-01-02T08:00:00.000Z' }],
       paging: { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' },
@@ -120,6 +126,12 @@ describe('POST /automation/_source-trial', () => {
       [run] = await find('sys_sync_run', { id: started.body.data.runId });
     }
     expect(run).toMatchObject({ status: 'completed', created_count: CUSTOMERS.length });
+  });
+
+  it('a source that counts its pages from 0 is not proven, whether the page is guessed or named in the request', async () => {
+    const paging = { style: 'page', param: 'page' };
+    expect((await trial({ path: '/from-zero' })).paging).toEqual({ state: 'zero_based', ...paging });
+    expect((await trial({ path: '/from-zero', paging })).paging).toEqual({ state: 'zero_based', ...paging });
   });
 
   it('a source that refuses its caller is a report; a connector nobody declared is an error', async () => {

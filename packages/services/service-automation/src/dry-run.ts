@@ -483,17 +483,28 @@ function dryExecuteNode(
     const parent = frames.getStore()?.segment ?? state.root;
     const segment: Segment = { parent, node, flow, step: openStep(state, node), children: [] };
     parent.children.push(segment);
+    /** This node's failure did not end the run: a `fault` edge or the flow's strategy goes on past it. */
+    const goesOn = (): void => { if (state.failedAt === segment) state.failedAt = undefined; };
     const nodeHost: ThisParameterType<typeof executeNodeBody> = {
         renderRefusalMessage: state.host.renderRefusalMessage,
         nodeExecutors: dryExecutorView(state),
         executeWithTimeout: state.host.executeWithTimeout,
-        setNodeError: state.host.setNodeError,
-        executeNode: (...a) => dryExecuteNode(state, ...a),
+        // A failure met before the dry executor ran is told here.
+        setNodeError: (scope, nodeId, message) => {
+            if (!state.stoppedAt && segment.step?.error === undefined && segment.step?.refusal === undefined) {
+                noteFailure(state, segment, { error: message });
+            }
+            state.host.setNodeError(scope, nodeId, message);
+        },
+        executeNode: (...a) => { goesOn(); return dryExecuteNode(state, ...a); },
         // The dry executors decide their own stops (`supportsPause` and the
         // types no class names), so the live run's declaration check on a
         // suspension has nothing to judge here.
         refuseUndeclaredSuspension: () => null,
-        traverseNext: (...a) => traverseNextBody.call(traverseHost(state), ...a),
+        traverseNext: (...a) => { goesOn(); return traverseNextBody.call(traverseHost(state), ...a); },
+        typeSupportsPause: (type) => state.host.getActionDescriptor(type)?.supportsPause === true,
+        // A dry run writes nothing, so no statement of its own ends a transaction.
+        inOpenTransaction: () => false,
     };
     return frames.run({ state, segment }, () => executeNodeBody.call(nodeHost, node, flow, variables, context, steps));
 }

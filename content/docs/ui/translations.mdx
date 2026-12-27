@@ -69,6 +69,7 @@ export default defineStack({
 |:---|:---|
 | Object label / plural / description | `objects.<name>.label` / `pluralLabel` / `description` |
 | Field labels, help text, placeholders | `objects.<name>.fields.<field>.label` / `help` / `placeholder` |
+| The word a field shows for an empty value | `objects.<name>.fields.<field>.nullLabel` — read only where the field authors a [`nullLabel`](/docs/data-modeling/field-types#a-word-for-an-empty-value) |
 | Inline child-grid heading (drawn on the parent's form) | `objects.<parent>._sections.<group>.label` — the label of the parent's field group that places the child. The child field's `inlineTitle` key retired in 19.1 |
 | A related list's title on the parent's record page | `objects.<parent>._relatedLists.<list>.label` — the `label` of the parent's `relatedLists` entry, or of the entry the paired `.custom` package's arrangement writes for it, also when the parent is another package's object. The child field's `relatedListTitle` key retired in 19.1 |
 | Picklist option labels | `objects.<name>.fields.<field>.options.<value>` |
@@ -96,6 +97,7 @@ export default defineStack({
 | A page `object-form`'s thank-you panel | `pages.<name>.components.<formId>.submitBehavior.title` / `.message` — keyed by the `object-form` component's `id` (a form without an `id` has no key), by the same rules as a form's panel |
 | Screen-flow wizards (flow label, screen headings and body text, screen field copy) | `flows.<flow>.label` / `flows.<flow>.screens.<node_id>.title` / `.description` / `.fields.<field>.label` / `.placeholder` / `.inlineHelpText` — a screen field's help text is `inlineHelpText`, the key the field itself declares, not `help`; see the boundary note below |
 | Flow step names (each step a drawing of the flow shows, such as a manual's flow embed) | `flows.<flow>.nodes.<node_id>.label` — keyed by the node's `id`, for a start, decision, notify, end or any other step; an `approval` step's name is `flows.<flow>.approvals.<node_id>.label` and a screen's is its heading, `flows.<flow>.screens.<node_id>.title`, so `os validate` points a `nodes` key over either there. `os lint` asks for every step a flow embed draws at its default business altitude |
+| Approver group names (each group's tally on an approval request, and the group beside each approver) | `flows.<flow>.approvals.<node_id>.groups.<group>` — keyed by the `group` the step's approvers and `fallbackApprovers` carry, on a step whose `behavior` is `per_group`; a group with no entry shows as the flow writes it. The groups an `expression` approver forms with `resolveAs` (one per department, position or team) have no key |
 | Text a flow writes into a record (a `create_record` / `update_record` field value marked `{ dialect: 'template', source }`) | `flows.<flow>.records.<node_id>.fields.<field>` — picked in the organization's language (the Localization setting when set, else the app's `i18n.defaultLocale`), never the run starter's; see [Flows](/docs/automation/flows#text-a-record-keeps--a-field-value-marked-as-text) |
 | Hook refusal messages | `hooks.<hook>.refusals.<CODE>.message` — one per entry of the hook's `refusals` catalogue — and `hooks.<hook>.refusals.<CODE>.reasons.<REASON>.message`, one per reason an entry declares. A hook (a `js` body or a TypeScript `handler`) refuses by code, optionally with a declared reason, and the server answers the refusal with this sentence in the caller's locale, else the declared one. A translation of an entry that declares `params` keeps its `{{ name }}` holes; the server fills them after picking the translation |
 | Hook texts | `hooks.<hook>.texts.<key>.message` — one per entry of the hook's `texts`. A hook asks for the sentence with `ctx.text(key, params)` when it writes it into a record, and the server answers it in the **organization's** language (the Localization setting somebody set, else the app's `i18n.defaultLocale`), never the caller's, else the declared one. A translation of an entry that declares `params` keeps its `{{ name }}` holes; the server fills them after picking the translation |
@@ -204,8 +206,8 @@ the next best text.
 Four rules keep the declaration honest:
 
 - **The authored label is the source locale's text.** A request for the
-  language the inline labels are written in — `sourceLocale` when declared,
-  else `defaultLocale` — consults that locale's own bundle and then
+  language the inline labels are written in — the `sourceLocale` the package
+  that owns them declares, else its `defaultLocale` — consults that locale's own bundle and then
   answers with the inline `label:`; it never walks the fallback chain. A stack declaring
   `defaultLocale: 'zh-CN'` with `fallbackLocale: 'en'` and only an `en` bundle
   serves its authored Chinese to a `zh-CN` request, and its `en` bundle to
@@ -213,7 +215,7 @@ Four rules keep the declaration honest:
   still works and still wins; it is optional.
 - **The same language in another script or region reads it too.** A `zh-TW`
   request on a stack authored in `zh-CN`, or `fr-CA` on one authored in `fr`, is
-  answered from its own bundle, then the inline `label:`, before the `en`
+  answered from its own bundle, then the inline `label:`, instead of the `en`
   fallback. A declared fallback in that same language still comes before the inline
   text. Nothing is converted between scripts: ship a `zh-Hant` bundle to serve
   Traditional text.
@@ -224,7 +226,16 @@ Four rules keep the declaration honest:
   metadata whose package has an `i18n` block. Without one, nobody said which
   language the labels are written in, so one `en` translation serves `en`
   requests and every other request reads the inline `label:`. Another package's
-  block does not count. A stack that ships several packages in one artifact has
+  block does not count. The labels of a package that has a block are read as
+  written in the language that block names, whatever the rest of the deployment
+  is written in: in a `zh-CN` deployment whose declared fallback is `en`, a
+  package that declares `ja` and ships an `en` bundle serves its `en` text to
+  `zh-CN` requests and its inline Japanese to `ja` ones. That language counts
+  for the whole item: a field another package adds to the object or changes on
+  it, and a label a customization package overrides, are also compared with the
+  language of the package that owns the item, not with that of the package that
+  wrote them.
+  A stack that ships several packages in one artifact has
   one block for all of them, unless a package carries its own. Metadata that
   belongs to no package, such as an object made in the environment itself, reads
   like a package without a block, even when the stack declares a fallback.
@@ -239,7 +250,12 @@ the same chain. `GET /api/v1/i18n/locales` names the declared chain as
 and the Console fetches each fallback locale's `flows` group once, on the
 first flow-label read in that language. It first matches its own language against the locales that
 answer lists, as the server matches a request's locale, so a `zh-Hans` Console
-on a stack authored in `zh-CN` reads the authored Chinese and walks no chain, and a `zh-TW` one reads it before `en`. A flow label the active locale lacks then reads the fallback
+on a stack authored in `zh-CN` reads the authored Chinese and walks no chain, and a `zh-TW` one reads it instead of `en`. A flow
+listed in `fallbackFlows` whose package is written in another language than
+`sourceLocale` is named with that language in `flowSourceLocales`, and the
+Console compares its own language with that one. A listed flow that is not named
+there is written in `sourceLocale`; the answer says nothing about the language
+of any other flow. A flow label the active locale lacks then reads the fallback
 locale's text before the authored one, as the server's own reads do; with no
 declared chain, or for a flow the same answer leaves out of `fallbackFlows` (its
 package declares no `i18n`), it reads the active locale, then the authored label.

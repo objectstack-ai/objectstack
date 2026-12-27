@@ -2085,6 +2085,9 @@ export function GanttView({
     }
     if (idx < 0) return;
     const row = rows[idx];
+    // The key toward a row's end opens its group, the other one closes it.
+    const [openKey, closeKey] =
+      direction === 'rtl' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
     if (e.key === 'Enter') {
       e.preventDefault();
       onTaskClick?.(row.task);
@@ -2093,14 +2096,14 @@ export function GanttView({
         e.preventDefault();
         onTaskDelete(row.task);
       }
-    } else if (e.key === 'ArrowRight' && row.hasChildren && collapsedIds.has(String(row.task.id))) {
+    } else if (e.key === openKey && row.hasChildren && collapsedIds.has(String(row.task.id))) {
       e.preventDefault();
       toggleCollapsed(row.task.id);
-    } else if (e.key === 'ArrowLeft' && row.hasChildren && !collapsedIds.has(String(row.task.id))) {
+    } else if (e.key === closeKey && row.hasChildren && !collapsedIds.has(String(row.task.id))) {
       e.preventDefault();
       toggleCollapsed(row.task.id);
     }
-  }, [rows, selectedTaskId, onTaskClick, onTaskDelete, collapsedIds, toggleCollapsed, rowHeight, undo, redo]);
+  }, [rows, selectedTaskId, onTaskClick, onTaskDelete, collapsedIds, toggleCollapsed, rowHeight, undo, redo, direction]);
 
   // Calculate timeline range
   const timelineRange = React.useMemo(() => {

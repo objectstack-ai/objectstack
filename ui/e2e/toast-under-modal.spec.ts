@@ -267,7 +267,7 @@ async function tailwind(): Promise<string> {
   const css = compiler.build(tokens);
   // A stylesheet missing the drawer's own layout would measure an unpositioned
   // tree, and the toaster could then pass for the wrong reason.
-  for (const needle of ['.fixed', '.inset-y-0', '.right-0', '.z-50', '--ov-w']) {
+  for (const needle of ['.fixed', '.inset-y-0', '.end-0', '.z-50', '--ov-w']) {
     if (!css.includes(needle)) throw new Error(`Tailwind emitted no rule for ${needle}; the drawer would be unstyled.`);
   }
   return css;

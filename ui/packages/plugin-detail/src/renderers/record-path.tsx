@@ -141,9 +141,9 @@ const shareOf = (stageCount: number): React.CSSProperties => ({ flexGrow: stageC
 const PHONE_RAIL_ROW_CLASS = 'flex w-full items-start gap-1';
 const PHONE_RAIL_SEGMENT_CLASS = 'flex-1 min-w-0';
 const PHONE_SUMMARY_CLASS =
-  'mt-1.5 flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'mt-1.5 flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-sm text-start text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const PHONE_SUMMARY_STAGE_CLASS = 'min-w-0 font-semibold [overflow-wrap:anywhere]';
-const PHONE_LIST_LABEL_CLASS = 'text-left [overflow-wrap:anywhere]';
+const PHONE_LIST_LABEL_CLASS = 'text-start [overflow-wrap:anywhere]';
 
 type StageState = 'completed' | 'current' | 'upcoming';
 
@@ -674,7 +674,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
             className={cn(
               'group flex min-w-0 w-full flex-col gap-1.5 rounded-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-70',
               stageChange.busy && 'disabled:cursor-wait',
-              listLine && 'min-h-11 flex-row items-center gap-2 text-left',
+              listLine && 'min-h-11 flex-row items-center gap-2 text-start',
             )}
           >
             {face}
@@ -760,7 +760,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
           //
           // So the wrapper stays a presentational box.
           <div
-            className="flex min-w-0 items-start gap-1.5 pl-2 border-l border-border/40"
+            className="flex min-w-0 items-start gap-1.5 ps-2 border-s border-border/40"
             style={shareOf(lostStages.length)}
           >
             {lostStages.map((stage, lIdx) => {

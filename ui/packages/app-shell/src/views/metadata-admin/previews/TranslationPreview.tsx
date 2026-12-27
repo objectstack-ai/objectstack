@@ -190,7 +190,7 @@ export function TranslationPreview({ name, draft, locale }: MetadataPreviewProps
                   <span className="font-mono">
                     {populated}/{CATEGORIES.length} ({coverage}%)
                   </span>
-                  <span className="ml-3 text-muted-foreground">
+                  <span className="ms-3 text-muted-foreground">
                     {tFormat('engine.translationPreview.totalKeys', locale, { count: totalKeys })}
                   </span>
                 </div>

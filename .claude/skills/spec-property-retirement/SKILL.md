@@ -31,7 +31,7 @@ lane 里一道门红了其余照跑(`lint.yml` 头注 EVERY GATE RUNS);实测仍
 `check:variant-docs`)不跑;dogfood 不在 PR 上跑,只在合并队列跑(§4 末项)。
 
 先读验证侧:`packages/spec/liveness/README.md`(裁定怎么得出、`verifiedAt`、为什么
-preview renderer 不算消费者)与 AGENTS.md §"Touched `packages/spec`?"(六个生成产
+preview renderer 不算消费者)与 AGENTS.md §"Touched `packages/spec`?"(生成产
 物)。本文不重复它们。
 
 ## 0. 动手删之前:删除是正确的处置吗?
@@ -325,9 +325,9 @@ pnpm check:i18n; I=$?; pnpm --filter @objectstack/spec test; echo "i18n=$I test=
 
 ## 6. 各费过一轮红构建的陷阱
 
-⚠️ 三个陷阱不写在这里,因为它们对每个 dev 都成立、锚点在别处:过期 `dist` 的假红、
+⚠️ 三个陷阱不写在这里,因为它们对每个 dev 都成立:过期 `dist` 的假红、
 管道吃掉退出码、`--check` 是门而裸模式重写。锚点是 AGENTS.md 的「Touched `packages/spec`?」
-一节与 `.claude/agents/os-dev.md` 的「本地验证范围」;⛔ 这里不留第二份拷贝。
+一节及其 `build-and-test.md` 与 `.claude/agents/os-dev.md` 的「本地验证范围」;⛔ 这里不留第二份拷贝。
 
 - **截断的 grep 漏掉编写者。** `| head -8` 藏掉了 `SKILL.md` 的 `defineSkill` 示例;先按上下文找
   文件,再进文件里 grep 键 —— 且把 `tsc` 和门禁当权威清扫器。

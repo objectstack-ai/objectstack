@@ -830,7 +830,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // cut to the line with a control that shows it in full. Indented to the
   // row's text, past its icon.
   const renderFieldChangeLines = (changes: readonly FieldChangeEntry[]): React.ReactNode => (
-    <ul className="flex flex-col gap-0.5 pb-1 pl-[22px]" data-stream-field-changes="">
+    <ul className="flex flex-col gap-0.5 pb-1 ps-[22px]" data-stream-field-changes="">
       {changes.map((change, index) => (
         <li key={`${change.field}:${index}`} className="min-w-0" data-stream-field-change="">
           <FieldChangeItem
@@ -1035,7 +1035,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
                 data-testid="activity-source-link"
               >
                 {t('detail.viewSource')}
-                <span aria-hidden>→</span>
+                <span aria-hidden className="rtl:-scale-x-100">→</span>
               </a>
             )}
 
@@ -1159,7 +1159,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     ) : (
       <button
         type="button"
-        className="flex h-11 sm:h-8 w-full items-center rounded-md border border-input bg-background px-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-11 sm:h-8 w-full items-center rounded-md border border-input bg-background px-2.5 text-start text-sm text-muted-foreground transition-colors hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setComposerOpen(true)}
         data-record-timeline-composer=""
       >
@@ -1279,7 +1279,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         {onViewAll && total > rootItems.length && (
           <button
             type="button"
-            className="flex h-8 w-full items-center border-t border-border px-3 text-left text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex h-8 w-full items-center border-t border-border px-3 text-start text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={onViewAll}
             data-record-timeline-view-all=""
           >

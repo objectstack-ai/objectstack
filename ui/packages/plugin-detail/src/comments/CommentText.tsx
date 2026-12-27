@@ -125,7 +125,7 @@ export const CommentText: React.FC<CommentTextProps> = ({ text, mentionLabels, i
               <code className={INLINE_CODE_CLASS}>{block.text}</code>
             </React.Fragment>
           ) : (
-            <pre key={index} className="my-1 overflow-x-auto rounded bg-muted p-2 font-mono text-xs">
+            <pre key={index} dir="ltr" className="my-1 overflow-x-auto rounded bg-muted p-2 font-mono text-xs">
               {block.text}
             </pre>
           );

@@ -127,9 +127,7 @@ export function missingPlacementUnitParam(
  */
 export function useDelegablePlacement(open: boolean, params: ActionParamDef[]): ActionParamDef[] {
   const { describeDelegableScope } = useAuth();
-  // The host's fetch, else the console's authenticated one: the stored bearer
-  // token beside the session cookie, never the bare global fetch.
-  const doFetch: ApiFetch = useContext(SchemaRendererContext)?.apiFetch ?? authFetch;
+  const doFetch = usePlacementFetch();
   const wanted = open && hasPlacementParams(params);
   const [scope, setScope] = useState<DelegableScope | null>(null);
   const [positionLabels, setPositionLabels] = useState<Record<string, string>>({});
@@ -161,6 +159,14 @@ export function useDelegablePlacement(open: boolean, params: ActionParamDef[]): 
   }, [wanted]);
 
   return useMemo(() => applyDelegableScope(params, scope, positionLabels), [params, scope, positionLabels]);
+}
+
+/**
+ * The fetch the placement reads go through: the host's, else the console's
+ * authenticated one, never the bare global fetch.
+ */
+export function usePlacementFetch(): ApiFetch {
+  return useContext(SchemaRendererContext)?.apiFetch ?? authFetch;
 }
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */

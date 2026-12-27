@@ -50,7 +50,7 @@ import type { FormField, NavigationItem } from '@object-ui/types';
 import { ConsoleLayout } from '../layout/ConsoleLayout.js';
 import { CONSOLE_FULL_HEIGHT } from '../layout/chromeBannerHost.js';
 import { CommandPalette } from '../chrome/CommandPalette.js';
-import { ErrorBoundary } from '../chrome/ErrorBoundary.js';
+import { PageErrorBoundary } from '../chrome/PageErrorBoundary.js';
 import { LoadingScreen } from '../chrome/LoadingScreen.js';
 import { ConsoleBootShell, RouteMetadataSkeleton } from './ConsoleBootShell.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
@@ -1865,7 +1865,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
         <KeyboardShortcutsDialog />
         <OnboardingWalkthrough />
         <DraftReviewNavigator appName={appName} />
-          <ErrorBoundary>
+          <PageErrorBoundary loading={<RouteMetadataSkeleton kind={routeSkeletonKind} />}>
             {/* objectstack#35981 — a route element whose chunk is still loading
                 draws the route's skeleton in the slot, not the full-screen
                 splash inside the chrome. It is the boot wait as that splash
@@ -1999,7 +1999,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 <RouteSlotShown onShownChange={setRouteSlotShown} />
               </RouteFader>
             </Suspense>
-          </ErrorBoundary>
+          </PageErrorBoundary>
           {recordFormOnItsWay && (
             <RecordFormOpening objectDef={formObjectDef} flow={editingRecord ? 'edit' : 'create'} onClose={closeRecordForm} />
           )}

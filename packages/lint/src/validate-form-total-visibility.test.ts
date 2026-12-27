@@ -1,0 +1,317 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `validate-form-total-visibility.ts`: a parent total a form adds up from line
+ * amounts that a person who may change the lines may not read. The lead
+ * fixture is the shape measured on a real server: `amount` is computed from
+ * `price`, a set hides `price` and edits the lines, and the stored total stays
+ * at its old value while the lines change.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { RuntimeAuthoringIssueSchema } from '@objectstack/spec/api';
+import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
+import { FORM_TOTAL_AMOUNT_UNREADABLE, validateFormTotalVisibility } from './validate-form-total-visibility.js';
+import { FORM_TOTAL_VISIBILITY_USER_TEXT } from './validate-form-total-visibility.user-text.js';
+import { validateReactPageProps } from './validate-react-page-props.js';
+import { validateRollupSourceVisibility } from './validate-rollup-source-visibility.js';
+import { FINDING_USER_TEXT_CATALOG, findingUserMessage } from './finding-user-text.js';
+import { AUTHORING_RULES } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
+
+type AnyRec = Record<string, unknown>;
+
+const cel = (source: string) => ({ dialect: 'cel', source });
+
+const invoice = (total: AnyRec = { type: 'currency' }): AnyRec => ({
+  name: 'invoice',
+  label: 'Invoice',
+  fields: { number: { type: 'text' }, total: { label: 'Total', ...total } },
+});
+
+const line = (fields: AnyRec = {}, extra: AnyRec = {}): AnyRec => ({
+  name: 'invoice_line',
+  label: 'Invoice line',
+  fields: {
+    invoice: { type: 'master_detail', reference: 'invoice' },
+    product: { type: 'lookup', reference: 'product' },
+    quantity: { type: 'number' },
+    price: { type: 'currency' },
+    amount: { type: 'currency', label: 'Amount', expression: cel('record.quantity * record.price') },
+    ...fields,
+  },
+  ...extra,
+});
+
+const product = (cost: AnyRec = {}): AnyRec => ({ name: 'product', fields: { name: { type: 'text' }, cost: { type: 'currency', ...cost } } });
+
+const EDIT = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
+const READ = { allowRead: true };
+
+/** A set that reads invoices and products and changes the lines, unless a case says otherwise. */
+const set = (name: string, extra: AnyRec = {}, lines: AnyRec = EDIT): AnyRec => ({
+  name,
+  objects: { invoice: EDIT, invoice_line: lines, product: READ },
+  ...extra,
+});
+
+const HIDES_PRICE = { fields: { 'invoice_line.price': { readable: false } } };
+
+const ENTRY = { childObject: 'invoice_line', relationshipField: 'invoice', amountField: 'amount', totalField: 'total' };
+
+const panel = (props: AnyRec = {}): AnyRec => ({ type: 'record:line_items', properties: { ...ENTRY, ...props } });
+
+const page = (component: AnyRec = panel()): AnyRec => ({
+  name: 'invoice_detail',
+  label: 'Invoice detail',
+  type: 'record',
+  object: 'invoice',
+  regions: [{ name: 'main', components: [component] }],
+});
+
+const stack = (over: AnyRec = {}): AnyRec => ({
+  objects: [invoice(), line(), product()],
+  permissions: [set('clerk', HIDES_PRICE)],
+  pages: [page()],
+  ...over,
+});
+
+const rules = (s: AnyRec): string[] => validateFormTotalVisibility(s).map((f) => f.rule);
+
+describe('validateFormTotalVisibility · what it reports', () => {
+  it('names the total, the set and the hidden operand, at the totalField key', () => {
+    const findings = validateFormTotalVisibility(stack());
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'warning',
+      rule: FORM_TOTAL_AMOUNT_UNREADABLE,
+      where: 'page "invoice_detail" · record:line_items',
+      path: 'pages[0].regions[0].components[0].properties.totalField',
+      userTextParams: { page: 'Invoice detail', object: 'Invoice', total: 'Total', child: 'Invoice line', amount: 'Amount' },
+    });
+    for (const name of ['"invoice.total"', '"clerk"', '"invoice_line.price"', '"invoice_line.amount"']) {
+      expect(findings[0].message).toContain(name);
+    }
+    expect(findings[0].hint).toContain(
+      "summaryOperations: { object: 'invoice_line', function: 'sum', field: 'amount', relationshipField: 'invoice' }",
+    );
+  });
+
+  it('the remedy it prescribes is quiet', () => {
+    const summary = {
+      type: 'summary',
+      summaryOperations: { object: 'invoice_line', function: 'sum', field: 'amount', relationshipField: 'invoice' },
+    };
+    const { totalField: _dropped, ...kept } = ENTRY;
+    const fixed = stack({
+      objects: [invoice(summary), line(), product()],
+      pages: [page({ type: 'record:line_items', properties: kept })],
+    });
+    expect(rules(fixed)).toEqual([]);
+    expect(validateRollupSourceVisibility(fixed)).toEqual([]);
+  });
+
+  it.each<[string, AnyRec[], AnyRec]>([
+    ['the amount itself', [invoice(), line(), product()], { fields: { 'invoice_line.amount': { readable: false } } }],
+    [
+      'an operand of another computed field',
+      [
+        invoice(),
+        line({
+          net: { type: 'currency', expression: cel('record.quantity * record.price') },
+          amount: { type: 'currency', expression: 'record.net * 1.1' },
+        }),
+        product(),
+      ],
+      HIDES_PRICE,
+    ],
+    [
+      'a field of a referenced record',
+      [invoice(), line({ amount: { type: 'currency', expression: cel('record.quantity * record.product.cost') } }), product()],
+      { fields: { 'product.cost': { readable: false } } },
+    ],
+  ])('reports a set that may not read %s', (_case, objects, extra) => {
+    expect(rules(stack({ objects, permissions: [set('clerk', extra)] }))).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+  });
+
+  it('reports a set without the capability a field asks for, and not one that holds it', () => {
+    const objects = [invoice(), line({ price: { type: 'currency', requiredPermissions: ['view_price'] } }), product()];
+    const lacking = validateFormTotalVisibility(stack({ objects, permissions: [set('clerk')] }));
+    expect(lacking.map((f) => f.rule)).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+    expect(lacking[0].message).toContain('"view_price"');
+    expect(rules(stack({ objects, permissions: [set('clerk', { systemPermissions: ['view_price'] })] }))).toEqual([]);
+  });
+
+  it('names every set the same field is kept from, in one finding', () => {
+    const findings = validateFormTotalVisibility(
+      stack({ permissions: [set('clerk', HIDES_PRICE), set('boss'), set('temp', HIDES_PRICE)] }),
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain('"clerk" and "temp"');
+    expect(findings[0].message).not.toContain('boss');
+  });
+
+  it('with no set that changes the lines, judges requiredPermissions alone', () => {
+    const gated = [invoice(), line({ price: { type: 'currency', requiredPermissions: ['view_price'] } }), product()];
+    for (const permissions of [undefined, [], [set('viewer', HIDES_PRICE, READ)]]) {
+      expect(rules(stack({ objects: gated, permissions }))).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+      expect(rules(stack({ permissions }))).toEqual([]);
+    }
+  });
+
+  it('a formula amount is told to become a stored one first', () => {
+    const objects = [invoice(), line({ amount: { type: 'formula', expression: cel('record.quantity * record.price') } }), product()];
+    expect(validateFormTotalVisibility(stack({ objects }))[0].hint).toContain('A formula cannot be summed');
+    expect(validateFormTotalVisibility(stack())[0].hint).not.toContain('A formula cannot be summed');
+  });
+
+  it('an amount that reads a linked record, itself or through another field, is told to copy the value first', () => {
+    const first = 'reads a linked record';
+    const hidesCost = [set('clerk', { fields: { 'product.cost': { readable: false } } })];
+    const direct = line({ amount: { type: 'currency', expression: cel('record.quantity * record.product.cost') } });
+    const through = line({
+      unit: { type: 'currency', expression: cel('record.product.cost * 2') },
+      amount: { type: 'currency', expression: cel('record.quantity * record.unit') },
+    });
+    for (const lines of [direct, through]) {
+      const [finding] = validateFormTotalVisibility(stack({ objects: [invoice(), lines, product()], permissions: hidesCost }));
+      expect(finding.hint).toContain(first);
+      expect(finding.hint).toContain("type: 'summary'");
+    }
+    expect(validateFormTotalVisibility(stack())[0].hint).not.toContain(first);
+  });
+
+  it('sees a field an object extension adds', () => {
+    const { price: _price, ...rest } = line().fields as AnyRec;
+    const objects = [invoice(), { ...line(), fields: rest }, product()];
+    const objectExtensions = [{ extend: 'invoice_line', fields: { price: { type: 'currency', requiredPermissions: ['view_price'] } } }];
+    expect(rules(stack({ objects, objectExtensions, permissions: [set('clerk')] }))).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+  });
+});
+
+describe('validateFormTotalVisibility · where the entry stands', () => {
+  it('judges each detail of an object-master-detail-form against the form\'s object', () => {
+    const form = (objectName: string): AnyRec => ({
+      type: 'object-master-detail-form',
+      properties: { objectName, details: [{ childObject: 'product' }, ENTRY] },
+    });
+    const found = validateFormTotalVisibility(stack({ pages: [page(form('invoice'))] }));
+    expect(found.map((f) => f.path)).toEqual(['pages[0].regions[0].components[0].properties.details[1].totalField']);
+    expect(rules(stack({ pages: [page(form('product'))] }))).toEqual([]);
+  });
+
+  it('reads parentObject before the page\'s object', () => {
+    const elsewhere = { ...page(panel({ parentObject: 'invoice' })), object: 'product' };
+    expect(rules(stack({ pages: [elsewhere] }))).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+    expect(rules(stack({ pages: [page(panel({ parentObject: 'product' }))] }))).toEqual([]);
+  });
+
+  it('judges <ObjectForm subforms> in a react page, from that rule\'s own parse', () => {
+    const react = (entry: string): AnyRec => ({
+      name: 'invoice_entry',
+      kind: 'react',
+      source: `export default function Page() {
+        return <ObjectForm objectName="invoice" mode="create" subforms={[${entry}]} />;
+      }`,
+    });
+    const totalOf = (s: AnyRec) => validateReactPageProps(s).filter((f) => f.rule === FORM_TOTAL_AMOUNT_UNREADABLE);
+    const full = `{ childObject: 'invoice_line', relationshipField: 'invoice', amountField: 'amount', totalField: 'total' }`;
+    const found = totalOf(stack({ pages: [react(full)] }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', path: 'pages[0].source › subforms[0].totalField' });
+    // Controls: nobody is kept from the amount; the entry is built at run time.
+    expect(totalOf(stack({ pages: [react(full)], permissions: [set('clerk')] }))).toEqual([]);
+    expect(totalOf(stack({ pages: [react('entry')] }))).toEqual([]);
+    // The page walk leaves a react page to that rule, so nothing is said twice.
+    expect(rules(stack({ pages: [react(full)] }))).toEqual([]);
+  });
+});
+
+describe('validateFormTotalVisibility · silence', () => {
+  it.each<[string, AnyRec]>([
+    ['everyone who changes the lines reads the amount', { permissions: [set('clerk')] }],
+    ['the set that hides the price only reads the lines', { permissions: [set('clerk'), set('viewer', HIDES_PRICE, READ)] }],
+    ['the hidden field is not one the amount reads', { permissions: [set('clerk', { fields: { 'invoice_line.product': { readable: false } } })] }],
+    ['the entry saves no total', { pages: [page(panel({ totalField: undefined }))] }],
+    ['the total is a summary', { objects: [invoice({ type: 'summary' }), line(), product()] }],
+    ['the total is a formula', { objects: [invoice({ type: 'formula', expression: 'record.number' }), line(), product()] }],
+    ['the total is a stored computed field', { objects: [invoice({ type: 'currency', expression: '1 + 1' }), line(), product()] }],
+    ['the child is another package\'s', { objects: [invoice(), product()] }],
+    ['the parent is another package\'s', { objects: [line(), product()] }],
+    ['the total names no field', { pages: [page(panel({ totalField: 'grand_total' }))] }],
+    ['the amount names no field', { pages: [page(panel({ amountField: 'sum' }))] }],
+    ['the amount does not parse', { objects: [invoice(), line({ amount: { type: 'currency', expression: 'record.price *' } }), product()] }],
+    [
+      'the capability to change the lines is missing too',
+      {
+        objects: [
+          invoice(),
+          line({}, { requiredPermissions: { create: ['edit_lines'], update: ['edit_lines'], delete: ['edit_lines'] } }),
+          product(),
+        ],
+      },
+    ],
+  ])('says nothing when %s', (_case, over) => {
+    expect(rules(stack(over))).toEqual([]);
+  });
+
+  it('ends on computed fields that read each other', () => {
+    const objects = [
+      invoice(),
+      line({ amount: { type: 'currency', expression: 'record.net' }, net: { type: 'currency', expression: 'record.amount' } }),
+      product(),
+    ];
+    expect(rules(stack({ objects }))).toEqual([]);
+  });
+
+  it('tolerates a stack with nothing in it', () => {
+    expect(rules({})).toEqual([]);
+    expect(rules({ pages: [null, { name: 'x' }] })).toEqual([]);
+  });
+});
+
+describe('validateFormTotalVisibility · registry, publish door and user text', () => {
+  it('is one advisory entry on every command and the page publish door', () => {
+    expect(AUTHORING_RULES.find((r) => r.name === 'validateFormTotalVisibility')).toMatchObject({
+      tier: 'advisory',
+      commands: ['validate', 'build', 'lint'],
+      surfaces: ['cli', 'runtime-publish'],
+      runtimeTypes: ['page'],
+    });
+  });
+
+  it('a page write returns the advisory without refusing, judged against the live permission sets', () => {
+    const { objects, permissions } = stack() as { objects: AnyRec[]; permissions: AnyRec[] };
+    const write = (context: AnyRec) => runRuntimeAuthoringRules({ type: 'page', item: page(), context });
+    const result = write({ objects, permissions });
+    expect((result.errors ?? []).filter((f) => f.rule === FORM_TOTAL_AMOUNT_UNREADABLE)).toEqual([]);
+    const advisory = result.advisories.find((f) => f.rule === FORM_TOTAL_AMOUNT_UNREADABLE);
+    expect(advisory).toBeDefined();
+    const issue = RuntimeAuthoringIssueSchema.parse({
+      rule: advisory!.rule,
+      path: advisory!.path,
+      where: advisory!.where,
+      message: advisory!.message,
+      hint: advisory!.hint,
+      severity: advisory!.severity,
+      userMessage: findingUserMessage(advisory!, ['zh-CN']),
+    });
+    expect(issue.userMessage).toContain('页面“Invoice detail”');
+    // A snapshot without the object judges nothing.
+    expect(write({ objects: [invoice()], permissions }).advisories.filter((f) => f.rule === FORM_TOTAL_AMOUNT_UNREADABLE)).toEqual([]);
+  });
+
+  it('renders the finding in every platform locale, each naming what it is about', () => {
+    expect(FINDING_USER_TEXT_CATALOG[FORM_TOTAL_AMOUNT_UNREADABLE]).toBe(
+      FORM_TOTAL_VISIBILITY_USER_TEXT[FORM_TOTAL_AMOUNT_UNREADABLE],
+    );
+    expect(Object.keys(FORM_TOTAL_VISIBILITY_USER_TEXT[FORM_TOTAL_AMOUNT_UNREADABLE]).sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+    const [finding] = validateFormTotalVisibility(stack());
+    const sentences = PLATFORM_LOCALE_TAGS.map((tag) => findingUserMessage(finding, [tag]) ?? '');
+    expect(new Set(sentences).size).toBe(PLATFORM_LOCALE_TAGS.length);
+    for (const sentence of sentences) {
+      for (const name of ['Invoice detail', 'Invoice line', 'Amount', 'Total']) expect(sentence).toContain(name);
+      expect(sentence).not.toContain('undefined');
+    }
+  });
+});

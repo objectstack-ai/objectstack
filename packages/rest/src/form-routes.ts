@@ -90,6 +90,7 @@ import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/sp
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
 import { logError } from './log.js';
+import { warnDoorLocalesUnreadable } from './door-locales-fault.js';
 import { publicFormRateLimitRefusal, type PublicFormDoor } from './public-form-rate-limit.js';
 import { packagedObjectBaseOf, pairTranslationBundleOf, patchTranslationBundlesOf } from './meta-item-read-gate.js';
 import type { TransportScopedMetaRequest } from './meta-collection-routes.js';
@@ -217,14 +218,16 @@ function normalisedVisitorLocale(requested: string | undefined, i18n: any): stri
  * then falls to its declared fallback, so an un-negotiated `es-MX` would read
  * an `en` override where the engine reads the `es` one. `locale` passes
  * through untouched when there is nothing to negotiate against (no service,
- * no `getLocales`, an empty, non-array or throwing answer) or no match.
+ * no `getLocales`, an empty, non-array or throwing answer) or no match. A
+ * throwing answer is logged ({@link warnDoorLocalesUnreadable}).
  */
 function negotiatedDoorLocale(locale: string | undefined, i18n: any): string | undefined {
     if (!locale || typeof i18n?.getLocales !== 'function') return locale;
     let available: unknown;
     try {
         available = i18n.getLocales();
-    } catch {
+    } catch (error) {
+        warnDoorLocalesUnreadable(i18n, error);
         return locale;
     }
     if (!Array.isArray(available) || available.length === 0) return locale;

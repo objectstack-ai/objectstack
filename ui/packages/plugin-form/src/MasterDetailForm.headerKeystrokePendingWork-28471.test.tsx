@@ -10,11 +10,11 @@
  * A keystroke in a master-detail header reaches the header's form even when
  * the page has other work pending at that instant (objectstack#28471).
  *
- * The form host's `input` listener (the scrape that feeds the line grids'
- * `parent`) runs BEFORE React's root listener, because the host sits inside
- * the React root. In a browser, the microtask checkpoint between those two
- * listeners flushed the scrape's update, which was sync priority, together
- * with the page's pending default-priority work. That render repainted the
+ * An `input` listener between the header and the React root runs BEFORE React's
+ * root listener. The form host had one, which fed the line grids' `parent`. In
+ * a browser, the microtask checkpoint between the two listeners flushed its
+ * update, which was sync priority, together with the page's pending
+ * default-priority work. That render repainted the
  * header input with its old controlled value, React's value tracker then saw
  * no change, and the keystroke never reached react-hook-form: the live
  * showcase page's Create failed "Project Name is required" with no request.

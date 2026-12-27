@@ -4,10 +4,9 @@
  * The words Setup's upgrade notices say (objectstack#41804):
  * `setupAccess.upgradeNotices.*` of the lazy `setup-access` namespace
  * (`@object-ui/i18n`), read through `../positions/setupAccessWords.tsx`
- * (objectstack#44832). The notices page is drawn in the console's language. A
- * banner speaks the language of the page it stands on: the console's on a
- * position's page and on the access overview, one of two on a permission set's
- * page, which has not moved.
+ * (objectstack#44832). The notices page is drawn in the console's language, and
+ * so is a banner on every page of Setup. Outside {@link SetupAccessFrame} the
+ * words are one of two languages.
  *
  * ⛔ No word is written here. The `zh-Hans` sentences of that namespace are the
  * phase-2 design's, word for word, where it gives one

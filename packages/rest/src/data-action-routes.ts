@@ -55,8 +55,10 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // The async-import row ceiling has exactly one definition, in the spec, whose
 // TSDoc is its public statement (commit a92b1793c). rest is the only enforcer, so it reads
 // that export rather than re-declaring the literal beside a "mirrors spec" comment.
-import { IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
-import { runImport } from '@objectstack/core';
+// The export door's ceiling is read the same way; the lists of the Console read it too.
+import { EXPORT_MAX_ROWS, IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
+import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
+import { isFederatedObject, runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
     referenceFieldNames,
@@ -69,7 +71,8 @@ import {
     type ExportCellMeta,
 } from './export-format.js';
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
-import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
+import { importControlOptOutRefusal, prepareImportRequest, type PreparedImport } from './import-prepare.js';
+import { admitDocumentImport, type PreparedImportDocuments } from './import-documents.js';
 import {
     ImportJobWatch, ImportJobWriter, keepingCancel, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
     interruptedEnding, isUndoRunning, isUndoStarted, settleImportJob, versionOf,
@@ -83,7 +86,7 @@ import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, ma
 // [#24348] The shared ADR-0112 nested envelope for the import doors' control
 // opt-out refusal — the flat sibling-`code` dialect the doors' older answers
 // use is ratcheted down by `check:route-envelope`.
-import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, resolveQueryReadLimits, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
 // [#26594] The read path's ONE no-row answer, for a row that left the caller's
 // sight between the record read and the projection.
 import { recordNotFoundError } from '@objectstack/core';
@@ -260,6 +263,8 @@ export interface DataActionRouteHost {
     readonly config: RestServer['config'];
     readonly routeManager: RestServer['routeManager'];
     readonly cancelledImportJobs: RestServer['cancelledImportJobs'];
+    readonly objectQLProvider: RestServer['objectQLProvider'];
+    resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     resolveProtocol: RestServer['resolveProtocol'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
@@ -367,6 +372,22 @@ async function assertImportObjectExists(p: any, objectName: string, environmentI
     throw objectNotFoundError(objectName);
 }
 
+/** Run one import: what the two routes hand in beside the parsed request. */
+type ImportRun = (options: Omit<RunImportOptions, keyof PreparedImport>) => Promise<ImportRunSummary | ImportDocumentSummary>;
+
+/** How this request is run, row by row or document by document (#44963); `undefined` once a refusal was sent. */
+async function importRunOf(
+    host: DataActionRouteHost, request: Parameters<typeof admitDocumentImport>[0], prepared: PreparedImport & { documents?: PreparedImportDocuments },
+): Promise<ImportRun | undefined> {
+    const { documents, ...rows } = prepared;
+    if (!documents) return (options) => runImport({ ...rows, ...options });
+    return admitDocumentImport.call(host, request, { ...rows, documents }) as Promise<ImportRun | undefined>;
+}
+
+/** The counts of documents and lines, present only where the mapping brings both. */
+const documentCounts = (summary: ImportRunSummary | ImportDocumentSummary): Partial<Pick<ImportDocumentSummary, 'documents' | 'lines'>> =>
+    ('documents' in summary ? { documents: summary.documents, lines: summary.lines } : {});
+
 /**
  * [#30955] The export door's half of the ledger's `export` row: the event this
  * door hands the `audit` slot's `recordDataExport` (plugin-audit's
@@ -407,6 +428,34 @@ interface DataExportAuditSurface {
 interface ExportPageMarkers {
     hasMore?: unknown;
     total?: unknown;
+    /** `hasMore` speaks of the list the rows are read from, not of a page. */
+    listed?: boolean;
+}
+
+/**
+ * [#45725] The most bytes one exported file holds. The HTTP adapter hands a file
+ * over when it is complete, so until then it waits in the server's memory, and a
+ * number of rows does not bound it: a million rows of thirty columns are 3 GB.
+ */
+const EXPORT_MAX_BYTES = 150_000_000;
+
+/** [#45725] The most ids one read names, the engine's own bound (`REFERENCE_PROBE_BATCH`): SQL Server takes 2,100. */
+const EXPORT_ID_BATCH = 500;
+
+const exportTooLarge = () => Object.assign(
+    new Error(`The exported file would be larger than ${EXPORT_MAX_BYTES / 1_000_000} MB, so no file was made. `
+        + 'Ask for fewer rows with "filter" or "limit", or for fewer columns with "fields".'),
+    { status: 413, code: 'PAYLOAD_TOO_LARGE' },
+);
+
+/**
+ * The records of a `findData` answer, `{ object, records, total, hasMore }`.
+ * The legacy `data` / `rows` aliases and a bare array are accepted, so test
+ * doubles and alternate protocols keep working.
+ */
+function recordsOf(result: any): any[] {
+    for (const rows of [result?.records, result?.data, result?.rows, result]) if (Array.isArray(rows)) return rows;
+    return [];
 }
 
 /**
@@ -416,9 +465,12 @@ interface ExportPageMarkers {
  * own page markers decide — `hasMore` first, then `total` — and a read that
  * answers neither (a protocol with no page metadata) cannot rule more rows out,
  * so the file reads as truncated rather than as complete.
+ *
+ * [#45725] A list that was cut leaves rows out also of a file below the limit: a
+ * record deleted since it was listed makes the file one row shorter.
  */
 function exportTruncatedAtLimit(rowCount: number, limit: number, lastPage: ExportPageMarkers | undefined): boolean {
-    if (rowCount < limit) return false;
+    if (rowCount < limit && !(lastPage?.listed && lastPage.hasMore === true)) return false;
     if (lastPage?.hasMore === true) return true;
     if (lastPage?.hasMore === false) return false;
     if (typeof lastPage?.total === 'number') return lastPage.total > rowCount;
@@ -697,8 +749,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Delegate the per-row coercion + upsert loop to the shared
                 // runner (also used by the async import-job worker).
-                const summary = await runImport({
-                    p, objectName, environmentId, context, ...prep.prepared,
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prep.prepared);
+                if (!run) return;
+                const summary = await run({
+                    p, objectName, environmentId, context,
                     // #3957 — lets the row report resolve a deployment's
                     // `validation.field.*` message overrides.
                     translate: await this.resolveMessageTranslator(environmentId, req),
@@ -719,6 +773,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     created: summary.created,
                     updated: summary.updated,
                     skipped: summary.skipped,
+                    ...documentCounts(summary),
                     results: summary.results,
                 });
             } catch (error: any) {
@@ -839,6 +894,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // (insert→create, update→update, upsert→create∧update).
                 if (await this.enforceApiAccess(req, res, p, environmentId, 'import', context, { writeMode: prepared.writeMode })) return;
 
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prepared);
+                if (!run) return;
+
                 const jobId = newImportJobId();
                 const createdAt = new Date().toISOString();
                 const createdBy = String((context as any)?.userId ?? (context as any)?.user?.id ?? '') || undefined;
@@ -884,13 +942,20 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Background worker. Fire-and-forget: it owns its own error
                 // handling and persists terminal state to the job row.
+                // It reads its own row as the system: the caller may lack the right to read the job.
+                const ownJob = () => loadImportJob(p, jobId, environmentId, { ...(context as any), isSystem: true });
+                let cancelledBeforeStart = false;
                 const writeJob = async (data: Record<string, any>, again: boolean): Promise<boolean> => {
                     try {
-                        // A status that is written again meets the row as it is now: a cancel
-                        // another server stored since the first try stands.
-                        if (again && data.status !== undefined) {
-                            const row = await loadImportJob(p, jobId, environmentId, context);
-                            if (!row) return false;
+                        // The first `running`, and a status that is written again, meet the row
+                        // as it is now: a cancel another server stored in the meantime stands.
+                        const row = data.status === 'running' || (again && data.status !== undefined) ? await ownJob() : undefined;
+                        if (again && data.status !== undefined && !row) return false;
+                        if (data.status === 'running' && row?.status === 'cancelled') {
+                            cancelledBeforeStart = true;
+                            return true;
+                        }
+                        if (row) {
                             // The first try was stored after all, and an undo has run since: the row is its own.
                             if (isUndoStarted(row)) return true;
                             await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);
@@ -919,7 +984,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const finish = async (data: Record<string, any>): Promise<void> => {
                     if (await patch(data)) return;
                     try {
-                        const row = await loadImportJob(p, jobId, environmentId, context);
+                        const row = await ownJob();
                         if (!row || isUndoStarted(row)) return;
                         await updateJobAt(p, jobId, { ...keepingCancel(row, data), ...job.storedUndoLog() }, versionOf(row), environmentId, context);
                     } catch (err) {
@@ -928,17 +993,17 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 };
                 void (async () => {
                     // Cancelled while still pending? Don't start (and don't let
-                    // the 'running' patch below overwrite the durable 'cancelled').
-                    if (this.cancelledImportJobs.has(jobId)) {
+                    // the 'running' patch overwrite the durable 'cancelled').
+                    if (!this.cancelledImportJobs.has(jobId)) await patch({ status: 'running', started_at: new Date().toISOString() });
+                    if (cancelledBeforeStart || this.cancelledImportJobs.has(jobId)) {
                         this.cancelledImportJobs.delete(jobId);
                         await patch({ status: 'cancelled', completed_at: new Date().toISOString() });
                         return;
                     }
-                    await patch({ status: 'running', started_at: new Date().toISOString() });
                     job.start();
                     try {
-                        const summary = await runImport({
-                            p, objectName, environmentId, context, ...prepared,
+                        const summary = await run({
+                            p, objectName, environmentId, context,
                             translate: messageTranslator,
                             captureUndo,
                             undoLog: job.undoLog,
@@ -964,7 +1029,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                                 // [#44861] So does any other ending: a reader that
                                 // saw this row stand still too long ended the job.
                                 try {
-                                    const row = await loadImportJob(p, jobId, environmentId, context);
+                                    const row = await ownJob();
                                     return !!row && !['pending', 'running'].includes(String(row.status ?? ''));
                                 } catch { return false; }
                             },
@@ -983,7 +1048,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         let interrupted = job.lost;
                         if (!cancelledByCaller) {
                             try {
-                                const row = await loadImportJob(p, jobId, environmentId, context);
+                                const row = await ownJob();
                                 cancelledByCaller = String(row?.status ?? '') === 'cancelled';
                                 interrupted ||= row?.error_code === IMPORT_JOB_INTERRUPTED;
                             } catch { /* keep what the run itself knows */ }
@@ -1012,6 +1077,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             updated_count: summary.updated,
                             skipped_count: summary.skipped,
                             error_count: summary.errors,
+                            ...(prepared.documents ? { document_counts: documentCounts(summary) } : {}),
                             results: capImportResults(summary.results),
                             completed_at: new Date().toISOString(),
                         });
@@ -1319,7 +1385,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     //   searchFields=a,b    (optional ADR-0061 override for which fields `search` scans)
     //   orderby=field:desc  (optional ordering, mirrors $orderby semantics)
     //   header=false        (omit the header row for csv / xlsx; default true)
-    //   limit=<n>           (default 10000, hard cap 50000)
+    //   limit=<n>           (at most `EXPORT_MAX_ROWS`; absent: every matching row up
+    //                        to that many)
     //   page=<n>            (driver chunk size, default 500, max 5000)
     //   template=true       (an xlsx IMPORT template instead of the data — see
     //                        `answerImportTemplate`; `false` or absent is the export)
@@ -1357,15 +1424,18 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // `fields=`). The import template is `template=true`, not this. Without a
     // projection it stays headerless, so FLS-hidden column names never leak.
     //
-    // Streams the response so 50k-row exports do not buffer in memory; the
-    // xlsx path pipes exceljs' streaming writer straight onto the response.
+    // Writes the file as it reads; the xlsx path pipes exceljs' streaming
+    // writer straight onto the response. The HTTP adapter hands the file over
+    // when this handler ends, so the finished file waits in memory
+    // (`EXPORT_MAX_BYTES` bounds it).
     // Filename suggests `${objectLabel}-${YYYYMMDD}-${HHMMSS}.${ext}` for
     // browsers (localized label via RFC 5987 `filename*`, ASCII fallback
     // from the API name — see exportContentDisposition).
     //
     // xlsx only: select / radio cells are coloured with their option's
     // `color` as the font colour (white cell background) when the effective
-    // limit is <= 10000. Larger exports drop styling for performance and set
+    // limit is <= 10000, or, without `limit=`, when that few rows match. Larger
+    // exports drop styling for performance and set
     // `X-Export-Styles: dropped` (else `applied`); csv / json are unaffected.
     const registerExport = (
         verb: 'GET' | 'POST',
@@ -1383,6 +1453,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
             let exportRun: Omit<DataExportAuditEvent, 'outcome' | 'truncated'> | undefined;
             // What the export's last read said about the rows past its page.
             let exportLastPage: ExportPageMarkers | undefined;
+            // [#45725] Rows may have been written, and the export has failed.
+            let bodyBegun = false;
+            let failed = false;
             const environmentId = isScoped ? req.params?.environmentId : undefined;
             try {
                 const p = await this.resolveProtocol(environmentId, req);
@@ -1447,7 +1520,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     return;
                 }
                 if (refuseRepeatedQueryParams(req, res,
-                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
+                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName'])) return;
                 const q = req.query ?? {};
                 // [#18386] `?template=true` answers the import template and
                 // returns before a single export header is set, so without it
@@ -1480,10 +1553,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 }
                 // Header row toggle (csv / xlsx). Default on; `header=false` omits it.
                 const includeHeader = String(q.header ?? 'true').toLowerCase() !== 'false';
-                const HARD_CAP = 50_000;
                 const MAX_CHUNK = 5_000;
                 // Styled xlsx (per-cell font colour from select options) is far
-                // heavier than a bare value dump, so cap it well below HARD_CAP;
+                // heavier than a bare value dump, so cap it well below EXPORT_MAX_ROWS;
                 // above this the export still succeeds, just without colours.
                 const STYLE_ROW_CAP = 10_000;
                 // [#20062] Read, not coerced: `?limit=abc` (and `?limit=`) used to
@@ -1493,8 +1565,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // are this door's own and are unchanged.
                 const limitParam = readDeclaredQueryNumber(q, 'limit',
                     UNDECLARED_WHOLE_NUMBER_PARAM, { emptyIsAbsent: false });
-                const requestedLimit = limitParam !== undefined ? Math.max(1, limitParam) : 10_000;
-                const limit = Math.min(requestedLimit, HARD_CAP);
+                // [#45725] No limit is no wish for fewer rows: such a file used to
+                // end at 10,000 rows, with nothing in the answer that said so.
+                const requestedLimit = limitParam !== undefined ? Math.max(1, limitParam) : EXPORT_MAX_ROWS;
+                const limit = Math.min(requestedLimit, EXPORT_MAX_ROWS);
                 // [#20139] Deliberately NOT read through `readDeclaredQueryNumber`
                 // — the one ledgered exemption of the family's census
                 // (`rest-server-query-number-census.test.ts`, which also pins
@@ -1509,11 +1583,14 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // refuses a fractional window (`?page=100.5` was a `take` of
                 // 100.5, answered 400 naming `limit`, a parameter the caller
                 // never wrote).
-                const chunkSize = Math.min(MAX_CHUNK, Math.max(50, q.page != null ? Math.trunc(Number(q.page)) || 500 : 500));
-                // Colour cells only for xlsx within the style cap; decided up
-                // front (before streaming) since we can't know the true row
-                // count until the stream drains.
-                const styled = format === 'xlsx' && limit <= STYLE_ROW_CAP;
+                const { maxPageSize = Infinity, rowBudget = Infinity } = resolveQueryReadLimits();
+                const chunkSize = Math.min(MAX_CHUNK, Math.max(50, q.page != null ? Math.trunc(Number(q.page)) || 500 : 500),
+                    // [#45725] What the deployment refuses in one read is not asked for.
+                    maxPageSize, rowBudget);
+                // Colour cells only for xlsx within the style cap; decided
+                // before the first byte. A caller's own limit decides it here,
+                // and a file without one by what the first read says matches.
+                let styled = format === 'xlsx' && limit <= STYLE_ROW_CAP;
 
                 let filter: any = undefined;
                 // [#44286] The caller's own text, when it is JSON but holds no
@@ -1607,6 +1684,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // Localized object display label (e.g. 合同) — drives the
                 // suggested download filename below.
                 let objectLabel: string | undefined;
+                let federated = false;
                 // Field metadata comes from the same place `findData` resolves
                 // the object: `getMetaItem` is registry-first (DB fallback), so
                 // it returns the live `ObjectSchema` whose `fields` is an object
@@ -1647,6 +1725,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     if (typeof schema?.label === 'string' && schema.label.length > 0) {
                         objectLabel = schema.label;
                     }
+                    federated = isFederatedObject(schema);
                     metaMap = buildFieldMetaMap(schema);
                     if (!fields || fields.length === 0) {
                         // [#24143] The default columns are the fields the object
@@ -1758,15 +1837,16 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 res.header('Content-Disposition', exportContentDisposition(objectName, objectLabel, format, timezone));
                 res.header('X-Export-Format', format);
                 res.header('X-Export-Limit', String(limit));
-                // Signal whether select-option colours were applied. Only
-                // meaningful for xlsx; 'dropped' means the limit exceeded the
-                // style cap so the workbook is colourless but complete.
-                if (format === 'xlsx') res.header('X-Export-Styles', styled ? 'applied' : 'dropped');
                 res.header('Cache-Control', 'no-store');
 
                 let exported = 0;
                 let firstChunk = true;
                 let skip = 0;
+                let bytes = 0;
+                const write = (chunk: string | Buffer) => {
+                    bytes += Buffer.byteLength(chunk);
+                    res.write(chunk);
+                };
                 let xlsx: Awaited<ReturnType<typeof createXlsxStream>> | null = null;
 
                 // [#30955] Every gate has passed and the read begins: from here
@@ -1778,7 +1858,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     rowCount: 0,
                     limit,
                     requestedLimit,
-                    limitCap: HARD_CAP,
+                    limitCap: EXPORT_MAX_ROWS,
                     readQuery: {
                         ...(filter !== undefined ? { filter } : {}),
                         ...(search ? { search } : {}),
@@ -1786,8 +1866,19 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     },
                 };
 
-                while (exported < limit) {
-                    const take = Math.min(chunkSize, limit - exported);
+                // The caller's filter stays beside the ids: a record that no
+                // longer matches when it is read is left out.
+                const whereListed = (ids: unknown[]): any => {
+                    const listedIds = { id: { $in: ids } };
+                    const own = isFilterAST(filter) ? parseFilterAST(filter) : filter;
+                    return own && !Array.isArray(own) ? { $and: [own, listedIds] } : listedIds;
+                };
+                const readRecords = async (
+                    take: number,
+                    offset: number,
+                    { ids, idsOnly, count = true }: { ids?: unknown[]; idsOnly?: boolean; count?: boolean } = {},
+                ): Promise<any> => {
+                    const expand = idsOnly ? [] : expandFields;
                     const findArgs: ServerScopedDataRequest<FindDataRequest> = {
                         object: objectName,
                         // [#16337] Canonical QueryAST. `expand` is spelled as
@@ -1805,36 +1896,92 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             // list's own rule. Dropped here, it exported every row.
                             ...(unusableFilterText !== undefined
                                 ? { filter: unusableFilterText }
-                                : filter ? { where: filter } : {}),
+                                : ids ? { where: whereListed(ids) }
+                                    : filter ? { where: filter } : {}),
                             ...(search ? { search } : {}),
                             ...(search && searchFields ? { searchFields } : {}),
-                            ...(orderby ? { orderBy: orderby } : {}),
-                            ...(expandFields.length > 0
+                            ...(orderby && !ids ? { orderBy: orderby } : {}),
+                            ...(idsOnly ? { fields: ['id'] } : {}),
+                            ...(expand.length > 0
                                 ? {
                                     expand: Object.fromEntries(
-                                        expandFields.map((rel): [string, { object: string; fields?: string[] }] =>
+                                        expand.map((rel): [string, { object: string; fields?: string[] }] =>
                                             [rel, related?.expand[rel] ?? { object: rel }]),
                                     ),
                                 }
                                 : {}),
                             limit: take,
-                            offset: skip,
+                            offset,
+                            ...(count ? {} : { count }),
                         },
                         ...(environmentId ? { environmentId } : {}),
                         ...(context ? { context } : {}),
                     };
-                    const result: any = await p.findData(findArgs);
-                    exportLastPage = result && typeof result === 'object' && !Array.isArray(result)
-                        ? { hasMore: result.hasMore, total: result.total }
-                        : undefined;
-                    // `findData` returns `{ object, records, total, hasMore }`;
-                    // accept the legacy `data` / `rows` aliases and a bare array
-                    // so test doubles and alternate protocols keep working.
-                    const read: any[] = Array.isArray(result?.records) ? result.records
-                        : Array.isArray(result?.data) ? result.data
-                            : Array.isArray(result?.rows) ? result.rows
-                                : Array.isArray(result) ? result : [];
+                    return p.findData(findArgs);
+                };
+                // [#45725] The ids of the records after the first page, in the
+                // order of the file. Pages by offset repeat a record for each one
+                // that is added in front of them while the file is written, so
+                // the rest is listed once and then read by id. Unset where the
+                // records carry no id, and for an object of an external datasource,
+                // whose service may take the ids in an address: read by offset.
+                let listed: unknown[] | undefined;
+                // A count that fails answers the rows so far as the total. It shows
+                // when rows follow that total, or an earlier read had counted more.
+                let counted = 0;
+                let miscounted = false;
+                const judgeCount = (result: any, offset: number): void => {
+                    if (typeof result?.total !== 'number') return;
+                    miscounted ||= result.total < counted
+                        || (offset > 0 && offset >= counted && recordsOf(result).length > 0);
+                    counted = Math.max(counted, result.total);
+                };
+                // One read, or as many as the deployment's read limits ask for. A
+                // list as long as the row budget is counted, and one read more is
+                // refused in the budget's own words.
+                const listIds = async (): Promise<{ ids: Set<unknown>; hasMore?: unknown; total?: unknown }> => {
+                    const ids = new Set<unknown>();
+                    for (let offset = 0; ;) {
+                        const take = Math.min(maxPageSize, limit - offset, Math.max(1, rowBudget - offset));
+                        const page: any = await readRecords(take, offset, {
+                            idsOnly: true, count: offset + take >= Math.min(limit, rowBudget),
+                        });
+                        judgeCount(page, offset);
+                        const rows = recordsOf(page);
+                        for (const row of rows) ids.add(row?.id);
+                        offset += take;
+                        if (offset >= limit || rows.length < take || (page?.hasMore === false && !miscounted)) {
+                            return { ids, hasMore: page?.hasMore, total: page?.total };
+                        }
+                    }
+                };
+
+                while (exported < limit && !(listed && skip >= listed.length)) {
+                    const ids = listed?.slice(skip, skip + Math.min(chunkSize, EXPORT_ID_BATCH));
+                    const take = ids ? ids.length : Math.min(chunkSize, limit - exported, Math.max(1, rowBudget - skip));
+                    const result: any = await readRecords(take, ids ? 0 : skip, { ids, count: !ids });
+                    let read = recordsOf(result);
+                    if (ids) {
+                        // A record deleted since it was listed is not there.
+                        const byId = new Map(read.map((row) => [row?.id, row]));
+                        read = ids.map((id) => byId.get(id)).filter((row) => row !== undefined);
+                    } else {
+                        judgeCount(result, skip);
+                        exportLastPage = result && typeof result === 'object' && !Array.isArray(result)
+                            ? { hasMore: result.hasMore, total: result.total }
+                            : undefined;
+                    }
                     const rows = related ? read.map((row) => related.row(row)) : read;
+
+                    if (format === 'xlsx' && firstChunk) {
+                        // A read that gives no total leaves the colours on.
+                        if (limitParam === undefined) styled = !(typeof result?.total === 'number' && result.total > STYLE_ROW_CAP);
+                        // Signal whether select-option colours were applied.
+                        // 'dropped' means the file may exceed the style cap, so
+                        // the workbook is colourless but complete.
+                        res.header('X-Export-Styles', styled ? 'applied' : 'dropped');
+                    }
+                    bodyBegun = true;
 
                     // [#27682] json's opening bracket follows the FIRST read, as
                     // csv's first byte does: the first `res.write` commits the
@@ -1843,15 +1990,27 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // lone `[` instead of the 400 envelope. The loop always
                     // runs at least once (`limit` is at least 1), so the
                     // closing `]` below always has its opener.
-                    if (format === 'json' && firstChunk) res.write('[');
+                    if (format === 'json' && firstChunk) write('[');
                     // [#27755] The xlsx workbook writer opens after the first
                     // read for the same reason: opening it commits the stream
                     // too, so a refused query answered 200 instead of the 400
                     // envelope. Opened before the zero-row break, so an empty
                     // export is still a readable workbook.
-                    if (format === 'xlsx' && firstChunk) xlsx = await createXlsxStream(res, styled);
+                    // What the writer still holds when a later read fails is not
+                    // written behind the error that answers then.
+                    if (format === 'xlsx' && firstChunk) {
+                        xlsx = await createXlsxStream({
+                            write: (chunk: Buffer) => { if (!failed) write(chunk); },
+                            // Ended below, once the last bytes are counted.
+                            end: () => {},
+                        }, styled);
+                    }
 
-                    if (rows.length === 0) break;
+                    if (rows.length === 0) {
+                        if (!ids) break;
+                        skip += take;
+                        continue;
+                    }
 
                     // Derive fields from the first row if schema lookup failed.
                     if ((!fields || fields.length === 0) && firstChunk) {
@@ -1893,7 +2052,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         // and cell opened garbled. The csv import strips one
                         // leading mark (`parseCsvToRows`), so the file
                         // re-imports unchanged.
-                        res.write(firstChunk ? UTF8_BOM + text : text);
+                        write(firstChunk ? UTF8_BOM + text : text);
                     } else if (format === 'xlsx') {
                         if (firstChunk && includeHeader) {
                             xlsx!.ws.addRow((fields ?? []).map((f) => headerLabel(f, metaMap))).commit();
@@ -1921,14 +2080,29 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         for (let i = 0; i < rows.length; i++) {
                             const prefix = (firstChunk && i === 0) ? '' : ',';
                             const row = fieldsExplicit ? pickExportKeys(rows[i], fields!) : rows[i];
-                            res.write(prefix + JSON.stringify(formatRowForJson(row, metaMap, timezone, booleanWords)));
+                            write(prefix + JSON.stringify(formatRowForJson(row, metaMap, timezone, booleanWords)));
                         }
                     }
-                    firstChunk = false;
                     exported += rows.length;
                     exportRun.rowCount = exported;
-                    skip += rows.length;
-                    if (rows.length < take) break;
+                    skip += take;
+                    if (bytes > EXPORT_MAX_BYTES) throw exportTooLarge();
+                    const isFirst = firstChunk;
+                    firstChunk = false;
+                    // At the row budget the count decides: one read more is refused.
+                    if (!ids && (rows.length < take
+                        || (skip >= rowBudget && result?.hasMore === false && !miscounted))) break;
+                    if (isFirst && !federated && exported < limit && result?.hasMore !== false
+                        && read.every((row) => row?.id != null)) {
+                        const { ids: all, hasMore, total } = await listIds();
+                        for (const row of read) all.delete(row.id);
+                        if ([...all].every((id) => id != null)) {
+                            const room = limit - exported;
+                            listed = [...all].slice(0, room);
+                            skip = 0;
+                            exportLastPage = { hasMore: all.size > room || hasMore, total, listed: true };
+                        }
+                    }
                 }
                 // [#3547] Zero rows: still emit the header when the column set is
                 // AUTHORITATIVE. "Export columns don't depend on row content" is
@@ -1963,12 +2137,15 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     res.end();
                 } else if (format === 'xlsx') {
                     await xlsx!.finalize();
+                    if (bytes > EXPORT_MAX_BYTES) throw exportTooLarge();
+                    res.end();
                 } else {
                     res.end();
                 }
             } catch (error: any) {
-                // Best-effort error envelope; if headers already sent the
-                // client receives a truncated stream which signals failure.
+                failed = true;
+                // Best-effort error envelope; after the first written row only
+                // the throw below makes it the answer.
                 try { handleRouteError(res, error, String(req.params?.object || '')); }
                 catch { try { res.end(); } catch { /* swallow */ } }
                 // [#30955] An export that failed after it began reading is
@@ -1982,7 +2159,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // the name is only the caller's path text, unverified.
                 if (exportRun) {
                     const { status, code } = resolveThrownHttpError(error, 500);
-                    if (code === 'OBJECT_NOT_FOUND') return;
+                    if (code === 'OBJECT_NOT_FOUND' && !bodyBegun) return;
                     await recordDataExport(this, environmentId, req, {
                         ...exportRun,
                         truncated: exportTruncatedAtLimit(exportRun.rowCount, exportRun.limit, exportLastPage),
@@ -1991,6 +2168,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         ...(typeof code === 'string' && code.length > 0 ? { errorCode: code } : {}),
                     });
                 }
+                // [#45725] A handler that returns after a write has answered: the
+                // caller got a 200 with the rows so far, on a stream that nothing
+                // ends. Thrown on, the server sends the envelope above instead.
+                if (bodyBegun) throw error;
                 return;
             }
             // [#30955] The file is complete and the response has ended: the

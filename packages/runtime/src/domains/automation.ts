@@ -72,6 +72,7 @@ import {
     classifyFlowRefusal,
     flowFailureDetails,
     flowFailureEnvelope,
+    flowFailureMessage,
     flowIsUnknown,
     flowNotFoundMessage,
     isPausedRun,
@@ -100,6 +101,7 @@ import {
     type FlowStartRecordKeys,
 } from '../action-execution.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
+import { isRunReadyToContinue, READY_TO_CONTINUE_MESSAGE } from '../run-ready-to-continue.js';
 import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
@@ -2223,6 +2225,29 @@ function noPendingScreen(deps: DomainHandlerDeps): HttpDispatcherResult {
 }
 
 /**
+ * The screen read's 404 for a run that only needs to be continued, for a caller
+ * the run's screen would be served to; `undefined` for every other run and
+ * caller, who get {@link noPendingScreen} and learn nothing of the run.
+ */
+async function readyToContinueAnswer(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    automationService: Partial<IAutomationService>,
+    name: string,
+    runId: string,
+): Promise<HttpDispatcherResult | undefined> {
+    try {
+        if (!await isRunReadyToContinue(automationService, runId)) return undefined;
+    } catch {
+        // The engine logged the failure with its cause; the caller is told of the outage.
+        return pausedRunStoreDown(deps);
+    }
+    if (await runIsOutsideFlow(automationService, name, runId)) return undefined;
+    if (await pausedRunStanding(deps, context, automationService, runId) !== 'admitted') return undefined;
+    return { handled: true, response: deps.error(READY_TO_CONTINUE_MESSAGE, 404, { readyToContinue: true }) };
+}
+
+/**
  * [#25820] The engine's answer to `restoreConsumedSuspension()` of a run it
  * knows nothing about, spelled as the engine spells it (`service-automation`
  * `consumed-suspension-restore.ts`), for the same reason.
@@ -3947,7 +3972,7 @@ export async function classifyResumeResult(
     // behind a screen, refused after the pause was consumed — answers HERE.
     const extra = flowFailureEnvelope(result);
     return {
-        message: result.error ?? 'Flow run failed',
+        message: flowFailureMessage(result),
         status: 400,
         details: {
             code: 'FLOW_FAILED',
@@ -5064,8 +5089,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // POST /:name/runs/:runId/resume → resume a paused run (screen-flow
         // runtime / ADR-0019). Body `{ inputs }` = a screen node's collected
         // values, applied as bare flow variables; `output`/`branchLabel` also
-        // forwarded for approval-style resumes. The outer envelope is a CLOSED
-        // set — exactly the four keys below — and an unknown top-level key is
+        // forwarded for approval-style resumes, and `screenNodeId` names the
+        // screen the answer is for. The outer envelope is a CLOSED
+        // set — exactly the keys below — and an unknown top-level key is
         // refused (commit a4331227b); since #9416 so is an accepted key carrying a value
         // of the wrong TYPE, and a body that is not a JSON object at all.
         // Returns the next paused `{ screen }` (multi-screen) or the completed
@@ -5108,7 +5134,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         //   STORE_UNAVAILABLE  → 503, the durable store is unreadable, so
         //                        existence is unknown; the same call is expected
         //                        to work once it recovers (#4420)
-        //   RESUME_IN_PROGRESS → 409, a concurrent resume already has this run
+        //   RESUME_IN_PROGRESS → 409, a concurrent resume already has this run,
+        //                        or the run shows another screen than the one
+        //                        `screenNodeId` names
         //   RESUME_CHILD_PENDING → 409, the run waits on a `map` item whose
         //                        child run is still suspended; the engine's
         //                        message names that child run id to resume
@@ -5136,7 +5164,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // are all optional), which is why the normalisation survives
                 // for exactly those two.
                 const rawBody = body ?? {};
-                const RESUME_BODY_KEYS = ['inputs', 'variables', 'output', 'branchLabel'];
+                const RESUME_BODY_KEYS = ['inputs', 'variables', 'output', 'branchLabel', 'screenNodeId'];
                 const accepted = RESUME_BODY_KEYS.map((k) => `\`${k}\``).join(', ');
                 /**
                  * How the offending value is NAMED back to the caller. Local to
@@ -5236,7 +5264,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 //
                 // The object-valued keys go through `objectValueFailure`, the
                 // one check the trigger door's `params` asks too (#25821).
-                const valueFailures: Array<{ field: string; code: 'invalid_type'; message: string }> = [];
+                const valueFailures: Array<{ field: string; code: 'invalid_type' | 'invalid_value'; message: string }> = [];
                 for (const key of ['inputs', 'variables', 'output']) {
                     const failure = objectValueFailure(key, b[key]);
                     if (failure) valueFailures.push(failure);
@@ -5246,6 +5274,24 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                         field: 'branchLabel',
                         code: 'invalid_type',
                         message: `expected a string (the out-edge label to follow), received ${jsonTypeOf(b.branchLabel)}`,
+                    });
+                }
+                // An id that names no screen is refused, never read as "none
+                // named": that would take the answer at whichever screen the
+                // run shows, which is what the caller sent it to prevent.
+                const expectedScreen = 'expected the id of the screen this answers (the `nodeId` of the `screen` the run was '
+                    + 'answered with), received';
+                if (b.screenNodeId === '') {
+                    valueFailures.push({
+                        field: 'screenNodeId',
+                        code: 'invalid_value',
+                        message: `${expectedScreen} an empty string`,
+                    });
+                } else if (b.screenNodeId !== undefined && typeof b.screenNodeId !== 'string') {
+                    valueFailures.push({
+                        field: 'screenNodeId',
+                        code: 'invalid_type',
+                        message: `${expectedScreen} ${jsonTypeOf(b.screenNodeId)}`,
                     });
                 }
                 if (valueFailures.length > 0) {
@@ -5307,6 +5353,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 if (inputs !== undefined) signal.variables = inputs;
                 if (b.output !== undefined) signal.output = b.output;
                 if (b.branchLabel !== undefined) signal.branchLabel = b.branchLabel;
+                if (b.screenNodeId !== undefined) signal.screenNodeId = b.screenNodeId;
                 // [#19987] WHO is resuming: the run's own starter, or the
                 // `sys_automation_run` read grant as the operator override —
                 // the screen read's question, asked through the same
@@ -5331,14 +5378,19 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // stays parked. A service that serves no screen declares none;
                 // a store that cannot answer which screen it is refuses `503`,
                 // as the gate above does when the store is down already.
+                // An answer that names another screen than the run shows is not
+                // read against that one: the engine refuses it as moved on.
                 if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
                     try {
-                        await refuseUnreadableScreenInput(
-                            await (automationService as StrictScreenRead).getSuspendedScreen(parts[2], { strict: true }),
-                            signal.variables,
-                            context?.executionContext,
-                            (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),
-                        );
+                        const screen = await (automationService as StrictScreenRead).getSuspendedScreen(parts[2], { strict: true });
+                        if (signal.screenNodeId === undefined || signal.screenNodeId === screen?.nodeId) {
+                            await refuseUnreadableScreenInput(
+                                screen,
+                                signal.variables,
+                                context?.executionContext,
+                                (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),
+                            );
+                        }
                     } catch (err) {
                         return { handled: true, response: deps.errorFromThrown(err, 500) };
                     }
@@ -5555,7 +5607,8 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // An outage answers `null` too, and is no "no pending screen".
                 if (!screen || await runIsOutsideFlow(automationService, name, parts[2])) {
                     if (await pausedRunStoreIsDown(automationService, parts[2], deps.logger)) return pausedRunStoreDown(deps);
-                    return noPendingScreen(deps);
+                    return (screen ? undefined : await readyToContinueAnswer(deps, context, automationService, name, parts[2]))
+                        ?? noPendingScreen(deps);
                 }
                 const refusal = await refuseUnrelatedScreenRead(deps, context, automationService, parts[2]);
                 if (refusal) return refusal;

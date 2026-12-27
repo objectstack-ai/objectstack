@@ -571,6 +571,24 @@ const CASES: readonly Case[] = [
             },
         },
     },
+    {
+        // [#44992] The same arm, for a condition's target of a disabled package.
+        covers: ['OBJECT_PACKAGE_DISABLED'],
+        what: "metadata-protocol's refuseUnservedRelationTarget (`objectPackageDisabledError` of the target, `param`)",
+        error: () => Object.assign(new Error("Object 'contact' belongs to a disabled package and is not being served."), {
+            code: 'OBJECT_PACKAGE_DISABLED', status: 404, object: 'contact', param: 'filter.contact',
+        }),
+        object: 'account',
+        restored: ['object'],
+        expect: {
+            status: 404,
+            body: {
+                error: "Object 'contact' belongs to a disabled package and is not being served.",
+                code: 'OBJECT_PACKAGE_DISABLED',
+                object: 'contact',
+            },
+        },
+    },
 ];
 
 describe('#14541 · structured arms are consulted by BOTH doors', () => {

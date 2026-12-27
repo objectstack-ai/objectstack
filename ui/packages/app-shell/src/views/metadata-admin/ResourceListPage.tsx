@@ -1104,7 +1104,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       data-testid="metadata-list-create"
       aria-describedby={pairCreateHint ? 'metadata-list-create-pair-hint' : undefined}
     >
-      <Plus className="h-4 w-4 mr-1" />
+      <Plus className="h-4 w-4 me-1" />
       {tFormat('engine.list.createNamed', locale, { type: typeLabel })}
     </Button>
   );
@@ -1121,7 +1121,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           : undefined
       }
     >
-      <Plus className="h-4 w-4 mr-1" />
+      <Plus className="h-4 w-4 me-1" />
       {t('engine.list.create', locale)}
     </Button>
   ) : pairCreateHint ? (
@@ -1361,7 +1361,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!lock || lock === 'none') return null;
     return (
       <span
-        className="inline-flex items-center mr-1 text-amber-600 dark:text-amber-400"
+        className="inline-flex items-center me-1 text-amber-600 dark:text-amber-400"
         title={(row.item._lockReason as string | undefined) ?? `_lock=${String(lock)}`}
         data-testid="metadata-row-lock"
       >
@@ -1603,7 +1603,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               title={t('perm.clone.hint', locale)}
               data-testid={`list-new-similar-${info.name}`}
             >
-              <Copy className="h-3.5 w-3.5 mr-1" />
+              <Copy className="h-3.5 w-3.5 me-1" />
               <span className="truncate">{t('perm.clone.action', locale)}</span>
             </Button>
           )}
@@ -1628,7 +1628,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               title={t('engine.sharingRule.clone.action', locale)}
               data-testid={`catalog-clone-${info.name}`}
             >
-              <Copy className="h-3.5 w-3.5 mr-1" />
+              <Copy className="h-3.5 w-3.5 me-1" />
               <span className="truncate">{t('engine.sharingRule.clone.action', locale)}</span>
             </Button>
           )}
@@ -1678,9 +1678,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         </SelectContent>
       </Select>
       <div className="relative w-full max-w-xs">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
         <Input
-          className="h-8 pl-8"
+          className="h-8 ps-8"
           placeholder={t('engine.list.search', locale)}
           aria-label={t('engine.list.search', locale)}
           value={query}
@@ -1734,9 +1734,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         {!studioList && (
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className={cn('pl-8', inSetup && 'h-8')}
+              className={cn('ps-8', inSetup && 'h-8')}
               placeholder={t('engine.list.search', locale)}
               value={query}
               onChange={(e) => {
@@ -1965,7 +1965,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             {scopedItems.length === 0 && canCreate && (
               <div className="mt-4">
                 <Button onClick={() => void handleCreate()}>
-                  <Plus className="h-4 w-4 mr-1" />
+                  <Plus className="h-4 w-4 me-1" />
                   {studioList ? tFormat('engine.list.createNamed', locale, { type: typeLabel }) : t('engine.list.create', locale)}
                 </Button>
               </div>
@@ -1995,12 +1995,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             </span>
             <Button
               size="sm"
-              className="ml-auto"
+              className="ms-auto"
               disabled={looseSelected.size === 0}
               onClick={() => void startLooseMove()}
               data-testid="loose-move-start"
             >
-              <PackagePlus className="mr-1.5 h-3.5 w-3.5" />
+              <PackagePlus className="me-1.5 h-3.5 w-3.5" />
               {t('engine.looseMove.start', locale)}
             </Button>
           </div>

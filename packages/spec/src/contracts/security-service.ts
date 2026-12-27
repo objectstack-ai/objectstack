@@ -341,6 +341,8 @@ export interface PositionObjectAccessEntry {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** Delete of a record the holder owns, by its id. `true` wherever `allowDelete` is, which covers it. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /**
@@ -517,6 +519,8 @@ export interface ObjectAccessVerbs {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** As {@link PositionObjectAccessEntry.allowDeleteOwn}. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /** As {@link PositionObjectAccessEntry.readScope}: `null` reads "the object's default record visibility decides". */
@@ -1680,6 +1684,29 @@ export interface ISecurityService {
    * {@link getReadFilter}'s, and it is still mandatory. Nothing here may be used
    * to widen — `true` is "not refused at this layer", never "unrestricted".
    *
+   * **Which question to ask.** A `true` may come from a read the platform admits
+   * for particular records only, where no grant holds: a pending approver reads
+   * the record under review and its details, a delegated administrator the
+   * business units their scope covers. {@link getReadFilter} carries that
+   * confinement, so:
+   *
+   *   - a caller that applies `getReadFilter`, or reads the rows as the caller
+   *     through the engine middleware, asks as written: `canReadObject(o, ctx)`;
+   *   - a caller that serves the object's DEFINITION asks as written too: whoever
+   *     may read one record of it needs its definition, and no record is served;
+   *   - a caller that applies NO row scope to what it then serves (a count over
+   *     every row, a title or a value held elsewhere, a verdict about which of the
+   *     object's fields to serve) passes
+   *     `{ byGrant: true }`: may this principal read the object by a grant? A
+   *     read admitted for particular records only is `false` there. Whoever
+   *     holds the grant gets the same answer either way, a grant that row-level
+   *     rules narrow included.
+   *
+   * **What a caller may rely on.** `byGrant` can only turn a `true` into a
+   * `false`. An implementation that predates it ignores it and answers the first
+   * question, so it is a narrowing a caller asks for, ⛔ never proof that the
+   * principal reads every row: whoever serves rows still asks `getReadFilter`.
+   *
    * **Fails CLOSED.** This is an access-narrowing answer: implementations return
    * `false` (and callers must treat a throw as `false`) rather than degrading to
    * "allowed". A system context bypasses and returns `true`. A caller that
@@ -1697,10 +1724,12 @@ export interface ISecurityService {
    * for an absent method is NOT "admit": the caller composes the same verdict
    * from {@link explain}, which is NOT optional and whose `allowed` is the same
    * bottom line ("would the middleware allow this operation?") computed by the
-   * same enforcement walk. Declaring it optional is what keeps a partial
+   * same enforcement walk. `explain` answers the first question above and has no
+   * `byGrant`: a caller that asks that one ⛔ never reads an `explain` yes as a
+   * yes to it. Declaring it optional is what keeps a partial
    * implementation legal without making its absence a hole.
    */
-  canReadObject?(object: string, context?: SecurityContext): Promise<boolean>;
+  canReadObject?(object: string, context?: SecurityContext, question?: { readonly byGrant?: boolean }): Promise<boolean>;
 
   /**
    * Whether `context` may CREATE (`'insert'`) or UPDATE (`'update'`) records

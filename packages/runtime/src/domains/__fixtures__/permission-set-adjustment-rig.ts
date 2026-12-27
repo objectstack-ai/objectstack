@@ -142,12 +142,13 @@ export const STAND_IN_HIERARCHY_RESOLVER = Object.freeze({ resolve: async () => 
  * `hierarchyResolver`: register {@link STAND_IN_HIERARCHY_RESOLVER} under
  * `hierarchy-scope-resolver` on the protocol's service registry (the
  * enterprise capability's mount). `territorySet`: the CRM app also ships
- * {@link TERRITORY_REP}.
+ * {@link TERRITORY_REP}. `filename`: the database file, so that two rigs are two
+ * servers over one store; omitted, a store of the rig's own.
  */
-export async function bootAdjustmentRig(options: { pairs?: boolean; hierarchyResolver?: boolean; territorySet?: boolean } = {}) {
+export async function bootAdjustmentRig(options: { pairs?: boolean; hierarchyResolver?: boolean; territorySet?: boolean; filename?: string } = {}) {
     const engine = new ObjectQL();
     liveEngines.push(engine);
-    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: options.filename ?? ':memory:' }, useNullAsDefault: true }), true);
     await engine.init();
     for (const o of [SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject, memberObject, userPositionObject]) {
         engine.registry.registerObject(o as any, TEST_PACKAGE_ID);

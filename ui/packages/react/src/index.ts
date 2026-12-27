@@ -23,6 +23,7 @@ export * from './LazyPluginLoader.js';
 export * from './data-invalidation.js';
 export * from './useRereadAsked.js';
 export * from './openRowEdits.js';
+export * from './relatedReaders.js';
 // A record save's one toast: the claim the write-warning channel parks a save
 // surface's answer warnings on (objectstack-ai/objectstack#28216).
 export * from './record-save-feedback.js';
