@@ -91,6 +91,7 @@ import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, servedHolderAddressOf, withheldByDisable } from './protocol-meta-item-face.js';
 import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
+import { countedRowsOf } from './protocol-read-beside-disabled-rows.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
 
@@ -824,7 +825,10 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // A row of a package outside X's closure is not an orphan of X's name:
     // it is that package's own item (ADR-0048 §3.3), and not reported here.
     // With several such rows, the pair's is reported, else the first
-    // package's in id order.
+    // package's in id order. [ADR-0150 D3] A row hidden with a disabled package
+    // is none of them ({@link countedRowsOf}), whether or not the read names X:
+    // FROM (`main` c1ee52aa) a disabled dependent's row was the `overlay` here,
+    // and `/published`'s document.
     let orphaned = false;
     // [#34441 cell 1] …and only over a code layer of the member this read
     // addresses: a dependent's row of a member the base does not ship is no
@@ -838,7 +842,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         const base = contentPackageId;
         let rows: readonly StoredOverlayRow[] = [];
         try {
-            rows = await host.readItemActiveRows(request.type, request.name);
+            rows = countedRowsOf(host.engine, request.type, request.name, member, await host.readItemActiveRows(request.type, request.name));
         } catch (error) {
             // [#5707] The same rule as the overlay read above: a read that
             // did not happen is not an item with no orphan.

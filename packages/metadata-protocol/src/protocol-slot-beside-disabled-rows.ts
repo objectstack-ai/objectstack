@@ -23,7 +23,10 @@
  * at each read, so an enable of the package needs no restart.
  *
  * FROM (`main` cfe5b20c): the disabled package's body was served as the
- * enabled package's item, by name, in the list and to the runtime's reads.
+ * enabled package's item, by name, in the list and to the execution reads.
+ *
+ * The list also lays the stored rows over the registry's items, of every type.
+ * {@link withoutHiddenPairRows} is which of them it leaves out.
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -80,17 +83,6 @@ interface RecordedSlot {
 
 /** Whether a slot entry stamped `item` is `packageId`'s: a registry read naming a package takes no other package's entry. */
 const isStampedWith = (item: unknown, packageId: string): boolean => (item as { _packageId?: unknown } | null | undefined)?._packageId === packageId;
-
-/**
- * The slot's entry behind `item`, what the registry answers for the name.
- * Naming a package, the registry passes over an entry stamped with another
- * shipper and answers the shipped item. The entry still stands where a row of
- * the package named would.
- */
-function slotEntryOf(registry: any, type: string, item: unknown, packageId: string | undefined): unknown {
-    const name = (item as { name?: unknown } | null | undefined)?.name;
-    return packageId === undefined || typeof name !== 'string' ? item : registry.getItem(type, name, undefined, bundleMemberOf(type, item));
-}
 
 /**
  * `entry` as a recorded row, where the request could be answered without it:
@@ -162,7 +154,10 @@ export function servedInPlaceOfDisabledRow(
     const registry: any = host.engine?.registry;
     if (item === undefined || !keepsOneSlot(registry, request.type) || !anyPackageDisabled(registry)) return item;
     const member = bundleMemberOf(request.type, item);
-    const entry = slotEntryOf(registry, request.type, item, request.packageId);
+    // Naming a package, the registry passes over an entry stamped with another
+    // shipper and answers the shipped item. The entry still stands where a row
+    // of the package named would.
+    const entry = request.packageId === undefined ? item : registry.getItem(request.type, request.name, undefined, member);
     const slot = recordedSlotOf(host, request.type, entry, request.packageId);
     const instead = slot === undefined ? undefined : inPlaceOf(host, request.type, slot, rows);
     if (instead === undefined) return item;
@@ -189,6 +184,10 @@ interface SlotList {
  * none does the shipped item, which the registry lists beside the slot, is the
  * one listed.
  *
+ * The registry leaves an entry out of `items` where it is stamped with a
+ * disabled package, or in a list scoped to a package with another one. The row
+ * that counts was left out with it, so those entries are judged too.
+ *
  * `readTypeRows` answers the type's stored active rows, which the list reads
  * anyway: one read for all the names together, and none where no item is such
  * a row. ⛔ Every entry is found before it is awaited ({@link recordedSlotOf}).
@@ -200,14 +199,13 @@ export async function withoutDisabledRowsInSlots(
     if (!keepsOneSlot(registry, type) || !anyPackageDisabled(registry)) return items;
     const wanted = names === undefined ? undefined : new Set<unknown>(names);
     const listed = new Set(items);
-    const slots = new Map<unknown, RecordedSlot & { readonly passedOver: boolean }>();
-    for (const item of items) {
-        if (wanted !== undefined && !wanted.has((item as { name?: unknown } | null | undefined)?.name)) continue;
-        const entry = slotEntryOf(registry, type, item, packageId);
-        // Listed itself, the entry is judged at its own place.
-        if (entry !== item && listed.has(entry)) continue;
+    // In the registry's order, which a row that takes a place keeps.
+    const entries = new Set<unknown>([...registry.listItems(type, undefined, { includeDisabledPackages: true }), ...items]);
+    const slots = new Map<unknown, RecordedSlot>();
+    for (const entry of entries) {
+        if (wanted !== undefined && !wanted.has((entry as { name?: unknown } | null | undefined)?.name)) continue;
         const slot = recordedSlotOf(host, type, entry, packageId);
-        if (slot !== undefined) slots.set(item, { ...slot, passedOver: entry !== item });
+        if (slot !== undefined) slots.set(entry, slot);
     }
     if (slots.size === 0) return items;
     let rows: readonly StoredOverlayRow[] = [];
@@ -216,15 +214,19 @@ export async function withoutDisabledRowsInSlots(
     } catch (error) {
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
     }
+    // Listed under the package it is served as, as the registry lists an entry:
+    // a list scoped to a package never takes another package's row.
+    const isListed = (row: unknown): boolean => (packageId === undefined || isStampedWith(row, packageId))
+        && registry.isPackageDisabled((row as { _packageId?: string })._packageId) !== true;
     const kept: unknown[] = [];
-    for (const item of items) {
-        const slot = slots.get(item);
+    for (const entry of entries) {
+        const slot = slots.get(entry);
         const instead = slot === undefined ? undefined : inPlaceOf(host, type, slot, rows);
-        // Where the registry passed over the disabled package's row, the item is
-        // the shipped one, which it lists beside the slot.
-        if (instead === undefined || slot?.passedOver) kept.push(item);
-        // Listed under the package it is served as: a list scoped to a package never takes another package's row.
-        if (instead?.row !== undefined && (packageId === undefined || isStampedWith(instead.row, packageId))) kept.push(instead.row);
+        if (instead === undefined) {
+            if (listed.has(entry)) kept.push(entry);
+        } else if (instead.row !== undefined && isListed(instead.row)) {
+            kept.push(instead.row);
+        }
     }
     return kept;
 }

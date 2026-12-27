@@ -19,6 +19,8 @@
  *    holds as the environment's own is served from the environment's row,
  *    never from a disabled package's.
  *
+ * {@link countedRowsOf} is the rows those reads pick their content from.
+ *
  * FROM (`main` b316e6d4): the first answered no item, or the row of no
  * package, unless the enabled package's row was loaded first; the second
  * served the row of no package when it was loaded first; the third served the
