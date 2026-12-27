@@ -275,24 +275,6 @@ export function AuthProvider({
   }, [enabled, isPreviewMode, loadSession]);
 
   /**
-   * A sign-in answers who signed in and a token, not what the server puts on
-   * the session: the active organization, the screen watermark. Read it once,
-   * behind the page that is already on its way. A read that fails or answers
-   * nobody changes nothing, because the sign-in itself succeeded; one that a
-   * sign-out, another sign-in or an organization switch has overtaken is
-   * dropped.
-   */
-  const readSignedInSession = useCallback(async () => {
-    const generation = ++sessionLoadGeneration.current;
-    try {
-      const reading = await client.getSession();
-      if (reading && sessionLoadGeneration.current === generation) setSession(reading.session);
-    } catch {
-      /* the next load reads it */
-    }
-  }, [client]);
-
-  /**
    * objectui#4467 — an OWNERLESS session rotation re-resolves identity.
    *
    * `TokenStorage` notifies only when a token we already held is replaced by a
@@ -461,7 +443,6 @@ export function AuthProvider({
         setTwoFactorChallenge(null);
         setUser(result.user);
         setSession(result.session);
-        void readSignedInSession();
         return { twoFactorRequired: false };
       } catch (err) {
         const authError = err instanceof Error ? err : new Error(String(err));
@@ -471,7 +452,7 @@ export function AuthProvider({
         setIsLoading(false);
       }
     },
-    [client, readSignedInSession],
+    [client],
   );
 
   const verifySignInTwoFactor = useCallback(
@@ -482,7 +463,6 @@ export function AuthProvider({
         setTwoFactorChallenge(null);
         setUser(result.user);
         setSession(result.session);
-        void readSignedInSession();
       } catch (err) {
         const authError = err instanceof Error ? err : new Error(String(err));
         // The server has dropped the pending sign-in: too many wrong codes, or
@@ -494,7 +474,7 @@ export function AuthProvider({
         throw authError;
       }
     },
-    [client, readSignedInSession],
+    [client],
   );
 
   const cancelTwoFactorChallenge = useCallback(() => {
@@ -530,7 +510,6 @@ export function AuthProvider({
         }
         setUser(result.user);
         setSession(result.session);
-        void readSignedInSession();
         return { requiresVerification: false };
       } catch (err) {
         const authError = err instanceof Error ? err : new Error(String(err));
@@ -540,7 +519,7 @@ export function AuthProvider({
         setIsLoading(false);
       }
     },
-    [client, readSignedInSession],
+    [client],
   );
 
   const signOut = useCallback(async (options?: SignOutOptions) => {
@@ -552,8 +531,6 @@ export function AuthProvider({
       // Only a `returnTo` goes on: `onClick={signOut}` hands an event here.
       const returnTo = options?.returnTo;
       await (typeof returnTo === 'string' ? client.signOut({ returnTo }) : client.signOut());
-      // A session read still on its way is the signed-out person's.
-      ++sessionLoadGeneration.current;
       setUser(null);
       setSession(null);
       setSessionEndedBySignOut(true);
@@ -687,7 +664,6 @@ export function AuthProvider({
         setTwoFactorChallenge(null);
         setUser(result.user);
         setSession(result.session);
-        void readSignedInSession();
         return { twoFactorRequired: false };
       } catch (err) {
         const authError = err instanceof Error ? err : new Error(String(err));
@@ -697,7 +673,7 @@ export function AuthProvider({
         setIsLoading(false);
       }
     },
-    [client, readSignedInSession],
+    [client],
   );
 
   const signInWithPhonePassword = useCallback(
@@ -714,7 +690,6 @@ export function AuthProvider({
         setTwoFactorChallenge(null);
         setUser(result.user);
         setSession(result.session);
-        void readSignedInSession();
         return { twoFactorRequired: false };
       } catch (err) {
         const authError = err instanceof Error ? err : new Error(String(err));
@@ -724,7 +699,7 @@ export function AuthProvider({
         setIsLoading(false);
       }
     },
-    [client, readSignedInSession],
+    [client],
   );
 
   const requestPhonePasswordReset = useCallback(

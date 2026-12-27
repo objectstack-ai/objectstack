@@ -78,8 +78,8 @@ describe('ScreenWatermark', () => {
     try {
       mount({ screenWatermark: { account: 'a@example.com' } });
       const layer = await screen.findByTestId('screen-watermark');
+      await waitFor(() => expect(show).toHaveBeenCalledTimes(1));
       expect(layer.getAttribute('popover')).toBe('manual');
-      expect(show).toHaveBeenCalledTimes(1);
       await act(async () => { dialog.setAttribute('open', ''); });
       await waitFor(() => expect(show).toHaveBeenCalledTimes(2));
     } finally {
