@@ -424,7 +424,8 @@ describe('pendingApproverReadGrants — a held answer stands until something it 
     const rig = await boot();
     const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
     const ctx = admin();
-    let clock = performance.now();
+    // A whole number: a fraction plus the limit can round to just under it.
+    let clock = Math.ceil(performance.now());
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
     await grantsOf(rig, OBJECT, ctx);
     // Another process decides it: this engine sees no write.
