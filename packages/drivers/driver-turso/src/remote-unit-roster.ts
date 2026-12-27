@@ -96,6 +96,7 @@ export const REMOTE_UNIT_ANSWERS = {
   sqliteOpenedEmptyInMemory: 'sends-nothing',
   dialectName: 'sends-nothing',
   textCollationForNewTables: 'sends-nothing',
+  serverProduct: 'sends-nothing',
   temporalFilterValue: 'sends-nothing',
   temporalFilterColumnSql: 'sends-nothing',
   dateBucketSql: 'sends-nothing',

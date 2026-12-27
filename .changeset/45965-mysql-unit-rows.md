@@ -1,6 +1,7 @@
 ---
 '@objectstack/plugin-sharing': patch
 '@objectstack/driver-sql': patch
+'@objectstack/driver-turso': patch
 ---
 
 feat(plugin-sharing)!: on MySQL too, a sharing rule for a business unit stores one grant for the unit
@@ -15,7 +16,7 @@ Skills-docs: none — the words of a sharing rule do not change, and no publishe
 
 MariaDB, TiDB and MySQL before 8.0.1 keep one row for each person. They share a client and a dialect name with MySQL, so `driver-sql` now asks the server at `connect()` which one it is:
 
-- `SqlDriver.serverProduct` answers `mysql`, `mariadb` or `other` once connected, and `undefined` before and on every other database.
+- `SqlDriver.serverProduct` answers `mysql`, `mariadb` or `other` once connected, and `undefined` before and on every other database, `driver-turso` included.
 - `supports.skipLockedRows` answers for the server from then on. A MySQL before 8.0.1, a MariaDB before 10.6 and TiDB now declare `false`. Until now every MySQL client declared `true`, and the server was refused at the first such read.
 
 Measured on MySQL 8.0 with 2 GB of buffer pool: a member of a unit counts 100,000 shared records among a million in 1.5 s, with two million grants for people beside the unit's or without. The first start removes the grants for people in transactions of at most 10,000 records, 890,000 grants in a minute. A save that switches off, deletes or changes a rule for a unit removes the rule's rows itself, and takes about a minute for a rule that matches 900,000 records.
