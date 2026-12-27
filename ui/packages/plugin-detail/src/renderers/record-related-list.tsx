@@ -18,6 +18,7 @@ import {
   useActionTextLocalizer,
   useFilterScope,
   useMetadataItem,
+  useMetadataSelector,
   useRecordContext,
   useResolvedFilter,
   useSafeFieldLabel,
@@ -47,7 +48,7 @@ import {
 } from '@object-ui/core';
 import type { RecordRelatedListComponentProps } from '@object-ui/types';
 import { RelatedList } from '../RelatedList';
-import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedListCompactContext, RelatedListTotalReportContext } from '../relatedListCompact';
+import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedListCompactContext, RelatedListEnlargedContext, RelatedListTotalReportContext } from '../relatedListCompact';
 import { relatedCardId } from '../synth/relatedArrangement';
 import { useRecordAriaProps } from './recordComponentAria';
 import { ParentRecordBinding } from './recordBinding';
@@ -204,6 +205,12 @@ export interface RecordRelatedListRendererProps {
   'data-obj-type'?: string;
 }
 
+/** What a child's definition says of the relationship field its rows hang by. */
+interface RelationshipFieldDef {
+  type?: unknown;
+  reference?: unknown;
+}
+
 const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // ⛔ NOT `{} as any` — the annotation-erasing default objectui#8649 repaired.
   // The mechanism and why the spelling tracks the annotation are written once,
@@ -239,8 +246,11 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   const { language, t } = useObjectTranslation();
   // A panel of the record page's related column (the fold rule below).
   const panel = React.useContext(RelatedListCompactContext);
-  // The record page's body tables (the fold rule below).
-  const bodyTableIds = React.useContext(RecordBodyTablesContext);
+  // The page's tab over one whole list draws the list page's grid, never lines.
+  const enlarged = React.useContext(RelatedListEnlargedContext);
+  // The record page's body tables, and this list with them when it is the lines
+  // of the record it hangs from (`linesOfRecord` below).
+  const pageBodyTableIds = React.useContext(RecordBodyTablesContext);
 
   const objectName = schema.objectName;
 
@@ -248,9 +258,30 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // read `RelatedList` below makes for its columns (same key, same data
   // source, so the adapter's metadata cache answers both), taken here for
   // the object's name.
-  const { def: relatedObjectDef } = useSettledSchema<{ label?: unknown; pluralLabel?: unknown }>(
+  const { def: relatedObjectDef } = useSettledSchema<{ label?: unknown; pluralLabel?: unknown; fields?: Record<string, RelationshipFieldDef | undefined> }>(
     objectName ?? '',
     ctx?.dataSource,
+  );
+
+  // objectstack#46172 — a master-detail child of the record is that document's
+  // lines: they take the body-table look wherever the page puts them, a tab or
+  // a section of an authored page included, with nothing to declare. The
+  // relationship says so in the child's own definition; the app's object list
+  // answers it on the first paint, before the served definition settles.
+  const relationshipField = schema.relationshipField;
+  const listedRelationship = useMetadataSelector((metadata) =>
+    (metadata.objects.find((object: any) => object?.name === objectName) as { fields?: Record<string, RelationshipFieldDef | undefined> } | undefined)
+      ?.fields?.[relationshipField ?? '']);
+  const relationship = relatedObjectDef?.fields?.[relationshipField ?? ''] ?? listedRelationship;
+  const relationshipId = objectName && relationshipField ? relatedCardId(objectName, relationshipField) : null;
+  const linesOfRecord =
+    !panel && !enlarged
+    && relationship?.type === 'master_detail'
+    && typeof ctx?.objectName === 'string'
+    && relationship.reference === ctx.objectName;
+  const bodyTableIds = React.useMemo(
+    () => (linesOfRecord && relationshipId ? new Set([...pageBodyTableIds, relationshipId]) : pageBodyTableIds),
+    [linesOfRecord, relationshipId, pageBodyTableIds],
   );
 
   // objectstack#44330 — the fields a DISABLED package withholds from the
@@ -694,10 +725,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
    * section of the record, not a member of a related-list stack, so an empty
    * one keeps its header where its siblings keep theirs.
    */
-  const bodyTable =
-    !panel &&
-    typeof schema.relationshipField === 'string' &&
-    bodyTableIds.has(relatedCardId(objectName, schema.relationshipField));
+  const bodyTable = !panel && relationshipId !== null && bodyTableIds.has(relationshipId);
   const foldable =
     !bodyTable &&
     !showActionRefusals &&
@@ -750,127 +778,129 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
               : 'No host on this page offers an executor for them.')}
         </div>
       )}
-      <RelatedList
-        title={title}
-        type="table"
-        variant={schema.variant}
-        api={objectName}
-        objectName={objectName}
-        referenceField={schema.relationshipField}
-        parentId={parentLinkValue as any}
-        // A column object's `label` locale map resolves to the UI language
-        // first (`localizeColumnLabels`, objectui#10993); the same array, by
-        // reference, when no column carries one.
-        columns={localizeColumnLabels(filteredColumns, language) as any}
-        // [objectui#9053] The same list, pushed down to the component that
-        // DECIDES columns. Filtering the authored array here only ever reached
-        // one of the three paths that decide them: redacting every authored
-        // column emptied this array, `RelatedList` read the empty array as "no
-        // columns were authored", and its auto-derivation — which this list
-        // never reached — brought the redacted field back. Passed by reference
-        // (and `undefined` when unauthored) so the column memo downstream keeps
-        // a stable dependency.
-        redactFields={redact.length > 0 ? redact : undefined}
-        pageSize={
-          typeof schema.limit === 'number' && schema.limit > 0
-            ? schema.limit
-            : SPEC_DEFAULT_LIMIT
-        }
-        defaultSort={schema.sort}
-        // The list's own scope, ANDed with the parent relationship by
-        // `RelatedList` (spec `RecordRelatedListProps.filter`,
-        // objectstack#7118). When a `dataSource` binding is present this key
-        // already carries the composed component-AND-view-AND-binding filter —
-        // `ElementDataSourceGate` wrote it here, which is only legitimate now
-        // that the value is read.
-        // objectstack#44330 — a withheld field named only in the list's own
-        // filter is left out, so the data door does not 400 the whole list
-        // while the package is off; the notice above says so.
-        filter={withoutWithheldFilterFields(schema.filter, withheld) as any}
-        dataSource={ctx?.dataSource}
-        add={
-          // Read UN-CAST (objectui#9964). The cast that used to stand here was
-          // load-bearing for one reason only: the mirror typed
-          // `add.picker.filter` as `unknown` while this component's own prop
-          // types it `ViewFilterRule[]`, so un-casting was a TS2322 — the
-          // divergence, kept invisible by the cast. The mirror now carries the
-          // protocol's array, so the declaration reaches this read and a
-          // wrong-shaped picker filter is refused here instead of downstream.
-          schema.add
-            ? {
-                ...schema.add,
-                // The Add-button label may carry inline translations too.
-                label: pickLocalized(schema.add.label, language) || undefined,
-              }
-            : undefined
-        }
-        rowActions={rowActions}
-        onRowAction={handlers?.onRowAction}
-        toolbarActions={toolbarActions}
-        onToolbarAction={handlers?.onToolbarAction}
-        // Create a new child, pre-linked to this parent — see `onNew` above.
-        onNew={onNew}
-        // [#4646] …and greys it — without hiding it — when the child object's
-        // `userActions.create.disabledWhen` holds for THIS parent record. The
-        // host owns both verdicts (it is the side that has the parent record
-        // and the predicate evaluator); this renderer only wires them.
-        newDisabled={handlers?.createDisabled}
-        onImport={onImport}
-        importDisabled={handlers?.importDisabled}
-        // "View all": the child object's list page, scoped to this parent —
-        // see `onViewAll` above for when it is offered.
-        onViewAll={onViewAll}
-        // Open the child record's detail page on row click (查看记录详情),
-        // with the ids of the rows on show beside it (objectstack#26679) so a
-        // host drawer can step through them.
-        onRowClick={
-          handlers?.onView
-            ? (row: any, _event?: any, rows?: readonly any[]) => {
-                const id = rowId(row);
-                if (id == null) return;
-                if (!rows) {
-                  handlers.onView!(id, row);
-                  return;
-                }
-                const siblings = rows
-                  .map(rowId)
-                  .filter((sibling): sibling is string | number => sibling != null);
-                handlers.onView!(id, row, siblings);
-              }
-            : undefined
-        }
-        // Open the child record's edit form (改).
-        onRowEdit={
-          handlers?.onEdit
-            ? (row: any) => {
-                const id = rowId(row);
-                if (id != null) handlers.onEdit!(id, row);
-              }
-            : undefined
-        }
-        onRowDelete={
-          // Delete the child record (删). Prefer the host handler (gated by
-          // lifecycle affordance + permissions); fall back to the generic
-          // link/junction remove when an `add` config is present so managed
-          // assignment lists keep working without a host provider — and only
-          // where the map's `relatedRowDelete` row allows it
-          // (`removeFallbackGranted` above, objectui#12082). RelatedList
-          // shows the confirm dialog and refreshes after this resolves.
-          handlers?.onDelete
-            ? (row: any) => {
-                const id = rowId(row);
-                if (id != null) return handlers.onDelete!(id, row);
-              }
-            : removeFallbackGranted
-              ? async (row: any) => {
-                  const id = row?.id ?? row?._id;
-                  if (id != null) await ctx?.dataSource?.delete?.(objectName, String(id));
+      <RecordBodyTablesContext.Provider value={bodyTableIds}>
+        <RelatedList
+          title={title}
+          type="table"
+          variant={schema.variant}
+          api={objectName}
+          objectName={objectName}
+          referenceField={schema.relationshipField}
+          parentId={parentLinkValue as any}
+          // A column object's `label` locale map resolves to the UI language
+          // first (`localizeColumnLabels`, objectui#10993); the same array, by
+          // reference, when no column carries one.
+          columns={localizeColumnLabels(filteredColumns, language) as any}
+          // [objectui#9053] The same list, pushed down to the component that
+          // DECIDES columns. Filtering the authored array here only ever reached
+          // one of the three paths that decide them: redacting every authored
+          // column emptied this array, `RelatedList` read the empty array as "no
+          // columns were authored", and its auto-derivation — which this list
+          // never reached — brought the redacted field back. Passed by reference
+          // (and `undefined` when unauthored) so the column memo downstream keeps
+          // a stable dependency.
+          redactFields={redact.length > 0 ? redact : undefined}
+          pageSize={
+            typeof schema.limit === 'number' && schema.limit > 0
+              ? schema.limit
+              : SPEC_DEFAULT_LIMIT
+          }
+          defaultSort={schema.sort}
+          // The list's own scope, ANDed with the parent relationship by
+          // `RelatedList` (spec `RecordRelatedListProps.filter`,
+          // objectstack#7118). When a `dataSource` binding is present this key
+          // already carries the composed component-AND-view-AND-binding filter —
+          // `ElementDataSourceGate` wrote it here, which is only legitimate now
+          // that the value is read.
+          // objectstack#44330 — a withheld field named only in the list's own
+          // filter is left out, so the data door does not 400 the whole list
+          // while the package is off; the notice above says so.
+          filter={withoutWithheldFilterFields(schema.filter, withheld) as any}
+          dataSource={ctx?.dataSource}
+          add={
+            // Read UN-CAST (objectui#9964). The cast that used to stand here was
+            // load-bearing for one reason only: the mirror typed
+            // `add.picker.filter` as `unknown` while this component's own prop
+            // types it `ViewFilterRule[]`, so un-casting was a TS2322 — the
+            // divergence, kept invisible by the cast. The mirror now carries the
+            // protocol's array, so the declaration reaches this read and a
+            // wrong-shaped picker filter is refused here instead of downstream.
+            schema.add
+              ? {
+                  ...schema.add,
+                  // The Add-button label may carry inline translations too.
+                  label: pickLocalized(schema.add.label, language) || undefined,
                 }
               : undefined
-        }
-        // Tells this list's stack whether it is empty (#25895).
-        onEmptyChange={reportListEmpty}
-      />
+          }
+          rowActions={rowActions}
+          onRowAction={handlers?.onRowAction}
+          toolbarActions={toolbarActions}
+          onToolbarAction={handlers?.onToolbarAction}
+          // Create a new child, pre-linked to this parent — see `onNew` above.
+          onNew={onNew}
+          // [#4646] …and greys it — without hiding it — when the child object's
+          // `userActions.create.disabledWhen` holds for THIS parent record. The
+          // host owns both verdicts (it is the side that has the parent record
+          // and the predicate evaluator); this renderer only wires them.
+          newDisabled={handlers?.createDisabled}
+          onImport={onImport}
+          importDisabled={handlers?.importDisabled}
+          // "View all": the child object's list page, scoped to this parent —
+          // see `onViewAll` above for when it is offered.
+          onViewAll={onViewAll}
+          // Open the child record's detail page on row click (查看记录详情),
+          // with the ids of the rows on show beside it (objectstack#26679) so a
+          // host drawer can step through them.
+          onRowClick={
+            handlers?.onView
+              ? (row: any, _event?: any, rows?: readonly any[]) => {
+                  const id = rowId(row);
+                  if (id == null) return;
+                  if (!rows) {
+                    handlers.onView!(id, row);
+                    return;
+                  }
+                  const siblings = rows
+                    .map(rowId)
+                    .filter((sibling): sibling is string | number => sibling != null);
+                  handlers.onView!(id, row, siblings);
+                }
+              : undefined
+          }
+          // Open the child record's edit form (改).
+          onRowEdit={
+            handlers?.onEdit
+              ? (row: any) => {
+                  const id = rowId(row);
+                  if (id != null) handlers.onEdit!(id, row);
+                }
+              : undefined
+          }
+          onRowDelete={
+            // Delete the child record (删). Prefer the host handler (gated by
+            // lifecycle affordance + permissions); fall back to the generic
+            // link/junction remove when an `add` config is present so managed
+            // assignment lists keep working without a host provider — and only
+            // where the map's `relatedRowDelete` row allows it
+            // (`removeFallbackGranted` above, objectui#12082). RelatedList
+            // shows the confirm dialog and refreshes after this resolves.
+            handlers?.onDelete
+              ? (row: any) => {
+                  const id = rowId(row);
+                  if (id != null) return handlers.onDelete!(id, row);
+                }
+              : removeFallbackGranted
+                ? async (row: any) => {
+                    const id = row?.id ?? row?._id;
+                    if (id != null) await ctx?.dataSource?.delete?.(objectName, String(id));
+                  }
+                : undefined
+          }
+          // Tells this list's stack whether it is empty (#25895).
+          onEmptyChange={reportListEmpty}
+        />
+      </RecordBodyTablesContext.Provider>
     </RelatedListStackSlot>
   );
 };

@@ -24,7 +24,7 @@ const PLACEHOLDER_ROWS = 3;
 
 /**
  * Drawn on the loaded list's own frame (`RelatedList`'s `Card`, header and
- * bordered table box, same classes), so when the rows arrive the card stays
+ * edge-to-edge table, same classes), so when the rows arrive the card stays
  * where it is and only its body fills in.
  */
 export const RelatedListPendingSkeleton: React.FC<{ title?: unknown }> = ({ title }) => {
@@ -38,13 +38,13 @@ export const RelatedListPendingSkeleton: React.FC<{ title?: unknown }> = ({ titl
           {heading ? <span className="truncate">{heading}</span> : <Skeleton className="h-4 w-32" />}
         </CardTitle>
       </CardHeader>
-      <CardContent className="pt-0 pb-4 px-4">
-        <div className="overflow-hidden rounded-md border border-border/60">
+      <CardContent className="p-0">
+        <div className="border-t border-border/60">
           {Array.from({ length: PLACEHOLDER_ROWS }, (_, i) => (
             <div
               key={i}
               data-testid="record-related-list-pending-row"
-              className="flex h-10 items-center border-b border-border/60 px-3 last:border-b-0"
+              className="flex h-10 items-center border-b border-border/60 px-4 last:border-b-0"
             >
               <Skeleton className="h-3 w-2/3" />
             </div>
