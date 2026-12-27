@@ -773,6 +773,47 @@ is stored at that moment, so `difference` agrees with both fields.
   refused and nothing is written, as it is whenever one update would compute
   different values: update those records one by one, by `id`.
 
+### A stored field that reads a linked record
+
+A stored computed field can read a field of the record a reference points at:
+`amount` on an order line is `record.quantity * record.product.cost`. Every
+write that computes it reads that linked record with the platform's rights,
+whoever saves. The stored value is a fact of the record, as a roll-up is a fact
+of its parent. It never depends on what the person saving may read.
+
+- A clerk who may not read `product.cost` renames a line or changes its
+  quantity. `amount` is computed from the cost and stored, as it is when a
+  manager saves. The same holds for a create, an update by a condition, an
+  import, a flow and `os migrate stored-expressions`.
+- What a reader is served is decided on read. A reader who may not read a field
+  the expression reads, on the record or on the linked object, is not served
+  the stored field: not in a record, the answer of a save, a filter, a sort, a
+  group or an aggregate. The field's own field-level security applies as well.
+- A linked record that is not shared with a reader does not hide the stored
+  field from them. The stored value is a copy this record holds. To keep it
+  from a permission set, hide the stored field from that set.
+- No save is refused, and no stored value is replaced by blank, because the
+  person saving may not read an input. A linked record that does not exist
+  still computes blank. A save that sets a reference to a record the person
+  saving may not read is refused as before, by the check on the reference.
+- `current_user`, `can()` and the clock in a stored expression are those of the
+  save.
+- A `formula` field is different. It is computed on each read, with the
+  reader's own permissions.
+
+The build tells you where this matters. `stored-expression-cross-record-input`
+names every stored field that reads a linked record.
+`security-rollup-source-unreadable` names a roll-up that a permission set reads
+over a computed field the set is not served. `security-rollup-source-row-scoped`
+names a roll-up over a stored field that copies a value from a linked object
+the set reads only some rows of.
+
+Before this rule, a save by someone who could not read the linked field stored
+blank. Rows left blank that way stay blank until they are computed again. Run
+`os migrate stored-expressions` to list them; it writes nothing. Run it again
+with `--apply` to fill them, and with `--changed --apply` to correct a stored
+value that differs from the computed one.
+
 ### Best practices
 
 ✅ **DO:**

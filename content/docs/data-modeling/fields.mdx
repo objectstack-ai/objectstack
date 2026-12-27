@@ -520,6 +520,12 @@ or that reads only some child rows, still reads the roll-up; `os lint`,
 `os validate` and `os build` tell you about each such set
 (the `security-rollup-source-unreadable` warning, and the `security-rollup-source-row-scoped`
 note — see [the one gate, four doors](/docs/deployment/validating-metadata#the-one-gate-four-doors)).
+The same holds for a computed child field the set is not served because of what
+the field is computed from, a field of its own record or of a linked record: the
+warning names that field. Where the aggregated field is a stored computed field
+that copies a value from a linked object, and the set reads only some rows of
+that object, the note says so (see
+[a stored field that reads a linked record](/docs/data-modeling/formulas#a-stored-field-that-reads-a-linked-record)).
 If the value should not be visible, set `readable: false` on the summary field in
 that set: it hides the field from every holder of the set, and another set they
 hold with no entry for the field does not restore it, so declare `readable: true`

@@ -431,3 +431,29 @@ The ruling, verbatim:
 - The surfaces this addendum describes are the engine read path and the
   hook-body title accessor. It makes no statement about any other consumer of
   a record's title.
+
+---
+
+## Addendum (2026-12-27, #46116) — a stored computed field reads its one hop with the platform's rights
+
+Records ruling
+[8116174726](https://github.com/objectstack-ai/objectstack/issues/46116#issuecomment-8116174726)
+on #46116. Items 1 to 4 of the addendum of 2026-10-18 keep governing
+`formula` fields; no section above is edited.
+
+1. A stored computed field (a field that is not a `formula` and declares an `expression`) reads its
+   one hop with the platform's rights on every write that computes it: create, update by id, update
+   by condition, import, flow, and `os migrate stored-expressions`. The stored value is a fact of the
+   record, as a roll-up is a fact of its parent. It never depends on what the writer may read.
+2. What a reader is served is decided on read. A reader who may not read a field the expression
+   reads, on the record or on the linked object, is not served the stored field, in a record, a
+   write response, a filter, a sort, a group or an aggregate. The field's own field-level security
+   applies beside that.
+3. A linked record that is not shared with a reader does not withhold the stored field from them:
+   the stored value is a copy this record holds. The build says so where it can see it, and the
+   control is field-level security on the stored field.
+4. No write is refused, and no stored value is replaced by blank, because the writer may not read an
+   input. A linked record that does not exist still computes blank.
+5. The acting user, the acting user's permissions and the clock in a stored expression remain those
+   of the write.
+6. A `formula` field is unchanged: computed on each read, under the reader's own permissions.
