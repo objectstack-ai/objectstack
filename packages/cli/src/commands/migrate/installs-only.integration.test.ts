@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#46124] Every `os migrate` data command on a deployment that consists of
+ * [#46124] The `os migrate` data commands on a deployment that consists of
  * INSTALLED apps alone: a directory with no `objectstack.config.ts` and no
  * compiled artifact, one app in the install ledger, and a database holding the
  * platform's tables and that app's.
@@ -11,6 +11,10 @@
  * - Each dry run leaves the database (schema and rows), the install ledger and
  *   the directory it runs from as they were.
  * - `--apply` rewrites the installed app's rows.
+ *
+ * `multi-value-columns` is read by its own tests alone
+ * (`multi-value-columns.no-auto-run.test.ts`), so its case is in
+ * `multi-value-columns.installed-apps.integration.test.ts`.
  *
  * The commands that plan tables (`plan`, `apply`, `unmapped-columns`) still
  * compose nothing there: `installed-packages-44990.integration.test.ts`.
@@ -30,7 +34,6 @@ import BlankMultiValues from './blank-multi-values.js';
 import BlankSingleValues from './blank-single-values.js';
 import Duplicates from './duplicates.js';
 import FilesToReferences from './files-to-references.js';
-import MultiValueColumns from './multi-value-columns.js';
 import OptionCodes from './option-codes.js';
 import RecomputeBaseQuantities from './recompute-base-quantities.js';
 import RecomputeHomeAmounts from './recompute-home-amounts.js';
@@ -253,7 +256,6 @@ const COMMANDS: Array<{ name: string; command: CommandClass; argv: string[]; /**
   { name: 'record-currency-codes', command: RecordCurrencyCodes, argv: ['--object', 'alone_deal', '--field', 'amount', '--code', 'USD'], reads: (p) => expect(p.report.object).toBe('alone_deal') },
   { name: 'unit-codes', command: UnitCodes, argv: ['--object', 'alone_material', '--field', 'base_uom'], reads: (p) => expect(p.report.object).toBe('alone_material') },
   { name: 'duplicates', command: Duplicates, argv: ['--object', 'alone_place'], json: false, reads: (p) => expect(p.summary.objectsScanned).toBe(1) },
-  { name: 'multi-value-columns', command: MultiValueColumns, argv: [], reads: (p) => expect(p.incomplete).toBeNull() },
 ];
 
 describe('a data command on a deployment of installed apps alone', () => {
