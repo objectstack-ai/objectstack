@@ -21,9 +21,9 @@
  * Going to another page, app or organization keeps it. The open dialog covers
  * the page's own links, so what is left is the action's redirect and the
  * browser's Back, and neither says the reader is done with a value that may be
- * shown only once. After a Back, though, an action whose page is gone goes no
- * further when the dialog closes: its next step, such as `onSuccess.navigate`,
- * would take the reader away from where they went.
+ * shown only once. When the reader goes Back while the dialog is open, though,
+ * an action whose page that takes away goes no further once it closes: its next
+ * step, such as `onSuccess.navigate`, would take them away from where they went.
  *
  * The page is where the reader's display locale is known, so it hands that over
  * with the result (`AnswerLocale`). A result that cannot be drawn is closed
@@ -33,7 +33,7 @@
  * dialog.
  */
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLocation, useNavigationType } from 'react-router-dom';
+import { useInRouterContext, useLocation, useNavigationType } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '@object-ui/auth';
 import type { ResultDialogSpec } from '@object-ui/core';
@@ -57,6 +57,12 @@ const ActionResultDialogHostContext = createContext<HoldActionResult | null>(nul
 export function useActionResultDialogHost(): ShowActionResult | null {
   const hold = useContext(ActionResultDialogHostContext);
   const { locale } = useLocalization();
+  // Read when a result is shown: an `ActionProvider` keeps the first handler it
+  // is given, and the served locale can arrive, or change, after that.
+  const latestLocale = useRef(locale);
+  useLayoutEffect(() => {
+    latestLocale.current = locale;
+  }, [locale]);
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -66,11 +72,11 @@ export function useActionResultDialogHost(): ShowActionResult | null {
   }, []);
   return useMemo<ShowActionResult | null>(
     () => hold && ((spec, data) => new Promise<void>((resolve) => {
-      void hold(spec, data, locale).then((wentBack) => {
+      void hold(spec, data, latestLocale.current).then((wentBack) => {
         if (mounted.current || !wentBack) resolve();
       });
     })),
-    [hold, locale],
+    [hold],
   );
 }
 
@@ -85,6 +91,19 @@ interface HeldResult {
 }
 
 const CLOSED: ResultDialogState = { open: false };
+
+/**
+ * Calls `onBack` each time the browser went Back or Forward. A redirect of the
+ * action is a push or a replace; only the browser's own moves are a `POP`.
+ */
+function BackWatch({ onBack }: { onBack: () => void }) {
+  const { key: place } = useLocation();
+  const wentBack = useNavigationType() === 'POP';
+  useLayoutEffect(() => {
+    if (wentBack) onBack();
+  }, [place, wentBack, onBack]);
+  return null;
+}
 
 export function ActionResultDialogHost({ children }: { children: ReactNode }) {
   // `latest` is the key given last. Once every result is closed it is the key
@@ -104,16 +123,11 @@ export function ActionResultDialogHost({ children }: { children: ReactNode }) {
     [],
   );
 
-  // A redirect of the action is a push or a replace; only the browser's own
-  // Back and Forward are a `POP`.
-  const { key: place } = useLocation();
-  const wentBack = useNavigationType() === 'POP';
-  useLayoutEffect(() => {
-    if (!wentBack) return;
-    setHeld((held) => (held.results.length === 0
-      ? held
-      : { ...held, results: held.results.map((result) => ({ ...result, wentBack: true })) }));
-  }, [place, wentBack]);
+  // The shell also stands without a router (see `HostNavigationBridge`).
+  const inRouter = useInRouterContext();
+  const markWentBack = useCallback(() => setHeld((held) => (held.results.length === 0
+    ? held
+    : { ...held, results: held.results.map((result) => ({ ...result, wentBack: true })) })), []);
 
   const userId = useAuth().user?.id;
   useLayoutEffect(() => () => setHeld((held) => ({ ...held, results: [] })), [userId]);
@@ -126,6 +140,7 @@ export function ActionResultDialogHost({ children }: { children: ReactNode }) {
   };
   return (
     <ActionResultDialogHostContext.Provider value={hold}>
+      {inRouter ? <BackWatch onBack={markWentBack} /> : null}
       {children}
       <ErrorBoundary
         key={shown?.key ?? latest}

@@ -76,9 +76,9 @@ function RunButton({ action }: { action: Record<string, unknown> }) {
 }
 
 /** A page that owns its action runtime and reads the served locale, as a list page does. */
-function ListPage({ action }: { action: Record<string, unknown> }) {
+function ListPage({ action, locale }: { action: Record<string, unknown>; locale: string | undefined }) {
   return (
-    <LocalizationProvider value={{ locale: 'en-GB', timezone: 'UTC' }}>
+    <LocalizationProvider value={{ locale, timezone: 'UTC' }}>
       <ConsoleActionRuntimeProvider dataSource={{}} objects={[]}>
         <h1>Receipts</h1>
         <RunButton action={action} />
@@ -98,16 +98,21 @@ function Leave() {
   );
 }
 
-function console_(action: Record<string, unknown> = ACTION): ReactElement {
+function console_(
+  action: Record<string, unknown> = ACTION,
+  { locale = 'en-GB', from = ['/apps/buying', '/apps/buying/receipt'] }: { locale?: string | null; from?: string[] } = {},
+): ReactElement {
+  const list = <ListPage action={action} locale={locale ?? undefined} />;
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MetadataCtx.Provider value={METADATA}>
-        <MemoryRouter initialEntries={['/apps/buying', '/apps/buying/receipt']} initialIndex={1}>
+        <MemoryRouter initialEntries={from} initialIndex={from.length - 1}>
           <ConsoleShell>
             <Leave />
             <Routes>
               <Route path="/apps/buying" element={<h1>Buying home</h1>} />
-              <Route path="/apps/buying/receipt" element={<ListPage action={action} />} />
+              <Route path="/apps/buying/receipt" element={list} />
+              <Route path="/apps/buying/receipt/record/:id" element={list} />
               <Route path="/apps/buying/bill/record/:id" element={<h1>Bill page</h1>} />
               <Route path="/apps/finance" element={<h1>Finance app</h1>} />
             </Routes>
@@ -211,16 +216,22 @@ describe('a result dialog beside a same-tab redirect (objectstack#46181)', () =>
     expect(await screen.findByRole('dialog', { name: 'Bills made' })).toBeInTheDocument();
   });
 
-  it('draws a date in the locale of the page that ran the action', async () => {
-    answers({ ...TO_BILL, due: '2026-07-04T10:00:00Z' });
-    render(console_({
-      ...ACTION,
-      resultDialog: { title: 'Bills made', fields: [{ path: 'due', label: 'Due', format: 'datetime' }] },
-    }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
-    await heading('Bill page');
-    expect(within(screen.getByRole('dialog', { name: 'Bills made' })).getByText(/^4 Jul 2026/)).toBeInTheDocument();
-  });
+  it.each([['served late', null], ['changed since', 'zh-CN']])(
+    'draws a date in the locale of the page that ran the action, also one %s',
+    async (_when, first) => {
+      answers({ ...TO_BILL, due: '2026-07-04T10:00:00Z' });
+      const action = {
+        ...ACTION,
+        resultDialog: { title: 'Bills made', fields: [{ path: 'due', label: 'Due', format: 'datetime' }] },
+      };
+      const { rerender } = render(console_(action, { locale: first }));
+      await screen.findByRole('button', { name: 'Make bill' });
+      rerender(console_(action, { locale: 'en-GB' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Make bill' }));
+      await heading('Bill page');
+      expect(within(screen.getByRole('dialog', { name: 'Bills made' })).getByText(/^4 Jul 2026/)).toBeInTheDocument();
+    },
+  );
 
   it('keeps the result after Back, and then the action goes no further', async () => {
     answers({ code: 'one' });
@@ -238,11 +249,15 @@ describe('a result dialog beside a same-tab redirect (objectstack#46181)', () =>
     expect(screen.getByRole('heading', { name: 'Buying home' })).toBeInTheDocument();
   });
 
-  it('goes on to the next step when the page that ran the action still stands', async () => {
+  it('goes on after Back when the page that ran the action still stands', async () => {
     answers({ code: 'one' });
-    render(console_({ ...ACTION, onSuccess: { navigate: '/apps/finance' } }));
+    // One record to the next keeps the page mounted, and so does Back.
+    const from = ['/apps/buying/receipt/record/r1', '/apps/buying/receipt/record/r2'];
+    render(console_({ ...ACTION, onSuccess: { navigate: '/apps/finance' } }, { from }));
     fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await screen.findByRole('dialog', { name: 'Bills made' });
+    fireEvent.click(screen.getByText('Back'));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(await heading('Finance app')).toBeInTheDocument();
   });
 
