@@ -1211,6 +1211,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.action.paramPlaceholder': 'Placeholder',
   'engine.inspector.action.paramRequired': 'Required',
   'engine.inspector.action.paramPrefill': 'Pre-fill from row',
+  'engine.inspector.action.paramCallerCheck': 'The person must be able to see the record',
+  'engine.inspector.action.paramCallerCheckHint': 'On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action\'s own code must check it.',
   'engine.inspector.action.addInput': 'Add input',
   'engine.inspector.action.placement': 'Placement',
   'engine.inspector.action.placementHint': 'Where this action surfaces in the UI.',

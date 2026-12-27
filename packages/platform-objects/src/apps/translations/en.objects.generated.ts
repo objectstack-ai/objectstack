@@ -132,7 +132,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Identity Source",
-        help: "How this identity was created — idp_provisioned (federated SSO JIT or SCIM directory provisioning), env_native (local signup, a local password, or an app end-user), or idp_pending (added on a managed environment and waiting for the first sign-in through the hosting organisation identity provider). System-managed; do not edit.",
+        help: "How this identity was created: IdP-Provisioned (federated SSO just in time, or a SCIM directory), Local Account (local sign-up, a local password, or an app end user), or Pending SSO Sign-In (added on a managed environment, waiting for the first sign-in through the hosting organisation's identity provider). System-managed; do not edit.",
         options: {
           idp_provisioned: "IdP-Provisioned",
           env_native: "Local Account",

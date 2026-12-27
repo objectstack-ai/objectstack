@@ -132,7 +132,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origen de la identidad",
-        help: "Cómo se creó esta identidad: idp_provisioned (JIT de SSO federado) o env_native (registro local / usuario final de la aplicación). Gestionado por el sistema; no editar.",
+        help: "Cómo se creó esta identidad: «Aprovisionada por IdP» (JIT de SSO federado o un directorio SCIM), «Cuenta local» (registro local, una contraseña local o un usuario final de la aplicación) o «Pendiente del primer inicio de sesión SSO» (añadida en un entorno gestionado, a la espera del primer inicio de sesión con el proveedor de identidad de la organización anfitriona). Gestionado por el sistema; no editar.",
         options: {
           idp_provisioned: "Aprovisionada por IdP",
           env_native: "Cuenta local",

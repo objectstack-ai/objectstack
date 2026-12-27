@@ -146,7 +146,7 @@ export const SysShareLink = ObjectSchema.create({
       label: 'Record',
       required: true,
       maxLength: 100,
-      description: 'Primary key of the shared record within object_name',
+      description: 'ID of the shared record. Its object is the one named in Object.',
       // [#11386] The id half of this object's pointer pair (ADR-0052 §5),
       // adopting the #11339 carrier. VERIFIED for THIS object separately from
       // its `sys_record_share` sibling, because the consuming code path is a

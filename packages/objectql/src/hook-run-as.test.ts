@@ -54,7 +54,10 @@ import {
   HOOK_UNSCOPED_DATA_ACCESS_STATUS,
   SEED_USER_GRANTS,
   hookRunAs,
+  recordFiringHook,
 } from './hook-run-as.js';
+import { openBatchContext } from './batch-hooks.js';
+import { keepStoredHookRow } from './hook-stored-row.js';
 import { assertEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import { assertEngineUpdateDispatch } from './engine-update-dispatch.js';
 // [#26049] The published face, loaded with the file rather than inside the
@@ -751,6 +754,55 @@ describe('#25653 an app-authored hook\'s elevation carries the app-automation ma
 // [#35052] The platform's own system api over a hook's api: elevated as
 // sudo() elevates, without the automation's provenance (the mark, the run).
 // ---------------------------------------------------------------------------
+
+describe('[ADR-0117] the record that fired an app-authored hook', () => {
+  const contract = { id: 'c1', owning_company_id: 'east' };
+  it.each([
+    ['afterInsert', { input: { data: {} }, result: contract }, { object: 'contract', id: 'c1' }],
+    ['beforeUpdate', { input: { id: 'c1', data: {} }, previous: contract }, { object: 'contract', id: 'c1' }],
+    ['afterUpdate', { input: { data: {} }, previous: { ...contract, id: 7 } }, { object: 'contract', id: '7' }],
+    ['beforeDelete', { input: { id: 'c1' }, previous: contract }, { object: 'contract', id: 'c1' }],
+    ['afterDelete', { input: { id: 'c1' }, previous: contract }, { object: 'contract', id: 'c1', deletedCompany: 'east' }],
+    ['afterDelete', { input: { id: 'c1' } }, { object: 'contract', id: 'c1' }],
+  ])('%s: %j', (event, ctx, expected) => {
+    expect(recordFiringHook({ object: 'contract', event, ...ctx } as unknown as HookContext)).toEqual(expected);
+  });
+
+  it.each([
+    ['beforeInsert', { input: { data: { id: 'chosen' } } }],
+    ['afterFind', { input: { id: 'c1' }, result: contract }],
+    ['afterUpdate', { input: { data: {} } }],
+  ])('none for %s: %j', (event, ctx) => {
+    expect(recordFiringHook({ object: 'contract', event, ...ctx } as unknown as HookContext)).toBeUndefined();
+  });
+
+  /** The context `event` is dispatched with, after an earlier hook left `shape` on it. */
+  const reshaped = (event: string, stored: Record<string, unknown>, shape: Record<string, unknown>) => {
+    const ctx = { object: 'contract', event, input: { id: 'c1', data: {} }, ...stored } as unknown as HookContext;
+    keepStoredHookRow(event, ctx);
+    return Object.assign(ctx, shape);
+  };
+  it.each([
+    ['afterInsert', { input: { data: {} }, result: contract }, { result: { ok: true } }, { object: 'contract', id: 'c1' }],
+    ['afterInsert', { input: { data: {} }, result: contract }, { result: null }, { object: 'contract', id: 'c1' }],
+    ['afterUpdate', { result: contract, previous: contract }, { input: { id: 'c2' }, result: { id: 'c2' }, previous: { id: 'c2' } }, { object: 'contract', id: 'c1' }],
+    ['beforeUpdate', { previous: contract }, { input: { id: 'c2' }, previous: { id: 'c2' } }, { object: 'contract', id: 'c1' }],
+    ['afterDelete', { result: true, previous: contract }, { previous: { id: 'c1', owning_company_id: 'south' } }, { object: 'contract', id: 'c1', deletedCompany: 'east' }],
+  ])('%s: the record as stored, not what an earlier hook left on the context (%#)', (event, stored, shape, expected) => {
+    expect(recordFiringHook(reshaped(event, stored, shape))).toEqual(expected);
+  });
+
+  describe('with `batch: true`', () => {
+    const row = (id: string) => ({ object: 'contract', event: 'afterInsert', input: { data: {} }, result: { id } }) as unknown as HookContext;
+    it('the record of a batch of one', () => {
+      expect(recordFiringHook(openBatchContext('afterInsert', [row('c1')]))).toEqual({ object: 'contract', id: 'c1' });
+    });
+    it('none for a batch of more, nor before the insert', () => {
+      expect(recordFiringHook(openBatchContext('afterInsert', [row('c1'), row('c2')]))).toBeUndefined();
+      expect(recordFiringHook(openBatchContext('beforeInsert', [row('c1')]))).toBeUndefined();
+    });
+  });
+});
 
 describe("the platform's own system api carries no app-automation provenance", () => {
   /** The context of an insert made through `pick(ctx.api)` on a hook handed `execCtx`. */
