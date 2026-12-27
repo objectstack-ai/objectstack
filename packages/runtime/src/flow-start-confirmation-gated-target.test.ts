@@ -94,13 +94,16 @@ interface Harness {
     resolveFails?: 'protocol' | 'metadata' | 'objectql';
     /** The automation service serves no `getFlow`. */
     noGetFlow?: boolean;
-    /** The gated action is what a package ships; the listing serves its declared customization, which starts {@link OTHER_FLOW}. */
-    customized?: boolean;
+    /**
+     * The gated action is what a package ships, and a declared customization of it, which starts
+     * {@link OTHER_FLOW}, is in force: `served` by the listing, or `withheld` from every one.
+     */
+    customized?: 'served' | 'withheld';
 }
 
 /** One user-run screen flow, the action that targets it, and the trigger routes and action door over them. */
 function makeDoors(opts: Harness = {}) {
-    const { gated = true, source = 'object', target = FLOW, listingFails = false, actionListingFails = false, resolveFails, noGetFlow = false, customized = false } = opts;
+    const { gated = true, source = 'object', target = FLOW, listingFails = false, actionListingFails = false, resolveFails, noGetFlow = false, customized } = opts;
     const execute = vi.fn(async (_name: string, _context?: unknown) => ({ success: true, output: {} }));
     const getFlow = vi.fn(async (name: string) =>
         name === FLOW || name === OTHER_FLOW ? { name, type: 'screen', runAs: 'user' } : null);
@@ -119,8 +122,9 @@ function makeDoors(opts: Harness = {}) {
         },
     };
     const action = customized ? { ...shipped, target: OTHER_FLOW, _packageId: BASE, overrides: { package: BASE } } : shipped;
-    const objectDef = { name: OBJECT, actions: source === 'object' ? [action] : [] };
-    const standalone = source === 'standalone' ? [action] : [];
+    const served = customized === 'withheld' ? [] : [action];
+    const objectDef = { name: OBJECT, actions: source === 'object' ? served : [] };
+    const standalone = source === 'standalone' ? served : [];
     const registryItems = (type: string): unknown[] =>
         type === 'object' ? [{ name: OBJECT, actions: [] }] : type === 'action' ? [action] : [];
     const schemaOf = (n: string) => (n === OBJECT ? objectDef : undefined);
@@ -131,7 +135,7 @@ function makeDoors(opts: Harness = {}) {
             getObject: schemaOf,
             getItem: () => undefined,
             getPackageOwnActions: (name: string, packageId: string) => (name === GATED_ACTION && packageId === BASE ? [shipped] : []),
-            ...(source === 'registry' ? { listItems: registryItems } : {}),
+            ...(source === 'registry' || customized ? { listItems: registryItems } : {}),
         },
         find: vi.fn(async () => []),
         insert: vi.fn(), update: vi.fn(), delete: vi.fn(),
@@ -153,7 +157,7 @@ function makeDoors(opts: Harness = {}) {
     };
     const getMetaItems = vi.fn(async ({ type }: { type: string }) => ({
         type,
-        items: type === 'object' ? [{ ...objectDef, actions: [] }] : type === 'action' ? [action] : [],
+        items: type === 'object' ? [{ ...objectDef, actions: [] }] : type === 'action' ? served : [],
     }));
     const protocol = source === 'merged' ? { getMetaItems } : null;
     const resolve = (n: string) =>
@@ -216,18 +220,18 @@ describe('an AI service account does not start, by name, a flow that a confirmat
             });
         }
 
-        for (const source of ['object', 'standalone', 'merged', 'registry'] as const) {
-            it(`${route}: the confirmation a package's action declares stays with its flow under a customization that starts another (${source} listing)`, async () => {
-                const { trigger, execute } = makeDoors({ source, customized: true });
+        for (const customized of ['served', 'withheld'] as const) for (const source of ['object', 'standalone', 'merged', 'registry'] as const) {
+            it(`${route}: the confirmation a package's action declares stays with its flow under a customization that starts another (${customized}, ${source} listing)`, async () => {
+                const { trigger, execute } = makeDoors({ source, customized });
 
                 expectConfirmationRefusal(await trigger(route, ACCOUNT_EC, { confirm: true }), execute);
             });
         }
 
         it(`${route}: CONTROL: a customized action whose base asks no confirmation gates nothing, and a person is not judged by it`, async () => {
-            const open = makeDoors({ source: 'merged', customized: true, gated: false });
+            const open = makeDoors({ source: 'merged', customized: 'served', gated: false });
             expect((await open.trigger(route, ACCOUNT_EC)).status).toBe(200);
-            const gated = makeDoors({ source: 'merged', customized: true });
+            const gated = makeDoors({ source: 'merged', customized: 'served' });
             expect((await gated.trigger(route, PERSON_EC)).status).toBe(200);
         });
 

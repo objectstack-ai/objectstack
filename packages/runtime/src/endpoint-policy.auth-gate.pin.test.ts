@@ -228,6 +228,7 @@ function servicesPlugin(): Plugin {
                 registry: {
                     getObject: () => null,
                     getRegisteredTypes: () => [],
+                    listItems: (type: string) => (type === 'action' ? [{ ...SHIPPED_STARTER, _packageId: STARTER_PACKAGE }] : []),
                     getPackageOwnActions: (name: string, packageId: string) =>
                         name === SHIPPED_STARTER.name && packageId === STARTER_PACKAGE ? [SHIPPED_STARTER] : [],
                 },

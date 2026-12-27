@@ -95,8 +95,8 @@ import type { AIActionConfirmation } from '@objectstack/spec/contracts';
 import { isCustomizationPackage, type ExecutionContext } from '@objectstack/spec/kernel';
 import { installedManifestsOf, isPairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { READ_ONLY_PACKAGE_SCOPES } from '@objectstack/metadata-protocol';
-import { withCustomizedActionBases } from './customized-action-bases.js';
 import { flowStartRefusal, membershipStartRefusal } from './flow-start-admission.js';
+import { withShippedActions } from './shipped-action-declarations.js';
 import * as actionExec from './action-execution.js';
 import {
     hostDispatcherFor,
@@ -538,7 +538,7 @@ async function forwardFlow(
     if (!automation) return refusal(deps, `Tool record '${toolName}' starts a flow, and this deployment runs no automation service. Nothing was run.`, 503);
     let started: Awaited<ReturnType<typeof flowStartRefusal>> | undefined;
     try {
-        started = await flowStartRefusal(automation, binding.name, ec, { aiExposed: false, actionDeclarations: () => withCustomizedActionBases(declarations, () => ql?.registry) });
+        started = await flowStartRefusal(automation, binding.name, ec, { aiExposed: false, actionDeclarations: async () => withShippedActions(declarations, ql?.registry) });
     } catch {
         started = undefined;
     }

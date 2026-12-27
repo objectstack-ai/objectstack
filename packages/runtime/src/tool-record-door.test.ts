@@ -135,6 +135,7 @@ function harness(opts: {
     const registry: any = {
         getObject: (n: string) => objects.get(n),
         getItem: () => undefined,
+        listItems: (type: string) => (type === 'action' ? Object.values(opts.shipped ?? {}).flat() : type === 'object' ? allObjects : []),
         getPackageOwnActions: (name: string) => opts.shipped?.[name] ?? [],
         getPackage: (id: string) => (MANIFESTS[id] ? { manifest: MANIFESTS[id] } : undefined),
         ...(opts.registryHolders === false ? {} : { packageScopedHoldersOf: (_type: string, name: string) => holdersOf(name) }),
@@ -480,7 +481,7 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
     it('G-d, G-a: …and stays with that flow under a customization of the action that starts another', async () => {
         const shipped = OBJECTS.flatMap((o) => o.actions as any[]).find((a) => a.name === 'start_followup');
         const h = harness({
-            shipped: { start_followup: [{ ...shipped, objectName: 'crm_case' }] },
+            shipped: { start_followup: [{ ...shipped, objectName: 'crm_case', _packageId: BASE }] },
             serve: (a) => (a.name === 'start_followup' ? { ...a, target: 'pair_flow', overrides: { package: BASE } } : a),
         });
         const res = await h.call('followup_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });

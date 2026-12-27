@@ -716,18 +716,37 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
         }, CASE_MS);
 
         // [ADR-0109 A9 G-a, ADR-0151 D3 rule 3] What an AI service account's start of a flow by name is judged by.
-        it('the confirmation a package\'s action declares stays with the flow it starts, whatever its customization starts, after a restart too', async () => {
-            const FLOW = 'shipped_flow';
-            const shipped = packages('2.0.0', { type: 'flow', target: FLOW, body: undefined, ai: { exposed: true, description: 'Starts the shipped flow, for this test of its confirmation.', requiresConfirmation: true } });
-            const gating = async (at: Rig) => (await at.dispatcher.flowStartActionDeclarations({ request: {}, environmentId: 'env_local', executionContext: MEMBER } as any))
-                .filter((row) => confirmationGatedStarterOf([row], FLOW) !== undefined).map(({ action, objectName }) => [(action as any).name, objectName]);
+        it('the confirmation a package\'s action declares stays with the flow it starts, in every state of its customization, after a restart too, and goes with its package', async () => {
+            const FLOW = 'shipped_flow', NEIGHBOUR = { id: SIDE, name: 'side', namespace: 'side', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, flows: [{ name: 'side_flow', label: 'Side', type: 'autolaunched', nodes: [], edges: [] }] };
+            const shipped = [NEIGHBOUR, ...packages('2.0.0', { type: 'flow', target: FLOW, body: undefined, ai: { exposed: true, description: 'Starts the shipped flow, for this test of its confirmation.', requiresConfirmation: true } })];
             const onObjects = BOUND.filter(({ on }) => on !== NONE);
+            const expectGated = async (at: Rig, state: string, by: readonly Bound[] = onObjects) => {
+                const rows = await at.dispatcher.flowStartActionDeclarations({ request: {}, environmentId: 'env_local', executionContext: MEMBER } as any);
+                for (const each of onObjects) {
+                    const own = rows.filter(({ action, objectName }) => (action as any).name === each.name && objectName === each.on);
+                    expect(confirmationGatedStarterOf(own, FLOW) !== undefined, `${state}, ${each.name}`).toBe(by.includes(each));
+                }
+            };
+            const served = async (at: Rig) => (await at.protocol.getMetaItems({ type: 'action' })).items.map(({ name }: { name: string }) => name).filter((name: string) => onObjects.some((each) => each.name === name)).sort();
             const at = await customized(environmentId, 'installed');
+            await install(at, [NEIGHBOUR]);
+            for (const { pkg, pair, name, on } of onObjects) await at.protocol.saveMetaItem({
+                type: 'action', name, packageId: pair,
+                item: { name, label: name, objectName: on, type: 'flow', target: 'side_flow', overrides: { package: pkg, basedOn: '1.0.0' } },
+            });
             await install(at, shipped);
             for (const state of ['installed', 'restarted']) {
                 const now = state === 'installed' ? at : await restarted(environmentId, 'installed', shipped);
-                const rows = await gating(now);
-                for (const { name, on } of onObjects) expect(rows, state).toContainEqual([name, on]);
+                await expectGated(now, state);
+                now.engine.registry.disablePackage(SIDE);
+                expect(await served(now), `${state}, withheld`).toEqual([]);
+                await expectGated(now, `${state}, withheld`);
+                now.engine.registry.enablePackage(SIDE);
+                expect(await served(now), `${state}, served again`).toEqual(onObjects.map(({ name }) => name).sort());
+                // CONTROL: a disabled package ships nothing here.
+                now.engine.registry.disablePackage(APP);
+                await expectGated(now, `${state}, without the app`, onObjects.filter(({ pkg }) => pkg !== APP));
+                now.engine.registry.enablePackage(APP);
             }
         }, CASE_MS);
     });

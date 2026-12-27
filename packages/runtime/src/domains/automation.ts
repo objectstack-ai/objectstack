@@ -80,7 +80,7 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, membershipStartRefusal, systemStartMark } from '../flow-start-admission.js';
+import { flowStartRefusal, membershipStartRefusal, systemStartMark, type FlowStartActionDeclaration } from '../flow-start-admission.js';
 import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { PAUSED_RUN_STORE_DOWN_MESSAGE, pausedRunMembership, pausedRunStoreIsDown, runAddressReads } from '../paused-run-organization-admission.js';
@@ -100,7 +100,7 @@ import {
     refuseUnreadableFlowStartRecords,
     type FlowStartRecordKeys,
 } from '../action-execution.js';
-import { withCustomizedActionBases } from '../customized-action-bases.js';
+import { withShippedActions } from '../shipped-action-declarations.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
 import { isRunReadyToContinue, READY_TO_CONTINUE_MESSAGE } from '../run-ready-to-continue.js';
 import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
@@ -3406,10 +3406,9 @@ async function resolveSlotAsActionsDoorReads(
  * listing reports a loader that failed and answers the other loaders' rows,
  * and those rows are what is judged.
  *
- * [ADR-0109 A9 G-a] Beside a declared customization stands the shipped action
- * it customizes, read from the registry: the confirmation that one declares is
- * its package's rule, and a customization drops none
- * ({@link withCustomizedActionBases}).
+ * [ADR-0109 A9 G-a] Beside them stand the actions the enabled packages ship,
+ * read from the registry: a confirmation one of them declares is its package's
+ * rule, and a customization drops none ({@link withShippedActions}).
  *
  * The declared-endpoint door reads the same rows, through
  * `HttpDispatcher.flowStartActionDeclarations` (`../endpoint-executor.ts`), so
@@ -3418,7 +3417,7 @@ async function resolveSlotAsActionsDoorReads(
 export async function servedActionDeclarations(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
-): Promise<Array<{ action: unknown; objectName?: string }>> {
+): Promise<FlowStartActionDeclaration[]> {
     const engineOf = async () => (await resolveSlotAsActionsDoorReads(deps, context, 'objectql')) as
         | { registry?: { listItems?: (type: string) => unknown[] } }
         | undefined;
@@ -3427,7 +3426,7 @@ export async function servedActionDeclarations(
         const objects = await readMergedItems(protocol, 'object');
         const actions = await readMergedItems(protocol, 'action');
         const merged = await collectActionDeclarations(deps, undefined, objects, actions);
-        return withCustomizedActionBases(merged, async () => (await engineOf())?.registry);
+        return withShippedActions(merged, (await engineOf())?.registry);
     }
     const rows: Array<{ action: unknown; objectName: string }> = [];
     // The engine the `/actions` door's `getObjectQL` reads. A slot that no step
@@ -3446,7 +3445,7 @@ export async function servedActionDeclarations(
         const actions: unknown[] = typeof metadata.loadMany === 'function' ? (await metadata.loadMany('action')) ?? [] : [];
         rows.push(...await collectActionDeclarations(deps, undefined, objects, actions));
     }
-    return withCustomizedActionBases(rows, () => registry);
+    return withShippedActions(rows, registry);
 }
 
 /**
