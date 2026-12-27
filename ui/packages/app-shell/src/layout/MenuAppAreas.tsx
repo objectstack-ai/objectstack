@@ -101,10 +101,10 @@ export function useAreaLabel(): (area: NavigationArea) => string {
       : resolveInlineI18nLabel(area.label, language) || area.id;
 }
 
-const TILE_CLASS =
+export const TILE_CLASS =
   'flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-[10px] px-0.5 text-xs text-foreground/80';
 /** The area shown now, in the primary colour. */
-const CURRENT_TILE_CLASS =
+export const CURRENT_TILE_CLASS =
   'bg-primary/10 font-medium text-primary hover:bg-primary/15 focus:bg-primary/20 focus:text-primary dark:bg-primary/30 dark:text-foreground dark:focus:bg-primary/40 dark:focus:text-foreground';
 
 export interface AppAreaGridProps {
@@ -117,8 +117,6 @@ export interface AppAreaGridProps {
   label: string;
   id?: string;
   testIdPrefix: string;
-  /** What to say of an area besides its name (objectstack#46246); its tile is drawn lighter. */
-  noteOf?: (areaId: string) => string | undefined;
   /** Tiles after the areas. */
   children?: React.ReactNode;
 }
@@ -127,7 +125,7 @@ export interface AppAreaGridProps {
 export const MENU_GRID_COLUMNS = 5;
 
 /** An app's areas as a grid of icons with their names. */
-export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, testIdPrefix, noteOf, children }: AppAreaGridProps) {
+export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, testIdPrefix, children }: AppAreaGridProps) {
   const areaLabel = useAreaLabel();
   return (
     <div
@@ -142,16 +140,14 @@ export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, t
         const Icon = getIcon(area.icon);
         const current = area.id === activeAreaId;
         const name = areaLabel(area);
-        const note = noteOf?.(area.id);
         const face = (
           <>
-            <Icon className={cn('size-5! shrink-0 [stroke-width:1.7]', note && 'opacity-60')} aria-hidden />
+            <Icon className="size-5! shrink-0 [stroke-width:1.7]" aria-hidden />
             <span className="max-w-full truncate">{name}</span>
-            {note && <span className="sr-only">{note}</span>}
           </>
         );
         const shared = {
-          title: note ? `${name}: ${note}` : name,
+          title: name,
           'aria-current': current ? ('true' as const) : undefined,
           'data-testid': `${testIdPrefix}-area-${area.id}`,
         };
@@ -161,7 +157,7 @@ export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, t
             {...shared}
             data-area-tile=""
             onSelect={() => onPick(area.id)}
-            className={cn(TILE_CLASS, 'h-[60px]', note && 'text-muted-foreground', current && CURRENT_TILE_CLASS)}
+            className={cn(TILE_CLASS, 'h-[60px]', current && CURRENT_TILE_CLASS)}
           >
             {face}
           </DropdownMenuItem>
@@ -174,7 +170,6 @@ export function AppAreaGrid({ variant, areas, activeAreaId, onPick, label, id, t
             className={cn(
               TILE_CLASS,
               'h-[68px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
-              note && 'text-muted-foreground',
               current && CURRENT_TILE_CLASS,
             )}
           >
