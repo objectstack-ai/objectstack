@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { AutomationEngine } from '@objectstack/service-automation';
+import { AutomationEngine, InMemorySuspendedRunStore } from '@objectstack/service-automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 
@@ -952,12 +952,13 @@ describe('the names an approver expression reads are the ones a condition reads'
     expect((engineNames(variables()) as any).tags.length).toBe(1);
   });
 
-  it('a name of `record` is a name of the request\'s record only while both are one object', async () => {
+  it('a name of `record` is a name of the request\'s record while `record` holds the record the run started with', async () => {
     const row = { id: 'd1' };
     const names = (record: unknown) => new Map<string, unknown>([
       ['$runId', 'run_1'], ['$record', row], ['record', record], ['record.band', 'high'],
     ]);
     expect((await requestFor(names(row))).record).toEqual({ id: 'd1', band: 'high' });
+    expect((await requestFor(names({ ...row }))).record).toEqual({ id: 'd1', band: 'high' });
     expect((await requestFor(names({ id: 'other' }))).record).toEqual({ id: 'd1' });
     expect(row).toEqual({ id: 'd1' });
   });
@@ -1005,5 +1006,56 @@ describe('the names an approver expression reads are the ones a condition reads'
     expect(run?.get('$record')).toEqual(before);
     // … while the request's own record carries what the flow assigned under it.
     expect(JSON.parse(request.payload_json)).toEqual({ ...before, owner: 'lead' });
+  });
+
+  it.each([
+    ['held in memory', undefined],
+    ['read back from a store', new InMemorySuspendedRunStore()],
+  ])('every approval step of a run reads the names assigned before it, before and after a pause alike (%s)', async (_how, store) => {
+    const automation = new AutomationEngine(noopLogger as any, store);
+    const fake = makeFakeEngine();
+    const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    automation.registerNodeExecutor({
+      type: 'mark',
+      async execute(node: any, variables: Map<string, unknown>) {
+        if (node.id === 'assign_first') variables.set('record.first', 'u1');
+        if (node.id === 'assign_second') variables.set('record.second', 'u2');
+        return { success: true };
+      },
+    } as any);
+    const step = (id: string, value: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'expression', value }] } });
+    automation.registerFlow('two_steps', {
+      name: 'two_steps', label: 'Two steps', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'assign_first', type: 'mark', label: 'Assign' },
+        step('step_1', 'trigger.first'),
+        { id: 'assign_second', type: 'mark', label: 'Assign' },
+        step('step_2', "trigger.first == 'u1' ? trigger.second : 'u9'"),
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'assign_first' },
+        { id: 'e2', source: 'assign_first', target: 'step_1' },
+        { id: 'e3', source: 'step_1', target: 'assign_second', label: 'approve' },
+        { id: 'e4', source: 'assign_second', target: 'step_2' },
+        { id: 'e5', source: 'step_2', target: 'end', label: 'approve' },
+      ],
+    });
+    const record = { id: 'd1', tags: ['a'] };
+    const started = await automation.execute('two_steps', { object: 'crm_deal', record, userId: 'u9' });
+    expect(started.status, JSON.stringify(started)).toBe('paused');
+    const opened = async (node: string) => (await fake.find('sys_approval_request', { where: { flow_node_id: node } }))[0];
+
+    const first = await opened('step_1');
+    expect(first.pending_approvers).toBe('u1');
+    expect(JSON.parse(first.payload_json)).toEqual({ ...record, first: 'u1' });
+
+    await service.decide(first.id, { decision: 'approve', actorId: 'u1' }, SYSTEM_CTX);
+    const second = await opened('step_2');
+    expect(second.pending_approvers).toBe('u2');
+    expect(JSON.parse(second.payload_json)).toEqual({ ...record, first: 'u1', second: 'u2' });
   });
 });

@@ -27,9 +27,10 @@
  *  4. **A part of a name is a position in a list only inside the list or right
  *     after its end** ({@link isListPosition}). A name with any other part at a
  *     list (a position further on, a word, `length`) binds nothing, so a
- *     list in the scope is as long as the values bound in it, whatever number a
- *     name carries. Names are bound in the order the run holds them, and each
- *     is judged against the list as it then is.
+ *     list in the scope is as long as the values bound in it. Names are bound
+ *     in the order the run first assigned them, and each is judged against the
+ *     list as it then is. An index an authored path spells `[N]` follows the
+ *     same rule (`setAtPath`, `./dry-run.ts`).
  *
  * `@objectstack/plugin-approvals` builds the names of an approver expression by
  * the same four rules in its own walk (`nestVariables`, `approval-node.ts`),

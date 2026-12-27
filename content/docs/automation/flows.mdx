@@ -3170,7 +3170,18 @@ A dotted write into a list takes a position the list has, or the one right after
 its end: with a list of two in `tags`, `tags.0` and `tags.2` are read back as
 `tags[0]` and `tags[2]`. Any other part (`tags.5`, `tags.length`, `tags.first`)
 is left out of what the run's expressions read, and `tags` stays as long as it
-was. To build a list, assign its positions in order, or assign the whole list.
+was. The assignment step still completes and the run's variables show the name,
+so nothing in the run reports it: check `size(tags)` where it matters. Positions
+are taken in the order the flow first assigned each name, and assigning a name
+again does not move it. Assigning the whole list keeps the positions assigned
+earlier, which are then read over the new list. So build a list by assigning its
+positions in order, or as one value in a variable whose positions the flow does
+not assign.
+
+Every approval step of a run reads a write under `record` (`record.band`) in its
+approver expressions and in the record its request keeps, before and after a
+pause alike, as long as the flow has not assigned another value to `record`
+itself.
 
 ### `defaultValue` — declaring a variable is not the same as binding it
 

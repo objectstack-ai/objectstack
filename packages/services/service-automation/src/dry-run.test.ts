@@ -636,4 +636,16 @@ describe('dryRun — no authored key in an outbound payload reaches a prototype'
         const result = await scriptRun({ amount: { dialect: 'cel', source: '7' }, note: { dialect: 'cel', source: "'ok'" } });
         expect(result.steps.find((s) => s.nodeId === 'run')).toMatchObject({ kind: 'outbound', payload: { inputs: { amount: 7, note: 'ok' } } });
     });
+
+    it.each([
+        ['tags[0]', ['z', 'b']],
+        ['tags[2]', ['a', 'b', 'z']],
+        ['tags[3]', ['a', 'b']],
+        ['tags.length', ['a', 'b']],
+    ])('an index of an authored path is a position in a list only inside the list or right after its end: %s', async (key, tags) => {
+        const result = await scriptRun({ tags: ['a', 'b'], [key]: { dialect: 'cel', source: "'z'" } });
+        expect(result.status).toBe('completed');
+        const run = result.steps.find((s) => s.nodeId === 'run') as unknown as { payload: { inputs: { tags: unknown[] } } };
+        expect(run.payload.inputs.tags).toEqual(tags);
+    });
 });

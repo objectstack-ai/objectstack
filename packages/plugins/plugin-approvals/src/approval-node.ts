@@ -17,6 +17,8 @@
  * orchestration (when to pause, which branch to take) moves onto the engine.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   defineActionDescriptor,
   ApprovalNodeConfigSchema,
@@ -342,10 +344,11 @@ export function registerApprovalNode(
       try {
         const vars = nestVariables(variables);
         // The request's record carries what the flow assigned under a name of it
-        // (`record.band`), read from the copy `vars` holds: `record` and `$record`
-        // are one object as a run starts, and where they are two, a name of
-        // `record` is no name of `$record`.
-        const requestRecord = record === variables.get('record') ? (vars.record as Record<string, unknown>) : record;
+        // (`record.band`), read from the copy `vars` holds, as long as `record`
+        // still holds the record the run started with (`$record`). They are
+        // compared by value: a run that paused holds them as two objects. A flow
+        // that bound another value as `record` names that one, not `$record`.
+        const requestRecord = isDeepStrictEqual(variables.get('record'), record) ? (vars.record as Record<string, unknown>) : record;
         const request = await service.openNodeRequest({
           object,
           recordId: String(recordId),
