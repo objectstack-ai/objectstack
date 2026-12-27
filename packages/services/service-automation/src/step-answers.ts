@@ -77,42 +77,47 @@ function land(name: string, value: unknown, held: readonly string[]): Landing[] 
     return landed.every((entry) => entry !== undefined) ? landed.flat() : undefined;
 }
 
-/** Values by the parts of the names they are kept under. */
-interface ValueTree {
-    readonly parts: Map<string, ValueTree>;
-    values?: unknown[];
+/** A place under the step's id: what lies in it, by the next part of the name, and the values kept there. */
+interface Place {
+    readonly parts: Map<string, Place>;
+    readonly values: unknown[];
+    inList: boolean;
 }
 
-const valueTree = (): ValueTree => ({ parts: new Map() });
+const emptyPlace = (): Place => ({ parts: new Map(), values: [], inList: false });
 
-/** Keeps `value` in `tree` under `name`. */
-function keepValue(tree: ValueTree, name: string, value: unknown): void {
-    let at = tree;
-    for (const part of name.split('.')) {
-        const next = at.parts.get(part) ?? valueTree();
-        at.parts.set(part, next);
-        at = next;
+/**
+ * The names of `kept` whose place runs into a list `kept` holds: a list, or a
+ * part of an object, on the way to the last part of the name. All names are
+ * judged in one walk over the places they name.
+ */
+function namesIntoLists(kept: Iterable<Landing>): Set<string> {
+    const root = emptyPlace();
+    const ends: Array<readonly [name: string, place: Place]> = [];
+    for (const [name, value] of kept) {
+        let at = root;
+        for (const part of name.split('.')) {
+            let next = at.parts.get(part);
+            if (next === undefined) at.parts.set(part, (next = emptyPlace()));
+            at = next;
+        }
+        at.values.push(value);
+        ends.push([name, at]);
     }
-    (at.values ??= []).push(value);
-}
-
-/** Whether `name` runs into a list that `tree` keeps: a list, or a part of an object, on the way to its last part. */
-function runsIntoList(tree: ValueTree, name: string): boolean {
-    const parts = name.split('.');
-    let at: ValueTree | undefined = tree;
-    for (let i = 0; i < parts.length - 1; i++) {
-        at = at.parts.get(parts[i]!);
-        if (at === undefined) return false;
-        for (const value of at.values ?? []) {
-            let inner: unknown = value;
-            for (let j = i + 1; j < parts.length; j++) {
-                if (Array.isArray(inner)) return true;
-                if (!isPlainObject(inner) || !Object.prototype.hasOwnProperty.call(inner, parts[j]!)) break;
-                inner = inner[parts[j]!];
+    const open = [root];
+    for (let place = open.pop(); place !== undefined; place = open.pop()) {
+        const inList = place.inList || place.values.some(Array.isArray);
+        for (const [part, next] of place.parts) {
+            next.inList = inList;
+            if (!inList) {
+                for (const value of place.values) {
+                    if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, part)) next.values.push(value[part]);
+                }
             }
+            open.push(next);
         }
     }
-    return false;
+    return new Set(ends.filter(([, place]) => place.inList).map(([name]) => name));
 }
 
 /**
@@ -150,18 +155,13 @@ export function placeAnswer(
     }
     const placed: Array<readonly [key: string, landed: Landing[]]> = [];
     const taken: string[] = [];
-    const kept = valueTree();
-    for (const [name, value] of answered) keepValue(kept, name, value);
     for (const [key, value] of Object.entries(output)) {
         const landed = stepIsHeld ? undefined : land(key, value, held);
-        if (!landed) {
-            taken.push(key);
-            continue;
-        }
-        placed.push([key, landed]);
-        for (const [name, sent] of landed) keepValue(kept, name, sent);
+        if (landed) placed.push([key, landed]);
+        else taken.push(key);
     }
-    const isInList = ([, landed]: (typeof placed)[number]): boolean => landed.some(([name]) => runsIntoList(kept, name));
+    const inLists = namesIntoLists([...answered, ...placed.flatMap(([, landed]) => landed)]);
+    const isInList = ([, landed]: (typeof placed)[number]): boolean => landed.some(([name]) => inLists.has(name));
     return {
         landings: placed.filter((entry) => !isInList(entry)).flatMap(([, landed]) => landed),
         taken,

@@ -684,8 +684,8 @@ export interface AutomationResult {
      *    `output` or `variables` whose name, or any dot-separated part of it,
      *    is `__proto__`, `constructor` or `prototype`; or it sets a variable at
      *    a step that asks for none and shows no screen; or a key of its
-     *    `output` names a place the run already holds, or runs into a list
-     *    ({@link ResumeSignal.output}); or it names a
+     *    `output` names a place the run already holds, runs into a list, or has too
+     *    many parts ({@link ResumeSignal.output}); or it names a
      *    {@link ResumeSignal.branchLabel} the suspended node does not have, or
      *    one at a node whose out-edges carry conditions, which decide the
      *    branch. Nothing is applied and the run stays suspended. A transport maps it
@@ -1117,7 +1117,8 @@ export interface ResumeSignal {
      * run stays suspended. The place counts, not the spelling:
      * `{ 'calc.fee': 1 }` and `{ calc: { fee: 1 } }` are one. A list is sent
      * whole: a key that runs into one, sent beside it or by an earlier resume
-     * of the step, is refused the same way. What an earlier
+     * of the step, is refused the same way. So are a key of more than 100
+     * dot-separated parts and keys of more than 10,000 together. What an earlier
      * resume of the same step wrote may be sent again when the flow comes back
      * to the step, unless the flow has changed it since.
      *

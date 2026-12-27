@@ -12,6 +12,7 @@ import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RESUME_AUTHORITY_SERVICE, RESUME_OPERATOR_ADMISSION, type ResumeSignal } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
 import { renderTextSlot } from './builtin/template.js';
+import { refuseLongOutputKeys } from './engine-resume-admission.js';
 import { installBuiltinNodes } from './builtin/index.js';
 import { placeAnswer, writeAnswer, writeStepOutput } from './step-answers.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
@@ -31,6 +32,9 @@ function makeEngine(store = new InMemorySuspendedRunStore(), logger = silent) {
         engine.registerNodeExecutor({ type, ...(descriptor ? { descriptor } : {}), async execute(node: any, variables: Map<string, unknown>) { return execute(node, variables); } } as never);
     add('publishes', (node) => ({ success: true, suspend: true, correlation: 'p', output: node.config?.publish }),
         defineActionDescriptor({ type: 'publishes', version: '1.0.0', name: 'Publishes', supportsPause: true, resumeAuthority: 'any' }));
+    /** Waits for its own service. */
+    add('signs', () => ({ success: true, suspend: true, correlation: 's' }),
+        defineActionDescriptor({ type: 'signs', version: '1.0.0', name: 'Signs', supportsPause: true, resumeAuthority: 'service' }));
     /** Fails when told to, once, and waits otherwise. */
     add('tries', () => {
         if (!failing.on) return { success: true, suspend: true, correlation: 't' };
@@ -383,6 +387,84 @@ describe('where the `output` of a resume lands', () => {
                 const runId = await start(flowOf([ASK]));
                 await accepted(runId, { calc: { fee: 1 }, 'calc.40': 2 });
             });
+
+            it('nor is such a key written where it is not refused first', () => {
+                const variables = new Map<string, unknown>();
+                writeAnswer(variables, 'ask', { calc: { list: [1, 2] }, note: 'x' });
+                writeAnswer(variables, 'ask', { 'calc.list.0': 3, 'calc.list.fee': 3, rows: [1], 'rows.1': 2, note: 'y' });
+                expect([variables.get('ask.calc'), variables.get('ask.rows'), variables.get('ask.note')]).toEqual([{ list: [1, 2] }, [1], 'y']);
+                expect([...variables.keys()].sort()).toEqual(['ask.$answered', 'ask.calc', 'ask.note', 'ask.rows']);
+            });
+
+            it('all names are judged in one walk over the values they run through', () => {
+                const PATH = Array.from({ length: 40 }, () => 'a');
+                const looksFor = (names: number): number => {
+                    let looks = 0;
+                    const counted = (depth: number): object =>
+                        new Proxy({ a: depth === 0 ? 1 : counted(depth - 1) }, {
+                            getOwnPropertyDescriptor: (target, key) => (looks++, Reflect.getOwnPropertyDescriptor(target, key)),
+                        });
+                    const output: Record<string, unknown> = {};
+                    for (let at = 1; at < PATH.length; at++) output[PATH.slice(0, at).join('.')] = counted(PATH.length - at);
+                    for (let i = 0; i < names; i++) output[[...PATH, `n${i}`].join('.')] = i;
+                    expect(placeAnswer(new Map(), 'ask', output).intoLists).toEqual([]);
+                    return looks;
+                };
+                // One more name adds one look at each value kept above it.
+                expect(looksFor(61) - looksFor(1)).toBeLessThanOrEqual(60 * PATH.length);
+            });
+        });
+
+        describe('the parts of the keys are counted', () => {
+            const parts = (count: number, first = 'a'): string => [first, ...Array.from({ length: count - 1 }, () => 'a')].join('.');
+            const shown = (key: string): string => `${key.slice(0, 100)}…`;
+
+            it('a key has at most a hundred', async () => {
+                const runId = await start(flowOf([ASK, readsAt('ask.b')]));
+                await refused(runId, { b: 1, [parts(101)]: 1 }, shown(parts(101)));
+                await refused(runId, { [parts(5000)]: 1 }, shown(parts(5000)));
+                await accepted(runId, { b: 1, [parts(100)]: 1 });
+                expect(made.reads[0]!.value).toBe(1);
+            });
+
+            it('all keys together have at most ten thousand', async () => {
+                const keys = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [parts(100, `k${i}`), i]));
+                const runId = await start(flowOf([ASK, readsAt('ask.k7')]));
+                await refused(runId, { ...keys(100), b: 1 }, 'b');
+                await refused(runId, keys(3000), shown(parts(100, 'k100')));
+                await accepted(runId, keys(100));
+                expect(await made.engine.hasSuspendedRun(runId)).toBe(false);
+            });
+
+            it('first of all: the answer says nothing of the run', async () => {
+                const waiting = await start(flowOf([ASK]));
+                const gated = await start(flowOf([{ id: 'ask', type: 'signs' }], { name: 'gated' }));
+                const [here, notTheirs, nowhere] = await Promise.all([waiting, gated, 'no-such-run'].map((runId) =>
+                    made.engine.resume(runId, { output: { [parts(101)]: 1 } })));
+                expect(here).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
+                expect(notTheirs).toEqual(here);
+                expect(nowhere).toEqual(here);
+                // Within the number each of the two has an answer of its own.
+                for (const runId of [gated, 'no-such-run']) {
+                    expect((await made.engine.resume(runId, { output: { a: 1 } })).code).not.toBe('INVALID_SIGNAL');
+                }
+            });
+
+            it('only of a caller', () => {
+                const signal = { output: { [parts(101)]: 1 } };
+                expect(refuseLongOutputKeys(silent, 'r1', signal)?.code).toBe('INVALID_SIGNAL');
+                expect(refuseLongOutputKeys(silent, 'r1', { ...signal, [RESUME_AUTHORITY_SERVICE]: true })).toBeNull();
+                expect(refuseLongOutputKeys(silent, 'r1', {})).toBeNull();
+            });
+        });
+
+        it('a refusal names every key it is about, of each kind', async () => {
+            const output = { decision: 1, items: [1], 'items.0': 2, free: 4 };
+            const runId = await start(flowOf([{ id: 'ask', type: 'publishes', config: { publish: { decision: 'pending' } } }]));
+            for (const key of ['decision', 'items.0']) await refused(runId, output, key);
+            const { error } = await made.engine.resume(runId, { output });
+            expect(error).not.toContain("'free'");
+            expect(error).not.toContain("'items'");
         });
 
         it('a value the flow sets above both answers is what is read after them', async () => {

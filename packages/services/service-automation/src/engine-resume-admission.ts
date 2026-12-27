@@ -155,6 +155,40 @@ export function refuseUnaskedSupply(
     return refuseTakenPlaces(logger, run, flow, signal);
 }
 
+/** The most dot-separated parts one key of `output` may have, and all its keys together. */
+const MAX_OUTPUT_KEY_PARTS = 100;
+const MAX_OUTPUT_PARTS = 10_000;
+
+/**
+ * The refusal of an `output` whose keys have more parts than
+ * {@link MAX_OUTPUT_KEY_PARTS} and {@link MAX_OUTPUT_PARTS} allow, or `null`.
+ * The first question a caller's resume is asked, and it is asked of the signal
+ * alone: the answer is the same whether or not the run is there, or is the
+ * caller's to resume.
+ */
+export function refuseLongOutputKeys(logger: Pick<Logger, 'warn'>, runId: string, signal: ResumeSignal): AutomationResult | null {
+    if (!isCallersSignal(signal)) return null;
+    let all = 0;
+    for (const key of Object.keys(signal.output ?? {})) {
+        let parts = 1;
+        for (let dot = key.indexOf('.'); dot !== -1 && parts <= MAX_OUTPUT_KEY_PARTS; dot = key.indexOf('.', dot + 1)) parts++;
+        all += parts;
+        if (parts <= MAX_OUTPUT_KEY_PARTS && all <= MAX_OUTPUT_PARTS) continue;
+        const named = key.length > 100 ? `${key.slice(0, 100)}…` : key;
+        // The key is the caller's, so it rides the structured slot, never the log message.
+        logger.warn(
+            `[automation] refused resume of run '${runId}': the keys of its \`output\` have too many dot-separated parts. ` +
+                `The key the count stopped at is in this record's meta.`,
+            { key: named },
+        );
+        const most = parts > MAX_OUTPUT_KEY_PARTS
+            ? `A key of \`output\` may have at most ${MAX_OUTPUT_KEY_PARTS} dot-separated parts, and '${named}' has more`
+            : `The keys of \`output\` may have at most ${MAX_OUTPUT_PARTS} dot-separated parts together, and with '${named}' they have more`;
+        return { success: false, code: 'INVALID_SIGNAL', error: `${most}. Send the data as an object under a shorter name. Nothing was applied` };
+    }
+    return null;
+}
+
 /**
  * The refusal of an `output` that would land on, inside or above a name the
  * run holds or the place of another step, or run into a list, or `null`
@@ -172,24 +206,20 @@ function refuseTakenPlaces(logger: Pick<Logger, 'warn'>, run: SuspendedRun, flow
             `is not free, or runs into a list. The keys are in this record's meta.`,
         { taken, intoLists },
     );
-    if (taken.length === 0) {
-        return {
-            success: false,
-            code: 'INVALID_SIGNAL',
-            error:
-                `Step '${run.nodeId}' takes a list in \`output\` whole, and ${intoLists.map((key) => `'${key}'`).join(', ')} runs into one ` +
-                `that is kept under the step's id or sent beside it. Send the list as it should be. Nothing was applied`,
-        };
-    }
+    const named = (keys: readonly string[]): string => keys.map((key) => `'${key}'`).join(', ');
     const them = taken.length > 1 ? 'them' : 'it';
-    return {
-        success: false,
-        code: 'INVALID_SIGNAL',
-        error:
-            `Step '${run.nodeId}' keeps \`output\` under its own id, and the run already holds a value, or another step ` +
-            `keeps its own, at, above or inside the place of ${taken.map((key) => `'${key}'`).join(', ')} ('${run.nodeId}.${taken[0]}'). A resume may not ` +
-            `write over ${them}: leave ${them} out, or send the data under another name. Nothing was applied`,
-    };
+    const reasons = [
+        ...(taken.length > 0
+            ? [`Step '${run.nodeId}' keeps \`output\` under its own id, and the run already holds a value, or another step ` +
+                `keeps its own, at, above or inside the place of ${named(taken)} ('${run.nodeId}.${taken[0]}'). A resume may not ` +
+                `write over ${them}: leave ${them} out, or send the data under another name.`]
+            : []),
+        ...(intoLists.length > 0
+            ? [`Step '${run.nodeId}' takes a list in \`output\` whole, and ${named(intoLists)} runs into one ` +
+                `that is kept under the step's id or sent beside it. Send the list as it should be.`]
+            : []),
+    ];
+    return { success: false, code: 'INVALID_SIGNAL', error: `${reasons.join(' ')} Nothing was applied` };
 }
 
 /**

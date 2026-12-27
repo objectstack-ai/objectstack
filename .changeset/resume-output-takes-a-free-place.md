@@ -16,6 +16,7 @@ Skills-docs: none — no published skill teaches the resume body; `content/docs/
 - A variable declared under the waiting step's id takes the answer as long as it has no value before it. One with a `defaultValue`, or an input the start gave, is held.
 - The place counts, not the spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }` are both `ask.calc.fee`.
 - A list is sent whole. A key that runs into a list, one that an earlier answer holds or one sent in the same `output`, is refused, with a number in it or not: beside `{ "items": [1, 2] }`, a key `items.0` or `items.count`.
+- A key of `output` has at most 100 dot-separated parts, and all its keys together have at most 10,000. More answers the same `400`.
 - A step that failed, was tried again and waits takes an answer as any other. Its own `STEP.error` is held.
 - When the flow comes back to a waiting step, what an earlier resume of the same step sent may be sent again. A value the flow changed since is the flow's, and is refused.
 - `STEP.$answered` is a name of the engine's: a resume that sends a `$answered` key, at any depth of `output` or `inputs`, answers `400` `INVALID_SIGNAL`, and what a step puts out under it is not kept. A start binds no variable whose name has a `.$` in it, a declared one included: its `defaultValue` or start value does not apply. A column of the trigger's record with such a name is read through `record`, and registering a flow logs a `warn` for a declared variable with one.

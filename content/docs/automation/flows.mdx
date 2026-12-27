@@ -1822,7 +1822,9 @@ spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }`
 are both `ask.calc.fee`. The place under the id of another step of the flow is
 that step's, also where the run has not reached it or takes a branch around it.
 A list is sent whole: beside `items: [1, 2]`, in the same `output` or in an
-earlier answer, a key `items.0` or `items.count` is refused the same way.
+earlier answer, a key `items.0` or `items.count` is refused the same way. So are
+a key of more than 100 dot-separated parts, and keys that have more than 10,000
+together.
 
 So give a waiting step an id of its own: `wait_payment`, not `payment` beside a
 variable `payment`, and no id that another step's id starts with (`ask` and
