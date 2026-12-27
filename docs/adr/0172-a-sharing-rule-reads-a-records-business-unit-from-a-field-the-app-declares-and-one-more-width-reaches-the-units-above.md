@@ -1,6 +1,6 @@
 # ADR-0172: A sharing rule reads a record's business unit from a field the application declares, and one more width shares with the units above it
 
-**Status**: Proposed (2026-12-27) — draft, design record only. `docs/adr/**` is a Tier H governed surface (Prime Directive #14): the maintainer's merge adopts this record, and until then every decision below is a proposal except where it repeats a ruling. **This record declares; it implements nothing**: no schema, no code, no test, no changeset. Two questions wait for the maintainer ([Questions for the maintainer](#questions-for-the-maintainer)).
+**Status**: Proposed (2026-12-27) — draft, design record only. `docs/adr/**` is a Tier H governed surface (Prime Directive #14): the maintainer's merge adopts this record, and until then every decision below is a proposal except where it repeats a ruling. **This record declares; it implements nothing**: no schema, no code, no test, no changeset. One question waits for the maintainer ([Questions for the maintainer](#questions-for-the-maintainer)).
 
 - **Date**: 2026-12-27
 - **Card**: [#38414](https://github.com/objectstack-ai/objectstack/issues/38414); topic [#44845](https://github.com/objectstack-ai/objectstack/issues/44845), milestone M3.
@@ -15,13 +15,11 @@
 ## TL;DR
 
 1. **`expandAs` is built on M2's rows.** A rule with `expandAs` writes one row per record it matches. The row names the unit the record's field holds. A record write replaces that row inside its own transaction, on every object that has a field a rule could name ([D1](#d1--adr-0169-read-against-what-m2-built), [D2](#d2--the-record-write-and-where-its-unit-of-work-is-asked-for)).
-2. **One more width, as a value of `expandAs` only.** Proposed word: `unit_and_ancestors`. A record whose field names unit U is shared with everyone in U and in each unit above U. Everyone in those units, not only their heads ([D3](#d3--the-width-that-reaches-up)).
+2. **One more width, as a value of `expandAs` only.** The word is `unit_and_ancestors`. A record whose field names unit U is shared with everyone in U and in each unit above U. Everyone in those units, not only their heads ([D3](#d3--the-width-that-reaches-up)).
 3. **It is read as a list of unit ids in the leaf M2 built**, behind a one-row probe. A reading through the product is owed before the word is authorable ([D3](#d3--the-width-that-reaches-up)).
 4. **A rule names a field the application declares.** A column the platform provides is refused by where it comes from, not by its name ([D4](#d4--the-field-a-rule-may-name)).
 5. **Where unit rows are off, `expandAs` is refused** at every door, with one sentence ([D5](#d5--databases-where-unit-rows-are-off)).
 6. **Ten cards**, the upward width after the work already planned ([D7](#d7--the-cards)).
-
-This design was handed four starting points. It keeps one, "a value of `expandAs` only", for more reasons than the one given. It changes three: the word ([D3](#d3--the-width-that-reaches-up)), a refusal by name ([D4](#d4--the-field-a-rule-may-name)), and asking for the unit of work only where a rule exists ([D2](#d2--the-record-write-and-where-its-unit-of-work-is-asked-for)).
 
 ## Context
 
@@ -62,7 +60,7 @@ ADR-0170 D5 keeps ADR-0169 D4's rule: a record write under an `expandAs` rule an
 
 | Option | Need | Sound | AI author | Scope |
 |---|---|---|---|---|
-| **A.** Only on objects a served `expandAs` rule names (the starting point) | An object with no such rule pays nothing. | No. The hooks are bound per process, and `packages/plugins/plugin-sharing/src/rule-hooks.ts#bindRuleHooks` says of its own bind: "a rule written by another process rebinds nothing here". The one-transaction rule would hold only in the process that heard the rule's write. ADR-0169 question 6 accepts a window for a change of definition, and says a write to a stored rule has none. | No bearing. | Smallest. |
+| **A.** Only on objects a served `expandAs` rule names | An object with no such rule pays nothing. | No. The answer must be the same in every process that serves the same definitions. The registry gives that; the rules a process has heard of do not. ADR-0169 question 6 accepts a window for a change of definition, and says a write to a stored rule has none. | No bearing. | Smallest. |
 | **B.** Every eligible object, from the registry (**decided**) | An eligible object pays on every write, rule or not: one unit and one read of its rules. Every other object pays nothing. | Yes. Every process that serves the same definitions gives the same answer, so "the order is kept by the database and not by a process" (ADR-0169 D4) still holds. | No bearing. | None beyond M2's option. |
 | **C.** Hooks on every eligible object; the unit only where the process knows a rule; a write that finds a rule outside a unit is refused once and the process binds again | No unit without a rule. One refused write per process for each new rule. | Yes, with more states to prove: the refusal, and a bind that races writes in flight. | No bearing. | A refusal path and its proof. |
 
@@ -72,7 +70,7 @@ What the write does, in the unit:
 2. For each rule, the row the record owes now is worked out from the written record. An old row that differs is deleted and the new one is inserted. A bulk write reads the rules once and replaces rows as sets.
 3. Any failure fails the write. A lock that cannot be had in time is a retryable error, and the record is unchanged. This path is strict and is an entry of its own: `UnitRuleRecordWrite` keeps "never throws" for rule-wide rules, as M2 built it.
 
-**When it is registered and dropped.** At boot, and again whenever the registry changes: an object gains or loses an eligible field, or its datasource binding changes. The card adds that trigger where today's bind has none. A rule write changes nothing. An instance that does not yet know the field is behind a change of definition, the window ADR-0169 question 6 accepted.
+**When it is registered and dropped.** At boot, and again whenever the registry changes: an object gains or loses an eligible field, or its datasource binding changes. The card owns that trigger. A rule write changes nothing. An instance that does not yet know the field is behind a change of definition, the window ADR-0169 question 6 accepted.
 
 **What it costs an object with no such rule.** Not eligible: nothing. Eligible: a begin and a commit around each write, and one read of its rules inside. After #46095 a hook body that sends no statement sends no savepoint. **Not measured here.** The reading is ADR-0169 O1's line "what a deployment with no such rule pays": one record write and one bulk write of 2,000 rows, before and after, on an eligible object and on an object with no such field, on each database that stores unit rows, on the server card's head. The maintainer sets the bound from it (O1 proposes 5% of the median write, with no measurement behind the figure). Over the bound, the card comes back with option C.
 
@@ -96,20 +94,20 @@ Pins: a write that changes the field leaves no row of the old unit when it retur
 | A person in a sibling unit, or in a unit below U | Not admitted by this width. A second rule on the same field with `unit_and_subordinates` gives both directions. |
 | The field is empty | No row. |
 
-**The word.** Proposed: `unit_and_ancestors`.
+**The word.** **Decided: `unit_and_ancestors`.** It can still change until M3-6 ships; after that it is a published value that cannot be renamed cheaply.
 
 | Option | Need | Sound | AI author | Scope |
 |---|---|---|---|---|
-| `unit_and_superiors` (the starting point) | Reads as the pair of `unit_and_subordinates`. | "Superiors" in English is people of higher rank, and this width admits every member. | Two traps. Asked to "share with the owner's managers", an author reaches for this word: it parses, and shares with every member of every unit above. This surface already refuses a `manager` recipient (`packages/spec/src/security/sharing.zod.ts#ShareRecipientType`, "No `manager` member"). And the two words share their first eleven characters and mean opposite directions; a slip between them still parses. | One word. |
-| `unit_and_ancestors` (**proposed**) | Says the tree, as the spec already describes the other width ("every descendant unit's members"). | Names units, not rank. | Does not read as managers. Shares no long prefix with the other width. A guess of `unit_and_descendants` is refused by the enum, loudly. | One word. |
+| `unit_and_superiors` | Reads as the pair of `unit_and_subordinates`. | "Superiors" in English is people of higher rank, and this width admits every member. | Two traps. Asked to "share with the owner's managers", an author reaches for this word: it parses, and shares with every member of every unit above. This surface already refuses a `manager` recipient (`packages/spec/src/security/sharing.zod.ts#ShareRecipientType`, "No `manager` member"). And the two words share their first eleven characters and mean opposite directions; a slip between them still parses. | One word. |
+| `unit_and_ancestors` (**decided**) | Says the tree, as the spec already describes the other width ("every descendant unit's members"). | Names units, not rank. | Does not read as managers. Shares no long prefix with the other width. A guess of `unit_and_descendants` is refused by the enum, loudly. | One word. |
 | `unit_and_above` | Plain. | Close to the depth scope `unit_and_below`, which looks down from the caller, not from the record. | An author may take the two for one family and write a depth scope as a recipient; refused, loudly. | One word. |
 
-**A value of `expandAs` only (the starting point, kept).** No rule-wide `ShareRecipientType` member.
+**A value of `expandAs` only.** No rule-wide `ShareRecipientType` member.
 
 | Option | Need | Sound | AI author | Scope |
 |---|---|---|---|---|
 | **`expandAs` only** (**decided**) | The ask is a unit a record names. | One new value in one enum. | The word cannot be put where it would mean something else. | Rows, the leaf, the readers. |
-| Also a rule-wide type | Nobody asked. A fixed unit's chain is a few units, and can be written today as one `business_unit` rule per level. | It would become a queue member type with no decision taken: `packages/spec/src/security/queue.zod.ts#QueueMemberType` is `ShareRecipientType` without `field` and `queue`. The seven-member equality pin moves. And the starting point's reason holds: on a database that keeps person rows, a rule-wide type needs a people expander and a recompute on every tree write, the machinery ADR-0170 retired for unit rows. | One more word to pick wrongly in three enums. | The lint red-line table, both recompute headers, the queue form, the rule form. |
+| Also a rule-wide type | Nobody asked. A fixed unit's chain is a few units, and can be written today as one `business_unit` rule per level. | It would become a queue member type with no decision taken: `packages/spec/src/security/queue.zod.ts#QueueMemberType` is `ShareRecipientType` without `field` and `queue`. The seven-member equality pin moves. And on a database that keeps person rows, a rule-wide type needs a people expander and a recompute on every tree write, the machinery ADR-0170 retired for unit rows. | One more word to pick wrongly in three enums. | The lint red-line table, both recompute headers, the queue form, the rule form. |
 
 One consequence: ADR-0169 D2's sentence defines a record-relative form by its rule-wide kind, and this word has none. The sentence above is its definition. The row type joins `UnitShareRecipientType`, `RecordShareRecipientType` and the select on `sys_record_share`, and is no member of `ShareRecipientType`.
 
@@ -137,7 +135,7 @@ A rule names a business-unit field that **the application declares**. The platfo
 
 | Option | Need | Sound | AI author | Scope |
 |---|---|---|---|---|
-| Refuse two names (the starting point) | Refuses the platform's columns. | It also refuses an application's own field of that name. `packages/spec/src/data/injected-system-column-provenance.ts#declaresOwnOwningCompanyColumn` says where `owning_company_id` is the author's: "on an object the platform adds no such column to (an `ownership` other than `'user'`, a managed table)". Objects with no person as owner are among them, and they are the objects the upward width was asked for. A third platform column would need a third name. | A list of names says nothing about why. | Two constants, and one to delete later. |
+| Refuse two names | Refuses the platform's columns. | It also refuses an application's own field of that name. `packages/spec/src/data/injected-system-column-provenance.ts#declaresOwnOwningCompanyColumn` says where `owning_company_id` is the author's: "on an object the platform adds no such column to (an `ownership` other than `'user'`, a managed table)". Objects with no person as owner are among them, and they are the objects the upward width was asked for. A third platform column would need a third name. | A list of names says nothing about why. | Two constants, and one to delete later. |
 | **Refuse by provenance** (**decided**) | The same refusals where the column is the platform's. | The resolver already tells the platform's column from an author's field of the same name, in the spec, where lint can reach it. Nothing is lifted later. | The sentence can say the reason: the platform provides this column and the application cannot fill it. | One call. |
 
 - **`owning_business_unit_id`.** While the platform still adds it, its provenance is the platform's and it is refused: nothing writes it. Once the work of #45641 has removed it, a field of that name exists only where an application declares one, and it is accepted like any other. No refusal is lifted and no code changes. The four items ADR-0169 D1 says the lifting PR owes have no subject.
@@ -183,7 +181,7 @@ In order. A value of `expandAs` joins the schema with its executor (ADR-0169 D1)
 - **M3-3, the Setup form.** *Goal*: [D6](#d6--what-the-setup-form-lets-an-administrator-say), lines 1 to 6 for the two widths. *Files*: `ui/packages/fields/src/widgets/RecipientPickerField.tsx`, `recipientKinds.ts`, and the rule form's fields in `sys-sharing-rule.object.ts`. *Size*: +400 to 700 lines. *Waits for*: the drawings approved; M3-1 merged; same release. *Tests*: the form writes exactly what `defineRule` accepts; screenshots; the field list equals the verdict. *Approves*: the maintainer for the drawings, then governed approver.
 - **M3-4, the first consumer.** *Goal*: the consumer application declares the rule and deletes its own script (ADR-0169 D7). *Files*: in the consumer's repository; none here. *Size*: small. *Waits for*: the release that carries M3-1. *Tests*: the three steps on its own data. *Approves*: that repository's owner.
 - **M3-5, a long set binds as one value.** *Goal*: above a fixed length the unit leaf binds its set as one array. *Files*: `packages/drivers/driver-sql/src/fixed-read-leaf-compile.ts`, its tests, a changeset. *Size*: +200 to 400 lines. *Waits for*: nothing; lands in the release of M3-6, which is its first caller. *Tests*: the same rows from both compilations around the length; a set past each dialect's limit; the plan unchanged below the length. *Approves*: ordinary review.
-- **M3-6, the upward width.** *Goal*: [D3](#d3--the-width-that-reaches-up). *Files*: `sharing.zod.ts` (the third value), `unit-shared-record-ids.ts` (row type and the table), `business-unit-graph.ts` (the descent), `caller-units.ts` (`below` on first ask, the probe), `unit-share-arms.ts`, `unit-grant-reader.ts`, `explain-unit-shares.ts`, `sys-record-share.object.ts`, the documentation sentence of D1's row for D6, changesets. *Size*: +900 to 1,400 lines. *Waits for*: M3-1 and M3-5 merged; question 2 answered; its reading taken on its own head and decided by the maintainer before the PR is handed over. *Tests*: the pin of D3; each case of D3's table; the three acceptance steps of ADR-0169 D7 turned upside down (a person in a unit above reads; removed, reads nothing; put back and the record's unit moved out from under theirs, reads nothing; no record written in between). *Approves*: governed approver, with a contract review of record.
+- **M3-6, the upward width.** *Goal*: [D3](#d3--the-width-that-reaches-up). *Files*: `sharing.zod.ts` (the third value), `unit-shared-record-ids.ts` (row type and the table), `business-unit-graph.ts` (the descent), `caller-units.ts` (`below` on first ask, the probe), `unit-share-arms.ts`, `unit-grant-reader.ts`, `explain-unit-shares.ts`, `sys-record-share.object.ts`, the documentation sentence of D1's row for D6, changesets. *Size*: +900 to 1,400 lines. *Waits for*: M3-1 and M3-5 merged; question 1 answered; its reading taken on its own head and decided by the maintainer before the PR is handed over. If question 1 is answered B, this card gains the capability check at the doors and its refusal sentence. *Tests*: the pin of D3; each case of D3's table; the three acceptance steps of ADR-0169 D7 turned upside down (a person in a unit above reads; removed, reads nothing; put back and the record's unit moved out from under theirs, reads nothing; no record written in between). *Approves*: governed approver, with a contract review of record.
 - **M3-7, the upward width in the skills text**, and **M3-8, in the form**: one sentence and one choice. *Wait for*: M3-6 merged; same release. *Approve*: as M3-2 and M3-3.
 - **M3-9, the notes owed at landing.** *Goal*: the dated notes on ADR-0057 D5 and ADR-0117, and the status lines of this record and of ADR-0169, by the seat that lands each behaviour: an implementation PR does not carry `docs/adr/**`. *Files*: `docs/adr/**` only. *Approves*: governed approver.
 
@@ -194,12 +192,8 @@ MySQL is not a card of M3: #45965 owns it. Whichever lands second owes the other
 1. **Which side of the open and paid line is the upward width on?** With it, a deployment gives per object and per rule what the depth scope `unit_and_below` gives per permission set: people above see records by where they sit in the tree. The rule goes by a field of the record, the depth scope by the owner's unit. [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md)'s seam note keeps "explicit sharing recipients" open and makes "hierarchy-relative visibility" the paid capability, and ADR-0169 says any other line is the cloud repository's to draw.
    - **A (recommended)**: open, like the two existing widths. It is an explicit grant an administrator writes on one object, it admits every member and cannot be narrowed to a permission set, and it serves the objects without a person as owner that the depth scopes do not reach.
    - **B**: served only where the hierarchy capability is registered; the two downward widths stay open. Costs a capability check at the doors and a second refusal sentence.
-2. **The word.** It becomes a published value that cannot be renamed cheaply.
-   - **A (recommended)**: `unit_and_ancestors` ([D3](#d3--the-width-that-reaches-up)).
-   - **B**: `unit_and_superiors`, the mirror of the existing word, with the two traps D3 names.
-   - **C**: `unit_and_above`.
 
-M3-0 to M3-5 wait for neither answer.
+M3-0 to M3-5 do not wait for the answer.
 
 Not asked, because already settled: that every member of the upper units is admitted (the decision card's own words, 「…的人可见」); that the platform's `owning_company_id` is refused (ruling `8035626417`); that a record write and its row are one transaction (ADR-0170 D5); that team and position come later (ruling `7934184461`).
 
@@ -230,7 +224,7 @@ Load: 60,667 units in six levels (1, 6, 60, 600, 6,000, 54,000), 500,000 records
 - **No product code ran.** Every figure above is hand SQL.
 - **MySQL**: no server on the machine. Its bind limit, an array binding and every read are not measured; owed with #45965.
 - **The cost of D2's unit** on an eligible object with no rule: not measured. It needs #46095.
-- **Two engines over one database**: read in `rule-hooks.ts`, not run.
+- **Two engines over one database**: not run; M3-1's pin.
 - **An earlier release beside M3**: what it does with a rule row that carries the new column was read, not run. M3-1 pins that it fails closed.
 - **The descent against `descendants`**: the hand descent had no inactive unit and one organization.
 - **Open pull requests**: #45753 (dated notes on ADR-0117) and #45639 (a record proposed under the number 0171) were open on 2026-12-27. This record takes the number after that one and depends on neither. The first 100 files of each of the 62 open pull requests were searched for another new record; none was found.
