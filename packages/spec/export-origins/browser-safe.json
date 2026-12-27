@@ -214,6 +214,7 @@
     "isAggregateCompatibleWithFieldType": "src/data/aggregate-field-type-compatibility.ts#isAggregateCompatibleWithFieldType (function)",
     "isAggregatedViewContainer": "src/ui/view-container-expansion.ts#isAggregatedViewContainer (function)",
     "isBodyTableRelationship": "src/data/related-list-body-table.ts#isBodyTableRelationship (function)",
+    "isBrowserTimeZoneName": "src/ui/action-target-context.ts#isBrowserTimeZoneName (function)",
     "isColumnSummaryCompatibleWithFieldType": "src/ui/view-grouping-query.ts#isColumnSummaryCompatibleWithFieldType (function)",
     "isContextToken": "src/data/context-tokens.ts#isContextToken (function)",
     "isCurrentUserDefaultToken": "src/data/default-value-tokens.ts#isCurrentUserDefaultToken (function)",

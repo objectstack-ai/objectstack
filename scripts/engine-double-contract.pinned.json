@@ -92,6 +92,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/core/src/security/move-record-company.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/core/src/security/resolve-user-grants-cache.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5527,6 +5532,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/move-owning-company-gate.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/owner-queue-field-write-user-message.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -6254,6 +6264,11 @@
     {
       "file": "packages/rest/src/meta-view-label-not-invented.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/move-company-routes.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

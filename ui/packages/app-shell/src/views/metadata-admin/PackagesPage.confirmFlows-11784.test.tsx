@@ -104,7 +104,7 @@ beforeEach(() => {
       const method = (init.method ?? 'GET').toUpperCase();
       const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : undefined;
       calls.push({ url: input, method, body });
-      if (input === '/api/v1/packages' && method === 'GET') {
+      if (input === '/api/v1/packages/summary' && method === 'GET') {
         return respond({ success: true, data: { packages: [PKG] } });
       }
       if (input.startsWith('/api/v1/meta/_drafts')) {
@@ -348,7 +348,7 @@ describe('Console Packages page — a delete there stays on the page (objectui#1
         </Routes>
       </MemoryRouter>,
     );
-    const listReads = () => calls.filter((c) => c.method === 'GET' && c.url === '/api/v1/packages');
+    const listReads = () => calls.filter((c) => c.method === 'GET' && c.url === '/api/v1/packages/summary');
 
     fireEvent.click(await screen.findByText(PKG_NAME));
     const dialog = await openDeleteDialog();

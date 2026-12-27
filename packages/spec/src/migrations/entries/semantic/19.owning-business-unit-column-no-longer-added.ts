@@ -13,7 +13,7 @@ export const entry: SemanticMigration = {
   surface:
     'a reference to `owning_business_unit_id` on an object that does not declare a field of that name: in a view column, '
     + 'filter or sort, `searchableFields`, a formula, a validation rule, a hook or flow condition, a seed, a roll-up, a '
-    + 'report or dataset, a field permission, a row-level rule of a permission set, a page binding, or app code that reads the field from an API answer. The '
+    + 'report or dataset, a field permission, a row-level rule of a permission set, the criteria of a sharing rule, a page binding, or app code that reads the field from an API answer. The '
     + 'platform added the column to every object with a user or business-unit owner from 17.0.0 to 19.0.0. The value '
     + "`ownership: 'business_unit'` still parses and now adds no column",
   replacement:
@@ -31,6 +31,7 @@ export const entry: SemanticMigration = {
     + 'A row-level rule that names it is dropped as a rule on an unknown field and stops granting: the people it '
     + 'was the only rule for read and write no records of that object until the field is declared. `os validate` and '
     + '`os build` report it as the error `rls-predicate-unknown-field`; a running server may log nothing. '
+    + 'A sharing rule whose criteria name it matches no record, and withdraws what it had shared when a record is saved. '
     + 'Nothing in a database is removed: the column stays with its values, the schema sync neither reports nor drops it, '
     + 'and an artifact-pinned runtime starts over it. A field the app declares under the name is an ordinary field: '
     + 'writable, shown on forms and indexed as a reference, except on a public form, which leaves the name out. '

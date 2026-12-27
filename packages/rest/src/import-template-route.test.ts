@@ -222,6 +222,14 @@ describe('?template=true — the import template, through the real stack', () =>
     expect(wb.worksheets[0].actualRowCount).toBe(2); // header + example, zero data rows
   });
 
+  it('[#46199] fileNamePrefix names the template file too', async () => {
+    const { get } = await boot();
+    const out = await get({ template: 'true', fileNamePrefix: 'Q4 deals' });
+    expect(out.status()).toBe(200);
+    expect(out.headers['Content-Disposition'].replace(/\d{8}-\d{6}/g, 'NOW'))
+      .toBe(`attachment; filename="Q4_deals-NOW.xlsx"; filename*=UTF-8''Q4%20deals-NOW.xlsx`);
+  });
+
   it('none of the registry-injected columns is a template column — on an object that has all seven', async () => {
     const { get, protocol } = await boot();
     const schema: any = (await (protocol as any).getMetaItem({ type: 'object', name: 'deal' })).item;

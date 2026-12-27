@@ -7,9 +7,12 @@
  *
  * The full list carried every manifest whole (605 KB on a hosted tenant) to a
  * console gate that reads five members per row, on every full page load, with
- * no validator. This answer keeps those members, and since #43261 the two
- * more the Studio surface reads (`version`, `admittedTypes`), in the full
- * list's own row nesting, and sends `Cache-Control: private, no-cache` with a weak `ETag`.
+ * no validator. This answer keeps those members, since #43261 the two more
+ * the Studio surface reads (`version`, `admittedTypes`), and since #44850 the
+ * ones Setup → Installed Apps draws its list from (`source`, `status`,
+ * `enabled`, `disableable`, `uninstallable`, `manifest.type`,
+ * `manifest.dependencies`), in the full list's own row nesting, and sends
+ * `Cache-Control: private, no-cache` with a weak `ETag`.
  *
  * ⛔ The ONE invariant: the ETag is the hash of the answer this request is
  * sent (`representationEtag`, `@objectstack/types`), computed on every request
@@ -31,43 +34,75 @@
  */
 
 import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
-import { isWritablePackage } from '@objectstack/metadata-protocol';
-import { ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
 import type { HttpDispatcherResult, HttpProtocolContext } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
-import { isOrganizationCustomizationPackageIn } from './package-organization-customization.js';
 
-/** The manifest members a summary row keeps — `PackageSummaryManifestSchema`. */
-const SUMMARY_MANIFEST_MEMBERS = ['id', 'name', 'scope', 'namespace', 'version'] as const;
+/** The manifest's string members a summary row keeps — `PackageSummaryManifestSchema`. */
+const SUMMARY_MANIFEST_STRINGS = ['name', 'scope', 'namespace', 'version', 'type'] as const;
+
+/** The registry row's own members a summary row keeps — `PackageSummarySchema`. */
+const SUMMARY_ROW_MEMBERS = ['source', 'status', 'enabled'] as const;
+
+/** The verdicts and `admittedTypes` a read door stamps on a row. */
+interface ServedVerdicts {
+    writable: boolean;
+    disableable: boolean;
+    uninstallable: boolean;
+    admittedTypes?: string[];
+}
+
+/**
+ * `withServedVerdicts` (`packages.ts`), handed in by the door because that file
+ * imports this one: the summary row's verdicts are the full list's, stamped by
+ * the same function. ⛔ Never ask a verdict's predicate here.
+ */
+export type StampServedVerdicts = (engine: unknown, row: { manifest: { id: string } }) => ServedVerdicts;
+
+interface SummaryRow extends ServedVerdicts {
+    manifest: { id: string; dependencies?: Record<string, string> } & Record<string, unknown>;
+    source?: unknown;
+    status?: unknown;
+    enabled?: unknown;
+}
+
+/**
+ * The manifest's declared package dependencies: a map of package id to version
+ * range. A boot-time plugin manifest may hold a LIST of plugin ids under the
+ * same key (its start order); that is no such map, and the row omits it.
+ */
+function declaredDependencies(value: unknown): Record<string, string> | undefined {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    return Object.values(value).every((range) => typeof range === 'string') ? (value as Record<string, string>) : undefined;
+}
 
 /**
  * One registry row as the summary serves it: the full list's row projected
- * onto its manifest's id, name, scope, namespace and version (each kept only
- * when it is a string, so an absent member stays absent), the server's
- * `writable` verdict and, on the organization customization package alone, the
- * types it takes, both from the predicates the full list stamps with
- * (`withServedVerdicts`, `packages.ts`). A row with no id is not a package the
- * full list names by id either, and is left out.
+ * onto its manifest's id, name, scope, namespace, version and type (each kept
+ * only when it is a string, so an absent member stays absent) and its declared
+ * dependencies, the row's `source`, `status` and `enabled`, and the verdicts
+ * the full list stamps. A row with no id is not a package the full list names
+ * by id either, and is left out.
  */
-function toPackageSummary(
-    engine: unknown,
-    pkg: unknown,
-): { manifest: Record<string, string>; writable: boolean; admittedTypes?: string[] } | null {
+function toPackageSummary(engine: unknown, pkg: unknown, stamp: StampServedVerdicts): SummaryRow | null {
     if (pkg === null || typeof pkg !== 'object') return null;
-    const row = pkg as { manifest?: unknown; id?: unknown };
+    const row = pkg as { manifest?: unknown; id?: unknown } & Record<string, unknown>;
     const source = (row.manifest && typeof row.manifest === 'object' ? row.manifest : {}) as Record<string, unknown>;
     const id = typeof source.id === 'string' && source.id ? source.id : typeof row.id === 'string' && row.id ? row.id : undefined;
     if (id === undefined) return null;
-    const manifest: Record<string, string> = { id };
-    for (const member of SUMMARY_MANIFEST_MEMBERS) {
-        if (member !== 'id' && typeof source[member] === 'string') manifest[member] = source[member] as string;
+    const manifest: SummaryRow['manifest'] = { id };
+    for (const member of SUMMARY_MANIFEST_STRINGS) {
+        if (typeof source[member] === 'string') manifest[member] = source[member];
     }
+    const dependencies = declaredDependencies(source.dependencies);
+    if (dependencies) manifest.dependencies = dependencies;
+    const { writable, disableable, uninstallable, admittedTypes } = stamp(engine, { manifest: { id } });
     return {
         manifest,
-        writable: isWritablePackage(engine, id),
-        ...(isOrganizationCustomizationPackageIn(engine, id)
-            ? { admittedTypes: [...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES] }
-            : {}),
+        ...Object.fromEntries(SUMMARY_ROW_MEMBERS.filter((m) => row[m] !== undefined).map((m) => [m, row[m]])),
+        writable,
+        disableable,
+        uninstallable,
+        ...(admittedTypes ? { admittedTypes } : {}),
     };
 }
 
@@ -93,9 +128,10 @@ export function answerPackageSummaries(
     engine: unknown,
     registry: { getAllPackages(): unknown[] },
     context: HttpProtocolContext,
+    stamp: StampServedVerdicts,
 ): HttpDispatcherResult {
     const packages = registry.getAllPackages()
-        .map((p) => toPackageSummary(engine, p))
+        .map((p) => toPackageSummary(engine, p, stamp))
         .filter((p): p is NonNullable<typeof p> => p !== null);
     const response = deps.success({ packages });
     const etag = representationEtag(response.body);
