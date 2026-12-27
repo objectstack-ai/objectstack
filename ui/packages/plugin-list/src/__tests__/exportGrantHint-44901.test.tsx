@@ -10,14 +10,18 @@
  * objectstack#44901 — a list whose Export is closed by nothing but the caller's
  * missing grant draws the entry disabled, with the reason and the host's link,
  * where the host hands one. Every other closed export draws nothing, as before.
+ *
+ * objectstack#46212 — the entry stands once: in View settings, or, where a host
+ * draws the bar's end (`toolbarTrailing`), in the door that host is handed.
  */
 
 import type React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 import { ListView, type ListExportDoor, type ListToolbarTrailingState } from '../ListView';
+import { useListPhonePanels } from '../phone/PhoneListPanels';
 
 const LINK = { href: '/setup/permission-sets', onClick: vi.fn((event: React.MouseEvent) => event.preventDefault()) };
 
@@ -31,9 +35,11 @@ interface Case {
   link?: typeof LINK | null;
   schema?: Record<string, unknown>;
   objectDef?: Record<string, unknown>;
+  /** A host draws the bar's end, and is handed the export door. */
+  hostEnd?: boolean;
 }
 
-async function mount({ entry = NO_GRANT, link = LINK, schema = {}, objectDef = {} }: Case) {
+async function mount({ entry = NO_GRANT, link = LINK, schema = {}, objectDef = {}, hostEnd = false }: Case) {
   const exportDownload = vi.fn(async () => new Blob(['x'], { type: 'text/csv' }));
   const dataSource = {
     find: vi.fn(async () => ({ data: [{ id: '1', name: 'Acme' }], total: 1 })),
@@ -53,7 +59,7 @@ async function mount({ entry = NO_GRANT, link = LINK, schema = {}, objectDef = {
           schema={{ type: 'list-view', objectName: 'crm_account', viewType: 'grid', columns: ['name'], ...schema } as any}
           dataSource={dataSource}
           exportGrantLink={link ?? undefined}
-          toolbarTrailing={(tools, state: ListToolbarTrailingState) => { door = state.export; return tools; }}
+          toolbarTrailing={hostEnd ? (tools, state: ListToolbarTrailingState) => { door = state.export; return <>{tools}<OpenSettings /></>; } : undefined}
         />
       </SchemaRendererProvider>
     </MePermissionsProvider>,
@@ -68,17 +74,23 @@ async function mount({ entry = NO_GRANT, link = LINK, schema = {}, objectDef = {
 
 const openSettings = async () => fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
 
-/** No spot of the list draws an Export entry: not the settings footer, not the host's door. */
-async function expectNoExport(door: ListExportDoor | undefined) {
-  expect(door).toBeUndefined();
+/** View settings, open, holds no export: no format, no disabled entry with its reason and link. */
+async function expectNoExportInSettings() {
   await openSettings();
   await screen.findByTestId('view-settings-content');
   expect(screen.queryByTestId('export-grant-notice')).toBeNull();
   expect(screen.queryByTestId('display-export-group')).toBeNull();
 }
 
+/** A phone's host opens the view settings itself, from its own row. */
+function OpenSettings() {
+  const panels = useListPhonePanels();
+  return <button type="button" data-testid="open-settings" onClick={() => panels?.openViewSettings?.()} />;
+}
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -101,12 +113,13 @@ describe('objectstack#44901 — only the export grant is missing', () => {
     expect(exportDownload).not.toHaveBeenCalled();
   });
 
-  it('a host that draws the export itself is handed the link, no format, and a door that exports nothing', async () => {
-    const { door, exportDownload } = await mount({});
+  it('a host that draws the export itself is handed the link, no format, and a door that exports nothing; View settings repeats none of it', async () => {
+    const { door, exportDownload } = await mount({ hostEnd: true });
     await waitFor(() => expect(door()?.grantLink).toBe(LINK));
     expect(door()?.formats).toEqual([]);
     door()?.run('csv');
     expect(exportDownload).not.toHaveBeenCalled();
+    await expectNoExportInSettings();
   });
 
   it('the wide toolbar\'s Export opens the same notice', async () => {
@@ -118,22 +131,23 @@ describe('objectstack#44901 — only the export grant is missing', () => {
 });
 
 describe('objectstack#44901 — everyone and everything else is as before', () => {
-  it('no link from the host (a reader who may not edit permission sets): no entry', async () => {
-    const { door } = await mount({ link: null });
-    await expectNoExport(door());
-  });
-
-  it('with the grant the entry works, and no notice is drawn', async () => {
-    const { door, exportDownload } = await mount({ entry: GRANTED });
+  it('with the grant a host that draws the bar\'s end is handed the formats, and View settings repeats none', async () => {
+    const { door } = await mount({ entry: GRANTED, hostEnd: true });
     await waitFor(() => expect(door()?.formats).toEqual(['csv', 'json']));
     expect(door()?.grantLink).toBeUndefined();
+    await expectNoExportInSettings();
+  });
+
+  it('with the grant the entry in View settings works, and no notice is drawn', async () => {
+    const { exportDownload } = await mount({ entry: GRANTED });
     await openSettings();
     fireEvent.click(await screen.findByTestId('display-export-csv'));
     await waitFor(() => expect(exportDownload).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('export-grant-notice')).toBeNull();
   });
 
-  it.each<[string, Case]>([
+  const CLOSED: Array<[string, Case]> = [
+    ['no link from the host (a reader who may not edit permission sets)', { link: null }],
     ['the object\'s `userActions.exportCsv: false`', { objectDef: { userActions: { exportCsv: false } } }],
     ['a view with no format', { schema: { exportOptions: { formats: [] } } }],
     ['a view\'s `allowExport: false`', { schema: { allowExport: false } }],
@@ -141,8 +155,37 @@ describe('objectstack#44901 — everyone and everything else is as before', () =
     ['an object whose API serves no list, so no export to anyone', { entry: { allowRead: true, apiOperations: ['get'] } }],
     ['an object whose API is closed', { entry: { allowRead: true, apiOperations: [] } }],
     ['an object this caller may not read', { entry: { allowRead: false, apiOperations: ['get', 'list'] } }],
-  ])('%s: nobody sees it', async (_name, testCase) => {
-    const { door } = await mount(testCase);
-    await expectNoExport(door());
+  ];
+  it.each(CLOSED)('%s: no entry in View settings', async (_name, testCase) => {
+    await mount(testCase);
+    await expectNoExportInSettings();
+  });
+  it.each(CLOSED)('%s: no door for a host that draws the bar\'s end', async (_name, testCase) => {
+    const { door } = await mount({ ...testCase, hostEnd: true });
+    expect(door()).toBeUndefined();
+  });
+});
+
+describe('objectstack#46212 — a phone\'s row hands its host no export door, so View settings keeps the entry', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 639.98px)', media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(),
+    })));
+  });
+
+  it('without the grant: Export disabled, with its link', async () => {
+    const { door } = await mount({ hostEnd: true });
+    fireEvent.click(await screen.findByTestId('open-settings'));
+    expect(await screen.findByTestId('export-grant-link')).toHaveAttribute('href', LINK.href);
+    expect(screen.getByTestId('export-grant-entry')).toBeDisabled();
+    expect(door()).toBeUndefined();
+  });
+
+  it('with the grant: one entry per format', async () => {
+    await mount({ entry: GRANTED, hostEnd: true });
+    fireEvent.click(await screen.findByTestId('open-settings'));
+    expect(await screen.findByTestId('display-export-csv')).toBeInTheDocument();
+    expect(screen.getByTestId('display-export-json')).toBeInTheDocument();
   });
 });

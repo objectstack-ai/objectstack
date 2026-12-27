@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { SidebarProvider } from '@object-ui/components';
@@ -101,10 +101,22 @@ function mount(entry: string, systemPermissions: string[]) {
   );
 }
 
-const PAGES: ReadonlyArray<[string, string]> = [
-  ['the object list page', '/apps/crm/crm_account'],
-  ['the data page', '/apps/crm/crm_account/data'],
-];
+/**
+ * The object list page offers no Export. This caller may not import either, so
+ * the whole Import / Export menu is gone; View settings holds none beside it
+ * at any time (objectstack#46212).
+ */
+async function expectNoExportOnListPage() {
+  await waitFor(() => expect(screen.queryByTestId('object-view-import-export')).toBeNull());
+  await expectNoExportInSettings();
+}
+
+async function expectNoExportInSettings() {
+  fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
+  await screen.findByTestId('view-settings-content');
+  expect(screen.queryByTestId('export-grant-notice')).toBeNull();
+  expect(screen.queryByTestId('display-export-group')).toBeNull();
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -114,8 +126,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('objectstack#44901 — an administrator without the export grant', () => {
-  it.each(PAGES)('%s: Export is disabled, and the link opens Setup\'s permission sets', async (_name, entry) => {
-    mount(entry, ADMIN);
+  it('the data page: Export in View settings is disabled, and the link opens Setup\'s permission sets', async () => {
+    mount('/apps/crm/crm_account/data', ADMIN);
     fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
     const link = await screen.findByTestId('export-grant-link');
     expect(screen.getByTestId('export-grant-entry')).toBeDisabled();
@@ -124,7 +136,7 @@ describe('objectstack#44901 — an administrator without the export grant', () =
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(SETS));
   });
 
-  it('the object list page\'s Import / Export menu says the same, and its link is a menu item', async () => {
+  it('the object list page: the Import / Export menu says the same, and its link is a menu item', async () => {
     mount('/apps/crm/crm_account', ADMIN);
     fireEvent.keyDown(await screen.findByTestId('object-view-import-export'), { key: 'Enter' });
     const entry = await screen.findByTestId('object-view-export-grant-entry');
@@ -137,27 +149,30 @@ describe('objectstack#44901 — an administrator without the export grant', () =
     fireEvent.keyDown(link, { key: 'Enter' });
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(SETS));
   });
+
+  it('the object list page: View settings beside that menu repeats none of it', async () => {
+    mount('/apps/crm/crm_account', ADMIN);
+    // The verdict is in: the menu beside it offers Export.
+    expect(await screen.findByTestId('object-view-import-export')).toHaveTextContent('Export');
+    await expectNoExportInSettings();
+  });
 });
 
 describe('objectstack#44901 — where organizations are walled off, only the platform operator writes permission sets', () => {
   it.each(['isolated', 'group'])('%s: an organization\'s administrator gets no Export entry', async (posture) => {
     deployment.tenancyPosture = posture;
     mount('/apps/crm/crm_account', ADMIN);
-    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
-    await screen.findByTestId('view-settings-content');
+    expect(await screen.findByText('Acme')).toBeInTheDocument();
     // Before the posture is known the entry stands; once it is, it goes.
-    await waitFor(() => expect(screen.queryByTestId('export-grant-notice')).toBeNull());
-    expect(screen.getByText('Acme')).toBeInTheDocument();
-    expect(screen.queryByTestId('object-view-export-grant-entry')).toBeNull();
-    expect(screen.queryByTestId('display-export-group')).toBeNull();
+    await expectNoExportOnListPage();
   });
 
   it('isolated: the platform operator still gets the link', async () => {
     deployment.tenancyPosture = 'isolated';
     deployment.isPlatformAdmin = true;
     mount('/apps/crm/crm_account', ADMIN);
-    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
-    expect(await screen.findByTestId('export-grant-link')).toBeInTheDocument();
+    fireEvent.keyDown(await screen.findByTestId('object-view-import-export'), { key: 'Enter' });
+    expect(await screen.findByTestId('object-view-export-grant-link')).toBeInTheDocument();
   });
 });
 
@@ -168,12 +183,8 @@ describe('objectstack#44901 — a caller the link would not serve sees what they
     ['a caller who may edit them but cannot open Setup', ['manage_metadata', 'studio.access']],
   ])('%s: no Export entry anywhere', async (_name, systemPermissions) => {
     mount('/apps/crm/crm_account', systemPermissions);
-    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
-    await screen.findByTestId('view-settings-content');
     // The permissions have landed: the list has read its rows under them.
-    await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
-    expect(screen.queryByTestId('export-grant-notice')).toBeNull();
-    expect(screen.queryByTestId('object-view-export-grant-entry')).toBeNull();
-    expect(screen.queryByTestId('display-export-group')).toBeNull();
+    expect(await screen.findByText('Acme')).toBeInTheDocument();
+    await expectNoExportOnListPage();
   });
 });

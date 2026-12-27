@@ -255,10 +255,12 @@ describe('objectstack#36113 — the list page\'s top: object row, view bar, cond
     }
   });
 
-  it('the 视图设置 footer keeps its own export entries', async () => {
+  it('the 视图设置 footer repeats no export beside 「Import / Export」 (objectstack#46212)', async () => {
     mount('/apps/crm/crm_lead/view/mine');
     await listToolbar();
+    expect(await screen.findByTestId('object-view-import-export')).toHaveTextContent('Import / Export');
     fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
-    expect(await screen.findByTestId('display-export-csv')).toBeInTheDocument();
+    expect(await screen.findByTestId('view-settings-content')).toBeInTheDocument();
+    expect(screen.queryByTestId('display-export-group')).toBeNull();
   });
 });
