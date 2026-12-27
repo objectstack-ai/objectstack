@@ -2878,7 +2878,19 @@ export const CEILINGS = new Map([
   // opens)", which the `submitText` bullet above it says of the same condition. 17878 -> 18117
   // bytes (+239), the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18117 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4530],
+  // 4530 -> 4569 (#46075; the ruling recorded in 8124265067 on that card orders the changed
+  // sentence into this file): § Action Parameter Patterns names the positions that withhold an
+  // action from a caller who may not read a field (a param, `visible`, `disabled`, `patch`, a
+  // notice's condition) in place of "outside its labels and messages", and says that handler
+  // code is not one of them: it runs as the system, so who may press the action is decided
+  // with `requiredPermissions`, and the handler returns nothing of a field some callers may not
+  // read. PAID DOWN FIRST, same file: the quoted error text `("has no declaration")`, which
+  // restated "the `404` of an unknown name" beside it, and "any field the declaration names"
+  // becomes "a field named". Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). 18119 -> 18275 bytes (+156), the measured remainder,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18275 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4569],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
