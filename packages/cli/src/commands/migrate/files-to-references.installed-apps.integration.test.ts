@@ -9,8 +9,9 @@
  * - The app does not load: `--apply` is refused before it boots to write, names
  *   the app and writes nothing, the flag included; a dry run names it and calls
  *   its answer incomplete.
- * - A directory with neither a config nor a compiled artifact composes nothing,
- *   installed apps included: the run is refused as before.
+ * - A directory with neither a config nor a compiled artifact composes the
+ *   installed apps alone (#46124): `--apply` is refused while the database holds
+ *   rows in a table none of them declares.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -323,7 +324,7 @@ describe('files-to-references under a host config that exists and cannot be load
 describe('files-to-references in a directory with neither a config nor a compiled artifact', () => {
   beforeEach(() => install({ loads: true }));
 
-  it('composes no installed app and is refused as before', async () => {
+  it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {
     const empty = join(dir, 'empty');
     mkdirSync(empty, { recursive: true });
     const artifactPath = process.env.OS_ARTIFACT_PATH;
@@ -331,7 +332,8 @@ describe('files-to-references in a directory with neither a config nor a compile
     process.chdir(empty);
     try {
       const applied = await run('--apply', '--yes', '--json');
-      expect(applied.payload.error).toContain('No app objects are loaded');
+      expect(applied.payload).toMatchObject({ error: 'tables_not_declared', installedPackages: { read: [{ id: INST }], notRead: [] } });
+      expect(applied.payload.message).toContain('Nothing was written.');
       expect(applied.exitCode).toBe(1);
       expect(await flagRows()).toEqual([]);
     } finally {

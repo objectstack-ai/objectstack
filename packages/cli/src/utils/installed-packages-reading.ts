@@ -349,7 +349,7 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
     for (const line of unread) console.log(chalk.yellow(`      • ${line}`));
   }
   if (composition.installedAppsAlone === undefined) return;
-  printInfo(`${NO_PROJECT_HERE}, so this run covers the installed apps alone.`);
+  printInfo(`${NO_PROJECT_HERE}, so this run covers ${coveredAlone(composition.installedAppsAlone)} alone.`);
   const outside = tablesOutside(composition);
   if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${WAYS_OUT_OF_UNDECLARED_TABLES}`);
 }
@@ -363,6 +363,13 @@ export interface InstalledAppsAlone {
   readonly undeclared: readonly string[];
   /** Why the database could not be asked, or `null` when it was. `undeclared` says nothing then. */
   readonly unread: string | null;
+  /**
+   * An object made in Studio (a `sys_metadata` row) is loaded beside the
+   * installed apps. A full-scope `--apply` ran here before the installed apps
+   * were composed, so it is not refused over what is undeclared: its answer says
+   * what was not examined, whether or not the run is recorded.
+   */
+  readonly studioObjects: boolean;
 }
 
 /** The columns the SQL driver creates on every table (`BUILTIN_COLUMNS`, `@objectstack/driver-sql`). */
@@ -405,7 +412,17 @@ export async function measureInstalledAppsAlone(boot: {
 }): Promise<InstalledAppsAlone | null> {
   const { composition, driver } = boot;
   if (composition.servedBoot?.reason !== 'nothing-to-compose' || !installedPackagesOf(composition)?.read.length) return null;
-  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why });
+  const registry = (boot.kernel.getService('objectql') as {
+    registry?: { getAllObjects?: () => unknown[]; getObjectContributors?: (name: string) => Array<{ packageId: string }> };
+  } | undefined)?.registry;
+  const objects = registry?.getAllObjects?.() ?? [];
+  const installed = new Set(installedPackagesOf(composition)?.read.map((pkg) => pkg.id));
+  const studioObjects = objects.some((object) => {
+    const name = (object as { name?: unknown } | null)?.name;
+    return typeof name === 'string' && !name.startsWith('sys_')
+      && (registry?.getObjectContributors?.(name) ?? []).some((contributor) => !installed.has(contributor.packageId));
+  });
+  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects });
   const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
   const { dialectOfDriver } = await import('@objectstack/metadata-core');
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
@@ -415,8 +432,7 @@ export async function measureInstalledAppsAlone(boot: {
   const dialect = dialectOfDriver(driver as Parameters<typeof dialectOfDriver>[0]);
   const listSql = DRIVER_TABLES_SQL[dialect];
   if (exec === null || listSql === undefined) return unread('its driver has no catalog this command can read');
-  const registry = (boot.kernel.getService('objectql') as { registry?: { getAllObjects?: () => unknown[] } } | undefined)?.registry;
-  const known = buildKnownTableNames(readManagedTableNames(driver) ?? new Set(), registry?.getAllObjects?.() ?? [], []);
+  const known = buildKnownTableNames(readManagedTableNames(driver) ?? new Set(), objects, []);
   try {
     const catalog = await exec(listSql, []);
     if (!isResultSet(catalog)) return unread('its table catalog gave no answer');
@@ -428,7 +444,7 @@ export async function measureInstalledAppsAlone(boot: {
       const quoted = dialect === 'mysql' ? `\`${table.replaceAll('`', '``')}\`` : `"${table.replaceAll('"', '""')}"`;
       if (normalizeRows(await exec(`SELECT 1 AS found FROM ${quoted} LIMIT 1`, [])).length > 0) undeclared.add(base);
     }
-    return { undeclared: [...undeclared].sort(), unread: null };
+    return { undeclared: [...undeclared].sort(), unread: null, studioObjects };
   } catch (error) {
     return unread(error instanceof Error ? error.message : String(error));
   }
@@ -498,7 +514,7 @@ export function verifiedRunRefusal(
   const refused = refusalWhileUnread(composition, because, untouched);
   if (refused !== null) return { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
   const outside = tablesOutside(composition);
-  return outside === null
+  return outside === null || composition.installedAppsAlone?.studioObjects === true
     ? null
     : {
         error: TABLES_NOT_DECLARED,
@@ -541,8 +557,10 @@ export function verifiedRunIncomplete(
     ? null
     : {
         error: TABLES_NOT_DECLARED,
-        answer: `${found} in the installed apps, but ${outside}.`,
-        refused: '--apply is refused until every table that holds rows is declared here.',
+        answer: `${found} in ${coveredAlone(composition.installedAppsAlone)}, but ${outside}.`,
+        refused: composition.installedAppsAlone?.studioObjects === true
+          ? '--apply is not refused over them, and its verified record would vouch for them unexamined.'
+          : '--apply is refused until every table that holds rows is declared here.',
       };
 }
 
@@ -552,6 +570,28 @@ export function verifiedRunIncomplete(
  * project beside them and the database holds rows none of them declares.
  */
 export const TABLES_NOT_DECLARED = 'tables_not_declared';
+
+/** What an installs-only boot covers, as its answers name it. */
+const coveredAlone = (alone: InstalledAppsAlone | undefined): string =>
+  alone?.studioObjects === true ? 'the installed apps and the objects made in Studio' : 'the installed apps';
+
+/**
+ * [#46124] How an `--apply` that recorded a verified run closes when it did not
+ * examine everything, or `null` when it did: the record was made, and these
+ * tables were not examined. Never a clean pass. `recorded` says what was recorded.
+ */
+export function verifiedRunRecordedOver(composition: ReadComposition, recorded: string): string | null {
+  const outside = tablesOutside(composition);
+  return outside === null
+    ? null
+    : `${recorded} But ${outside}, so they were NOT examined, and the record vouches for them all the same. `
+      + `${WAYS_OUT_OF_UNDECLARED_TABLES} Then run this again.`;
+}
+
+/** `{ undeclaredTables }` of a `--json` document whose run left tables unexamined ({@link InstalledAppsAlone}), else nothing. */
+export function undeclaredTablesField({ installedAppsAlone: alone }: ReadComposition): { undeclaredTables?: readonly string[] } {
+  return alone !== undefined && alone.undeclared.length > 0 ? { undeclaredTables: alone.undeclared } : {};
+}
 
 /** What an operator does about them, the safest first. Which one applies is not recorded in the database. */
 const WAYS_OUT_OF_UNDECLARED_TABLES = 'If this deployment has a project, run this from the project\'s root. If an app that has since been '

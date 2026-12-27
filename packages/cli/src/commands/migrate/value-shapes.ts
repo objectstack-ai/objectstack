@@ -23,7 +23,9 @@ import {
   flushBeforeWriting,
   refuseWithoutAppObjects,
   rewritingBoot,
+  undeclaredTablesField,
   verifiedRunIncomplete,
+  verifiedRunRecordedOver,
   verifiedRunRefusal,
 } from '../../utils/installed-packages-reading.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
@@ -64,7 +66,9 @@ async function confirm(question: string): Promise<boolean> {
  * given on a boot that writes nothing, before the boot that may create tables.
  * With neither a config nor a compiled artifact the installed apps are scanned
  * alone, and `--apply` is refused while the database holds rows in a table that
- * nothing composed declares: they may be a project's, run from elsewhere.
+ * nothing composed declares: they may be a project's, run from elsewhere. Where
+ * an object made in Studio is loaded too, that `--apply` records the flag, as it
+ * did before, and names the tables it did not examine.
  *
  * ## No backfill, deliberately
  *
@@ -334,6 +338,8 @@ export default class MigrateValueShapes extends Command {
       // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
       const incomplete = verifiedRunIncomplete(stack.composition, 'No violation found',
         describeUnloadableHostConfig(stack.composition));
+      const recordedOver = verifiedRunRecordedOver(stack.composition,
+        'No violation found in what was scanned, and the deployment flag was recorded.');
 
       if (flags.json) {
         if (notStoredLine) logger.info(notStoredLine);
@@ -341,8 +347,10 @@ export default class MigrateValueShapes extends Command {
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
-          // What a full-scope `--apply` is refused over here, or `null`: the scan did not cover it.
+          // What the scan did not cover, or `null`: a full-scope `--apply` is refused over it, except over
+          // tables nothing declares where an object made in Studio is loaded.
           incomplete: incomplete?.error ?? null,
+          ...undeclaredTablesField(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -369,6 +377,8 @@ export default class MigrateValueShapes extends Command {
         else printError('Scan found violations — fix the values named above, then re-run.');
         printInfo(narrowedNote);
         if (!passed) this.exit(1);
+      } else if (passed && apply && recordedOver !== null) {
+        printWarning(`${recordedOver} (${timer.elapsed()})`);
       } else if (passed && apply) {
         printSuccess(
           `Scan clean — recorded the deployment flag. Reference and structured-JSON value shapes ` +

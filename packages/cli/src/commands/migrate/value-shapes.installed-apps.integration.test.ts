@@ -10,8 +10,9 @@
  * - The app does not load: `--apply` is refused before it boots to write, names
  *   the app and writes nothing; a dry run names it and calls its answer
  *   incomplete.
- * - A directory with neither a config nor a compiled artifact composes nothing,
- *   installed apps included: the run is refused as before.
+ * - A directory with neither a config nor a compiled artifact composes the
+ *   installed apps alone (#46124): `--apply` is refused while the database holds
+ *   rows in a table none of them declares.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -320,21 +321,104 @@ describe('value-shapes under a host config that exists and cannot be loaded', ()
 });
 
 describe('value-shapes in a directory with neither a config nor a compiled artifact', () => {
-  beforeEach(() => install({ loads: true }));
+  let artifactPath: string | undefined;
+  /** The installed app's own value in the shape the contract takes. */
+  const repair = () => sql(db, `UPDATE vsi_place SET spot = '${JSON.stringify({ lat: 1, lng: 2 })}' WHERE id = 'p1'`);
+  const verified = [{ verified_at: expect.any(String), blocking: 0 }];
 
-  it('composes no installed app and is refused as before', async () => {
+  beforeEach(async () => {
+    install({ loads: true });
+    await repair();
     const empty = join(dir, 'empty');
     mkdirSync(empty, { recursive: true });
-    const artifactPath = process.env.OS_ARTIFACT_PATH;
+    artifactPath = process.env.OS_ARTIFACT_PATH;
     process.env.OS_ARTIFACT_PATH = join(empty, 'dist', 'objectstack.json');
     process.chdir(empty);
-    try {
-      const applied = await run('--apply', '--yes', '--json');
-      expect(applied.payload.error).toContain('No app objects are loaded');
-      expect(applied.exitCode).toBe(1);
-      expect(await flagRows()).toEqual([]);
-    } finally {
-      process.env.OS_ARTIFACT_PATH = artifactPath;
-    }
+  });
+  afterEach(() => { process.env.OS_ARTIFACT_PATH = artifactPath; });
+
+  it('--apply is refused while a table that nothing here declares holds a row, and names the table', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'tables_not_declared', installedPackages: { read: [{ id: INST, version: '2.1.0' }], notRead: [] } });
+    expect(applied.payload.message).toContain('1 table(s) of this database hold rows and are declared by nothing here (vsh_site)');
+    expect(applied.payload.message).toContain('Nothing was written.');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a dry run scans the installed app, names that table and does not suggest --apply', async () => {
+    const scanned = await run('--json');
+    expect(scanned.payload.scan.scannedObjects).toContain('vsi_place');
+    expect(scanned.payload).toMatchObject({ gatePassed: true, incomplete: 'tables_not_declared', undeclaredTables: ['vsh_site'] });
+    expect(scanned.exitCode).toBe(0);
+
+    const human = await run();
+    expect(human.printed).toContain('so this run covers the installed apps alone.');
+    expect(human.printed).toContain('--apply is refused until every table that holds rows is declared here.');
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
+  }, CASE_TIMEOUT_MS);
+
+  it('a run narrowed with --object is not refused, and records nothing', async () => {
+    const applied = await run('--object', 'vsi_place', '--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: true, flag: null, scan: { scannedObjects: ['vsi_place'] } });
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('an empty leftover, a platform table and another program\'s table do not stop --apply', async () => {
+    await sql(db, 'DELETE FROM vsh_site');
+    // Of the platform by its name, and declared by nothing here.
+    await sql(db, 'CREATE TABLE sys_retired_thing (id TEXT, created_at TEXT, updated_at TEXT)');
+    await sql(db, "INSERT INTO sys_retired_thing (id) VALUES ('r1')");
+    // Not created by the driver: it lacks one of the columns every such table has.
+    await sql(db, 'CREATE TABLE accounting_export (id TEXT, created_at TEXT)');
+    await sql(db, "INSERT INTO accounting_export (id) VALUES ('e1')");
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload.scan.scannedObjects).toContain('vsi_place');
+    expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+    expect(applied.payload).not.toHaveProperty('undeclaredTables');
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual(verified);
+  }, CASE_TIMEOUT_MS);
+
+  // This --apply recorded the flag before the installed apps were composed, so
+  // it still does: what changes is that it says which tables it did not examine.
+  it('with an object made in Studio, --apply records the flag and names the tables it did not examine', async () => {
+    const studio = JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } });
+    await sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
+      + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'tables_not_declared', undeclaredTables: ['vsh_site'] });
+    expect(applied.payload.scan.scannedObjects).toContain('vsi_place');
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual(verified);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain('No violation found in what was scanned, and the deployment flag was recorded. '
+      + 'But 1 table(s) of this database hold rows and are declared by nothing here (vsh_site), so they were NOT examined');
+    expect(human.printed).not.toContain('Scan clean');
+  }, CASE_TIMEOUT_MS);
+
+  it('with no app installed, the refusal does not send the operator to a build this deployment lacks', async () => {
+    rmSync(ledger, { recursive: true, force: true });
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload.error).toContain('No app objects are loaded');
+    expect(applied.payload.error).toContain(`no app is installed in ${ledger}`);
+    expect(applied.payload.error).not.toContain('Run "os build" in your project root first');
+    expect(applied.exitCode).toBe(1);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('value-shapes in a project, over a table that nothing declares', () => {
+  it('is not asked about it: --apply records the flag as before', async () => {
+    install({ loads: true });
+    await sql(db, `UPDATE vsi_place SET spot = '${JSON.stringify({ lat: 1, lng: 2 })}' WHERE id = 'p1'`);
+    await sql(db, 'CREATE TABLE gone_thing (id TEXT, created_at TEXT, updated_at TEXT)');
+    await sql(db, "INSERT INTO gone_thing (id) VALUES ('g1')");
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+    expect(applied.payload).not.toHaveProperty('undeclaredTables');
+    expect(await flagRows()).toEqual([{ verified_at: expect.any(String), blocking: 0 }]);
   }, CASE_TIMEOUT_MS);
 });

@@ -25,7 +25,9 @@ import {
   flushBeforeWriting,
   refuseWithoutAppObjects,
   rewritingBoot,
+  undeclaredTablesField,
   verifiedRunIncomplete,
+  verifiedRunRecordedOver,
   verifiedRunRefusal,
 } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -124,7 +126,9 @@ async function confirm(question: string): Promise<boolean> {
  * that writes nothing, before the boot that writes. With neither a config nor a
  * compiled artifact the installed apps are converted and checked alone, and
  * `--apply` is refused while the database holds rows in a table that nothing
- * composed declares: they may be a project's, run from elsewhere.
+ * composed declares: they may be a project's, run from elsewhere. Where an
+ * object made in Studio is loaded too, that `--apply` records the flag, as it
+ * did before, and names the tables it did not examine.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -385,14 +389,18 @@ export default class MigrateFilesToReferences extends Command {
       // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
       const incomplete = verifiedRunIncomplete(stack.composition, 'The self-check passed',
         describeUnloadableHostConfig(stack.composition));
+      const recordedOver = verifiedRunRecordedOver(stack.composition,
+        'Self-check passed over what was examined, and the deployment flag was recorded (adr-0104-file-references).');
 
       if (flags.json) {
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
-          // What a full-scope `--apply` is refused over here, or `null`: the check did not cover it.
+          // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except over
+          // tables nothing declares where an object made in Studio is loaded.
           incomplete: incomplete?.error ?? null,
+          ...undeclaredTablesField(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -456,7 +464,9 @@ export default class MigrateFilesToReferences extends Command {
         }
         printInfo(narrowedNote);
       } else if (result.gatePassed) {
-        if (apply) {
+        if (apply && recordedOver !== null) {
+          printWarning(recordedOver);
+        } else if (apply) {
           printSuccess(
             'Self-check passed — deployment flag recorded (adr-0104-file-references). ' +
               'Media value shapes are now ENFORCED on this deployment: a malformed ' +
