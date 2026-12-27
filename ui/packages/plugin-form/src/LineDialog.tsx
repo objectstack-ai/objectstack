@@ -129,8 +129,9 @@ export const LineDialog: React.FC<LineDialogProps> = ({
   }, [lineKey]);
 
   const held = saving || uploads.uploading;
-  // On a phone a long label takes a second line inside its half of the row.
-  const size = 'h-auto min-h-[44px] whitespace-normal px-3 sm:h-10 sm:min-h-0 sm:whitespace-nowrap sm:px-4';
+  // On a phone a long label takes a second line inside its half of the row, and
+  // the narrowest ones leave the icons out: one long word needs the whole half.
+  const size = 'h-auto min-h-[44px] whitespace-normal px-2 max-[375px]:px-1.5 [overflow-wrap:anywhere] sm:h-10 sm:min-h-0 sm:whitespace-nowrap sm:px-4';
   return (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
       <MobileDialogContent
@@ -175,12 +176,12 @@ export const LineDialog: React.FC<LineDialogProps> = ({
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <div className="contents sm:flex sm:gap-2">
               <Button type="button" variant="outline" className={size} disabled={held || !steps.previous} onClick={() => go('previous')} data-testid="md-row-previous">
-                <ChevronLeft className="me-1 h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                <ChevronLeft className="me-1 h-4 w-4 shrink-0 max-[375px]:hidden rtl:rotate-180" aria-hidden="true" />
                 {t('form.masterDetail.previousLine')}
               </Button>
               <Button type="button" variant="outline" className={size} disabled={held || !steps.next} onClick={() => go('next')} data-testid="md-row-next">
                 {t('form.masterDetail.nextLine')}
-                <ChevronRight className="ms-1 h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                <ChevronRight className="ms-1 h-4 w-4 shrink-0 max-[375px]:hidden rtl:rotate-180" aria-hidden="true" />
               </Button>
             </div>
             <div className="contents sm:ms-auto sm:flex sm:flex-wrap sm:justify-end sm:gap-2">
@@ -189,7 +190,7 @@ export const LineDialog: React.FC<LineDialogProps> = ({
               </Button>
               {steps.add && (
                 <Button type="button" variant="outline" className={size} disabled={held} onClick={() => go('add')} data-testid="md-row-add-another">
-                  <Plus className="me-1 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Plus className="me-1 h-4 w-4 shrink-0 max-[375px]:hidden" aria-hidden="true" />
                   {t('form.masterDetail.addAnotherLine')}
                 </Button>
               )}

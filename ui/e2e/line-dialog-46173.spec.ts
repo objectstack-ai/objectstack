@@ -342,19 +342,41 @@ test.describe("a line's dialog over its document (objectstack#46173)", () => {
     test(`${lang}: every button of the line is whole at every width`, async ({ page }) => {
       await mount(page, { width: 1280, lines: 3, lang });
       await open(page, 1);
-      for (const width of [320, 390, 640, 700, 767, 800, 1024, 1280]) {
-        await page.setViewportSize({ width, height: 800 });
-        const cut = await page.evaluate(() => {
-          const dialog = document.querySelector('[data-testid="md-row-form"]')!.getBoundingClientRect();
-          return [...document.querySelectorAll<HTMLElement>('[data-testid="md-row-form-actions"] button')]
-            .filter((b) => b.offsetWidth > 0)
-            .filter((b) => {
-              const r = b.getBoundingClientRect();
-              return b.scrollWidth > b.clientWidth || r.left < dialog.left || r.right > dialog.right || r.bottom > dialog.bottom;
-            })
-            .map((b) => b.dataset.testid);
-        });
-        expect(cut, `cut off at ${width} px`).toEqual([]);
+      // The system's font, and a wide one where it is installed.
+      for (const font of ['', '"DejaVu Sans", Verdana, sans-serif']) {
+        await page.evaluate((f) => { document.body.style.fontFamily = f; }, font);
+        for (const width of [320, 374, 375, 390, 640, 700, 767, 800, 1024, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          const cut = await page.evaluate(async () => {
+            // The dialog may still grow into its place, and a scaled box measures short.
+            await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+            const dialog = document.querySelector('[data-testid="md-row-form"]')!.getBoundingClientRect();
+            return [...document.querySelectorAll<HTMLElement>('[data-testid="md-row-form-actions"] button')]
+              .filter((b) => b.offsetWidth > 0)
+              .flatMap((b) => {
+                const name = b.dataset.testid;
+                const box = b.getBoundingClientRect();
+                const { paddingLeft, paddingRight } = getComputedStyle(b);
+                const said: string[] = [];
+                if (box.left < dialog.left || box.right > dialog.right || box.bottom > dialog.bottom) said.push(`${name} leaves the dialog`);
+                // The label and its icon, inside the padding: what runs over it on the left is in no scroll width.
+                const all = document.createRange();
+                all.selectNodeContents(b);
+                const inner = all.getBoundingClientRect();
+                if (inner.left < box.left + parseFloat(paddingLeft) - 0.5 || inner.right > box.right - parseFloat(paddingRight) + 0.5) said.push(`${name} runs over`);
+                // And no word is broken to make it fit.
+                const label = [...b.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!;
+                for (const word of label.textContent!.matchAll(/\S+/g)) {
+                  const r = document.createRange();
+                  r.setStart(label, word.index);
+                  r.setEnd(label, word.index + word[0].length);
+                  if (r.getClientRects().length > 1) said.push(`${name} breaks ${word[0]}`);
+                }
+                return said;
+              });
+          });
+          expect(cut, `at ${width} px, font ${font || 'of the system'}`).toEqual([]);
+        }
       }
     });
   }
