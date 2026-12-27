@@ -300,7 +300,7 @@ describe('objectui#8571 — the Empty family, member by member', () => {
     type _Content = Assert<Equal<React.ComponentProps<typeof EmptyContent>, Div>>;
     type _MediaIn = Assert<Extends<React.ComponentProps<typeof EmptyMedia>, MediaLike>>;
     type _MediaOut = Assert<Extends<MediaLike, React.ComponentProps<typeof EmptyMedia>>>;
-    type _Value = Assert<Equal<React.ComponentProps<typeof EmptyValue>, React.ComponentProps<'span'> & { glyph?: string }>>;
+    type _Value = Assert<Equal<React.ComponentProps<typeof EmptyValue>, React.ComponentProps<'span'> & { glyph?: string; nullLabel?: string }>>;
     type _NotAny = Assert<Equal<IsAny<React.ComponentProps<typeof EmptyDescription>>, false>>;
 
     const accepted = <EmptyDescription data-testid="d" className="c" />;

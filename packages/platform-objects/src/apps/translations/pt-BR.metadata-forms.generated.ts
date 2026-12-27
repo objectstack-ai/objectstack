@@ -921,6 +921,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           plain: "Simples"
         }
       },
+      nullLabel: {
+        label: "Texto do valor vazio",
+        helpText: "Palavra exibida no lugar de um travessão quando o valor está vazio, por exemplo Ilimitado. Somente exibição: o valor continua vazio em filtros, relatórios e exportações. Uma fórmula que não pode ser calculada também fica vazia e mostra esta palavra."
+      },
       currencyConfig: {
         label: "Configuração de moeda",
         helpText: "Em qual moeda este campo está — um campo de moeda, ou uma fórmula cujo tipo de retorno é Moeda. Não definido: modo dinâmico. O valor é um número simples em todos os modos."

@@ -1230,6 +1230,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
         sections={drawn.sections ?? []}
         data={{ ...data, ...editedValues }}
         isEditing={isInlineEditing}
+        objectFields={objectSchema?.fields}
       >
         {rendered}
       </EmptySectionsFold>
@@ -2269,6 +2270,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                     data={{ ...data, ...editedValues }}
                     isEditing={isInlineEditing}
                     objectName={schema.objectName}
+                    objectFields={objectSchema?.fields}
                     renderSection={renderSectionAt}
                   />
                 ) : foldEmptySections(drawn.sections!.map(renderSectionAt));

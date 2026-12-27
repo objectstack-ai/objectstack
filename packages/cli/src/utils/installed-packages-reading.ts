@@ -27,6 +27,8 @@
  * verified run each records vouches for the tables of every installed app, so
  * neither records one while an app could not be read ({@link verifiedRunRefusal}),
  * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
+ * Their `--apply` boots with {@link rewritingBoot} and {@link flushBeforeWriting}
+ * as well, so an installed app's JSON columns are read as JSON there.
  *
  * [#45748] So do `blank-multi-values`, `blank-single-values`, `option-codes`,
  * `text-scalars`, `summary-nulls`, `stored-expressions`, `duplicates` and

@@ -228,6 +228,29 @@ separators follow `useGrouping`:
 The input is a native number box, so the browser filters what is typed. See
 [What a number input silently rewrites](#what-a-number-input-silently-rewrites).
 
+#### A word for an empty value
+
+An empty number is drawn as a dash. Where empty means something, `nullLabel` gives it a word:
+
+```typescript
+{ name: 'credit_limit', label: 'Credit Limit', type: 'currency', nullLabel: 'Unlimited' }
+```
+
+It is accepted on `number`, `currency`, `percent`, `formula` and `summary` fields and refused on
+every other type. List cells, the record page and read-only form fields draw it. A detail section
+keeps such a row in view instead of folding it with the empty ones, and a related list keeps
+the column.
+
+- **Translation**: the field's translation entry carries the word per language, under the same
+  key (`objects.<object>.fields.<field>.nullLabel`). A language with no entry reads the authored word.
+- **Display only**: the value stays `null` in the API, filters, sorting, reports and exports. A
+  form that edits the field still shows an empty input; use `placeholder` there.
+- **Only `null` reads it**: a value the answer does not carry, such as a field of a record still
+  being created, keeps the dash.
+- **On a `formula`**, a result that cannot be computed is also `null`: a fault in the expression, or
+  a related record the reader may not read. It reads the same word, so declare `nullLabel` on a
+  formula only where `null` can mean nothing else.
+
 ### `currency`
 Monetary value. The stored value is a bare number in every mode; the currency
 code lives in `currencyConfig`, or under `record` in a sibling code field, never in
