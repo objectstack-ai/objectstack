@@ -24,6 +24,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The dispatcher imports it on demand; loaded here so no case pays for it under its clock.
+import '@objectstack/metadata';
 import { HttpDispatcher } from './http-dispatcher.js';
 
 const flowAction = {
