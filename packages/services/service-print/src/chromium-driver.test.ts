@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -273,7 +273,9 @@ describe.skipIf(!CHROMIUM)('the Chromium engine on both placements', () => {
       });
       remote.child.kill();
       await exited;
-      rmSync(remote.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      // The browser's own child processes outlive it for a moment and still
+      // write into the profile, so a removal can meet a directory they refill.
+      await vi.waitFor(() => rmSync(remote.dir, { recursive: true, force: true }), { timeout: 8_000, interval: 100 });
     }
   });
 
