@@ -505,8 +505,8 @@ function positionsNotSaved(row: IdentityRowExtras): IdentityNotSavedPart['names'
  * field, the business unit, a position or the manager the server refused, or a
  * position the user already holds with no unit where the row names one (pure;
  * exported for tests). Read from the row's own outcomes, never from its `error`
- * sentence, which can leave some of them out: it says what one part of the row
- * was refused, with several sentences where that part is its positions.
+ * sentence, which can leave some of them out: the first part of the row that was
+ * refused writes it, and only the positions put several sentences there.
  */
 export function collectNotSaved(
   result: ImportRecordsResult | undefined,
