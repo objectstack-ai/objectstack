@@ -122,6 +122,21 @@ for (const cell of DIALECT_CELLS) {
         expect(await ids()).toEqual(['a', 'b', 'c']);
       });
 
+      it('a statement made while the savepoint is being opened goes into it, and is undone with it', async () => {
+        // The opening takes several turns of the promise queue, so the second statement is made after each number of them.
+        for (let turns = 0; turns < 40; turns += 1) {
+          expect(await caught(late(trx, async (sp) => {
+            const first = insert(`first ${turns}`, sp);
+            for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+            await Promise.all([first, insert(`second ${turns}`, trx)]);
+            throw new Error('the body\'s own');
+          }))).toMatchObject({ message: 'the body\'s own' });
+        }
+        await insert('after');
+        await driver.commit(trx);
+        expect(await ids()).toEqual(['after']);
+      });
+
       it('a first statement the database refuses costs neither what earlier bodies wrote nor the transaction', async () => {
         await late(trx, (sp) => insert('earlier', sp));
         const thrown = await caught(late(trx, (sp) => insert('taken again', sp)));

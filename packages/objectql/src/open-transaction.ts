@@ -65,7 +65,8 @@ interface TransactionJoinableEngine {
 /**
  * What the driver puts on a handle that can have a savepoint opened by its first
  * statement: `SAVEPOINT_ON_FIRST_STATEMENT` in `@objectstack/driver-sql`, by its
- * registered name, because the engine imports no driver.
+ * registered name, because the engine imports no driver. A seam between the two
+ * packages, not a published member of either.
  */
 const SAVEPOINT_ON_FIRST_STATEMENT: unique symbol = Symbol.for('objectstack.driver.savepointOnFirstStatement');
 
@@ -150,7 +151,7 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
  * waits for this one.
  */
 class SavepointOnceWriting implements UnitEntry {
-  readonly savepoint = true;
+  readonly savepoint: boolean;
   scope: unknown;
   readonly #engine: TransactionJoinableEngine;
   readonly #late: LateSavepoint;
@@ -162,6 +163,7 @@ class SavepointOnceWriting implements UnitEntry {
     this.#late = late;
     // What else the engine keeps on the unit (its commit queue, its marks) holds in here too.
     for (const key in unit) if (key !== 'transaction') (this as Record<string, unknown>)[key] = (unit as Record<string, unknown>)[key];
+    this.savepoint = true;
   }
 
   /** Made for whoever reads it first: a body that sends nothing needs none. */
