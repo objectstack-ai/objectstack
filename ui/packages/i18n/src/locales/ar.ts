@@ -710,6 +710,7 @@ const ar = {
       noItemsAddHint: "لا توجد عناصر بعد — انقر على «{{label}}» للبدء.",
       optionalColumns: "أعمدة اختيارية",
       computed: "محسوب",
+      totalAwaitsSave: "تُضاف البنود التي بلا مبلغ إلى الإجمالي عند الحفظ",
       openRow: "فتح الصف",
       duplicateRow: "تكرار الصف",
       removeRow: "إزالة الصف",

@@ -63,10 +63,13 @@ export function useDialogRunToasts(): DialogRunToasts {
 
   const holdable = useCallback((raise: ToastHandler): ToastHandler => (message, options) => {
     if (options?.type === 'error' && held.current) {
-      held.current.push({ message: String(message), raise: () => raise(message, options) });
-      return;
+      // The runner's handle on the toast (objectstack#46050) reaches it once it
+      // is raised; one the dialog shows instead is never raised.
+      let raised: unknown;
+      held.current.push({ message: String(message), raise: () => { raised = raise(message, options); } });
+      return () => { if (typeof raised === 'function') raised(); };
     }
-    raise(message, options);
+    return raise(message, options);
   }, []);
 
   return { holdDuring, holdable };

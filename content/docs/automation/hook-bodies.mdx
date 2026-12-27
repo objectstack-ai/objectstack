@@ -150,6 +150,21 @@ if (!ctx.input.currency) {
 
 It is read together with `ctx.timezone`, for the same organization: a job reads its `organization`'s. It is `undefined`, never a guess, when no currency is set, for an anonymous request, and in a hook that fires on a read of a platform table (`sys_*`) made by the system. It can also be `undefined` although a currency is set: for a short time, 30 seconds by default, after the settings could not be read. A body cannot tell the two apart, so take `undefined` as "not known now", and refuse the record, as above, rather than write a currency of your own. An action `handler` registered in code has no `ctx.currency`.
 
+### Refuse a unit of measure by its name
+
+A body holds the code of a unit, such as `H87`; every screen shows its name, "piece". Throw the code, and let the declared sentence print the name:
+
+```js
+// The hook declares:
+//   refusals: { UNIT_NOT_ON_ITEM: {
+//     message: '{{ unit | unit }} is not a unit of this item. Choose one of these: {{ units | unit }}.',
+//     params: ['unit', 'units'],
+//   } }
+throw { code: 'UNIT_NOT_ON_ITEM', params: { unit: ctx.input.unit, units: ['H87', 'KGM'] } };
+```
+
+For `XBX`, a caller who reads English gets "box is not a unit of this item. Choose one of these: piece, kilogram." Pass `units` as a list, not as one joined string. Which units print a name, and to whom, is under [Refusing in the user's language](/docs/automation/hooks#refusing-in-the-users-language--refusals).
+
 ### Writes a body cannot run
 
 `upsert`, `updateMany`, `deleteMany` and `deleteById` are not methods a body can run on `ctx.api.object(name)`, whatever it is granted. An action or hook body that calls one is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-write`). A draft still saves. A job body is not checked for these calls before it runs. At run time the call throws in any body, a job body included, and does nothing.

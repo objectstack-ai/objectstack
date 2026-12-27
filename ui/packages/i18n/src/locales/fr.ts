@@ -689,6 +689,7 @@ const fr = {
       noItemsAddHint: "Aucun élément pour l'instant — cliquez sur « {{label}} » pour commencer.",
       optionalColumns: "Colonnes facultatives",
       computed: "Calculé",
+      totalAwaitsSave: "Les lignes sans montant sont ajoutées au total à l’enregistrement",
       openRow: "Ouvrir la ligne",
       duplicateRow: "Dupliquer la ligne",
       removeRow: "Supprimer la ligne",

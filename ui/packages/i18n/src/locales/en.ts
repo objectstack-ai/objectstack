@@ -988,6 +988,7 @@ const en = {
       noItemsAddHint: 'No items yet — click “{{label}}” to begin.',
       optionalColumns: 'Optional columns',
       computed: 'Computed',
+      totalAwaitsSave: 'Lines without an amount are added to the total when you save',
       openRow: 'Open row',
       duplicateRow: 'Duplicate row',
       removeRow: 'Remove row',
