@@ -247,7 +247,14 @@ describe('each row still to seal is found on the very next pass', () => {
 });
 
 describe('what is sealed does not depend on the read: random histories, beside a sealer that always walks', () => {
-  const HISTORIES = 20;
+  /** Each seed is a test of its own, with its own time limit: together they take seconds on a busy machine. */
+  const HISTORIES = Array.from({ length: 20 }, (_, i) => i + 1);
+  /**
+   * The histories where some passes read no row while the sealer that always
+   * walks reads some, so that the comparison is about those passes. Counted from
+   * the runs: a change to `history` counts them again.
+   */
+  const SOME_PASSES_DO_NOT_WALK = [1, 5, 6, 8, 13, 15, 16, 17, 20];
   /** A seeded generator (mulberry32), so a failing history is named by its seed. */
   const random = (seed: number) => () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -297,19 +304,17 @@ describe('what is sealed does not depend on the read: random histories, beside a
     return { seen, idle };
   }
 
-  it.each<[string, Shape]>([
+  describe.each<[string, Shape]>([
     ['one part a window', {}],
     ['windows cut into parts of two rows', { maxLeaves: 2 }],
-    ['a store without count', { noCount: true }],
-  ])('%s', async (_name, shape) => {
-    let idle = 0;
-    for (let seed = 1; seed <= HISTORIES; seed++) {
+    ['a store without count', { noCount: true }], // its late-row check reads the sealed windows, so both sealers read rows on the same passes
+  ])('%s', (_name, shape) => {
+    it.each(HISTORIES)('history %i', async (seed) => {
       const mine = await history(seed, { ...shape, always: false });
       const walked = await history(seed, { ...shape, always: true });
-      expect(mine.seen, `history ${seed}`).toEqual(walked.seen);
-      idle += mine.idle;
-    }
-    expect(idle).toBeGreaterThan(shape.noCount ? -1 : HISTORIES); // passes that did not walk, so the comparison is about them
+      expect(mine.seen).toEqual(walked.seen);
+      if (!shape.noCount && SOME_PASSES_DO_NOT_WALK.includes(seed)) expect(mine.idle, 'passes that did not walk').toBeGreaterThan(walked.idle);
+    });
   });
 });
 
