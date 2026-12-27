@@ -1,0 +1,99 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#45495, ADR-0070 D2] A switched-off package's object hooks do not run.
+ *
+ * "Disabled" has one meaning (#28117): the package is hidden, refused on the
+ * data plane, and its automations stand still, for a write the platform makes
+ * itself too. Its flows were withheld and its hooks were not. The hook binder
+ * puts {@link withheldWhilePackageIsOff} around every hook it binds.
+ *
+ * The switch is read when the hook would run, never when it is bound, so a
+ * disable and an enable each hold from the next write on, with nothing to
+ * re-bind. It is read ahead of everything the hook declares, its `condition`
+ * included: a condition that cannot be evaluated refuses the write, and a
+ * switched-off hook refuses nothing.
+ *
+ * It is the PACKAGE's switch. A packaged hook has none of its own (ADR-0126).
+ * The write goes on without the hook; nothing is refused here. A hook that no
+ * package holds always runs, and so does one a plugin registers in code: that
+ * one never passes the binder.
+ */
+
+import type { Hook } from '@objectstack/spec/data';
+import { appAutomationOwnerOf } from '@objectstack/core';
+import { handlerOwnerPackageId } from './bare-name-one-holder.js';
+import type { HookHandler } from './engine.js';
+import type { HookDiagnosticsLogger } from './hook-wrappers.js';
+
+/** The provenance sentinel of a rehydrated row no package holds. */
+const NO_PACKAGE_SENTINEL = 'sys_metadata';
+
+/** What this module asks of the engine's registry; a test double may hold none of it. */
+interface PackageSwitchRegistry {
+  isPackageDisabled?(packageId?: string, onInstall?: boolean): boolean;
+  packageScopedHoldersOf?(type: string, name: string, callerPackageId?: string | null, options?: { includeDisabledPackages?: boolean }): string[];
+  getArtifactItem?(type: string, name: string, currentPackageId?: string): unknown;
+}
+
+/**
+ * The package a runtime-authored hook belongs to: the owner stamped off its
+ * row, where it has one (never the body's `_packageId`, a value its author
+ * wrote); else the stamp the metadata service's loader put on it. `undefined`
+ * for none.
+ */
+export function authoredHookPackageOf(hook: unknown): string | undefined {
+  const owner = appAutomationOwnerOf(hook);
+  const packageId = owner === undefined ? (hook as { _packageId?: unknown })._packageId : owner.packageId;
+  return typeof packageId === 'string' && packageId !== '' && packageId !== NO_PACKAGE_SENTINEL ? packageId : undefined;
+}
+
+/**
+ * The package that ships a hook bound under `owner`, a package of an artifact.
+ *
+ * It is `owner`, but for one shape: the runtime binds a module's hook under the
+ * artifact's own package when the function its `handler` names is shared with
+ * a hook of that package (`hookBindingGroups` in `@objectstack/runtime`). The
+ * registry still holds the hook under the module, so where `owner` ships no
+ * hook of the name and exactly one other package does, that one is the answer.
+ */
+function shippingPackageOf(registry: PackageSwitchRegistry | undefined, name: string, owner: string): string {
+  const shippers = (registry?.packageScopedHoldersOf?.('hook', name, null, { includeDisabledPackages: true }) ?? [])
+    .filter((id) => (registry?.getArtifactItem?.('hook', name, id) as { _packageId?: unknown } | undefined)?._packageId === id);
+  return shippers.length === 1 ? shippers[0]! : owner;
+}
+
+/**
+ * The package `hook` belongs to, or `undefined` when none holds it.
+ * `handlerOwner` is what it is bound under: `app:PACKAGE` for a shipped hook.
+ * The saved hooks of every package are bound together under one name that is no
+ * package, so a saved hook's package is read off the hook itself. Any other
+ * owner is a host's own bind, which names its package bare.
+ */
+function packageOfHook(registry: PackageSwitchRegistry | undefined, hook: Hook, handlerOwner: string | undefined): string | undefined {
+  const named = handlerOwner === undefined ? undefined : handlerOwnerPackageId(handlerOwner);
+  if (named !== undefined && named !== handlerOwner) return shippingPackageOf(registry, hook.name, named);
+  return authoredHookPackageOf(hook) ?? named;
+}
+
+/** `run`, the bound handler of `hook`, but for the time its package is switched off. */
+export function withheldWhilePackageIsOff(
+  engine: unknown,
+  hook: Hook,
+  handlerOwner: string | undefined,
+  run: HookHandler,
+  logger: HookDiagnosticsLogger,
+): HookHandler {
+  const registryOf = () => (engine as { registry?: PackageSwitchRegistry } | null | undefined)?.registry;
+  const packageId = packageOfHook(registryOf(), hook, handlerOwner);
+  if (packageId === undefined) return run;
+  return async (context) => {
+    // `onInstall`: where a boot has not registered the package's row yet, the
+    // recorded switch it will register it with is the answer.
+    if (registryOf()?.isPackageDisabled?.(packageId, true) === true) {
+      logger.debug('Skipping hook of a disabled package', { hook: hook.name, packageId, object: context.object, event: context.event });
+      return;
+    }
+    await run(context);
+  };
+}
