@@ -9,9 +9,10 @@
  * `packages-writable-verdict.test.ts` does next door. Pinned:
  *
  *  - the rows: every row the full list carries, kernel packages included, each
- *    projected onto `manifest.{id,name,scope,namespace,version}` and the full
- *    list's own `writable` verdict and `admittedTypes` — nothing else of the
- *    manifest travels;
+ *    projected onto `manifest.{id,name,scope,namespace,version,type,dependencies}`,
+ *    the row's `source`, `status` and `enabled`, and the full list's own
+ *    `writable`, `disableable` and `uninstallable` verdicts and
+ *    `admittedTypes` — nothing else of the manifest travels (#44850);
  *  - the validator: `private, no-cache` and a weak `ETag` that is the hash of
  *    the answer sent; a request naming it gets a bodiless `304` with the same
  *    headers, one naming another gets the answer;
@@ -83,26 +84,64 @@ describe('[#42129] GET /packages/summary — the rows', () => {
         const full = (await dispatcher.handlePackages('/', 'GET', undefined, {}, reader())).response?.body?.data?.packages;
         expect(data.packages.map((p: any) => p.manifest.id)).toEqual(full.map((p: any) => p.manifest.id));
         expect(data.packages.map((p: any) => p.manifest.id)).toContain(KERNEL);
-        // The same verdict as the full list's row, per package.
+        // The same verdicts and lifecycle state as the full list's row, per package.
         for (const row of data.packages) {
-            expect(row.writable, row.manifest.id).toBe(full.find((p: any) => p.manifest.id === row.manifest.id).writable);
+            const listed = full.find((p: any) => p.manifest.id === row.manifest.id);
+            for (const member of ['source', 'status', 'enabled', 'writable', 'disableable', 'uninstallable']) {
+                expect(row[member], `${row.manifest.id} ${member}`).toBe(listed[member]);
+            }
         }
         expect(data.packages.find((p: any) => p.manifest.id === BASE).writable).toBe(true);
         expect(data.packages.find((p: any) => p.manifest.id === BOOTED).writable).toBe(false);
     });
 
-    it('keeps id, name, scope, namespace and version of the manifest and nothing else', async () => {
+    it('keeps the declared members of the row and its manifest, and nothing else of the manifest', async () => {
         const { dispatcher } = make();
         const rows = (await summary(dispatcher)).response?.body?.data?.packages;
         expect(rows.find((p: any) => p.manifest.id === BOOTED)).toEqual({
-            manifest: { id: BOOTED, name: 'Acme CRM', scope: 'project', namespace: 'crm', version: '1.0.0' },
+            manifest: { id: BOOTED, name: 'Acme CRM', scope: 'project', namespace: 'crm', version: '1.0.0', type: 'app' },
+            source: 'code',
+            status: 'installed',
+            enabled: true,
             writable: false,
+            disableable: false,
+            uninstallable: false,
         });
         // A member the manifest does not carry stays absent rather than null.
-        expect(rows.find((p: any) => p.manifest.id === BASE)).toEqual({ manifest: { id: BASE, name: BASE, version: '1.0.0' }, writable: true });
+        expect(rows.find((p: any) => p.manifest.id === BASE)).toEqual({
+            manifest: { id: BASE, name: BASE, version: '1.0.0' },
+            source: 'authored',
+            status: 'installed',
+            enabled: true,
+            writable: true,
+            disableable: true,
+            uninstallable: true,
+        });
         const full = (await dispatcher.handlePackages('/', 'GET', undefined, {}, reader())).response?.body;
         expect(JSON.stringify((await summary(dispatcher)).response?.body).length)
             .toBeLessThan(JSON.stringify(full).length / 10);
+    });
+
+    it('serves what folds a module under its app, and its own disable verdict (#44850)', async () => {
+        const { dispatcher, registry, manifests } = make();
+        const MODULE = 'app.acme.crm.quotes';
+        const body = manifest(MODULE, { type: 'module', dependencies: { [BOOTED]: '^1.0.0' } });
+        registry.installPackage(body, 'code');
+        manifests.set(MODULE, body);
+        const data = (await summary(dispatcher)).response?.body?.data;
+        expect(ListPackageSummariesResponseSchema.safeParse(data).success).toBe(true);
+        const row = data.packages.find((p: any) => p.manifest.id === MODULE);
+        expect(row.manifest).toMatchObject({ type: 'module', dependencies: { [BOOTED]: '^1.0.0' } });
+        // A module of an installed app: read-only, and still switched off on its own.
+        expect(row).toMatchObject({ writable: false, disableable: true, uninstallable: false });
+    });
+
+    it('omits a plugin\'s boot-order list under `dependencies`, which is no package map (#44850)', async () => {
+        const { dispatcher, registry } = make();
+        registry.installPackage(manifest('com.objectstack.setup', { scope: 'system', type: 'plugin', dependencies: ['com.objectstack.plugin-auth'] }), 'code');
+        const data = (await summary(dispatcher)).response?.body?.data;
+        expect(ListPackageSummariesResponseSchema.safeParse(data).success).toBe(true);
+        expect(data.packages.find((p: any) => p.manifest.id === 'com.objectstack.setup').manifest).not.toHaveProperty('dependencies');
     });
 
     it('serves `admittedTypes` on the organization customization package alone, as the full list does (#43261)', async () => {
@@ -183,6 +222,16 @@ describe('[#42129] GET /packages/summary — every write moves the validator', (
         const after = await summary(dispatcher, reader({ 'if-none-match': before }));
         expect(after.response?.status).toBe(200);
         expect(after.response?.body?.data?.packages.find((p: any) => p.manifest.id === BASE).manifest.version).toBe('1.1.0');
+    });
+
+    it('a package switched off through its door changes it, and the new row says so (#44850)', async () => {
+        const { dispatcher } = make();
+        const before = (await summary(dispatcher)).response?.headers?.ETag as string;
+        const off = await dispatcher.handlePackages(`/${BASE}/disable`, 'PATCH', {}, {}, system());
+        expect(off.response?.status, JSON.stringify(off.response?.body)).toBe(200);
+        const after = await summary(dispatcher, reader({ 'if-none-match': before }));
+        expect(after.response?.status).toBe(200);
+        expect(after.response?.body?.data?.packages.find((p: any) => p.manifest.id === BASE)).toMatchObject({ status: 'disabled', enabled: false });
     });
 
     it('a package turning read-only server-side (booted over its row) changes it', async () => {
