@@ -330,6 +330,8 @@ function filterAttrValue(tsc: typeof ts, sf: ts.SourceFile, attr: ts.JsxAttribut
 // block was excluded because it is OBJECT-bound — `objectName` + an inline
 // `aggregate` — and nothing said what the aggregated result columns were
 // called, so `xAxisKey`/`series[].dataKey` had nothing to resolve against.
+// (The block binds a `dataset` too. That selection is not read here: a chart
+// with no `aggregate` is left alone below.)
 //
 // #3701 closed that: `chartAggregateResultKeys` in @objectstack/spec/ui now
 // records the convention every renderer already implements (rows keyed by the
