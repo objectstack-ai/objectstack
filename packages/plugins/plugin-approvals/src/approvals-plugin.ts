@@ -567,7 +567,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // has its pending position steps looked up again, before the write answers.
     // Not behind `disableAutoHooks`, which is the record lock's switch: whom a
     // step waits on is the service's own.
-    bindCompanyStructureHook(engine, positionStepSourceOf(this.service), ctx.logger);
+    if (typeof engine.registerHook === 'function') {
+      bindCompanyStructureHook(engine, positionStepSourceOf(this.service), ctx.logger);
+    }
 
     // [#22559] The generic data door's read gate: a read of
     // `sys_approval_request` there returns only the requests this service's
