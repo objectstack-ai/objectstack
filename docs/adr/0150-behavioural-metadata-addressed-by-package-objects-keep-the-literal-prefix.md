@@ -292,17 +292,16 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >   it, for each type the registry reads by package.
 >
 > - **Beside a disabled package's published row,** an enabled package that has only a draft of the name is no
->   holder, and for a type other than `object` and `package` a request that names no package is answered as it is
->   where every holder is disabled. This bullet does not speak of those two types:
+>   holder, and for a type other than `object` and `package` the draft read and the writes that name no package
+>   answer as they do where every holder is disabled. This bullet does not speak of those two types:
 >   `packages/metadata-protocol/src/protocol-hidden-rows.ts#hiddenRowsOf` judges neither. The strict draft read and
 >   the per-item publish answer `404 NO_DRAFT`, the save, the draft save and the delete are refused
 >   `409 RESOURCE_CONFLICT`, and nothing is written. Pinned for a `dashboard` and a `translation` in
 >   `packages/objectql/src/disabled-package-draft-write-doors.test.ts`, "CONTROL: %s, the enabled package stores a
 >   draft alone beside the disabled package's row: refused as with every holder disabled". Measured on `main`
 >   `3f4a6821` for a `dashboard`, a `page`, a `translation` and a `doc`, and not held by that pin: the preview
->   answers what the published read answers, the draft layer is `null`, and the draft discard answers success and
->   removes nothing; a request that names the enabled package (`?package=`) reads, saves, publishes and discards its
->   draft.
+>   serves no draft, the draft layer is `null`, and the draft discard answers success and removes nothing; a request
+>   that names the enabled package (`?package=`) reads, saves, publishes and discards its draft.
 >
 > - **One rule counts a draft on purpose, and stays as written:** the settling of stored flow credentials at the
 >   first boot (D8, row R9, the amendment note of 2026-12-25 under D8's table: "a disabled package and a draft
