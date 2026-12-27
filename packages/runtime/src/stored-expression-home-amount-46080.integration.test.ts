@@ -59,6 +59,7 @@ const APP = {
 
 const dir = mkdtempSync(join(tmpdir(), 'os-46080-'));
 const file = join(dir, 'data.db');
+const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
 let kernel: ObjectKernel;
 let engine: ObjectQL;
 let base: string;
@@ -69,7 +70,7 @@ beforeAll(async () => {
   prevNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'development'; // the seeded admin, as `os dev` has it
   kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
-  await kernel.use(new DriverPlugin(new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true }) as never));
+  await kernel.use(new DriverPlugin(driver as never));
   await kernel.use(new ObjectQLPlugin());
   await kernel.use(new HonoServerPlugin({ port: 0 }));
   await kernel.use(new AppPlugin(APP));
@@ -155,11 +156,20 @@ describe('a computed field that reads a home amount or a base quantity (#46080)'
     expect(stored('i1', 'i3')).toEqual([right(30, 100), right(40)]);
   });
 
+  it('a bill brought back from the recycle bin holds what it held', async () => {
+    const { record } = await call('POST', '/data/hbill', bill('r1', 50));
+    await call('DELETE', `/data/hbill/${record.id}`);
+    const { data } = await call('GET', '/data/hbill/recycle-bin');
+    await call('POST', `/data/hbill/recycle-bin/${data.entries.find((e: any) => e.recordId === record.id).id}/restore`, {});
+    expect(stored('r1')).toEqual([right(50)]);
+  });
+
   it('rows stored before the fix are repaired by `os migrate stored-expressions --changed`', async () => {
     await call('POST', '/data/hbill/createMany', [bill('o1', 100), bill('o2', 300)]);
-    const db = new DatabaseSync(file);
-    db.exec("UPDATE hbill SET fee = 1, freight = NULL WHERE name = 'o1'; UPDATE hbill SET fee = 400, freight = 3 WHERE name = 'o2'");
-    db.close();
+    // Past the engine, on the server's own connection.
+    await driver.execute("UPDATE hbill SET fee = 1, freight = NULL WHERE name = 'o1'");
+    await driver.execute("UPDATE hbill SET fee = 400, freight = 3 WHERE name = 'o2'");
+    expect(stored('o1', 'o2')).toEqual([[1, null], [400, 3]]);
     const log = { info: () => {}, warn: () => {} };
     const repair = () => backfillStoredExpressions(engine as never, log, { objects: ['hbill'], changed: true, apply: true });
     expect(await repair()).toMatchObject({ writtenRows: 2, failures: [] });
