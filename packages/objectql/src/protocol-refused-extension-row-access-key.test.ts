@@ -292,4 +292,25 @@ describe('[ADR-0168 D4.7] the not-read mark reaches exactly the rule: a customiz
     expect(markedNotRead(ql, PAIR)).toBe(true); // the pair's standing layer carries the mark
     expect(extendOrder()).toEqual([PAIR, VENDOR]); // STILL first — a re-registration would have put the pair after the peer
   });
+
+  // N6 — the delete resync's use of the key fix, driven through the protocol seam in
+  // the two-key arrangement (a name that is itself a key AND an ambiguous short name of
+  // a key registered earlier). The resync passes the raw target name to
+  // `withdrawObjectExtension`, which must read the registration key (`pdeal`), not
+  // `resolveObjectKey`'s first match (`vnd__pdeal`), or the deleted row's layer stays.
+  it('delete resync withdraws the pair\'s layer under the registration key in the two-key arrangement', async () => {
+    const ql = new ObjectQL();
+    ql.registry.logLevel = 'silent';
+    ql.registry.registerObject({ name: 'vnd__pdeal', label: 'V', fields: { name: text } } as never); // short name `pdeal`, FIRST
+    ql.registry.registerObject({ name: 'pdeal', label: 'P', fields: { name: text } } as never); // `pdeal` itself a key, SECOND
+    ql.registry.registerObjectExtension({ extend: 'pdeal', fields: { note__c: text }, _provenance: 'org' } as never, PAIR); // filed under `pdeal`
+    expect((ql.registry as any).resolveObjectKey('pdeal')).toBe('vnd__pdeal'); // resolveObjectKey points at the other key
+    expect(ql.registry.getObjectContributors('pdeal').filter((c) => c.ownership === 'extend' && c.packageId === PAIR)).toHaveLength(1);
+
+    vi.spyOn(ql, 'find').mockImplementation(async () => [] as never); // the store holds no row for pdeal — it was deleted
+    const protocol = new ObjectStackProtocolImplementation(ql as never, () => new Map(), undefined) as any;
+    await protocol.resyncStoredObjectExtensions('pdeal');
+
+    expect(ql.registry.getObjectContributors('pdeal').filter((c) => c.ownership === 'extend')).toEqual([]); // withdrawn under `pdeal`, not missed under `vnd__pdeal`
+  });
 });

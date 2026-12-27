@@ -706,13 +706,17 @@ export class PlatformGlobalFacet {
     const standing = list[idx];
     if ((standing.definition as Record<string, unknown>)._unreadableBody === true) return true;
     // [#35609] Recorded for an open registration run BEFORE the write, so a refusal
-    // later in the run puts the original (unmarked) layer back (no-op outside a run).
+    // later in the run puts the original (unmarked) body back (no-op outside a run).
+    // `noteObjectEntry` holds each contributor's `definition` reference beside it, so
+    // the restore swaps this marked copy back for the one the layer carried.
     this.noteObjectEntry(fqn);
-    // Mark the layer where it stands: a NEW contributor in the same slot, its
-    // definition a shallow copy carrying the mark. Priority and PLACE in the fold
-    // (a tie's winner is registration order, `reportRedeclaredFields`) do not move,
-    // and the original body is left for a restored run to put back untouched.
-    list[idx] = { ...standing, definition: { ...(standing.definition as Record<string, unknown>), _unreadableBody: true } as unknown as typeof standing.definition };
+    // Mark the layer WHERE IT STANDS: the same contributor keeps its slot and its
+    // identity (two readers tell a layer by it — `replacingPackageBody`'s per-body
+    // withdrawal and the run-end record-currency check), and only its `definition`
+    // is swapped for a shallow copy carrying the mark; the old definition object is
+    // left untouched for the restore to put back. Priority and PLACE in the fold (a
+    // tie's winner is registration order, `reportRedeclaredFields`) do not move.
+    standing.definition = { ...(standing.definition as Record<string, unknown>), _unreadableBody: true } as unknown as typeof standing.definition;
     this.mergedObjectCache.delete(fqn);
     this._objectRevision += 1;
     this.log(`[Registry] Marked extend contribution to ${fqn} from ${packageId} as not read`);

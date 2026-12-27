@@ -12,6 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { SchemaRegistry } from './registry.js';
+import { ObjectQL } from './engine.js';
 
 const quiet = () => {
   const r = new SchemaRegistry({ multiTenant: false });
@@ -143,5 +144,30 @@ describe('markObjectExtensionUnread', () => {
       expect(r.withdrawObjectExtension('deal', 'com.acme.crm.custom')).toBe(true); // found and removed under `deal`
       expect(r.getObjectContributors('deal').filter((c) => c.ownership === 'extend')).toEqual([]);
     });
+  });
+
+  // S7 — the mark keeps the layer's IDENTITY, so the two readers that tell a layer
+  // by the object it is still recognise it. `replacingPackageBody` (#35609) withdraws
+  // the layer a package's previous body wrote when the next body drops the target —
+  // but only the layer that is still the same object. A mark that REPLACED the
+  // contributor would hand the reader a different object, and the dropped layer would
+  // stay served (carrying any default-visibility key it holds). So: a body layer,
+  // marked, then a body without the target leaves no layer.
+  it('a marked body-written layer is still withdrawn when the package\'s next body drops the target', () => {
+    const ql = new ObjectQL();
+    ql.registry.logLevel = 'silent';
+    ql.registerApp({ id: 'com.t.core', name: 'core', version: '1.0.0', type: 'app', namespace: 'crm', objects: [{ name: 'crm_line', label: 'Line', fields: { name: { name: 'name', type: 'text', label: 'Name' } } }] } as never);
+    ql.registerApp({ id: 'com.t.mod', name: 'mod', version: '1.0.0', type: 'module', dependencies: { 'com.t.core': '^1.0.0' }, objectExtensions: [{ extend: 'crm_line', fields: { cb_a: { name: 'cb_a', type: 'text', label: 'A' } } }] } as never);
+
+    const extendLayers = () => ql.registry.getObjectContributors('crm_line').filter((c) => c.ownership === 'extend').map((c) => c.packageId);
+    expect(extendLayers()).toEqual(['com.t.mod']); // the body wrote the layer
+
+    expect(ql.registry.markObjectExtensionUnread('crm_line', 'com.t.mod')).toBe(true); // a refused keyless stored row marks the standing (body) layer
+    expect(extendLayers()).toEqual(['com.t.mod']); // still the same package's layer, in place
+
+    ql.registerApp({ id: 'com.t.mod', name: 'mod', version: '1.0.1', type: 'module', dependencies: { 'com.t.core': '^1.0.0' }, objectExtensions: [] } as never); // the next body drops crm_line
+
+    expect(extendLayers()).toEqual([]); // the marked layer is withdrawn — #35609 still tells it is the body's
+    expect((ql.registry.getObject('crm_line') as Record<string, any>).fields.cb_a).toBeUndefined(); // its field is no longer served
   });
 });

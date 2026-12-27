@@ -678,8 +678,8 @@ export function applySystemFields(
   //   • `required: false` — nullable, like every other injected column.
   // None of the three presumes ADR-0117 D2 (`pinned`/`follow_owner`/
   // `transferable`), NOT YET RULED: they are the fail-closed shape, granting no
-  // capability, so every D2 outcome stays reachable. D2's `required` is an
-  // INSERT-time rule, not column nullability. `system: true` writes are checked
+  // capability, so every D2 outcome stays reachable. D2's `owningBusinessUnit.required`
+  // is an INSERT-time rule, not column nullability. `system: true` writes are checked
   // downstream of `readonly`, so the flag blocks clients, not the platform —
   // exactly how `organization_id` is stamped. No index: the predicate that would
   // use one (`… IN (units)`, D6) ships with the enterprise scope resolver; an
