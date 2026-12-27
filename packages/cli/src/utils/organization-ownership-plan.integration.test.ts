@@ -445,3 +445,46 @@ describe('[#32540] an action\'s bindings, its object in `bundle_member`, are dis
     expect(await duplicates()).toBe(1);
   });
 });
+
+describe('[#46141] a stored file only an attachment version names', () => {
+  const seedFiles = (): void => {
+    db.exec(`
+      CREATE TABLE sys_file (id TEXT PRIMARY KEY, organization_id TEXT, ref_object TEXT, ref_id TEXT);
+      INSERT INTO sys_file VALUES ('file_old', NULL, NULL, NULL), ('file_split', NULL, NULL, NULL), ('file_free', NULL, NULL, NULL);
+      CREATE TABLE sys_attachment (id TEXT PRIMARY KEY, organization_id TEXT, file_id TEXT, parent_object TEXT, parent_id TEXT);
+      INSERT INTO sys_attachment VALUES
+        ('att_1', 'org_b', 'file_now', 'crm_deal', 'deal_1'),
+        ('att_2', 'org_b', 'file_split', 'crm_deal', 'deal_1'),
+        ('att_3', 'org_default', 'file_split', 'crm_deal', 'deal_1');
+    `);
+  };
+
+  it('takes the organization of its version row, and the version row that of its attachment', async () => {
+    seedFiles();
+    db.exec(`
+      CREATE TABLE sys_attachment_version (id TEXT PRIMARY KEY, organization_id TEXT, attachment_id TEXT, file_id TEXT);
+      INSERT INTO sys_attachment_version VALUES
+        ('ver_1', 'org_b', 'att_1', 'file_old'),
+        ('ver_2', NULL, 'att_1', 'file_now'),
+        ('ver_3', 'org_b', 'att_2', 'file_split');
+    `);
+    const p = await plan('isolated');
+    expect(table(p, 'sys_file').attribution).toEqual({ 'holder:sys_attachment_version.file_id': 1 });
+    // Attachments of two organizations name file_split: its version row does not settle that.
+    expect(table(p, 'sys_file').unattributable).toEqual([
+      { id: 'file_free', reason: 'no stamped sys_attachment_version holder' },
+      { id: 'file_split', reason: 'sys_attachment holders disagree (2 organizations)' },
+    ]);
+    expect(table(p, 'sys_attachment_version')).toMatchObject({
+      fate: 'attribution', attribution: { 'parent:attachment_id->sys_attachment': 1 }, unattributable: [],
+    });
+  });
+
+  it('a database from before attachment versions plans as it did, and lists the table as absent', async () => {
+    seedFiles();
+    const p = await plan('isolated');
+    expect(table(p, 'sys_file').attribution).toEqual({});
+    expect(table(p, 'sys_file').unattributable.map((row) => row.id).sort()).toEqual(['file_free', 'file_old', 'file_split']);
+    expect(table(p, 'sys_attachment_version')).toMatchObject({ physical: 'absent', rows: null });
+  });
+});

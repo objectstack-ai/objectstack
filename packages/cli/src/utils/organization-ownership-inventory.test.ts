@@ -213,6 +213,17 @@ describe('ADR-0131 D10 inventory — every censused object has one fate and a ci
     ]);
   });
 
+  it('[#46141] a stored file is owned through its field, then its attachments, then their versions', () => {
+    expect(inventoryEntryFor('sys_file')?.anchors).toEqual([
+      { kind: 'subject', objectColumn: 'ref_object', idColumn: 'ref_id' },
+      { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' },
+      { kind: 'holder', holderObject: 'sys_attachment_version', holderKey: 'file_id' },
+    ]);
+    expect(inventoryEntryFor('sys_attachment_version')).toMatchObject({
+      fate: 'attribution', anchors: [{ kind: 'parent', childKey: 'attachment_id', parentObject: 'sys_attachment' }],
+    });
+  });
+
   it('every parent and holder an anchor names is itself inventoried', () => {
     for (const entry of ORGANIZATION_OWNERSHIP_INVENTORY) {
       for (const anchor of entry.anchors ?? []) {

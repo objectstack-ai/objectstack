@@ -38,6 +38,8 @@ function matches(row: Record<string, unknown>, where: unknown): boolean {
           if (!(cell != null && String(cell) > String(operand))) return false;
         } else if (op === '$lt') {
           if (!(cell != null && String(cell) < String(operand))) return false;
+        } else if (op === '$in' && Array.isArray(operand)) {
+          if (!operand.includes(cell)) return false;
         } else {
           throw new Error(`double: unsupported operator ${op} on ${k}`);
         }
@@ -73,7 +75,8 @@ function inventoryEngine(seed: {
   const tables: Record<string, Array<Record<string, unknown>>> = {
     sys_file: [...(seed.files ?? [])],
     sys_attachment: [...(seed.attachments ?? [])],
-    sys_attachment_version: [...(seed.versions ?? [])],
+    // Registered only where a case seeds it: without, the engine is one from before attachment versions.
+    ...(seed.versions ? { sys_attachment_version: [...seed.versions] } : {}),
   };
   const finds: Array<{ object: string; where: unknown }> = [];
   const engine = {
@@ -653,5 +656,44 @@ describe('[#13996] `samples[].createdAt` — the driver-dependent runtime type o
       // …and dropping the stamp must not drop the row's identity with it.
       expect(sample.fileId, `${label}: fileId`).toBe(row.id);
     }
+  });
+});
+
+describe('[#46141] inventoryStrandedFileOrphans — attachment versions', () => {
+  it('a file only a version names is no orphan, in a bucket of its own', async () => {
+    const engine = inventoryEngine({
+      files: [strandedRow('f_old'), strandedRow('f_now'), strandedRow('f_free')],
+      attachments: [{ id: 'a1', file_id: 'f_now' }],
+      versions: [
+        { id: 'v1', attachment_id: 'a1', version_number: 1, file_id: 'f_old' },
+        { id: 'v2', attachment_id: 'a1', version_number: 2, file_id: 'f_now' },
+      ],
+    });
+
+    const report = await inventoryStrandedFileOrphans(engine);
+
+    expect(report).toMatchObject({
+      filesScanned: 3, heldByAttachment: 1, heldByAttachmentVersion: 1, heldByFieldOwner: 0, stranded: 1,
+      versionRowsWithoutAttachment: 0,
+    });
+    expect(report.samples.map((s) => s.fileId)).toEqual(['f_free']);
+    const text = formatStrandedOrphanInventory(report);
+    expect(text).toMatch(/held by an attachment version\s*: 1/);
+    expect(text).not.toContain('no longer exists');
+  });
+
+  it('counts the version rows an earlier release left behind, which still keep their files', async () => {
+    const report = await inventoryStrandedFileOrphans(inventoryEngine({
+      files: [strandedRow('f_left')],
+      attachments: [{ id: 'a1', file_id: 'f_other' }],
+      versions: [
+        { id: 'v1', attachment_id: 'a_gone', version_number: 1, file_id: 'f_left' },
+        { id: 'v2', attachment_id: 'a_gone', version_number: 2, file_id: 'f_left' },
+        { id: 'v3', attachment_id: 'a1', version_number: 1, file_id: 'f_other' },
+      ],
+    }));
+
+    expect(report).toMatchObject({ stranded: 0, heldByAttachmentVersion: 1, versionRowsWithoutAttachment: 2 });
+    expect(formatStrandedOrphanInventory(report)).toContain('2 attachment version row(s) belong to an attachment that no longer exists.');
   });
 });
