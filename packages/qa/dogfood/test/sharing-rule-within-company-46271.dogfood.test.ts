@@ -1,0 +1,210 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [#46271, ADR-0117 D6] A sharing rule that finds its people by position and
+// shares each record only within its company, on a real boot: signed-in people
+// over REST, their lists, a record opened by its id and an edit of it.
+//
+//   Group (division, top): Chen
+//   ├─ East (company)
+//   │  └─ East sales (department): Anna
+//   └─ South (company): Bill
+//
+// All three hold one position. Zora works at East, holds no position and owns
+// every record, so whatever the three reach they reach by a rule.
+//
+// ⛔ It proves whom this rule shares with. It is no proof that the companies of a
+// group are kept apart: a record reaches people by other ways too.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootStack, type BootOptions, type VerifyStack } from '@objectstack/verify';
+import { defineStack, P } from '@objectstack/spec';
+import { Field, ObjectSchema } from '@objectstack/spec/data';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { ruleRegrantQueue } from '@objectstack/plugin-sharing';
+
+const SYS = { context: { isSystem: true } } as const;
+const POSITION = 'wco_manager';
+/** Shared within the company; shared with every holder; shared by a rule the administrator makes. */
+const DEAL = 'wco_deal';
+const NOTE = 'wco_note';
+const OFFER = 'wco_offer';
+
+const objects = [DEAL, NOTE, OFFER].map((name) => ObjectSchema.create({
+  name, label: name, pluralLabel: `${name}s`, sharingModel: 'private',
+  fields: { name: Field.text({ label: 'Name', required: true }), stage: Field.text({ label: 'Stage' }) },
+}));
+const rule = (name: string, object: string, more: Record<string, unknown>) => ({
+  name, label: name, object, type: 'criteria' as const, accessLevel: 'edit' as const,
+  condition: P`record.stage == "open"`, sharedWith: { type: 'position' as const, value: POSITION, ...more },
+});
+
+const app = defineStack({
+  manifest: { id: 'com.dogfood.within-company', namespace: 'wco', version: '0.0.0', type: 'app', name: 'Within the company' },
+  objects,
+  positions: [{ name: POSITION, label: 'Sales manager' }],
+  sharingRules: [rule('wco_deals_within', DEAL, { withinRecordCompany: true }), rule('wco_notes_everyone', NOTE, {})],
+});
+const baseline = PermissionSetSchema.parse({
+  name: 'wco_baseline', label: 'Everybody',
+  objects: Object.fromEntries(objects.map(({ name }) => [name, { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true }])),
+});
+
+const PEOPLE = ['zora', 'anna', 'bill', 'chen'] as const;
+type Person = (typeof PEOPLE)[number];
+const HOLDERS = ['anna', 'bill', 'chen'] as const;
+
+describe('[#46271] a sharing rule within the record\'s company', () => {
+  let stack: VerifyStack;
+  let ql: any;
+  let admin: string;
+  let organization: string;
+  const token = {} as Record<Person, string>;
+  const userId = {} as Record<Person, string>;
+
+  const asAdmin = async (method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<any> => {
+    const res = await stack.apiAs(admin, method, path, body);
+    const answer = await res.json().catch(() => ({})) as any;
+    expect(res.status, JSON.stringify(answer)).toBeLessThan(300);
+    // Who gains access after a unit moved gains it in a queued pass.
+    while (ruleRegrantQueue.pending > 0) await ruleRegrantQueue.whenIdle();
+    return answer;
+  };
+  const create = async (object: string, company?: string | null): Promise<string> => {
+    const res = await stack.apiAs(token.zora, 'POST', `/data/${object}`, {
+      name: `${object} of ${company ?? 'its owner'}`, stage: 'open', ...(company ? { owning_company_id: company } : {}),
+    });
+    const answer = await res.json() as any;
+    expect(res.status, JSON.stringify(answer)).toBe(201);
+    return String(answer.data?.id ?? answer.record?.id ?? answer.id);
+  };
+
+  /** Which of the three reach the record, asked by list, by id and by an edit; the three doors must agree. */
+  const whoReaches = async (object: string, id: string): Promise<string[]> => {
+    const reached: string[] = [];
+    for (const who of HOLDERS) {
+      const list = await (await stack.apiAs(token[who], 'GET', `/data/${object}`)).json() as any;
+      const rows = (list.records ?? list.data?.records ?? list.data) as Array<{ id: string }>;
+      expect(Array.isArray(rows), JSON.stringify(list)).toBe(true);
+      const listed = rows.some((row) => row.id === id);
+      const opened = (await stack.apiAs(token[who], 'GET', `/data/${object}/${id}`)).status;
+      const edited = (await stack.apiAs(token[who], 'PATCH', `/data/${object}/${id}`, { name: `seen by ${who}` })).status;
+      const doors = { listed, opened: opened === 200, edited: edited === 200 };
+      expect(doors, `${who} on ${object}: opened ${opened}, edited ${edited}`).toEqual({ listed, opened: listed, edited: listed });
+      if (!listed) expect([opened, edited].every((status) => status === 403 || status === 404), `${opened} ${edited}`).toBe(true);
+      if (listed) reached.push(who);
+    }
+    return reached;
+  };
+  const move = async (object: string, id: string, companyId: string) => {
+    const res = await stack.apiAs(token.zora, 'POST', `/data/${object}/move-company`, { ids: [id], companyId });
+    expect(await res.json()).toMatchObject({ data: { updated: 1, failed: 0 } });
+  };
+
+  let early: string;
+  beforeAll(async () => {
+    // On a build that lets an organization have one company only, the fixture asks for several.
+    const options: BootOptions & { companies?: 'any-number' } = {
+      companies: 'any-number',
+      security: new SecurityPlugin({
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline], fallbackPermissionSet: baseline.name,
+      }),
+    };
+    stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], options);
+    admin = await stack.signIn();
+    ql = await stack.kernel.getServiceAsync('objectql');
+    for (const who of PEOPLE) {
+      const email = `wco-${who}@verify.test`;
+      token[who] = await stack.signUp(email);
+      userId[who] = String((await ql.findOne('sys_user', { where: { email }, ...SYS })).id);
+    }
+    organization = (await (await stack.kernel.getServiceAsync<{ defaultOrgId(): Promise<string | null> }>('tenancy')).defaultOrgId())!;
+    const unit = (id: string, kind: string, parent: string | null) => ql.insert('sys_business_unit', {
+      id, name: id, kind, parent_business_unit_id: parent, organization_id: organization, active: true,
+    }, SYS);
+    await unit('wco_group', 'division', null);
+    await unit('wco_east', 'division', 'wco_group');
+    await unit('wco_east_sales', 'department', 'wco_east');
+    await unit('wco_south', 'division', 'wco_group');
+    await ql.insert('sys_business_unit_member', {
+      user_id: userId.zora, business_unit_id: 'wco_east', is_primary: true, organization_id: organization,
+    }, SYS);
+    for (const [who, at] of [['anna', 'wco_east_sales'], ['bill', 'wco_south'], ['chen', 'wco_group']] as const) {
+      await ql.insert('sys_user_position', {
+        id: `wco_post_${who}`, user_id: userId[who], position: POSITION, business_unit_id: at, organization_id: organization,
+      }, SYS);
+    }
+    early = await create(DEAL);
+  }, 180_000);
+  afterAll(async () => { await stack?.stop?.(); });
+
+  it('with no company and with one, every holder has the record; the second company narrows it at once', async () => {
+    expect(await whoReaches(DEAL, early)).toEqual([...HOLDERS]);
+    await asAdmin('PATCH', '/data/sys_business_unit/wco_east', { kind: 'company' });
+    expect(await whoReaches(DEAL, early)).toEqual([...HOLDERS]);
+    const eastern = await create(DEAL);
+    expect((await ql.findOne(DEAL, { where: { id: eastern }, ...SYS })).owning_company_id).toBe('wco_east');
+    expect(await whoReaches(DEAL, eastern)).toEqual([...HOLDERS]);
+
+    await asAdmin('PATCH', '/data/sys_business_unit/wco_south', { kind: 'company' });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['anna', 'chen']);
+    // Made before there was a company, so marked with none: the top of the group alone.
+    expect(await whoReaches(DEAL, early)).toEqual(['chen']);
+  });
+
+  it('a record of East is refused to the holder at South, and one of South to the holder at East; a rule without the option refuses neither', async () => {
+    expect(await whoReaches(DEAL, await create(DEAL, 'wco_east'))).toEqual(['anna', 'chen']);
+    expect(await whoReaches(DEAL, await create(DEAL, 'wco_south'))).toEqual(['bill', 'chen']);
+    expect(await whoReaches(NOTE, await create(NOTE, 'wco_east'))).toEqual([...HOLDERS]);
+    expect(await whoReaches(NOTE, await create(NOTE, 'wco_south'))).toEqual([...HOLDERS]);
+  });
+
+  it('the access goes along when the record moves to the other company', async () => {
+    const deal = await create(DEAL, 'wco_east');
+    await move(DEAL, deal, 'wco_south');
+    expect(await whoReaches(DEAL, deal)).toEqual(['bill', 'chen']);
+  });
+
+  it('and when a post ends, or the unit it is held at moves', async () => {
+    const eastern = await create(DEAL, 'wco_east');
+    const southern = await create(DEAL, 'wco_south');
+    await asAdmin('PATCH', '/data/sys_business_unit/wco_east_sales', { parent_business_unit_id: 'wco_south' });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['chen']);
+    expect(await whoReaches(DEAL, southern)).toEqual(['anna', 'bill', 'chen']);
+    await asAdmin('PATCH', '/data/sys_business_unit/wco_east_sales', { parent_business_unit_id: 'wco_east' });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['anna', 'chen']);
+
+    await asAdmin('PATCH', '/data/sys_user_position/wco_post_anna', { valid_until: '2020-01-01T00:00:00Z' });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['chen']);
+    await asAdmin('PATCH', '/data/sys_user_position/wco_post_anna', { valid_until: null });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['anna', 'chen']);
+  });
+
+  it('an administrator\'s own rule does the same, and is refused beside another recipient at both doors', async () => {
+    const eastern = await create(OFFER, 'wco_east');
+    expect(await whoReaches(OFFER, eastern)).toEqual([]);
+    const made = await asAdmin('POST', '/sharing/rules', {
+      name: 'wco_offers', label: 'Offers', object: OFFER, criteria: { stage: 'open' }, accessLevel: 'edit',
+      recipientType: 'position', recipientId: POSITION, withinRecordCompany: true,
+    });
+    expect(made).toMatchObject({ within_record_company: true });
+    expect(await whoReaches(OFFER, eastern)).toEqual(['anna', 'chen']);
+    expect(await whoReaches(OFFER, await create(OFFER, 'wco_south'))).toEqual(['bill', 'chen']);
+    await asAdmin('PATCH', `/data/sys_sharing_rule/${made.id}`, { within_record_company: false });
+    expect(await whoReaches(OFFER, eastern)).toEqual([...HOLDERS]);
+
+    const elsewhere = { name: 'wco_refused', label: 'Refused', access_level: 'read' };
+    const route = await stack.apiAs(admin, 'POST', '/sharing/rules', {
+      ...elsewhere, object: OFFER, criteria: { stage: 'open' }, recipientType: 'business_unit', recipientId: 'wco_east', withinRecordCompany: true,
+    });
+    const said = await route.json() as any;
+    expect([route.status, said.code], JSON.stringify(said)).toEqual([400, 'VALIDATION_FAILED']);
+    const table = await stack.apiAs(admin, 'POST', '/data/sys_sharing_rule', {
+      ...elsewhere, object_name: OFFER, criteria_json: '{"stage":"open"}', recipient_type: 'business_unit', recipient_id: 'wco_east',
+      within_record_company: true,
+    });
+    const refused = await table.json() as any;
+    expect([table.status, refused.code], JSON.stringify(refused)).toEqual([400, 'VALIDATION_FAILED']);
+    expect(await ql.find('sys_sharing_rule', { where: { name: 'wco_refused' }, ...SYS })).toEqual([]);
+  });
+});
