@@ -39,12 +39,9 @@ function engineOver(units: Row[], members: Row[] = []) {
 /** What a post at each place covers; `null` is a post without a unit. */
 async function ask(engine: any, places: Array<string | null>, extra: Partial<PostCompaniesRequest> = {}) {
   const answer = await resolvePostCompanies(engine, {
-    userId: 'zhang', organizationId: 'org_1', posts: places.map((at) => ({ unit: at })), positions: [], nowMs: NOW, ...extra,
+    userId: 'zhang', organizationId: 'org_1', posts: places.map((at) => ({ unit: at })), nowMs: NOW, ...extra,
   });
-  return places.map((at) => {
-    const { companies, groupLevel } = answer.of({ unit: at });
-    return [...(groupLevel ? ['(group level)'] : []), ...[...companies].sort()];
-  });
+  return places.map((at) => [...answer.of({ unit: at }).companies].sort());
 }
 
 describe('[ADR-0117 D6] the companies each post covers', () => {
@@ -52,14 +49,14 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     const [east, south, top, finance] = await ask(engineOver(TREE), ['east_sales', 'south', 'group', 'group_finance']);
     expect(east).toEqual(['east']);
     expect(south).toEqual(['south']);
-    expect(top).toEqual(['(group level)', 'east', 'south', 'suzhou']);
-    expect(finance).toEqual(['(group level)']);
+    expect(top).toEqual(['east', 'south', 'suzhou']);
+    expect(finance).toEqual([]);
   });
 
   it('a post without a unit counts once per unit the person belongs to, and a post with one does not ask them', async () => {
     const engine = engineOver(TREE, [member('east_sales'), member('south_sales'), member('group_finance', { user_id: 'li' })]);
     expect(await ask(engine, [null, 'suzhou'])).toEqual([['east', 'south'], ['suzhou']]);
-    expect(await ask(engineOver(TREE, [member('group')]), [null])).toEqual([['(group level)', 'east', 'south', 'suzhou']]);
+    expect(await ask(engineOver(TREE, [member('group')]), [null])).toEqual([['east', 'south', 'suzhou']]);
     expect(await ask(engineOver(TREE), [null])).toEqual([[]]);
 
     engine.find.mockClear();
@@ -67,21 +64,10 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     expect(engine.find.mock.calls.map(([object]) => object)).not.toContain('sys_business_unit_member');
   });
 
-  it('an owner or administrator in no unit stands at the group\'s top, and nobody else in no unit does', async () => {
-    const two = [...TREE, unit('north', 'company'), unit('club', 'division')];
-    const everything = ['(group level)', 'east', 'north', 'south', 'suzhou'];
-    for (const role of ['org_owner', 'org_admin']) {
-      expect(await ask(engineOver(two), [null, 'south'], { positions: ['everyone', role] })).toEqual([everything, ['south']]);
-      // In a unit they count there, like everybody, also where that unit gives nothing.
-      expect(await ask(engineOver(two, [member('east_sales')]), [null], { positions: [role] })).toEqual([['east']]);
-      expect(await ask(engineOver(two, [member('club')]), [null], { positions: [role] })).toEqual([[]]);
-      const off = two.map((row) => (row.id === 'east_sales' ? { ...row, active: false } : row));
-      expect(await ask(engineOver(off, [member('east_sales')]), [null], { positions: [role] })).toEqual([[]]);
-      // A membership that ended is none.
-      expect(await ask(engineOver(two, [member('east', { effective_to: '2020-01-01' })]), [null], { positions: [role] })).toEqual([everything]);
-    }
-    for (const positions of [[], ['org_member'], ['org_external'], ['platform_admin'], ['owner']]) {
-      expect(await ask(engineOver(two), [null], { positions })).toEqual([[]]);
+  it('in no unit, or in units without a company, a right without a unit covers nothing', async () => {
+    const more = [...TREE, unit('club', 'division')];
+    for (const members of [[], [member('group_finance')], [member('club')], [member('east', { effective_to: '2020-01-01' })]]) {
+      expect(await ask(engineOver(more, members), [null, 'south'])).toEqual([[], ['south']]);
     }
   });
 
@@ -98,7 +84,7 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     const off = (id: string) => TREE.map((row) => (row.id === id ? { ...row, active: false } : row));
     expect(await ask(engineOver(off('east_sales'), [member('east_sales')]), ['east_sales', null, 'east'])).toEqual([[], [], ['east', 'suzhou']]);
     expect(await ask(engineOver(off('south'), [member('south_sales')]), ['group', 'south', 'south_sales', null])).toEqual([
-      ['(group level)', 'east', 'south', 'suzhou'], [], ['south'], ['south'],
+      ['east', 'south', 'suzhou'], [], ['south'], ['south'],
     ]);
   });
 
@@ -116,9 +102,8 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
   });
 
   it('a post nobody asked about covers nothing', async () => {
-    const answer = await resolvePostCompanies(engineOver(TREE), { userId: 'zhang', organizationId: 'org_1', posts: [{ unit: 'east' }], positions: [] });
+    const answer = await resolvePostCompanies(engineOver(TREE), { userId: 'zhang', organizationId: 'org_1', posts: [{ unit: 'east' }] });
     expect([...answer.of({ unit: 'south' }).companies]).toEqual([]);
-    expect(answer.of({ unit: 'south' }).groupLevel).toBe(false);
   });
 
   it('a failed read is said, never answered as "covers none"', async () => {

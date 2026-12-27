@@ -13,13 +13,8 @@
  * baseline, a membership role) counts once per unit the person belongs to, and
  * covers what those units cover together.
  *
- * A person who belongs to no unit covers nothing by such a right, and is not at
- * group level. One exception: an owner or an administrator of the organization
- * who belongs to no unit stands at the top of the group. They cover every company
- * of the organization and are at group level, so a record without a company always
- * has somebody who reaches it. ⛔ Who is one is read off the
- * person's resolved positions, which EVERY caller passes
- * ({@link PostCompaniesRequest.positions}), never off the raw membership role.
+ * A person or an account that belongs to no unit covers nothing by such a right.
+ * An owner or an administrator of the organization is no exception.
  *
  * The answer is per post, never one set for the person: a right counts for the
  * companies of the post that brings it, so a manager's post in one company says
@@ -27,12 +22,15 @@
  * its posts on the address of its permission set
  * (`ExecutionContext.permissionSetAddresses[].posts`), as a record depth does.
  *
+ * It says which companies a post covers, and nothing about what a permission
+ * reaches with them. That a record depth of an organization with fewer than two
+ * companies takes in the whole organization is the depth's rule, not told here.
+ *
  * ## Which units count
  *
  * As access by unit has it: a membership counts within its dates
  * (`isUnitMembershipActive`), and a unit that was switched off gives nothing to
- * a post held there or to its members. Whoever is a member of such units alone
- * still belongs to a unit, so the exception above is not theirs. A company that was switched off stays
+ * a post held there or to its members. A company that was switched off stays
  * covered by a post above or inside it: its records are still its records, and
  * somebody has to be able to read them.
  *
@@ -50,7 +48,6 @@
  * right reach nothing, never everything.
  */
 
-import { BUILTIN_IDENTITY_ORG_ADMIN, BUILTIN_IDENTITY_ORG_OWNER } from '@objectstack/spec';
 import { isMissingTableError } from '@objectstack/types';
 import {
   NO_COMPANY_COVERED,
@@ -88,14 +85,6 @@ export interface PostCompaniesRequest {
   readonly organizationId: string | null | undefined;
   /** The person's posts. Two posts at one unit have one answer. */
   readonly posts: Iterable<PostPlace>;
-  /**
-   * The names of the positions the person holds in this organization, as
-   * `resolveUserAuthzGrants` and `ExecutionContext.positions` carry them. A
-   * membership role is among them under its reserved name (`org_owner`,
-   * `org_admin`), which no assignment can spell. Without it an owner in no unit
-   * covers nothing.
-   */
-  readonly positions: readonly string[];
   /** The moment the memberships are judged at. Default: now. */
   readonly nowMs?: number;
 }
@@ -167,17 +156,9 @@ async function unitsOf(ql: PostCompaniesEngine, organizationId: string, userId: 
     .filter(Boolean))];
 }
 
-/** Is one of `positions` a membership role that administers the organization? */
-function administersOrganization(positions: readonly string[]): boolean {
-  return positions.includes(BUILTIN_IDENTITY_ORG_OWNER) || positions.includes(BUILTIN_IDENTITY_ORG_ADMIN);
-}
-
 /** What several units cover together. */
 function together(coverages: readonly CompanyCoverage[]): CompanyCoverage {
-  return {
-    companies: new Set(coverages.flatMap(({ companies }) => [...companies])),
-    groupLevel: coverages.some(({ groupLevel }) => groupLevel),
-  };
+  return { companies: new Set(coverages.flatMap(({ companies }) => [...companies])) };
 }
 
 /** The companies each of a person's posts covers. The module header is the rule. */
@@ -188,19 +169,16 @@ export async function resolvePostCompanies(ql: PostCompaniesEngine, request: Pos
   if (!organizationId || places.size === 0 || !composed) return { of: () => NO_COMPANY_COVERED };
 
   const units = new OrganizationUnits(ql, organizationId);
-  // Both first reads at once: the walk starts with the companies whatever the memberships say.
-  const [own, companies] = await Promise.all([
+  // Both first reads at once: one unit is enough for the walk to start with the companies.
+  const [own] = await Promise.all([
     places.has(null) && userId ? unitsOf(ql, organizationId, userId, request.nowMs ?? Date.now()) : [],
     units.companies(),
   ]);
   const named = [...places].filter((unit): unit is string => unit !== null);
-  const atGroupTop = places.has(null) && own.length === 0 && administersOrganization(request.positions);
-  const everyCompany = atGroupTop ? companies.map(({ id }) => id) : [];
-  const covered = await resolveCoveredCompanies([...named, ...own, ...everyCompany], units);
+  const covered = await resolveCoveredCompanies([...named, ...own], units);
   const heldAt = (unit: string): CompanyCoverage =>
     units.isSwitchedOff(unit) ? NO_COMPANY_COVERED : covered.get(unit) ?? NO_COMPANY_COVERED;
   const answers = new Map<string | null, CompanyCoverage>(named.map((unit) => [unit, heldAt(unit)]));
-  if (atGroupTop) answers.set(null, { ...together(everyCompany.map((id) => covered.get(id)!)), groupLevel: true });
-  else if (places.has(null)) answers.set(null, together(own.map(heldAt)));
+  if (places.has(null)) answers.set(null, together(own.map(heldAt)));
   return { of: ({ unit }) => answers.get(unit || null) ?? NO_COMPANY_COVERED };
 }

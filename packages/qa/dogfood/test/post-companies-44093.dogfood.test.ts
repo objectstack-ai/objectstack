@@ -6,13 +6,13 @@
 // reads the answer yet, so it is asked for here as a gate would ask it.
 //
 //   Group (division, top)
-//   ├─ Finance (department)
 //   ├─ East (company)
 //   │  ├─ East sales (department)
 //   │  └─ Suzhou (company)
 //   └─ South (company)
 //
-// Zhang manages at East sales, clerks at South and was given a set directly.
+// Zhang manages at East sales, clerks at South, was given a set directly and
+// belongs to South.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -55,12 +55,9 @@ describe('[#44093] the companies each post covers', () => {
     const grants = await resolveUserAuthzGrants(ql, zhang, { tenantId: organization });
     const held = (grants.permissionSetAddresses ?? []).filter(({ name }) => name.startsWith('pco_'));
     const answer = await resolvePostCompanies(ql, {
-      userId: zhang, organizationId: organization, positions: grants.positions, posts: held.flatMap(({ posts }) => posts ?? []),
+      userId: zhang, organizationId: organization, posts: held.flatMap(({ posts }) => posts ?? []),
     });
-    return Object.fromEntries(held.map(({ name, posts }) => [name, (posts ?? []).map((post) => {
-      const { companies, groupLevel } = answer.of(post);
-      return [...(groupLevel ? ['(group level)'] : []), ...[...companies].sort()];
-    })]));
+    return Object.fromEntries(held.map(({ name, posts }) => [name, (posts ?? []).map((post) => [...answer.of(post).companies].sort())]));
   };
 
   beforeAll(async () => {
@@ -71,7 +68,7 @@ describe('[#44093] the companies each post covers', () => {
     zhang = ((await ql.findOne('sys_user', { where: { email: 'pco-zhang@verify.test' }, ...SYS })) as any).id;
     organization = (await (await stack.kernel.getServiceAsync<{ defaultOrgId(): Promise<string | null> }>('tenancy')).defaultOrgId())!;
     for (const [id, kind, parent] of [
-      ['pco_group', 'division', null], ['pco_finance', 'department', 'pco_group'],
+      ['pco_group', 'division', null],
       ['pco_east', 'company', 'pco_group'], ['pco_east_sales', 'department', 'pco_east'], ['pco_suzhou', 'company', 'pco_east'],
       ['pco_south', 'company', 'pco_group'],
     ] as const) {
@@ -81,7 +78,7 @@ describe('[#44093] the companies each post covers', () => {
     await ql.insert('sys_user_position', { id: 'pco_p1', position: 'pco_manager', business_unit_id: 'pco_east_sales', ...mine }, SYS);
     await ql.insert('sys_user_position', { id: 'pco_p2', position: 'pco_clerk', business_unit_id: 'pco_south', ...mine }, SYS);
     await ql.insert('sys_user_permission_set', { permission_set: 'pco_direct', ...mine }, SYS);
-    await ql.insert('sys_business_unit_member', { id: 'pco_m1', business_unit_id: 'pco_finance', ...mine }, SYS);
+    await ql.insert('sys_business_unit_member', { id: 'pco_m1', business_unit_id: 'pco_south', ...mine }, SYS);
   }, 180_000);
 
   afterAll(async () => { await stack?.stop?.(); });
@@ -90,23 +87,15 @@ describe('[#44093] the companies each post covers', () => {
     expect(await covered()).toEqual({
       pco_all: [['pco_east']],
       pco_own: [['pco_south']],
-      pco_direct: [['(group level)']],
+      pco_direct: [['pco_south']],
     });
   });
 
-  it('an administrator of the organization in no unit stands at the group\'s top, and a member in none covers nothing', async () => {
-    const withoutUnit = async (userId: string) => {
-      const { positions } = await resolveUserAuthzGrants(ql, userId, { tenantId: organization });
-      const { companies, groupLevel } = (await resolvePostCompanies(ql, { userId, organizationId: organization, positions, posts: [{ unit: null }] })).of({ unit: null });
-      return { companies: [...companies].sort(), groupLevel };
-    };
-    await stack.signUp('pco-li@verify.test');
-    const li = ((await ql.findOne('sys_user', { where: { email: 'pco-li@verify.test' }, ...SYS })) as any).id;
-    const membership = (await ql.findOne('sys_member', { where: { user_id: li, organization_id: organization }, ...SYS })) as any;
-    expect(membership.role).toBe('member');
-    expect(await withoutUnit(li)).toEqual({ companies: [], groupLevel: false });
-    await ql.update('sys_member', { id: membership.id, role: 'admin' }, SYS);
-    expect(await withoutUnit(li)).toEqual({ companies: ['pco_east', 'pco_south', 'pco_suzhou'], groupLevel: true });
+  it('a person in no unit covers nothing by a right without one, an administrator of the organization included', async () => {
+    const role = (await ql.findOne('sys_member', { where: { organization_id: organization, role: { $in: ['owner', 'admin'] } }, ...SYS })) as any;
+    expect(role?.user_id).toBeTruthy();
+    const { companies } = (await resolvePostCompanies(ql, { userId: role.user_id, organizationId: organization, posts: [{ unit: null }] })).of({ unit: null });
+    expect([...companies]).toEqual([]);
   });
 
   it('the next request follows a change of a unit, a post and a membership', async () => {
@@ -119,15 +108,15 @@ describe('[#44093] the companies each post covers', () => {
     await write('PATCH', 'sys_business_unit/pco_east_sales', { parent_business_unit_id: 'pco_south' });
     expect((await covered()).pco_all).toEqual([['pco_south']]);
     await write('PATCH', 'sys_business_unit/pco_east_sales', { parent_business_unit_id: 'pco_group' });
-    expect((await covered()).pco_all).toEqual([['(group level)']]);
+    expect((await covered()).pco_all).toEqual([[]]);
 
     // Another post: the assignment is held at the top unit, and covers every company.
     await write('PATCH', 'sys_user_position/pco_p1', { business_unit_id: 'pco_group' });
-    expect((await covered()).pco_all).toEqual([['(group level)', 'pco_east', 'pco_south', 'pco_suzhou']]);
+    expect((await covered()).pco_all).toEqual([['pco_east', 'pco_south', 'pco_suzhou']]);
     // Without a unit it counts where the person belongs, like the set given directly.
     await write('PATCH', 'sys_user_position/pco_p1', { business_unit_id: null });
     await write('POST', 'sys_business_unit_member', { user_id: zhang, business_unit_id: 'pco_east' });
-    const both = [['(group level)', 'pco_east', 'pco_suzhou']];
+    const both = [['pco_east', 'pco_south', 'pco_suzhou']];
     expect(await covered()).toMatchObject({ pco_all: both, pco_direct: both });
 
     // A membership that ended counts no more, and a unit that is switched off gives its people nothing.

@@ -162,19 +162,10 @@ export async function judgeOwningCompanies(
 export interface CompanyCoverage {
   /** The ids of the covered companies. Empty where the post covers none. */
   readonly companies: ReadonlySet<string>;
-  /**
-   * Is the post held at group level: at the top unit of a group (a top unit with
-   * a company below it), or in a unit of that same tree whose way up meets no
-   * company, a head-office department? Such a post covers every company below it
-   * (the top unit) or none (the department). `false` in a tree without any
-   * company, which is no group, and where the unit's place in the tree cannot be
-   * told: covering no company never reads as group level by itself.
-   */
-  readonly groupLevel: boolean;
 }
 
-/** Covers nothing, and not at group level: a unit in no group and in no company, or one that does not exist. */
-export const NO_COMPANY_COVERED: CompanyCoverage = Object.freeze({ companies: new Set<string>(), groupLevel: false });
+/** Covers nothing: a unit with no company above or below it, or one that does not exist. */
+export const NO_COMPANY_COVERED: CompanyCoverage = Object.freeze({ companies: new Set<string>() });
 
 /**
  * [ADR-0117 D6, the note of 2026-12-27] The companies each unit in `unitIds`
@@ -191,9 +182,10 @@ export const NO_COMPANY_COVERED: CompanyCoverage = Object.freeze({ companies: ne
  * without a company costs nothing.
  *
  * A unit whose way up meets no company and does not end at the top of a group
- * covers nothing and is not at group level: a tree without any company, a loop, a
- * chain past the cap, a parent that is gone or another organization's. `active` is not read here either: who may hold a post at a unit that
- * was switched off is the caller's question.
+ * covers nothing: a tree without any company, a loop, a chain past the cap, a
+ * parent that is gone or another organization's. `active` is not read here
+ * either: who may hold a post at a unit that was switched off is the caller's
+ * question.
  */
 export async function resolveCoveredCompanies(
   unitIds: Iterable<string>,
@@ -227,6 +219,6 @@ export async function resolveCoveredCompanies(
     if (!nearest && !groups.has(way[way.length - 1]!.id)) return [id, NO_COMPANY_COVERED];
     const covered = new Set(below.get(id)!.filter((company) => !groups.has(company)));
     if (nearest) covered.add(nearest.id);
-    return [id, { companies: covered, groupLevel: !nearest }];
+    return [id, { companies: covered }];
   }));
 }
