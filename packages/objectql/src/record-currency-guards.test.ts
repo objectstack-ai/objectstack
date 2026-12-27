@@ -38,7 +38,7 @@ import {
 import { resolveThrownHttpError } from '@objectstack/types';
 import { ObjectQL } from './engine.js';
 import { recomputeHomeAmounts } from './home-amount-recompute.js';
-import { aggregateSummaryValue } from './summary-aggregate.js';
+import { aggregateSummaryValue, aggregateSummaryValuesTogether } from './summary-aggregate.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, recordCurrencyPairs } from './validation/record-currency-code.js';
 
 function makeDriver() {
@@ -1053,6 +1053,20 @@ describe('the roll-up channel rides one concrete parent id (F3)', () => {
     expect(await aggregateSummaryValue(engine as never, desc as never, 'inv_usd')).toBe(100);
     for (const parentId of [{ $ne: null }, { $in: ['inv_usd', 'inv_eur'] }, '']) {
       const err = await refusalOf(aggregateSummaryValue(engine as never, desc as never, parentId as never));
+      expect(envelopeOf(err), JSON.stringify(parentId)).toEqual(INVALID_FIELD);
+      expect(err?.field).toBe('amount');
+    }
+  });
+
+  it('[#46215] and so does aggregateSummaryValuesTogether, for several totals of one parent', async () => {
+    const { engine } = await bootFollowing();
+    await engine.insert('pp_line', { title: 'u', invoice: 'inv_usd', amount: 100 });
+    await engine.insert('pp_line', { title: 'e', invoice: 'inv_eur', amount: 100 });
+    const total = (fn: string) => ({ parentObject: 'pp_invoice', summaryField: fn, childObject: 'pp_line', fkField: 'invoice', fn, sourceField: 'amount' });
+    const totals = [total('sum'), total('max')] as never;
+    expect(await aggregateSummaryValuesTogether(engine as never, totals, 'inv_usd')).toEqual([100, 100]);
+    for (const parentId of [{ $ne: null }, { $in: ['inv_usd', 'inv_eur'] }, '']) {
+      const err = await refusalOf(aggregateSummaryValuesTogether(engine as never, totals, parentId as never));
       expect(envelopeOf(err), JSON.stringify(parentId)).toEqual(INVALID_FIELD);
       expect(err?.field).toBe('amount');
     }
