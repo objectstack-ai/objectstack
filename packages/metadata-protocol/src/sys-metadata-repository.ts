@@ -705,7 +705,7 @@ export function isVersionOf(row: Record<string, unknown>, owner: HistoryVersionO
  * slot's ({@link isVersionOf} answered false for history row `row`), saying
  * whose it is. [#33308] One sentence for the rollback (`outcome`: nothing was
  * restored) and the diff door (nothing was compared). [ADR-0150 D3] `hidden`,
- * stated by a rollback that named no package: what the sentence may not name.
+ * stated by a rollback or a diff that named no package: what the sentence may not name.
  */
 export function versionOfAnotherSlotError(
   ref: { type: string; name: string },
