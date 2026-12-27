@@ -343,6 +343,14 @@ const READERS: Record<string, Row> = {
     disposition: 'excludes',
     why: 'a read never answers a platform timestamp a federated object does not declare as null: the platform builds no table for it',
   },
+  'declared-fields.ts#insertRowBlanks :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: "a stored expression on a federated insert reads no column as blank: the table and its column defaults are the remote's",
+  },
+  'declared-fields.ts#insertRowBlanks :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'names the tenant column to leave it out of the blanks, on rows in hand, and answers none before that on a federated object',
+  },
 
   // ── Seams that are not a storage read of a federated object's column ─────
   'engine-referential-integrity.ts#assertReferencesResolve :: referenceTargetOf()': {
