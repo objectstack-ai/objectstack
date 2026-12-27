@@ -15,6 +15,9 @@ indexes: [
   // Unique index — one holder per organization
   { fields: ['email'], unique: 'organization' },
 
+  // Unique index — one holder per company of the organization
+  { fields: ['invoice_no'], unique: 'company' },
+
   // Unique index — one holder across the whole installation
   { fields: ['hostname'], unique: 'global' },
 
