@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -5046,6 +5046,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           const restore = recycleBinRestoreOf(dataSource, objectName!, perms.effectiveObjects);
           const baseAppUrl = appName ? `/apps/${appName}` : '';
           const recordUrl = `${location.pathname}${location.search}`;
+          // objectstack#46108 — a refusal stays until it is closed or the delete runs again.
+          const refusal = refusalToast(toast, { name: 'delete', objectName, recordId: pureRecordId });
+          refusal.close();
           try {
             let entryId: string | undefined;
             const deleteOwn = deletesThroughOwnDoor ? ownRowDeleteDoorOf(dataSource, objectName!) : undefined;
@@ -5085,7 +5088,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             // external datasource does not admit (ADR-0015,
             // `EXTERNAL_WRITE_FORBIDDEN`) says the table is read-only, never
             // the gate's diagnostic.
-            toast.error(
+            refusal.raise(
               declaredUserMessage(err)
                 ?? (isExternalWriteRefusal(err)
                   ? t('form.readOnlyExternalSource')
