@@ -726,7 +726,7 @@
  * row's alone, sealed the same way (`advisory_rewrite`, the last of these
  * sections); reading an advisory's text is one row's alone,
  * which seals it (`advisory_read`, the next section); and listing advisories is
- * one row's alone too, narrowed to three states and five fields per advisory
+ * one row's alone too, narrowed to the two open states and five fields per advisory
  * and sealed the same way (`advisory_list`, the section after it):
  * `REFUSED_PATH_FAMILIES` refuses each `security-advisories` path but one
  * advisory's (`ADVISORY_PATH_SHAPE`), the reports endpoint
@@ -1000,8 +1000,12 @@
  *   `advisory_list` `GET …/security-advisories?state=S&per_page=100[&after=C]`, and at most one `GET /repos/{repo}`  `public_key` alone
  *
  * The caller names NO state and NO query parameter: the row lists every state
- * in `ADVISORY_LIST_STATES` (`triage`, `draft` and `closed`, every unpublished
- * state the endpoint filters by) on every run, one walk each, and the executor
+ * in `ADVISORY_LIST_STATES` (`triage` and `draft`, the two OPEN states the
+ * endpoint filters by) on every run, one walk each. ⛔ Closed advisories are
+ * left out, and never asked for: they only grow in number, and with them the
+ * listing passed the size one run can carry, so every run was refused whole.
+ * An id the seat holds and the listing lacks is therefore no longer open, and
+ * the seat reads that one by its id, with `advisory_read`. The executor
  * spells every page's path (`advisoryListPagePath`, in
  * `ADVISORY_LIST_PAGE_PATH_SHAPE`). The endpoint pages by CURSOR, not by page
  * number: GitHub's REST description gives it `before`, `after`, `per_page` (at
@@ -1055,7 +1059,7 @@
  * parts, and the public ciphertext's length and part count say nothing of the
  * count. The cap that binds first is that one: 29,939 bytes of JSON, measured
  * with fake items at 206 advisories of `critical` severity (144 bytes each) up
- * to 215 with no severity (138 bytes each; the self-test pins the edge), far under `ADVISORY_LIST_PAGE_CAP` pages of 100 for each of three
+ * to 215 with no severity (138 bytes each; the self-test pins the edge), far under `ADVISORY_LIST_PAGE_CAP` pages of 100 for each of two
  * states. A listing over it is FAILED with nothing emitted, ⛔ never a cut list.
  *
  * Sealed and emitted exactly as `advisory_read`'s answer: `sealAdvisoryRead` to
@@ -3074,8 +3078,8 @@ export const ADVISORY_READ_LANDED =
 // the pad, the associated data.
 // ---------------------------------------------------------------------------
 
-/** The states `advisory_list` lists — every unpublished state the endpoint filters by, all three on every run. */
-export const ADVISORY_LIST_STATES = Object.freeze(['triage', 'draft', 'closed']);
+/** The states `advisory_list` lists — the two open ones, both on every run; ⛔ never `closed` (header: why, and how one is read). */
+export const ADVISORY_LIST_STATES = Object.freeze(['triage', 'draft']);
 /** The page size a walk asks for — the endpoint's maximum `per_page`. A page shorter than this ends the walk. */
 export const ADVISORY_LIST_PAGE_SIZE = 100;
 /** The most pages one state's walk reads: a walk still pending after this is FAILED, never a truncated answer. */
