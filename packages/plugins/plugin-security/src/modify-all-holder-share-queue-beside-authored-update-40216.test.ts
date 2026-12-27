@@ -184,7 +184,8 @@ function fixturePlugin(): Plugin {
         },
       });
       // [ADR-0117 D9] A record moves between companies here, and one organization may have only one without this.
-      ctx.registerService<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE, { companiesAllowed: () => ({ allowed: 'unlimited' }) });
+      const anyNumber: IMultiCompanyGate = { companiesAllowed: () => ({ allowed: 'unlimited' }) };
+      ctx.registerService(MULTI_COMPANY_GATE_SERVICE, anyNumber);
     },
   };
 }
