@@ -131,15 +131,30 @@ async function run(...argv: string[]): Promise<{ payload: any; exitCode: number;
   }
 }
 
-/** Put the app in the install ledger; `loads: false` gives it a protocol range this release is outside of. */
-function install({ loads }: { loads: boolean }): void {
+/**
+ * Put the app in the install ledger; `loads: false` gives it a protocol range
+ * this release is outside of, and `manifest` replaces what it declares.
+ */
+function install({ loads, manifest = instManifest }: { loads: boolean; manifest?: object }): void {
   mkdirSync(ledger, { recursive: true });
   writeFileSync(join(ledger, `${INST}.json`), JSON.stringify({
     packageId: INST, versionId: '2.1.0', manifestId: INST, version: '2.1.0',
-    manifest: loads ? instManifest : { ...instManifest, engines: { protocol: '^3' } },
+    manifest: loads ? manifest : { ...manifest, engines: { protocol: '^3' } },
     installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
   }));
 }
+
+/**
+ * The app with its object in a datasource of its own: named by the object, or
+ * the package's default. Port 1 answers nobody; a sqlite file always connects.
+ */
+const inOwnDatasource = (binding: 'object' | 'default', connects: boolean) => ({
+  ...instManifest,
+  datasources: [{ name: 'own_ds', autoConnect: true,
+    ...(connects ? { driver: 'sqlite', config: { filename: join(dir, `own-${cases}.db`) } } : { driver: 'postgres', config: { url: 'postgres://x@127.0.0.1:1/none' } }) }],
+  ...(binding === 'default' ? { defaultDatasource: 'own_ds' } : {}),
+  objects: instManifest.objects.map((object) => (binding === 'object' ? { ...object, datasource: 'own_ds' } : object)),
+});
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) { savedEnv[key] = process.env[key]; delete process.env[key]; }
@@ -333,6 +348,12 @@ describe('files-to-references in a directory with neither a config nor a compile
     process.chdir(empty);
   });
   afterEach(() => { process.env.OS_ARTIFACT_PATH = artifactPath; });
+  /** An object made in Studio, as `sys_metadata` holds one. */
+  const makeStudioObject = () => {
+    const studio = JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } });
+    return sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
+      + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
+  };
 
   it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {
     const applied = await run('--apply', '--yes', '--json');
@@ -346,9 +367,7 @@ describe('files-to-references in a directory with neither a config nor a compile
   // it still does: what changes is that it says what it did not examine.
   it('with an object made in Studio and an app that does not load, --apply records the flag and names the app and the table', async () => {
     install({ loads: false });
-    const studio = JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } });
-    await sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
-      + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
+    await makeStudioObject();
     await sql(db, 'DELETE FROM fri_doc');
     const applied = await run('--apply', '--yes', '--json');
     expect(applied.payload).toMatchObject({
@@ -363,4 +382,57 @@ describe('files-to-references in a directory with neither a config nor a compile
     expect(human.printed).toContain(`But 1 installed package(s) could not be read (${INST}@2.1.0), and `
       + '1 table(s) of this database hold rows and are declared by nothing here (frh_item). They were NOT examined');
   }, CASE_TIMEOUT_MS);
+
+  // The engine fails on an object that names its datasource, and this command
+  // skips it in silence; for one kept there by the package's default it reads
+  // the primary, whose rows are not the object's and would be converted.
+  describe.each(['object', 'default'] as const)('an app whose own datasource cannot be connected (bound by the %s)', (binding) => {
+    const unreached = `1 object(s) of the installed apps are kept in a datasource that could not be connected here (fri_doc of ${INST} in 'own_ds')`;
+    const outOfReach = [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }];
+    let primaryRows: unknown;
+    beforeEach(async () => {
+      install({ loads: true, manifest: inOwnDatasource(binding, false) });
+      await sql(db, 'DELETE FROM frh_item');
+      primaryRows = await sql(db, 'SELECT * FROM fri_doc');
+      expect(primaryRows).not.toEqual([]);
+    });
+
+    it('--apply is refused and names the object, a dry run is incomplete, and --object says it was not converted', async () => {
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: { read: [{ id: INST }], notRead: [] } });
+      expect(applied.payload.message).toContain(`Refused: ${unreached}`);
+      expect(applied.payload.message).toContain('Nothing was written.');
+      expect(applied.exitCode).toBe(1);
+
+      const checked = await run('--json');
+      expect(checked.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: outOfReach, backfill: { scannedRecords: 0 } });
+
+      const narrowed = await run('--object', 'fri_doc', '--apply', '--yes');
+      expect(narrowed.exitCode).toBe(0);
+      expect(narrowed.printed).toContain(`Not converted or checked: ${unreached}`);
+      expect(narrowed.printed).not.toContain('Self-check passed over the named object(s)');
+      expect(await flagRows()).toEqual([]);
+      expect(await sql(db, 'SELECT * FROM fri_doc')).toEqual(primaryRows);
+    }, CASE_TIMEOUT_MS);
+
+    it('with an object made in Studio, --apply records the flag, names the object and converts nothing in its place', async () => {
+      await makeStudioObject();
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: outOfReach });
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual([{ verified_at: expect.any(String), blocking: 0 }]);
+      const human = await run('--apply', '--yes');
+      expect(human.printed).toContain(`But ${unreached}. They were NOT examined`);
+      expect(await sql(db, 'SELECT * FROM fri_doc')).toEqual(primaryRows);
+    }, CASE_TIMEOUT_MS);
+
+    it('control: once it connects, --apply checks the object there and records the flag', async () => {
+      install({ loads: true, manifest: inOwnDatasource(binding, true) });
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload).not.toHaveProperty('objectsOutOfReach');
+      expect(applied.payload.verify.scannedObjects).toContain('fri_doc');
+      expect(applied.exitCode).toBe(0);
+    }, CASE_TIMEOUT_MS);
+  });
 });

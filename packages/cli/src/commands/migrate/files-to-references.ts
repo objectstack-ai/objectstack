@@ -20,12 +20,14 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
+  engineWithinReach,
   installedPackagesOf,
+  objectsUnreached,
   printInstalledPackages,
   flushBeforeWriting,
   refuseWithoutAppObjects,
   rewritingBoot,
-  undeclaredTablesField,
+  unexaminedFields,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
@@ -129,7 +131,8 @@ async function confirm(question: string): Promise<boolean> {
  * composed declares: they may be a project's, run from elsewhere. Where an
  * object made in Studio is loaded too, that `--apply` records the flag, as it
  * did before, over such a table and over an app this release does not load, and
- * names what it did not examine. An install record that cannot be read at all is
+ * names what it did not examine. An object kept in a datasource that could not be
+ * connected is treated as such an app is, and is never read elsewhere. An install record that cannot be read at all is
  * refused over there as well.
  */
 export default class MigrateFilesToReferences extends Command {
@@ -360,7 +363,8 @@ export default class MigrateFilesToReferences extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const result = await runFilesToReferencesMigration(engine, getStorage, logger, {
+      // An object whose datasource could not be connected is left out, and the answer names it.
+      const result = await runFilesToReferencesMigration(engineWithinReach(engine, stack.composition), getStorage, logger, {
         apply,
         objects: flags.object,
         maxRecordsPerObject: flags['max-records'],
@@ -402,7 +406,7 @@ export default class MigrateFilesToReferences extends Command {
           // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
           // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
           incomplete: incomplete?.error ?? null,
-          ...undeclaredTablesField(stack.composition),
+          ...unexaminedFields(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -452,9 +456,12 @@ export default class MigrateFilesToReferences extends Command {
       if (narrowedNote) {
         // [#21644] Every sentence below would promise the flag or the
         // enforcement it turns on, and a narrowed run records neither.
+        const unreached = objectsUnreached(stack.composition, flags.object);
         if (!result.gatePassed) {
           for (const failure of result.gateFailures) printError(`Gate not passed: ${failure}`);
           printWarning('Fix the records listed above, then re-run.');
+        } else if (unreached !== null) {
+          printWarning(`Not converted or checked: ${unreached}. The self-check passed over any other object named.`);
         } else if (apply) {
           printSuccess('Self-check passed over the named object(s); their conversions are written.');
         } else if (result.backfill.converted > 0) {

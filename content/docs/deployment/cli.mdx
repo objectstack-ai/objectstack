@@ -1638,11 +1638,16 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
   project's root, or install the app again for that run. Only if the data is no
   longer needed, back the tables up and remove them. A run narrowed with
   `--object` is not refused.
+- **Without a project, an app's own datasource has to be reachable.** Where it
+  cannot be connected, `value-shapes` and `files-to-references` do not read the
+  app's objects there, and read no other database in their place. They name each
+  one, the answer is incomplete, and a full `--apply` is refused. A run narrowed
+  with `--object` says when the object it names is one of them.
 - **Without a project, an object made in Studio keeps the full `--apply` open.**
   Where one is loaded beside the installed apps, `value-shapes --apply` and
   `files-to-references --apply` are not refused over such a table, nor over an
-  app this release cannot load. They record the flag, and say which apps and
-  tables they did not examine: the flag vouches for those all the same, so
+  app this release cannot load or whose own datasource cannot be connected. They
+  record the flag, and say which apps, objects and tables they did not examine: the flag vouches for those all the same, so
   settle them and run the command again. An install record that cannot be read
   at all still refuses the run.
 - **A field that an app not read adds to another table is kept.** `plan` and
@@ -1667,7 +1672,9 @@ the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
 that read or rewrite rows carry `incomplete`, `null` when the run covered the
 deployment and otherwise `installed_packages_not_read`, `host_config_unloadable`
 or `tables_not_declared`; `value-shapes` and `files-to-references` then list the
-tables in `undeclaredTables`.
+tables in `undeclaredTables`. They list the objects of an installed app whose
+datasource could not be connected in `objectsOutOfReach` (`object`, `package`,
+`datasource`), with `incomplete` at `installed_packages_not_read`.
 
 ##### When this release cannot load an installed app
 
@@ -1680,7 +1687,7 @@ knowing it:
 | `os migrate apply --allow-destructive` | the plan holds a destructive change. Without the flag it applies the other changes | `message: refused_installed_packages_not_read` |
 | `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
 | `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
-| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
+| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows or an app's own datasource cannot be connected. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
 | `os migrate protocol --to 19`, the preview included | it would change a stored form that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
 
 The switch changes a stored form when it moves the form, removes it, or folds

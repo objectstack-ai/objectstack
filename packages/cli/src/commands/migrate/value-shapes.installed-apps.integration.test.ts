@@ -132,15 +132,30 @@ async function run(...argv: string[]): Promise<{ payload: any; exitCode: number;
   }
 }
 
-/** Put the app in the install ledger; `loads: false` gives it a protocol range this release is outside of. */
-function install({ loads }: { loads: boolean }): void {
+/**
+ * Put the app in the install ledger; `loads: false` gives it a protocol range
+ * this release is outside of, and `manifest` replaces what it declares.
+ */
+function install({ loads, manifest = instManifest }: { loads: boolean; manifest?: object }): void {
   mkdirSync(ledger, { recursive: true });
   writeFileSync(join(ledger, `${INST}.json`), JSON.stringify({
     packageId: INST, versionId: '2.1.0', manifestId: INST, version: '2.1.0',
-    manifest: loads ? instManifest : { ...instManifest, engines: { protocol: '^3' } },
+    manifest: loads ? manifest : { ...manifest, engines: { protocol: '^3' } },
     installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
   }));
 }
+
+/**
+ * The app with its object in a datasource of its own: named by the object, or
+ * the package's default. Port 1 answers nobody; a sqlite file always connects.
+ */
+const inOwnDatasource = (binding: 'object' | 'default', connects: boolean) => ({
+  ...instManifest,
+  datasources: [{ name: 'own_ds', autoConnect: true,
+    ...(connects ? { driver: 'sqlite', config: { filename: join(dir, `own-${cases}.db`) } } : { driver: 'postgres', config: { url: 'postgres://x@127.0.0.1:1/none' } }) }],
+  ...(binding === 'default' ? { defaultDatasource: 'own_ds' } : {}),
+  objects: instManifest.objects.map((object) => (binding === 'object' ? { ...object, datasource: 'own_ds' } : object)),
+});
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) { savedEnv[key] = process.env[key]; delete process.env[key]; }
@@ -458,6 +473,60 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
     expect(applied.exitCode).toBe(1);
     expect(await flagRows()).toEqual([]);
   }, CASE_TIMEOUT_MS);
+
+  // The engine fails on an object that names its datasource, and reads the
+  // primary for one kept there by the package's default: neither is an answer.
+  describe.each(['object', 'default'] as const)('an app whose own datasource cannot be connected (bound by the %s)', (binding) => {
+    const unreached = `1 object(s) of the installed apps are kept in a datasource that could not be connected here (vsi_place of ${INST} in 'own_ds')`;
+    const outOfReach = [{ object: 'vsi_place', package: INST, datasource: 'own_ds' }];
+    beforeEach(async () => {
+      install({ loads: true, manifest: inOwnDatasource(binding, false) });
+      await sql(db, 'DELETE FROM vsh_site');
+    });
+
+    it('--apply is refused and names the object, a dry run is incomplete, and --object says it was not scanned', async () => {
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: { read: [{ id: INST }], notRead: [] } });
+      expect(applied.payload.message).toContain(`Refused: ${unreached}`);
+      expect(applied.payload.message).toContain('Nothing was written.');
+      expect(applied.exitCode).toBe(1);
+      expect(await flagRows()).toEqual([]);
+
+      const scanned = await run('--json');
+      expect(scanned.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: outOfReach });
+      expect(scanned.payload.scan.scannedObjects).not.toContain('vsi_place');
+      const human = await run();
+      expect(human.printed).toContain('--apply is refused until each datasource named above can be connected.');
+      expect(human.printed).not.toMatch(/re-run with --apply/i);
+
+      const narrowed = await run('--object', 'vsi_place', '--apply', '--yes');
+      expect(narrowed.exitCode).toBe(0);
+      expect(narrowed.printed).toContain(`Not scanned: ${unreached}`);
+      expect(narrowed.printed).not.toContain('Scan clean');
+      expect(await flagRows()).toEqual([]);
+    }, CASE_TIMEOUT_MS);
+
+    it('with an object made in Studio, --apply records the flag and names the object', async () => {
+      await makeStudioObject();
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: outOfReach });
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+      const human = await run('--apply', '--yes');
+      expect(human.printed).toContain(`But ${unreached}. They were NOT examined`);
+      expect(human.printed).not.toContain('Scan clean');
+    }, CASE_TIMEOUT_MS);
+
+    it('control: once it connects, --apply scans the object there and records the flag', async () => {
+      install({ loads: true, manifest: inOwnDatasource(binding, true) });
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload).not.toHaveProperty('objectsOutOfReach');
+      expect(applied.payload.scan.scannedObjects).toContain('vsi_place');
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    }, CASE_TIMEOUT_MS);
+  });
 
   it('with no app installed, the refusal does not send the operator to a build this deployment lacks', async () => {
     rmSync(ledger, { recursive: true, force: true });

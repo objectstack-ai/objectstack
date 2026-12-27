@@ -12,11 +12,13 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  engineWithinReach,
   measureInstalledAppsAlone,
   refuseWithoutAppObjects,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
+  type ObjectOutOfReach,
 } from './installed-packages-reading.js';
 // Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
 // source under test reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
@@ -32,7 +34,7 @@ const UNREAD = { file: 'com.example.old.json', id: 'com.example.old', version: '
 const reading = (read: unknown[], notRead: unknown[] = []) => ({ installedPackages: { reading: { ledger: '/ledger', read, notRead } } });
 const NO_PROJECT = { servedBoot: { mirrored: false, reason: 'nothing-to-compose' } };
 /** No file of the ledger is broken; what each case sets is the rest. */
-const ALONE = { undeclared: [] as string[], unread: null, studioObjects: false, brokenRecords: [] as string[] };
+const ALONE = { undeclared: [] as string[], unread: null, studioObjects: false, brokenRecords: [] as string[], outOfReach: [] as ObjectOutOfReach[] };
 const kernel = { getService: () => ({ registry: { getAllObjects: () => [], getObjectContributors: () => [] } }) };
 
 const messageOf = (composition: unknown, loaded: string[] = ['sys_user']): string | null => {
@@ -116,6 +118,30 @@ describe('the answers over an installed app that could not be read, with no proj
   it('refuse it there too over a record that cannot be read at all', () => {
     expect(refusal(over(true, [UNREAD.file]))?.error).toBe('installed_packages_not_read');
     expect(verifiedRunIncomplete(over(true, [UNREAD.file]), 'No violation found', null)?.refused).toContain('--apply is refused until');
+  });
+});
+
+describe('engineWithinReach', () => {
+  class Engine {
+    #rows = [{ id: '1' }];
+    getConfigs() { return { crm_lead: {}, crm_far: {} }; }
+    async find(_object: string) { return this.#rows; }
+    count() { return this.#rows.length; }
+  }
+  const alone = (outOfReach: ObjectOutOfReach[]) => ({ ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { ...ALONE, outOfReach } }) as never;
+
+  it('leaves out the objects that could not be reached, and nothing else', async () => {
+    const view = engineWithinReach(new Engine(), alone([{ object: 'crm_far', package: APP.id, datasource: 'far' }]));
+    expect(Object.keys(view.getConfigs())).toEqual(['crm_lead']);
+    expect(await view.find('crm_far')).toEqual([]);
+    expect(await view.find('crm_lead')).toHaveLength(1);
+    expect(view.count()).toBe(1);
+  });
+
+  it('is the engine itself where every object is within reach', () => {
+    const engine = new Engine();
+    expect(engineWithinReach(engine, alone([]))).toBe(engine);
+    expect(engineWithinReach(engine, reading([APP]) as never)).toBe(engine);
   });
 });
 
