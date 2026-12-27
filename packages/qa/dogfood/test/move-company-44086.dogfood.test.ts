@@ -241,6 +241,7 @@ describe('[#44086] a person chooses the company of a record', () => {
     expect(entry.timestamp).toBeTruthy();
     expect(metadata.old).toEqual({ [COLUMN]: 'mvc_east' });
     expect(metadata.new).toEqual({ [COLUMN]: 'mvc_south' });
-    expect(entry.summary).toMatch(/East.*South/);
+    // The text names neither: it is searched, also by people who may not see business units.
+    expect(entry.summary).not.toMatch(/East|South/);
   });
 });

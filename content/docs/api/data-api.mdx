@@ -784,8 +784,9 @@ and keeps its value. Each record is written by id, as the caller, and
 needs edit on the record **and** the transfer grant (`allowTransfer` on the
 object, or `modifyAllRecords`), the one a change of owner needs.
 `userActions.transfer` is not asked. A move changes nobody's access and keeps the
-owner, and it leaves an entry in the record's history with the person, the time
-and both companies.
+owner. It leaves an entry in the record's history with the person, the time and
+the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
+says that the company changed and names neither.
 
 **Body**:
 

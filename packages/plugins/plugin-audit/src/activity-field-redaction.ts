@@ -959,19 +959,21 @@ export function installActivityFieldRedaction(
  * write (`queue`, claimed and released by users) and a visible one (`owner_id`)
  * stay: their changes are activity. The companion is also matched by its name,
  * because its declaration is withheld on an object that stops qualifying while
- * a written column may remain. Declared like them and not one of them: the
- * company of the record ({@link isCompanyColumn}), which a person does change.
+ * a written column may remain.
  */
 export function isPlatformMaintainedColumn(key: string, field: unknown): boolean {
   if (key === SEARCH_COMPANION_FIELD) return true;
-  if (isCompanyColumn(key, field)) return false;
   return isRecord(field) && field.hidden === true && field.readonly === true && field.system === true;
 }
 
 /**
- * [#44086, ADR-0117] The company a record belongs to (`owning_company_id`). An
- * edit cannot reach it, moving the record to another company does, and the
- * record's history says who moved it, when, from which company and to which.
+ * [#44086, ADR-0117] The company a record belongs to (`owning_company_id`),
+ * the one platform-maintained column a person does change: an edit cannot reach
+ * it, moving the record to another company does. So the entry of that change
+ * keeps it, with both companies by id. No text names them, which is why it is
+ * still a column of {@link isPlatformMaintainedColumn} to everything that asks
+ * what a text can name: a text is searched, and a search is refused to a reader
+ * who may not see the title of a record it can name.
  */
 function isCompanyColumn(key: string, field: unknown): boolean {
   return key === SystemFieldName.OWNING_COMPANY_ID && isPlatformOwningCompanyColumn(field);
@@ -983,8 +985,8 @@ function isCompanyColumn(key: string, field: unknown): boolean {
  * The CRUD mirror takes the activity row's `{ old, new }` through this before
  * it composes the summary from them, so the change, its code, its sentence and
  * the stamped `changed_fields` agree. The compliance ledger keeps the column.
- * The company a record is created with, or deleted with, is no change either:
- * only the entry of an update (`ofChange`) keeps {@link isCompanyColumn}.
+ * One of them is a change where the record was moved, in the entry of an update
+ * (`ofChange`): the company ({@link isCompanyColumn}).
  */
 export function omitPlatformMaintainedColumns(
   record: Record<string, any> | null,
@@ -995,7 +997,7 @@ export function omitPlatformMaintainedColumns(
   const out: Record<string, any> = {};
   for (const [key, value] of Object.entries(record)) {
     const field = fields?.[key];
-    if (!isPlatformMaintainedColumn(key, field) && (ofChange || !isCompanyColumn(key, field))) out[key] = value;
+    if (!isPlatformMaintainedColumn(key, field) || (ofChange && isCompanyColumn(key, field))) out[key] = value;
   }
   return out;
 }

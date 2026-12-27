@@ -158,8 +158,8 @@
 
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import { sideCopyColumnsOf } from './side-copy-columns.js';
-import { FieldReferenceSchema, isPlatformOwningCompanyColumn, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
-import { CLOUD_PROVIDED_OBJECT_NAMES, SystemFieldName } from '@objectstack/spec/system';
+import { FieldReferenceSchema, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import { CLOUD_PROVIDED_OBJECT_NAMES } from '@objectstack/spec/system';
 import { ACTIVITY_STAMPED_COLUMNS } from './activity-changed-fields.js';
 import {
   resolveServedFields,
@@ -505,8 +505,7 @@ export function titleSourceFieldsOf(def: unknown): string[] {
  * question is the field redaction's own ({@link referenceTitlesPerRead}),
  * which answers `true` for a field that is not a reference; a reference into
  * an unregistered cloud-only object is not asked
- * ({@link namesUnregisteredCloudObject}), nor is the company of the record
- * where there are no business units ({@link isCompanyWithoutUnits}). An object whose
+ * ({@link namesUnregisteredCloudObject}). An object whose
  * definition cannot be read declares no reference here, as it declares none
  * to the redaction: its rows' titles are served as the redaction serves them.
  */
@@ -522,9 +521,7 @@ export async function readerWithheldReferencedTitle(
     def = undefined;
   }
   const fields = isRecord(def) && isRecord(def.fields) ? def.fields : {};
-  const sources = titleSourceFieldsOf(def).filter(
-    (field) => !namesUnregisteredCloudObject(engine, fields[field]) && !isCompanyWithoutUnits(engine, field, fields[field]),
-  );
+  const sources = titleSourceFieldsOf(def).filter((field) => !namesUnregisteredCloudObject(engine, fields[field]));
   if (sources.length === 0) return false;
   return !(await titles(object, sources));
 }
@@ -545,21 +542,6 @@ function namesUnregisteredCloudObject(engine: ParentObjectRegistryEngine, def: u
   if (!target || !CLOUD_PROVIDED_OBJECT_NAMES.includes(target)) return false;
   try {
     return !engine.getSchema?.(target);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * [#44086] Is this the platform's own company column, in a system that has not
- * registered the object companies are kept in? No record can be moved to
- * another company there, so no text names one. A registry that cannot answer
- * keeps the column judged, closed.
- */
-function isCompanyWithoutUnits(engine: ParentObjectRegistryEngine, field: string, def: unknown): boolean {
-  if (field !== SystemFieldName.OWNING_COMPANY_ID || !isPlatformOwningCompanyColumn(def)) return false;
-  try {
-    return engine.getSchema !== undefined && !engine.getSchema('sys_business_unit');
   } catch {
     return false;
   }

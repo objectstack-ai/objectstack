@@ -5,6 +5,8 @@
  * who moved it, when, from which company and to which. Its company is a column
  * the platform keeps (hidden, read-only, system), and those are left out of an
  * activity entry; this one is let through on a change, and only on a change.
+ * The text of the entry names neither company: it can be searched, and a search
+ * tells what it finds to people who may not see business units.
  *
  * The real engine over a real SQLite driver with the real `AuditPlugin`: the
  * move is `moveRecordsToCompany`'s, the entry is read back as a person reads it.
@@ -16,7 +18,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 
 import { AuditPlugin } from './audit-plugin.js';
-import { readerWithheldReferencedTitle, titleSourceFieldsOf } from './parent-field-query-guard.js';
+import { titleSourceFieldsOf } from './parent-field-query-guard.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -38,8 +40,8 @@ describe('[#44086] the history of a record that was moved to another company', (
 
   const fieldsOf = (object: string) => Object.keys((engine as any).getSchema(object)?.fields ?? {});
   const security = {
-    getReadableFields: async (object: string) => fieldsOf(object),
-    getQueryableFields: async (object: string) => fieldsOf(object),
+    getReadableFields: async (object: string, context: any) => fieldsOf(object).filter((f) => context?.userId !== 'u_narrowed' || f !== COLUMN),
+    getQueryableFields: async (object: string, context: any) => security.getReadableFields(object, context),
     canReadObject: async () => true,
     getReadFilter: async () => undefined,
   };
@@ -89,7 +91,7 @@ describe('[#44086] the history of a record that was moved to another company', (
     if (kernel) await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
   }, 30_000);
 
-  it('has an entry with the person, the time, and both companies by name', async () => {
+  it('has an entry with the person, the time, and both companies by id', async () => {
     const moved = (await entries(person())).filter((r) => r.type === 'updated');
     expect(moved).toHaveLength(1);
     const [entry] = moved as [Row];
@@ -97,36 +99,25 @@ describe('[#44086] the history of a record that was moved to another company', (
     expect(entry.timestamp).toBeTruthy();
     expect(meta(entry).old).toEqual({ [COLUMN]: 'bu_east' });
     expect(meta(entry).new).toEqual({ [COLUMN]: 'bu_south' });
-    expect(meta(entry).summary_message.changes).toEqual([{ field: COLUMN, from: { text: 'East Co' }, to: { text: 'South Co' } }]);
-    expect(entry.summary).toMatch(/East Co.*South Co/);
+  });
+
+  it('its text says that the company changed and names neither, so a search of the texts finds no company', async () => {
+    const [entry] = (await entries(SYS)).filter((r) => r.type === 'updated') as [Row];
+    expect(entry.summary).toBe('Updated Deal "Contoso": Owning Company');
+    expect(meta(entry).summary_message).toMatchObject({ key: 'activityUpdatedFields' });
+    expect(JSON.stringify(entry)).not.toMatch(/East Co|South Co/);
+    expect(titleSourceFieldsOf((engine as any).getSchema(DEAL))).not.toContain(COLUMN);
+  });
+
+  it('a reader who may not read the column gets no entry of the move, as for any change that is all withheld', async () => {
+    const served = await entries({ ...person(), userId: 'u_narrowed' });
+    expect(served.map((r) => r.type)).toEqual(['created']);
+    expect((await entries(person())).map((r) => r.type)).toEqual(['created', 'updated']);
   });
 
   it('the entry of the new record says nothing about its company, as before', async () => {
     const created = (await entries(SYS)).find((r) => r.type === 'created')!;
     expect(Object.keys(meta(created).new)).toContain('name');
     expect(Object.keys(meta(created).new)).not.toContain(COLUMN);
-  });
-
-  it('a system without business units is not asked about the company: no text there names one', async () => {
-    const asked: string[][] = [];
-    const titles = async (_parent: string, sources: readonly string[]) => { asked.push([...sources]); return true; };
-    const registry = (known: boolean) => ({
-      getSchema: (name: string) => (name === UNIT && !known ? undefined : (engine as any).getSchema(name)),
-    });
-    await readerWithheldReferencedTitle(registry(true) as any, titles, DEAL);
-    await readerWithheldReferencedTitle(registry(false) as any, titles, DEAL);
-    await readerWithheldReferencedTitle({ getSchema: (name: string) => { if (name === UNIT) throw new Error('down'); return (engine as any).getSchema(name); } } as any, titles, DEAL);
-    const [withUnits, without, unreadable] = asked as [string[], string[], string[]];
-    expect(withUnits).toContain(COLUMN);
-    expect(without).toEqual(withUnits.filter((field) => field !== COLUMN));
-    // A registry that cannot answer keeps it judged.
-    expect(unreadable).toEqual(withUnits);
-  });
-
-  it('a search of the texts asks whether the reader may see the companies they name', () => {
-    const sources = titleSourceFieldsOf((engine as any).getSchema(DEAL));
-    expect(sources).toContain(COLUMN);
-    expect(sources).not.toContain('owning_business_unit_id');
-    expect(sources).not.toContain('organization_id');
   });
 });
