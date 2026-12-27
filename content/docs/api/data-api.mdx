@@ -900,10 +900,28 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `page` | How many rows the server reads at a time: 500 by default, at most 5,000, and no more than the deployment's read limits allow. Records read by `id` come at most 500 at a time. It does not change the file, except where a source gives no count and one read reaches the [row budget](#how-many-rows-an-export-holds) |
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
+| `fileNamePrefix` | The first part of the file's name, see [below](#the-name-of-the-file) |
 | `template` | `true` answers an `xlsx` import template instead of the data |
 | `mappingName` | With `template=true`: the template of that [import mapping](/docs/data-modeling/import-mappings#a-template-for-the-people-who-fill-the-file), with the columns its file has |
 
 A parameter outside this list is refused with `400 VALIDATION_ERROR`.
+
+#### The name of the file
+
+A file is named after the object's label and the moment of the export:
+`Invoice line-20261127-093017.csv`. `fileNamePrefix` takes the label's place, so
+several exports of one object can be told apart:
+
+```http
+GET /api/v1/data/invoice_line/export?fileNamePrefix=Bills%202026-11&filter={"sheet":"bills"}
+```
+
+This one arrives as `Bills 2026-11-20261127-093017.csv`. The date, the time and
+the ending are always added. A character that a file name cannot hold
+(`\ / : * ? " < > |`, a line break) becomes `_`, and at most 80 characters are
+kept. When nothing usable is left, the label is used. With `template=true` it names
+the import template in the same way. It is the word a list view's and a report's
+`exportOptions` use for the same thing.
 
 ### `POST /data/:object/export`
 

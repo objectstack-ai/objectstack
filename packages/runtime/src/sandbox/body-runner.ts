@@ -404,6 +404,7 @@ export function withInProcessHookTitle(
   return async function inProcessHookHandler(engineCtx: any): Promise<unknown> {
     if (engineCtx === null || typeof engineCtx !== 'object') return handler(engineCtx);
     const answerBy = hookAnswerBy(hook);
+    const wait = engineCtx[HOOK_RUN_WAIT] as HookRunWait | undefined;
     const surface = buildTitleSurface(engineCtx, ql, { kind: 'hook', name: hookName });
     const readTitle = async (field?: unknown): Promise<string | null> =>
       (await surface(field === undefined || field === null ? undefined : String(field), undefined)) ?? null;
@@ -447,7 +448,9 @@ export function withInProcessHookTitle(
     try {
       return await withoutZoneWait(engineCtx, () => handler(view));
     } catch (err: unknown) {
-      throw await resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, { ...opts, answerBy });
+      throw await resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, {
+        ...opts, answerBy, whileReading: refusalForTimeout(wait),
+      });
     }
   };
 }
@@ -509,8 +512,19 @@ const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
  * Where `wrapDeclarativeHook` puts, for the synchronous start of a run, the
  * object that says whether the hook still waits for it (`{ over }`; same file,
  * same registered symbol). Absent for a hook with no `timeoutMs` of its own.
+ * The time-out ends the hook with `refusal`, once the run has put one there.
  */
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+interface HookRunWait {
+  readonly over: boolean;
+  refusal?: () => unknown;
+}
+
+/** Hands the hook's time-out the refusal whose units are being read; see {@link HOOK_RUN_WAIT}. */
+function refusalForTimeout(wait: HookRunWait | undefined): ((answerNow: () => unknown) => void) | undefined {
+  return wait && ((answerNow) => { wait.refusal = answerNow; });
+}
 
 /**
  * [#44366] [#45099] What every body reads as `ctx.timezone` and `ctx.currency`:
@@ -717,7 +731,7 @@ export function hookBodyRunnerFactory(
       // run on a stored-metadata table's event, so it never receives that row
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
-      const wait = engineCtx?.[HOOK_RUN_WAIT] as { readonly over: boolean } | undefined;
+      const wait = engineCtx?.[HOOK_RUN_WAIT] as HookRunWait | undefined;
       const text = buildHookTextSurface(hook, engineCtx, {
         i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
         readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
@@ -799,7 +813,9 @@ export function hookBodyRunnerFactory(
         // body's throw is answered with the declared entry in the caller's
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
-        const answered = await resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger, answerBy });
+        const answered = await resolveHookRefusal(hook, err, engineCtx, {
+          i18n: opts.i18n, logger: opts.logger, answerBy, whileReading: refusalForTimeout(wait),
+        });
         const origin = { kind: 'hook', name: hook.name } as const;
         logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;

@@ -1564,6 +1564,7 @@ const ja = {
     attachmentsDropHint: "ここにファイルをドロップ、または",
     attachmentsChooseFile: "ファイルを選択",
     attachmentActions: "{{name}} のその他の操作",
+    attachmentComments: "{{name}} のコメント",
     // objectstack#27055 — the record page v3.
     emptySections: "空のセクション {{count}} 件",
     emptySections_one: "空のセクション {{count}} 件",
@@ -2366,6 +2367,7 @@ const ja = {
     publishAdvisoryTitle: "公開しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     publishAdvisoryTitle_one: "公開しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     publishAdvisoryTitle_other: "公開しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
+    saveAdvisoryMore: "… 他 {{count}} 件",
     importMappingsUnavailable: "{{object}} の保存済みインポートマッピングを読み込めませんでした",
     importMappingsRefused: "サーバーがこのリクエストを拒否しました。つまりこのリストが空なのは読み取れなかったためであり、何も登録されていないためではありません。再度サインインするか、管理者にアクセス権を依頼してください。",
     importMappingsUnreadable: "このリストが空なのは読み取れなかったためであり、何も登録されていないためではありません。再試行し、繰り返し発生する場合は報告してください。",

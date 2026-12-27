@@ -1667,6 +1667,7 @@ const zhHant = {
     attachmentsDropHint: '拖入檔案，或',
     attachmentsChooseFile: '選擇檔案',
     attachmentActions: '{{name}} 的更多操作',
+    attachmentComments: '{{name}} 的評論',
     // objectstack#27055 — the record page v3.
     emptySections: '{{count}} 個空分割槽',
     emptySections_one: '{{count}} 個空分割槽',
@@ -2499,6 +2500,7 @@ const zhHant = {
     publishAdvisoryTitle: '已釋出 — 編輯檢查提出了 {{count}} 條建議',
     publishAdvisoryTitle_one: '已釋出 — 編輯檢查提出了 {{count}} 條建議',
     publishAdvisoryTitle_other: '已釋出 — 編輯檢查提出了 {{count}} 條建議',
+    saveAdvisoryMore: '……另有 {{count}} 條',
     importMappingsUnavailable: "無法載入 {{object}} 的已儲存匯入對映",
     importMappingsRefused: "伺服器拒絕了此請求，因此該列表為空是因為讀取失敗，而不是因為沒有註冊任何對映。請重新登入，或聯絡管理員申請訪問權限。",
     importMappingsUnreadable: "該列表為空是因為讀取失敗，而不是因為沒有註冊任何對映。請重試；如果反覆出現，請反饋此問題。",

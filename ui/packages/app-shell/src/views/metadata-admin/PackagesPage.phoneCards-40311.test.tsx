@@ -31,6 +31,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { t } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
 
 const CODE: InstalledPackageRow = {
   manifest: { id: 'com.acme.code', name: 'Code App', version: '1.0.0', scope: 'project' },
@@ -50,7 +52,7 @@ async function serve(packages: unknown[]) {
     'fetch',
     vi.fn(async (input: unknown) => {
       const path = new URL(String(input), 'http://console.test').pathname;
-      if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages } });
+      if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages } });
       return reply(404, { success: false, error: { code: 'NOT_FOUND', message: `no route ${path}` } });
     }),
   );

@@ -22,6 +22,7 @@ import {
   flushBeforeWriting,
   installedPackagesOf,
   printInstalledPackages,
+  refuseWithoutAppObjects,
   rewritingBoot,
   verifiedRunIncomplete,
 } from '../../utils/installed-packages-reading.js';
@@ -276,7 +277,7 @@ export default class MigrateBlankMultiValues extends Command {
 
     // The deployment's composition with the apps installed on it, whose
     // datasources are connected as `os serve` connects them. Without a config
-    // or a compiled artifact it composes nothing (`plan`'s rule).
+    // or a compiled artifact the installed apps are composed alone.
     const boot = async () => flushBeforeWriting(await bootSchemaStack({
       jsonOutput: flags.json,
       databaseUrl: flags['database-url'],
@@ -310,12 +311,7 @@ export default class MigrateBlankMultiValues extends Command {
       // never looked at.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
       // [#21644] A name this registry does not declare would be skipped without
       // a word and read as clean. Refused before any row is read.
       refuseUndeclaredObjects(flags.object, loadedObjects);

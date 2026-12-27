@@ -27,7 +27,8 @@
  */
 
 import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { recordCountIds, useRecordCounts, type RecordCounts } from '@object-ui/plugin-detail';
+import { recordCountIds, type RecordCounts } from '@object-ui/plugin-detail';
+import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import type { DataSource } from '@object-ui/types';
 
 type RowRecord = Record<string, unknown>;

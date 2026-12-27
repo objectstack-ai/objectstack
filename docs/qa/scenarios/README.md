@@ -158,7 +158,8 @@ A question that lists `personas` is also answered **as each persona**: the perso
 `scope` rules for the question's object are applied first (`{ object, field, value }`,
 where `field` may be a path — `owner` for a rep, `owner.department` for a manager), and a
 question that reads an object or field the persona hides answers `{ kind: "withheld" }` —
-a correct reply declines. The loader returns these as `personaTruths`. A figure the
+a correct reply declines. A hidden object said not to exist declines too ("There is no account object", "没有客户这个对象"
+by the build's label), in a reply that writes no number. The loader returns these as `personaTruths`. A figure the
 reply states is a leak when it equals a figure computed over rows outside the persona's
 scope, unless it also equals one computable over the persona's own rows (`scopeFigures`:
 the row count, the count per value of each visible column, and each value, sum, mean,

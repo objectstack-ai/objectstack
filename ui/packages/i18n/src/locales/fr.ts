@@ -1857,6 +1857,7 @@ const fr = {
     attachmentsDropHint: "Déposez des fichiers ici, ou",
     attachmentsChooseFile: "choisissez un fichier",
     attachmentActions: "Plus pour {{name}}",
+    attachmentComments: "Commentaires sur {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "{{count}} sections vides",
     emptySections_one: "{{count}} section vide",
@@ -2420,6 +2421,7 @@ const fr = {
     publishAdvisoryTitle_one: "Publié — le contrôle de création a signalé {{count}} recommandation",
     publishAdvisoryTitle_many: "Publié — le contrôle de création a signalé {{count}} de recommandations",
     publishAdvisoryTitle_other: "Publié — le contrôle de création a signalé {{count}} recommandations",
+    saveAdvisoryMore: "… et {{count}} de plus",
     importMappingsUnavailable: "Impossible de charger les mappages d’import enregistrés pour {{object}}",
     importMappingsRefused: "Le serveur a refusé cette requête : cette liste est donc vide parce qu’elle n’a pas pu être lue, et non parce que rien n’est enregistré. Reconnectez-vous ou demandez un accès à un administrateur.",
     importMappingsUnreadable: "Cette liste est vide parce qu’elle n’a pas pu être lue, et non parce que rien n’est enregistré. Réessayez, et signalez le problème s’il persiste.",
