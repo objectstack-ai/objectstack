@@ -49,8 +49,9 @@
  * ## The same doors beside hr's hidden rows (FROM: `main` b3d02b5c51)
  *
  * [#43184] The draft read gave `null` beside hr's row or draft, and the draft
- * save was refused `409 RESOURCE_CONFLICT`; the save beside hr's row alone
- * created a row bound to crm. Now they answer as with hr's rows not stored.
+ * save was refused `409 RESOURCE_CONFLICT`. Now they answer as with hr's rows
+ * not stored. The save beside hr's row alone creates a row bound to crm, before
+ * and after (epic ruling 6781691009): never one of no package.
  *
  * ## CONTROLs, the same before and after
  *
@@ -476,8 +477,7 @@ describe('hr switched off: the read naming no package gives the version of the r
   const CELLS_OFF: ReadonlyArray<readonly [name: string, rows: readonly Stored[], served: Stored | undefined, writes: Stored]> = [
     ['the environment\'s row and hr\'s', ACTIVE, [null, 'active'], [null, 'active']],
     ['the environment\'s row and hr\'s row and draft', [...ACTIVE, [HR, 'draft']], [null, 'active'], [null, 'active']],
-    // [#43184] As with no row of hr's stored: the environment's own row.
-    ['hr\'s row alone', [HR_ROW], undefined, [null, 'active']],
+    ['hr\'s row alone', [HR_ROW], undefined, CRM_ROW],
     ['crm\'s own row and hr\'s', [CRM_ROW, HR_ROW], CRM_ROW, CRM_ROW],
     ['crm\'s own row, the environment\'s and hr\'s', [CRM_ROW, ...ACTIVE], CRM_ROW, CRM_ROW],
   ];
@@ -556,7 +556,7 @@ describe('hr switched off: the read naming no package gives the version of the r
             expect(await rowsOf(customized, 'active')).toEqual(stored);
             const plain = await compose({ ...cell, rows: [HR_ROW] });
             await save(plain);
-            expect(await rowsOf(plain, 'active')).toEqual(after([HR_ROW], [null, 'active'], EDITED));
+            expect(await rowsOf(plain, 'active')).toEqual(after([HR_ROW], CRM_ROW, EDITED));
           }, 60_000);
         }
       }

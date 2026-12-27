@@ -367,9 +367,11 @@ requests it covers:
   answers as if the rows and drafts of the disabled package, and of its paired
   `.custom` package, were not stored. It acts on the enabled package's row or
   draft, or on one stored under no package, and never changes the ones it leaves
-  out. Where only those hold a draft, a publish answers `404 NO_DRAFT` and a
-  discard finds nothing to remove, and a draft save stores a draft of its own.
-  Where two or more enabled packages hold the name, a refusal names those alone.
+  out. Where they are the only stored rows of an item one enabled package ships,
+  a save stores its row for that enabled package, never under no package. Where
+  only those hold a draft, a publish answers `404 NO_DRAFT` and a discard finds
+  nothing to remove, and a draft save stores a draft of its own. Where two or more
+  enabled packages hold the name, a refusal names those alone.
   In four cases another rule decides:
   - An `action` is judged on the object its body names. A save on an object only
     disabled packages use the name on is refused as in the next bullet, though an

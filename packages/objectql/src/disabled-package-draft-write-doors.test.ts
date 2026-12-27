@@ -39,8 +39,9 @@
  *
  * [#43184, #44156] While an enabled package holds the name, the save, the draft
  * save, the publish, the discard and the delete answer as if the disabled
- * package's rows and drafts, and its pair's, were not stored. FROM (`main`
- * b3d02b5c): most answered `409`, and a save of an action wrote a hidden row.
+ * package's rows and drafts, and its pair's, were not stored; a save that finds
+ * those rows alone is bound to the enabled package. FROM (`main` b3d02b5c):
+ * most answered `409`, and a save of an action wrote a hidden row.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -1454,8 +1455,12 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
         }
         return shown;
     }
-    /** In every load order of the published rows: the answers over the seeds that are not hidden, loaded in that order. Returns the last. */
+    /**
+     * In every load order of the published rows: the answers over the seeds that are not hidden, loaded in that order. Returns the last.
+     * One door differs: a save that finds hidden rows alone is bound to the enabled package, never to none (epic ruling 6781691009).
+     */
     async function expectAsNotStored(type: string, live: readonly Seed[], drafts: readonly Seed[], holder: Holder) {
+        const hiddenAlone = live.length > 0 && hiddenOf(live).length === live.length;
         const known = new Map<string, Record<string, unknown>>();
         let without: Record<string, unknown> = {};
         for (const order of orders(live)) {
@@ -1463,6 +1468,7 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
             const counted = seeds.filter((seed) => hiddenOf([seed]).length === 0);
             const key = counted.map(([label]) => label).join();
             without = known.get(key) ?? await answers(type, counted, holder);
+            if (hiddenAlone) without = { ...without, save: (without.save as string[]).map((row) => (row === 'active:new@null' ? `active:new@${ON}` : row)) };
             known.set(key, without);
             expect(await answers(type, seeds, holder), seeds.map(([label]) => label).join()).toEqual(without);
         }
@@ -1483,9 +1489,27 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
 
     it.each(['dashboard', 'view'])('%s, the disabled package\'s draft alone: no door finds a draft, and the draft save stores one of its own', async (type) => {
         expect(await expectAsNotStored(type, [liveOff], [HIDDEN], 'registered')).toMatchObject({
-            'draft read': '404 NO_DRAFT', publish: ['404 NO_DRAFT'], discard: ['done'], 'draft save': ['done', 'draft:new@null'],
+            'draft read': '404 NO_DRAFT', publish: ['404 NO_DRAFT'], discard: ['done'], 'draft save': ['done', 'draft:new@null'], save: ['done', `active:new@${ON}`],
         });
     }, 30_000);
+
+    // [Epic ruling 6781691009] Over a row of no package there, the save would be accepted once the package is enabled again, and would edit that row.
+    it.each(['dashboard', 'view'])('%s, only the disabled package\'s row, or its pair\'s with it: the save is bound to the enabled package and leaves them; enabled again, the save, and the read of a type read by package, are refused naming both', async (type) => {
+        for (const seeds of [[liveOff], ...orders([liveOff, pairRow])]) {
+            const d = await build(type, seeds, 'registered');
+            const before = d.stored();
+            await d.put();
+            expect(d.stored()).toEqual([`active:new@${ON}`, ...before].sort());
+            expect((await d.read()).item).toMatchObject({ label: 'new' });
+            d.engine.registry.enablePackage(OFF);
+            for (const door of type === 'dashboard' ? [d.put, d.read] : [d.put]) {
+                const refusal = await refused(() => door());
+                expect(refusal).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+                for (const id of [ON, OFF]) expect(refusal.message).toContain(id);
+            }
+            expect(d.stored()).toEqual([`active:new@${ON}`, ...before].sort());
+        }
+    });
 
     it.each(['view', 'action', 'translation', 'doc', 'skill', 'page'])('%s, the draft of the disabled package\'s pair beside one enabled package\'s row: no door reaches it', async (type) => {
         expect(await expectAsNotStored(type, [liveOff, liveOn], [draftPair], 'row')).toMatchObject({

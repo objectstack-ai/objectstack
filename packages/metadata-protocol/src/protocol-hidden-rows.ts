@@ -17,6 +17,10 @@
  *  - of an `action`, a row or draft of no package on an object only such
  *    packages use: it customizes the disabled package's action (D4).
  *
+ * One answer differs from that: a publish-mode save that finds only such rows,
+ * of an item one enabled package ships, is bound to that package, never stored
+ * under none ({@link shipperBesideHiddenRows}).
+ *
  * They stay stored, and a request that names their package reaches them as
  * before. Nothing is hidden here, and the doors' own refusals answer, where:
  *
@@ -231,6 +235,30 @@ function hiding<H extends AddressHost>(host: H, hidden: HiddenRows): H {
         return { packageId: candidates.length === 1 ? candidates[0] ?? null : null, candidates, unbound };
     };
     return Object.create(host, { readItemActiveRows: { value: readItemActiveRows }, packagelessAddress: { value: packagelessAddress } }) as H;
+}
+
+/**
+ * [Epic ruling 6781691009] What the publish-mode save naming no package is
+ * bound to where the only rows at its address are ones
+ * {@link withoutHiddenRows} leaves out: the one enabled package that ships the
+ * item, whose customization the save is. A row of no package there would stand
+ * beside both holders once the disabled package is enabled again, and a save
+ * naming no package would then edit it instead of being refused. `null` where
+ * no row was left out (of an `action`, none on the object `body` names) or not
+ * exactly one enabled package ships the item: the address stands.
+ *
+ * ⛔ Asked with the raw `host`, once no row that counts is at the address.
+ */
+export async function shipperBesideHiddenRows(
+    host: Pick<ProtocolHost, 'engine' | 'packagelessAddress' | 'readItemActiveRows' | 'shippedArtifactsOf'>,
+    type: string, name: string, member: string | undefined, body: unknown,
+): Promise<string | null> {
+    const atObject = type === 'action' ? actionRowsBindingObjectOf(body, await host.readItemActiveRows(type, name)) : undefined;
+    const { candidates } = await host.packagelessAddress(type, name, member, 'active', atObject);
+    if (candidates.length === 0) return null;
+    const registry = host.engine?.registry as { isPackageDisabled?(id: string): boolean } | undefined;
+    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => registry?.isPackageDisabled?.(id) !== true);
+    return shippers.length === 1 ? shippers[0] ?? null : null;
 }
 
 /** Whether `draft`, the action draft of no package a read reached, is one {@link hiddenRowsOf} hides. */

@@ -1249,9 +1249,8 @@ describe('[#33127, #32662] each exact address serves its own stored row, before 
 // ---------------------------------------------------------------------------
 // [#32605, epic ruling 6781691009, ADR-0150 D3/D4/D5] The bare SAVE of a name
 // an enabled package E and a disabled package D both hold writes where the
-// bare read serves it: E's row, or, where only D stores one, the package-unbound
-// row the same save writes with D's not stored ([#43184]). It never edits D's
-// row (byte-unchanged), and a row of each is E's update, not a 409.
+// bare read serves it: E's row. It never writes a package-unbound row, never
+// edits D's row (byte-unchanged), and a row of each is E's update, not a 409.
 // Once D is enabled again, the bare read and the bare save both answer 409
 // naming both. Both transports (the runtime dispatcher and `RestServer`), both
 // registration orders; the holders ship the name in code, hold it only as
@@ -1501,18 +1500,24 @@ describe('[#32605] the bare save of a name an enabled and a disabled package hol
             expectRefusedNamingBoth(await booted!.put(name, 'again'), CODE_E, CODE_D);
         });
 
-        it('E ships it and an authored D holds only a row: the save writes the package-unbound row, as beside no row of D\'s, and D\'s row is byte-unchanged', async () => {
+        it('E ships it and an authored D holds only a row: the save writes E\'s row and no package-unbound row, and D\'s row is byte-unchanged; re-enabled, the save refuses naming both and writes nothing', async () => {
             await layRow(booted!.engine, 'e_authored_drow_dash', AUTH_D, 'disabled row');
             const before = await storedRows(booted!.engine, 'e_authored_drow_dash');
             await withDisabled(AUTH_D, async () => {
                 const saved = await booted!.put('e_authored_drow_dash', 'edited');
                 expect(saved.status, JSON.stringify(saved.body)).toBe(200);
                 const rows = await storedRows(booted!.engine, 'e_authored_drow_dash');
-                expect(Object.keys(rows).sort()).toEqual([AUTH_D, 'null'].sort());
-                expect(rows.null?.label).toBe('edited');
+                expect(Object.keys(rows).sort()).toEqual([CODE_E, AUTH_D].sort());
+                expect(rows[CODE_E]?.label).toBe('edited');
                 expect(rows[AUTH_D]?.bytes).toBe(before[AUTH_D]?.bytes);
                 expect(await bareLabel(booted!, 'e_authored_drow_dash')).toEqual([200, 'edited']);
             });
+            // Over a package-unbound row the save would be accepted here, and would edit that row. The read
+            // answers the shipper's row in this composition, as it did before D was enabled again.
+            const settled = await everyRowBytes(booted!.engine, 'e_authored_drow_dash');
+            expect(await bareLabel(booted!, 'e_authored_drow_dash')).toEqual([200, 'edited']);
+            expectRefusedNamingBoth(await booted!.put('e_authored_drow_dash', 'again'), CODE_E, AUTH_D);
+            expect(await everyRowBytes(booted!.engine, 'e_authored_drow_dash')).toEqual(settled);
         });
 
         it.each([

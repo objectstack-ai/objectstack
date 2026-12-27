@@ -98,7 +98,7 @@ import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { isPairOfDisabledPackage, shippedByDisabledPackage, withoutHiddenRows } from './protocol-hidden-rows.js';
+import { isPairOfDisabledPackage, shippedByDisabledPackage, shipperBesideHiddenRows, withoutHiddenRows } from './protocol-hidden-rows.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
@@ -902,8 +902,8 @@ export class ProtocolSaveFacet {
             // [#32605, epic ruling 6781691009] A name a disabled package also
             // holds is written where the read naming no package serves it
             // ({@link servedPackagelessSaveAddress}): never the disabled
-            // package's row, never a new package-unbound row where both
-            // ship it, and a refusal names only the served holders.
+            // package's row, never a new package-unbound row beside an
+            // enabled holder, and a refusal names only the served holders.
             // [ADR-0150 D4] For an action some holder binds to another object,
             // judged over the holders at the body's object first. When no
             // holder there is disabled, that judgment declines, and the
@@ -976,7 +976,12 @@ export class ProtocolSaveFacet {
                 const base = address.candidates.length === 1
                     ? await packagelessRowHeldBaseAddress(counted, writeType, request.name, member)
                     : undefined;
-                const resolved = base ?? address.packageId;
+                // [Epic ruling 6781691009] …and, where the only rows at the
+                // address are the ones `counted` leaves out, the one enabled
+                // package that ships the item, never a new package-unbound
+                // row ({@link shipperBesideHiddenRows}).
+                const resolved = base ?? address.packageId
+                    ?? (counted === host || address.unbound ? null : await shipperBesideHiddenRows(host, writeType, request.name, member, request.item));
                 if (resolved !== null) request = { ...request, packageId: resolved };
             }
             // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
@@ -3604,7 +3609,8 @@ export class ProtocolSaveFacet {
  * address and never named. [#43184] Asked where a disabled package ships the
  * name in code, or no row is hidden: beside an enabled holder, the rows a
  * disabled package stores are already out of `address`
- * ({@link withoutHiddenRows}).
+ * ({@link withoutHiddenRows}), and with none left there the save itself takes
+ * the one enabled package that ships the name ({@link shipperBesideHiddenRows}).
  *
  *  - The read's own judgment first ({@link servedAddressJudgment}, the one
  *    #32183 and #32354 gave the reads): its served holder is the address; its
@@ -3635,9 +3641,9 @@ async function servedPackagelessSaveAddress(
      * [ADR-0150 D4, ruling 6902014292] `address` is an action's address at
      * the body's object ({@link packagelessActionKeyedAddress}): some holder
      * binds the name to another object. The read's by-name judgment is not
-     * asked (it keys the name, not the item), and with only disabled holders at the object the address is
-     * theirs, as `packagelessAddress` answers a name only disabled packages
-     * hold.
+     * asked (it keys the name, not the item), and with only disabled holders
+     * at the object the address is theirs, as `packagelessAddress` answers a
+     * name only disabled packages hold.
      */
     atObject = false,
 ): Promise<{ packageId: string | null } | undefined> {
