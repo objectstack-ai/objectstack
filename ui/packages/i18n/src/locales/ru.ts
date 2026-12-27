@@ -1627,6 +1627,7 @@ const ru = {
     attachmentsDropHint: "Перетащите файлы сюда или",
     attachmentsChooseFile: "выберите файл",
     attachmentActions: "Ещё для {{name}}",
+    attachmentComments: "Комментарии к {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "{{count}} пустых разделов",
     emptySections_one: "{{count}} пустой раздел",

@@ -1,0 +1,90 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * One attachment's comments, in the file preview's side panel
+ * (objectstack#46129): the record page's comment panel on a computer, its
+ * comments page on a phone, over the discussion of the `sys_attachment` row.
+ *
+ * Whoever can read the attachment reads and writes here (the server asks the
+ * attachment, whose own read gate asks the record). Whoever may edit the
+ * RECORD moderates, so that verdict is asked of the record and not of the
+ * attachment row.
+ *
+ * Loaded only when the panel is first opened: the attachments panel is in the
+ * console's first load, and the comment surfaces are not.
+ */
+
+import { useMemo, useState } from 'react';
+import { CommentsPage, CommentsPanel } from '@object-ui/plugin-detail';
+import { createAuthenticatedFetch } from '@object-ui/auth';
+import { useMetadata } from '@object-ui/react';
+import type { ConfirmationHandler } from '@object-ui/core';
+import type { TranslateFn } from '@object-ui/i18n';
+import type { DataSource } from '@object-ui/types';
+import { useMentionRoster, ViewRecordDiscussion, type ViewCommentsUser } from './objectViewCommentsShared.js';
+
+export interface AttachmentCommentsProps {
+  attachmentId: string;
+  /** The file's name: what the phone page's back button returns to. */
+  fileName: string;
+  /** The record the file is on. */
+  parentObject: string;
+  parentId: string;
+  dataSource: DataSource;
+  currentUser: ViewCommentsUser;
+  confirmHandler: ConfirmationHandler;
+  t: TranslateFn;
+  /** Drawn over the file (a phone): the comments page, with its way back. */
+  overFile: boolean;
+  onClose: () => void;
+}
+
+export default function AttachmentComments({
+  attachmentId,
+  fileName,
+  parentObject,
+  parentId,
+  dataSource,
+  currentUser,
+  confirmHandler,
+  t,
+  overFile,
+  onClose,
+}: AttachmentCommentsProps) {
+  const { objects } = useMetadata();
+  const authFetch = useMemo(() => createAuthenticatedFetch(), []);
+  const roster = useMentionRoster(dataSource, currentUser);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  return (
+    <ViewRecordDiscussion
+      dataSource={dataSource}
+      objectName="sys_attachment"
+      recordId={attachmentId}
+      verdictObjectName={parentObject}
+      verdictRecordId={parentId}
+      composes
+      objects={objects}
+      currentUser={currentUser}
+      confirmHandler={confirmHandler}
+      authFetch={authFetch}
+      roster={roster}
+      t={t}
+    >
+      {(engage) =>
+        overFile ? (
+          <CommentsPage
+            threadId={threadId}
+            onOpenThread={setThreadId}
+            onBack={() => (threadId ? setThreadId(null) : onClose())}
+            backLabel={fileName}
+            onEngage={engage}
+          />
+        ) : (
+          <div className="h-full" onPointerEnter={engage} onFocusCapture={engage}>
+            <CommentsPanel onClose={onClose} />
+          </div>
+        )
+      }
+    </ViewRecordDiscussion>
+  );
+}

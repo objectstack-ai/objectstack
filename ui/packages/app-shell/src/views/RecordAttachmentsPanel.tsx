@@ -37,14 +37,16 @@ import {
   MoreVertical,
   Pencil,
   CheckCircle2,
+  MessageSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useRelatedReader } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadataSelector, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
+import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
   NATIVE_FILE_MAX_BYTES,
@@ -57,6 +59,9 @@ import {
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
 import { AttachmentDropHint, AttachmentUploadRow, useAttachmentUploads } from './AttachmentUploadRows.js';
 import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './recordPagePayload.js';
+
+/** A file's comments, with the comment surfaces they are drawn with: loaded when first opened. */
+const AttachmentComments = React.lazy(() => import('./AttachmentComments.js'));
 
 /**
  * RecordAttachmentsPanel — generic record Attachments surface (objectstack-ai/objectstack#2727,
@@ -84,7 +89,16 @@ import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './reco
  * The list read expands `uploaded_by` (the record page payload's attachments
  * part does the same), so the uploader column names whoever uploaded a row
  * when the reader may read that user; a reader who may not gets the bare id
- * back and the column stays blank, never showing the id. A row's Rename sends
+ * back and the column stays blank, never showing the id.
+ *
+ * Each file has its own discussion (objectstack#46129): the comments of its
+ * `sys_attachment` row. The row's comment button carries how many of its
+ * threads are open and opens the preview with the comments beside the file
+ * (`AttachmentComments`), for a file the preview cannot draw as well. It
+ * follows the record's own discussion: an object with `enable.feeds: false`
+ * offers none, and a caller who may not read `sys_comment` sees none.
+ *
+ * A row's Rename sends
  * the new name to the attachment rename door, `PATCH /api/v1/attachments/:id`
  * (service-storage), which renames by the attachment delete rule. The caller's
  * own upload is deleted through the removal door at the same path
@@ -744,6 +758,19 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // The in-page preview (objectstack#36442): the row whose name was clicked,
   // and the rows as the dialog's set, so previous / next walk the list.
   const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
+  // The comments beside the previewed file, kept open while walking the list.
+  const [commentsOpen, setCommentsOpen] = React.useState(false);
+  const feedsOn = useMetadataSelector(
+    (metadata) => metadata.objects.find((o: { name?: string }) => o?.name === objectName)?.enable?.feeds !== false,
+  );
+  const commentsOffered = feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
+  const { comments: openThreads } = useRecordCounts({
+    dataSource,
+    objectName: 'sys_attachment',
+    recordIds: rows.map((row) => row.id),
+    comments: commentsOffered,
+    attachments: false,
+  });
   const previewSignedUrl = React.useCallback(
     async (file: FilePreviewItem): Promise<string> => {
       const row = rows.find((r) => r.file_id === file.id);
@@ -808,6 +835,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     if (!row.created_at || Number.isNaN(new Date(row.created_at).getTime())) return '';
     return formatDate(row.created_at, undefined, { locale: displayLocale });
   };
+  const previewRow = previewIndex === null ? undefined : rows[previewIndex];
   const previewFiles: FilePreviewItem[] = rows.map((row) => ({
     id: row.file_id,
     name: row.file_name || row.file_id,
@@ -1067,6 +1095,25 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                   </span>
                 )}
                 <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">{whenOf(row)}</span>
+                {commentsOffered && (
+                  <Button
+                    variant="ghost"
+                    className="h-11 w-12 shrink-0 justify-start gap-1 px-1.5 text-xs tabular-nums text-muted-foreground sm:h-7 sm:w-11"
+                    aria-label={[
+                      t('detail.attachmentComments', { defaultValue: 'Comments on {{name}}', name }),
+                      openThreads?.[row.id] ? `(${openThreads[row.id]})` : '',
+                    ].join(' ').trim()}
+                    title={t('detail.comments', { defaultValue: 'Comments' })}
+                    onClick={() => {
+                      setCommentsOpen(true);
+                      setPreviewIndex(index);
+                    }}
+                    data-attachment-comments=""
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                    {openThreads?.[row.id] ? <span aria-hidden="true">{openThreads[row.id]}</span> : null}
+                  </Button>
+                )}
                 {/* objectui#12248: `data-fab-yield` on the row's actions. It
                     sits at the panel's right edge, and when the panel is the
                     page's last content the last row lands in the bottom-right
@@ -1123,12 +1170,16 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           if (!open) setConfirmState((s) => ({ ...s, open: false }));
         }}
       />
-      {previewIndex !== null && previewIndex < rows.length && (
+      {previewIndex !== null && previewRow && (
         <FilePreviewDialog
           files={previewFiles}
           index={previewIndex}
           open
-          onOpenChange={(open) => !open && setPreviewIndex(null)}
+          onOpenChange={(open) => {
+            if (open) return;
+            setPreviewIndex(null);
+            setCommentsOpen(false);
+          }}
           onIndexChange={setPreviewIndex}
           resolveUrl={previewSignedUrl}
           resolvePreviewUrl={previewCopyUrl}
@@ -1136,6 +1187,40 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             const row = rows[index];
             if (row) void handleDownload(row);
           }}
+          panel={
+            commentsOffered
+              ? {
+                  label: t('detail.comments', { defaultValue: 'Comments' }),
+                  icon: <MessageSquare className="size-4" aria-hidden="true" />,
+                  count: openThreads?.[previewRow.id],
+                  open: commentsOpen,
+                  onOpenChange: setCommentsOpen,
+                  render: (close, overFile) => (
+                    <React.Suspense
+                      fallback={
+                        <div className="flex h-full items-center justify-center text-muted-foreground">
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        </div>
+                      }
+                    >
+                      <AttachmentComments
+                        key={previewRow.id}
+                        attachmentId={previewRow.id}
+                        fileName={previewRow.file_name || previewRow.file_id}
+                        parentObject={objectName}
+                        parentId={recordId}
+                        dataSource={dataSource}
+                        currentUser={{ id: callerId!, name: user?.name ?? '', avatar: user?.image ?? undefined }}
+                        confirmHandler={confirmDelete}
+                        t={t}
+                        overFile={overFile}
+                        onClose={close}
+                      />
+                    </React.Suspense>
+                  ),
+                }
+              : undefined
+          }
         />
       )}
       <AttachmentRenameDialog

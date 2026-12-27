@@ -1802,6 +1802,7 @@ const de = {
     attachmentsDropHint: "Dateien hier ablegen oder",
     attachmentsChooseFile: "Datei auswählen",
     attachmentActions: "Mehr für {{name}}",
+    attachmentComments: "Kommentare zu {{name}}",
     // objectstack#27055 — the record page v3.
     emptySections: "{{count}} leere Abschnitte",
     emptySections_one: "{{count}} leerer Abschnitt",

@@ -285,6 +285,23 @@ another user's row it offers Rename to a holder of the edit grant on
 `sys_attachment`, and Delete, through the data API, to a holder of the delete
 grant.
 
+## Comments on an attachment
+
+An attachment has its own discussion, apart from its record's: the comment
+threads whose `thread_id` is `sys_attachment:<attachment id>`. In the Console
+the comment button on a file's row, and in the file's preview, opens it.
+
+- **Reading and posting** ask the attachment, and so the record: whoever can
+  read the record can read and write the comments on its files.
+- **Moderating** (editing or removing another person's comment) asks the
+  record the attachment is on: a by-id update of that record by that caller
+  would be admitted. A grant on `sys_attachment` itself does not decide it. On
+  an attachment that no longer exists, or that names no record, only the author
+  may change a comment.
+
+The Console offers it wherever the record has its own discussion: an object with
+`enable: { feeds: false }` shows no comment button on its files.
+
 ## Download — authenticated & parent-scoped
 
 For **`scope: 'attachments'`** files (those created through the Attachments

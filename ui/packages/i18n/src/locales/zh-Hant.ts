@@ -1658,6 +1658,7 @@ const zhHant = {
     attachmentsDropHint: '拖入檔案，或',
     attachmentsChooseFile: '選擇檔案',
     attachmentActions: '{{name}} 的更多操作',
+    attachmentComments: '{{name}} 的評論',
     // objectstack#27055 — the record page v3.
     emptySections: '{{count}} 個空分割槽',
     emptySections_one: '{{count}} 個空分割槽',
