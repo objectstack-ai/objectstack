@@ -2160,7 +2160,8 @@ its own business units. There is no `--object`: a record made from one that the 
 out would get its owner's company instead, for good.
 
 **Only this column changes.** Hooks and flows do not run, the time and the author of the
-last change stay, and the audit log gets no entry. It is still an update: a record that
+last change stay, and the audit log gets no entry. (A record whose `updated_at` is empty
+gets the time of the run.) An edit that a person saves meanwhile keeps its own time. It is still an update: a record that
 one of its object's own validation rules refuses today, such as one saved before the
 rule was written, is not filled. The run lists each with the reason and exits 1. The dry
 run does not try the rules, so it counts such a record under its company, and says so.

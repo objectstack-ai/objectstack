@@ -14,7 +14,7 @@ Each record gets the company it would get if it were created today: that of its 
 
 **Old records are filled from today's owners.** Nobody recorded which company a person was in when a record was made, so if a person changed company since, the old records that only their owner decides go to the new one. The dry run and the result both say so.
 
-The write changes this column only: no hook or flow of the app runs, the time and the author of the last change stay, and the audit log gets no entry. A record that a validation rule of its own object refuses today is listed with the reason, stays empty, and the run exits 1; the dry run says before its counts that it does not try those rules.
+The write changes this column only: no hook or flow of the app runs, the time and the author of the last change stay, and the audit log gets no entry. A record whose `updated_at` is empty gets the time of the run. A record that a validation rule of its own object refuses today is listed with the reason, stays empty, and the run exits 1; the dry run says before its counts that it does not try those rules.
 
 `--apply` first adds the missing tables and columns, as `os migrate apply` does. It is refused while an installed app cannot be read, because a record made from one of that app's would get its owner's company for good; the dry run then names the app. Pass `--dev` or `--preset` when the deployment boots with them.
 

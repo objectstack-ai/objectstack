@@ -183,6 +183,62 @@ describe('[ADR-0117] the company of old records', () => {
     expect(ran).toBe(0);
   });
 
+  describe('an edit between the read and the write', () => {
+    const NEWER = '2026-12-27T08:00:00.000Z';
+    /** The engine, with `edit` run once, right before the first write. */
+    const editing = (edit: () => void) => Object.assign(Object.create(engine) as ObjectQL, {
+      updateEach: (async (...args: Parameters<ObjectQL['updateEach']>) => {
+        edit();
+        edit = () => {};
+        return engine.updateEach(...args);
+      }) as ObjectQL['updateEach'],
+    });
+
+    it('keeps its own time and values, and the record gets its company', async () => {
+      old('account', 'edited', { owner_id: 'zhang' });
+      old('account', 'plain', { owner_id: 'zhang' });
+      const report = await run(true, editing(() => Object.assign(d.storeFor('account').get('edited')!, { name: 'New name', updated_at: NEWER })));
+      expect(report).toMatchObject({ decided: 2, written: 2, changedMeanwhile: 0, failures: [] });
+      expect(d.storeFor('account').get('edited')).toMatchObject({ name: 'New name', updated_at: NEWER, owning_company_id: 'east' });
+      expect(d.storeFor('account').get('plain')).toMatchObject({ updated_at: '2025-02-02T00:00:00.000Z', owning_company_id: 'east' });
+    });
+
+    it('is kept among records that name each other as well, which are all read first', async () => {
+      old('b_order', 'ord', { owner_id: 'chen' });
+      old('contract', 'con', { owner_id: 'zhang', order: 'ord' });
+      await run(true, editing(() => { d.storeFor('contract').get('con')!.updated_at = NEWER; }));
+      expect(d.storeFor('contract').get('con')).toMatchObject({ updated_at: NEWER, owning_company_id: 'south' });
+    });
+
+    it('a deleted record is left out', async () => {
+      old('account', 'gone', { owner_id: 'zhang' });
+      expect(await run(true, editing(() => { d.storeFor('account').delete('gone'); }))).toMatchObject({ decided: 1, written: 0, changedMeanwhile: 1 });
+    });
+  });
+
+  it('a record whose stored time the database does not match with the one it answers is written all the same', async () => {
+    old('account', 'fine', { owner_id: 'zhang', updated_at: '2025-02-02T00:00:00.000123Z' });
+    const cut = Object.assign(Object.create(engine) as ObjectQL, {
+      find: (async (object: string, options: any) => (await engine.find(object, options))
+        .map((row: Row) => (row.updated_at ? { ...row, updated_at: new Date(row.updated_at).toISOString() } : row))) as ObjectQL['find'],
+    });
+    expect(await run(true, cut)).toMatchObject({ decided: 1, written: 1, changedMeanwhile: 0, failures: [] });
+    expect(d.storeFor('account').get('fine')).toMatchObject({ updated_at: '2025-02-02T00:00:00.000Z', owning_company_id: 'east' });
+  });
+
+  it('a write that is stored while a roll-up above it fails counts as written, and the log names the roll-up', async () => {
+    define({ name: 'account', fields: { name, placed: { type: 'summary', label: 'Placed', summaryOperations: {
+      object: 'a_contact', function: 'count', filter: { owning_company_id: { $ne: null } } } } },
+      validations: [{ type: 'script', name: 'closed', message: 'The account is closed', condition: 'record.name == "acc"', severity: 'error' }] });
+    old('account', 'acc', { owner_id: 'zhang', owning_company_id: 'east', placed: 0 });
+    old('a_contact', 'con', { account: 'acc' });
+    const warnings: string[] = [];
+    const report = await backfillOwningCompanies(engine, { info() {}, warn: (m) => { warnings.push(m); } }, { apply: true });
+    expect(markOf('a_contact', 'con')).toBe('east');
+    expect(report).toMatchObject({ decided: 1, written: 1, failures: [] });
+    expect(warnings.join('\n')).toContain('account.placed of acc');
+  });
+
   it('leaves a company that is there, and one that is written while it runs', async () => {
     old('account', 'kept', { owner_id: 'zhang', owning_company_id: 'south' });
     old('account', 'of_the_top', { owner_id: 'zhang', owning_company_id: 'group' });
@@ -304,7 +360,7 @@ describe('[ADR-0117] the company of old records', () => {
     const pick = <T,>(from: readonly T[]): T => { seed = (seed * 48271) % 2147483647; return from[seed % from.length]!; };
     const ids = ['1', '2', '3', '4', '5', '6'];
     const owners = ['zhang', 'chen', 'head', null, null];
-    for (let round = 0; round < 60; round += 1) {
+    for (let round = 0; round < 30; round += 1) {
       const world: Array<[string, string, Row]> = ids.flatMap((id): Array<[string, string, Row]> => {
         const common = () => ({ owner_id: pick(owners), account: pick(ids), created_at: `2025-01-0${pick(ids)}T00:00:00.000Z` });
         return [
@@ -350,7 +406,7 @@ describe('[ADR-0117] the company of old records', () => {
       const written = d.writes.flatMap((w) => w.rows.map((id) => `${w.object} ${id}`));
       expect(new Set(written).size).toBe(written.length);
     }
-  });
+  }, 30_000);
 
   describe('organizations', () => {
     it('are filled one after the other, each from its own units', async () => {

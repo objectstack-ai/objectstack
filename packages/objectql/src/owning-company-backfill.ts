@@ -52,10 +52,16 @@
  * It is an update by the system that carries this column and the record's own
  * `updated_at` (`preserveAudit`), so neither the time of the last change nor its
  * author moves; the hooks and flows of the app do not run (`skipAutomations`).
+ * The write is conditional on that time too: where a person has edited the record
+ * since it was read, it is read again and keeps the time of that edit. A time
+ * goes back at the millisecond, the grain a read answers it in. A record
+ * that stores no `updated_at` at all gets the time of the run, as on any update.
  * It is still an update: a record that the object's own rules refuse today is
  * listed as a failure and stays empty, as the sister runs do, and the stored computed fields of the
  * record are computed as on any write. A record made from one that could not be
- * written takes the company that one was given, not the next answer.
+ * written takes the company that one was given, not the next answer. A write
+ * that is stored while a roll-up above it could not be recomputed counts as
+ * written; the log names the roll-up.
  *
  * No deployment flag is recorded: nothing depends on the run.
  */
@@ -64,7 +70,7 @@ import { withTransientRetry, type RetryOptions } from '@objectstack/core';
 import type { EngineUpdateEachEntry, EngineUpdateEachResult } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
-import { keysetWalk, type KeysetPageQuery } from '@objectstack/types';
+import { isSummaryRecomputeRefusal, keysetWalk, type KeysetPageQuery, type SummaryRecomputeRefusal } from '@objectstack/types';
 
 import {
   OrganizationReads,
@@ -246,6 +252,14 @@ async function organizationIds(engine: OwningCompanyBackfillEngine, retry: Retry
   return ids;
 }
 
+/** A record and the company it was given. */
+interface Decided {
+  readonly row: Row;
+  readonly company: string;
+  /** The database does not match its stored time with the one it answered, so the write asks for the empty column alone. */
+  readonly untimed?: boolean;
+}
+
 /** One record of a linked group that is still open. */
 interface OpenRecord {
   readonly object: string;
@@ -320,9 +334,13 @@ class OrganizationPass {
       : query;
   }
 
+  private fieldsOf(object: string): Row {
+    return (this.engine.getObject(object) as { fields?: Row }).fields ?? {};
+  }
+
   /** The records of `object` with no company, page after page. */
   private emptyRecords(object: string): AsyncGenerator<Row[]> {
-    const fields = (this.engine.getObject(object) as { fields?: Row }).fields ?? {};
+    const fields = this.fieldsOf(object);
     const scoped = ORGANIZATION_FIELD in fields;
     const columns = new Set(['id', OWNER_FIELD, ...sourceLookupsOf(this.engine, object).map(({ field }) => field)]);
     for (const stamp of [CREATED_AT, UPDATED_AT]) if (stamp in fields) columns.add(stamp);
@@ -396,7 +414,8 @@ class OrganizationPass {
           if (!waits(i)) return;
           const { key } = blocked[i]!;
           waitsFor.set(keyOf(object, record.row.id), key);
-          waiting.set(key, [...(waiting.get(key) ?? []), record]);
+          const others = waiting.get(key);
+          if (others) others.push(record); else waiting.set(key, [record]);
         });
         next.push(...await close(object, records.filter((_, i) => !waits(i)), answers.filter((_, i) => !waits(i))));
       }
@@ -440,7 +459,7 @@ class OrganizationPass {
   /** Count these records, and on an apply write the ones that have an answer. */
   private async settle(object: string, rows: ReadonlyArray<Row>, companies: ReadonlyArray<string | undefined>): Promise<void> {
     const tally = this.tallyOf(object);
-    const decided: Array<{ row: Row; company: string }> = [];
+    const decided: Decided[] = [];
     rows.forEach((row, i) => {
       const company = companies[i];
       tally.empty += 1;
@@ -468,40 +487,69 @@ class OrganizationPass {
     known.set(String(row.id), company);
   }
 
-  /** Write one batch, in one transaction where the database has them. A batch that fails is written record by record. */
-  private async write(object: string, decided: ReadonlyArray<{ row: Row; company: string }>, tally: OwningCompanyBackfillObject): Promise<void> {
-    const entries = decided.map(({ row, company }) => ({
-      where: { id: row.id as string, [COMPANY_FIELD]: null },
-      data: { [COMPANY_FIELD]: company, ...(row[UPDATED_AT] != null ? { [UPDATED_AT]: row[UPDATED_AT] } : {}) },
-    }));
+  /**
+   * Write one batch, in one transaction where the database has them. A batch that
+   * fails is written record by record. A record that was edited since it was read
+   * is read and written again, so that the time of that edit stays.
+   */
+  private async write(object: string, decided: ReadonlyArray<Decided>, tally: OwningCompanyBackfillObject): Promise<void> {
+    const entries = decided.map(({ row, company, untimed }) => {
+      const time = row[UPDATED_AT] != null ? { [UPDATED_AT]: row[UPDATED_AT] } : {};
+      return {
+        where: { id: row.id as string, [COMPANY_FIELD]: null, ...(untimed ? {} : time) },
+        data: { [COMPANY_FIELD]: company, ...time },
+      };
+    });
     let result: EngineUpdateEachResult;
     try {
       result = await withTransientRetry(() => this.engine.updateEach(object, entries, {
         context: { ...this.context, preserveAudit: true, skipAutomations: true },
       }), this.options.retry ?? {});
     } catch (error) {
-      if (decided.length > 1) {
+      if (isSummaryRecomputeRefusal(error)) {
+        // The records are stored; a roll-up above them is not recomputed.
+        this.logger.warn(`[owning-company-backfill] ${object}: ${staleRollUps(error)}`);
+        result = error.written as EngineUpdateEachResult;
+      } else if (decided.length > 1) {
         for (const one of decided) await this.write(object, [one], tally);
         return;
+      } else {
+        const { row, company } = decided[0]!;
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`[owning-company-backfill] ${object} record ${String(row.id)}: ${message}`);
+        tally.failed += 1;
+        this.report.failures.push({ object, recordId: String(row.id), error: rowFailureSentence(error, object, message) });
+        this.remember(object, row, company);
+        return;
       }
-      const { row, company } = decided[0]!;
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`[owning-company-backfill] ${object} record ${String(row.id)}: ${message}`);
-      tally.failed += 1;
-      this.report.failures.push({ object, recordId: String(row.id), error: rowFailureSentence(error, object, message) });
-      this.remember(object, row, company);
-      return;
     }
     tally.written += result.changed;
     if (result.unchanged.length === 0) return;
-    // The column was no longer empty. A write that was repeated finds its own company there.
+
+    // The record is gone, its column is no longer empty, or it was edited.
     const left = result.unchanged.map((i) => decided[i]!);
-    const now = new Map((await this.find(object, {
-      where: { id: { $in: left.map(({ row }) => row.id) } }, fields: ['id', COMPANY_FIELD], context: this.context,
-    })).map((row) => [String(row.id), idOf(row[COMPANY_FIELD])]));
-    const own = left.filter(({ row, company }) => now.get(String(row.id)) === company).length;
-    tally.written += own;
-    tally.changedMeanwhile += left.length - own;
+    const timed = UPDATED_AT in this.fieldsOf(object);
+    const stored = new Map((await this.find(object, {
+      where: { id: { $in: left.map(({ row }) => row.id) } },
+      fields: ['id', COMPANY_FIELD, ...(timed ? [UPDATED_AT] : [])],
+      context: this.context,
+    })).map((row) => [String(row.id), row]));
+    const again: Decided[] = [];
+    for (const { row, company, untimed } of left) {
+      const now = stored.get(String(row.id));
+      const mark = idOf(now?.[COMPANY_FIELD]);
+      // A write that was repeated finds its own company there.
+      if (mark === company) tally.written += 1;
+      else if (!now || mark !== undefined || untimed || row[UPDATED_AT] == null) tally.changedMeanwhile += 1;
+      else {
+        again.push({
+          row: { ...row, [UPDATED_AT]: now[UPDATED_AT] },
+          company,
+          untimed: sameTime(now[UPDATED_AT], row[UPDATED_AT]),
+        });
+      }
+    }
+    if (again.length > 0) await this.write(object, again, tally);
   }
 
   /** Put the finished object in the report. */
@@ -550,11 +598,25 @@ function ringsOf(keys: Iterable<string>, waitsFor: ReadonlyMap<string, string>):
   return rings;
 }
 
+/** The instant a stored time names, if it names one. */
+function timeOf(value: unknown): number | undefined {
+  const at = value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isNaN(at) ? undefined : at;
+}
+
+function sameTime(a: unknown, b: unknown): boolean {
+  return (timeOf(a) ?? String(a)) === (timeOf(b) ?? String(b));
+}
+
 /** When a record was made; a record that does not say comes last. */
 function madeAt(row: Row): number {
-  const value = row[CREATED_AT];
-  const at = value instanceof Date ? value.getTime() : Date.parse(String(value));
-  return Number.isNaN(at) ? Number.MAX_SAFE_INTEGER : at;
+  return timeOf(row[CREATED_AT]) ?? Number.MAX_SAFE_INTEGER;
+}
+
+/** Which roll-ups a stored batch has left stale. */
+function staleRollUps({ message, failures = [] }: SummaryRecomputeRefusal): string {
+  const named = failures.map(({ parentObject, parentId, field }) => `${parentObject}.${field} of ${parentId}`);
+  return named.length > 0 ? `the companies are written, but these roll-ups could not be recomputed and may be stale: ${named.join(', ')}` : message;
 }
 
 /** Human-readable report body, shared by the dry run and the apply. */
