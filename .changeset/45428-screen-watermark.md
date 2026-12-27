@@ -8,8 +8,8 @@
 
 feat(plugin-auth,app-shell): the console draws a screen watermark where the server puts one on the session
 
-Clause-②: yes
-Metadata-protocol: none
+Clause-②: yes (widening)
+Metadata-protocol: added (`SessionSchema.screenWatermark`, a key of the session answer)
 
 The console can repeat the signed-in person's name, account and the time faintly over every signed-in page, so a screenshot or a photo of the screen can be traced. The open edition has no switch for it and never shows it: nothing changes in an open deployment.
 
