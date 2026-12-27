@@ -30,9 +30,9 @@ await loadStudioCatalogue('zh');
 // The pinyin dictionary a Chinese name derives through, resident before any
 // case, as it is once a Console door has fetched it (objectstack#29690).
 import { loadHanRomanizer } from './romanizeHan';
-// The source under test reaches a dynamic `import('@objectstack/formula')`, `import('@objectstack/lint')` and `import('@objectstack/metadata-core')`: pay its load at
+// The source under test reaches a dynamic `import('@objectstack/formula/formula-return')`, `import('@objectstack/lint')` and `import('@objectstack/metadata-core')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
-import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 await loadHanRomanizer();
@@ -52,15 +52,23 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   return { ...mod, useAuth: () => ({ ...mod.useAuth(), activeOrganization: orgFixture }) };
 });
 
+/** The writes the dialog sent; its reads are not listed. */
 let calls: Array<{ url: string; init: RequestInit }>;
+/** The namespaces of the packages the environment lists (objectstack#46286). */
+let namespacesTaken: string[];
 
 beforeEach(() => {
   calls = [];
+  namespacesTaken = [];
   localeFixture = 'en-US';
   orgFixture = null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
+      if ((init.method ?? 'GET') === 'GET') {
+        const packages = namespacesTaken.map((namespace) => ({ manifest: { id: `com.other.${namespace}`, namespace } }));
+        return new Response(JSON.stringify({ success: true, data: { packages } }));
+      }
       calls.push({ url, init });
       const body = init.body ? JSON.parse(init.body as string) : {};
       const manifest = body.manifest ?? body;
@@ -97,13 +105,13 @@ function openCreate() {
 }
 
 describe('New package — the id follows the display name (objectui#11792)', () => {
-  it('derives com.<name> when the session holds no organization, and the namespace from it', () => {
+  it('derives com.<name> when the session holds no organization, and the namespace from the name', () => {
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Repairs Center' } });
     expect(f.id().value).toBe('com.repairs-center');
     expect(isSpecId(f.id().value)).toBe(true);
-    // The namespace keeps following the id, now that the id follows the name.
-    expect(f.ns().value).toBe('repairs_center');
+    // The namespace is the name's initials (objectstack#46286).
+    expect(f.ns().value).toBe('rc');
     expect(f.submit()).toBeEnabled();
   });
 
@@ -144,7 +152,7 @@ describe('New package — the id follows the display name (objectui#11792)', () 
     orgFixture = { id: 'org_1', name: 'Acme Inc', slug: 'acme' };
     f.rerender(<PackageFormDialog mode="create" open onOpenChange={vi.fn()} onSaved={f.onSaved} />);
     expect(f.id().value).toBe('com.acme.repairs-center');
-    expect(f.ns().value).toBe('repairs_center');
+    expect(f.ns().value).toBe('rc');
   });
 
   it('stops following the name once the author types an id', () => {
@@ -173,7 +181,7 @@ describe('New package — the id follows the display name (objectui#11792)', () 
     expect(JSON.parse(calls[0].init.body as string).manifest).toMatchObject({
       id: 'com.repairs-center',
       name: 'Repairs Center',
-      namespace: 'repairs_center',
+      namespace: 'rc',
     });
   });
 });
@@ -249,22 +257,22 @@ describe('Edit and view keep the spec form’s id field (objectui#11792)', () =>
   });
 });
 
-describe('New package — a Chinese name derives the id and namespace by pinyin (objectstack#29690)', () => {
-  it('fills com.<org>.<pinyin> and the namespace from it, and Create posts them', async () => {
+describe('New package — a Chinese name derives the id by pinyin and the namespace by its initials (objectstack#29690, #46286)', () => {
+  it('fills com.<org>.<pinyin> and the initials, and Create posts them', async () => {
     orgFixture = { id: 'org_1', name: 'Acme Inc', slug: 'acme' };
     localeFixture = 'zh-CN';
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: '维修中心' } });
     expect(f.id().value).toBe('com.acme.weixiu-zhongxin');
     expect(isSpecId(f.id().value)).toBe(true);
-    expect(f.ns().value).toBe('weixiu_zhongxin');
+    expect(f.ns().value).toBe('wxzx');
     expect(screen.queryByTestId('package-form-id-missing')).toBeNull();
     fireEvent.click(f.submit());
     await waitFor(() => expect(f.onSaved).toHaveBeenCalledTimes(1));
     expect(JSON.parse(calls[0].init.body as string).manifest).toMatchObject({
       id: 'com.acme.weixiu-zhongxin',
       name: '维修中心',
-      namespace: 'weixiu_zhongxin',
+      namespace: 'wxzx',
     });
   });
 
@@ -277,5 +285,74 @@ describe('New package — a Chinese name derives the id and namespace by pinyin 
     fireEvent.change(f.name(), { target: { value: '客户等级管理' } });
     expect(f.id().value).toBe('com.example.tiers');
     expect(f.ns().value).toBe('tiers');
+  });
+});
+
+describe('New package — the namespace is short, legal and free (objectstack#46286, #46228)', () => {
+  const posted = () => JSON.parse(calls[0].init.body as string).manifest as Record<string, unknown>;
+
+  it.each([
+    ['维保复测', 'wbfc'],
+    ['CRM', 'crm'],
+    ['Equipment Maintenance Management', 'emm'],
+    // One character, and initials the platform keeps (`sys`).
+    ['鹅', 'e_app'],
+    ['Sales Yearly Summary', 'sales_yearly'],
+    // Never more than 13 characters, which a customization pair needs.
+    ['Telecommunications', 'telecommunica'],
+  ])('%s is created with %s', async (name, namespace) => {
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: name } });
+    expect(f.ns().value).toBe(namespace);
+    fireEvent.click(f.submit());
+    await waitFor(() => expect(f.onSaved).toHaveBeenCalledTimes(1));
+    expect(posted()).toMatchObject({ name, namespace });
+  });
+
+  it('a namespace a package holds gets the next free number, shown before Create', async () => {
+    namespacesTaken = ['emm', 'emm2'];
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'Equipment Maintenance Management' } });
+    await waitFor(() => expect(f.ns().value).toBe('emm3'));
+    fireEvent.click(f.submit());
+    await waitFor(() => expect(f.onSaved).toHaveBeenCalledTimes(1));
+    expect(posted()).toMatchObject({ namespace: 'emm3' });
+  });
+
+  it('a namespace taken after the dialog opened gets a number too', async () => {
+    const f = openCreate();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    fireEvent.change(f.name(), { target: { value: 'Equipment Maintenance Management' } });
+    namespacesTaken = ['emm'];
+    fireEvent.click(f.submit());
+    await waitFor(() => expect(f.onSaved).toHaveBeenCalledTimes(1));
+    expect(posted()).toMatchObject({ namespace: 'emm2' });
+  });
+
+  it('a namespace typed by hand is sent as typed, a long or taken one included', async () => {
+    namespacesTaken = ['equipment_maintain'];
+    const f = openCreate();
+    fireEvent.change(f.ns(), { target: { value: 'equipment_maintain' } });
+    fireEvent.change(f.name(), { target: { value: 'Equipment Maintenance Management' } });
+    expect(f.ns().value).toBe('equipment_maintain');
+    fireEvent.click(f.submit());
+    await waitFor(() => expect(f.onSaved).toHaveBeenCalledTimes(1));
+    expect(posted()).toMatchObject({ namespace: 'equipment_maintain' });
+  });
+
+  it('an id typed by hand gives its last segment within 13 characters', () => {
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'Leave' } });
+    fireEvent.change(f.id(), { target: { value: 'com.example.qingjia-guanli' } });
+    expect(f.ns().value).toBe('qingjia');
+  });
+
+  it('the line under the namespace names what it was filled in from', () => {
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'Leave' } });
+    const line = () => screen.getByTestId('package-form-namespace-derived');
+    expect(line()).toHaveTextContent(t('engine.packages.idRule.derived', 'en-US'));
+    fireEvent.change(f.id(), { target: { value: 'com.example.leave' } });
+    expect(line()).toHaveTextContent(t('engine.packages.nsRule.derived', 'en-US'));
   });
 });

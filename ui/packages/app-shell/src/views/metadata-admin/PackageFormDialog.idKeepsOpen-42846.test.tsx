@@ -10,7 +10,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 // Dynamic imports the dialog's source reaches, paid at collection rather than
@@ -26,7 +26,14 @@ vi.mock('./i18n', async (importOriginal) => ({
   useMetadataLocale: () => 'en-US',
 }));
 
-afterEach(cleanup);
+// The dialog reads which namespaces are taken as it opens (objectstack#46286): none here.
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{"packages":[]}}')));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 /** By label, whether or not the section is open: a closed row stays mounted. */
 const box = (key: string) => screen.getByLabelText(t(key, 'en-US'), { exact: false }) as HTMLInputElement;
