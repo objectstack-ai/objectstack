@@ -628,10 +628,9 @@ export class CascadePlanningFacet {
     // [#21910, #21918] A lookup the registry INJECTED into a federated
     // object, and the object does not provision, is not a reference to
     // anything, so it is not a relation to probe. That is the tenant
-    // anchor `organization_id`, the ADR-0117 D1 anchor
-    // `owning_business_unit_id`, the company `owning_company_id`, and the
-    // owner and audit lookups
-    // `owner_id` / `created_by` / `updated_by`. On a federated object each
+    // anchor `organization_id`, the ADR-0117 company `owning_company_id`,
+    // and the owner and audit lookups `owner_id` / `created_by` /
+    // `updated_by`. On a federated object each
     // exists in the registered schema and nowhere else: the probe below
     // was refused by the driver (`INVALID_FILTER`, no such column), its
     // catch propagated the refusal as #8895 rules for a missing column,

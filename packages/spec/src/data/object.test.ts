@@ -1242,9 +1242,9 @@ describe('ObjectSchema.create()', () => {
     //
     // What this pin now guards, and why each half is here:
     //   • the fourth value is ACCEPTED — the D1 declaration surface exists;
-    //   • it resolves to D1's row (`owner_id` ❌ / `owning_business_unit_id` ✅)
-    //     asserted against the injection AUTHORITY, not against prose, so the
-    //     enum member cannot drift away from what the engine does with it;
+    //   • it takes no `owner_id`, asserted against the injection AUTHORITY, not
+    //     against prose, so the enum member cannot drift away from what the
+    //     engine does with it;
     //   • a FIFTH value is still rejected, and the rejection enumerates all four
     //     legal values — that enumeration is what tells an author (or an AI)
     //     what to write instead, and it is the half that silently rots when a
@@ -1252,11 +1252,9 @@ describe('ObjectSchema.create()', () => {
     //
     // Still deliberately ABSENT: anything about the D2 stamping policy, the D4
     // transfer guard, D5 legal-entity resolution or the D8 enablement gate.
-    // Those four remain undecided in ADR-0117 (Accepted D1/D3 scoped only); the
-    // column stays provisioned-but-inert, so an object declaring this tier gets
-    // the COLUMN today and no value in it. Do not read acceptance here as a
-    // decision on any of them.
-    it('accepts `business_unit` and resolves it to D1s row — owner_id withheld, unit anchor injected', () => {
+    // The unit column itself is gone from D1's row (ADR-0117, 2026-12-25): the
+    // platform adds `owning_business_unit_id` to no object.
+    it('accepts `business_unit` — owner_id withheld, and no unit column in its place', () => {
       const obj = ObjectSchema.create({
         name: 'inventory_item',
         ownership: 'business_unit',
@@ -1264,14 +1262,12 @@ describe('ObjectSchema.create()', () => {
       });
       expect(obj.ownership).toBe('business_unit');
 
-      // The declaration must mean what D1's table says it means. Asserted
-      // against `resolveInjectedSystemColumns` — the single derivation both
+      // Asserted against `resolveInjectedSystemColumns` — the single derivation both
       // `applySystemFields` and author-time lint consume.
       const plan = resolveInjectedSystemColumns(obj);
       expect(plan.owner, 'business_unit is owned by a UNIT, not a person').toBe(false);
-      expect(plan.owningBusinessUnit).toBe(true);
       expect(plan.names.has('owner_id')).toBe(false);
-      expect(plan.names.has('owning_business_unit_id')).toBe(true);
+      expect(plan.names.has('owning_business_unit_id')).toBe(false);
     });
 
     it('still rejects a fifth value, and the rejection enumerates all four legal values', () => {

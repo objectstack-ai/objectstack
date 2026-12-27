@@ -19,28 +19,27 @@ import {
   AUDIT_FIELD_DEFS,
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
   OWNING_COMPANY_FIELD_DEF,
   QUEUE_FIELD_DEF,
   injectedSystemColumnDefs,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,
+  stripInjectedSystemColumns,
   unprovisionedInjectedColumns,
 } from '../src/index.js';
 
-/** The seven anchors the card's measurement counted on the showcase object. */
-const SEVEN_ANCHORS = [
+/** The anchors the card's measurement counted on the showcase object and the platform still adds. */
+const MEASURED_ANCHORS = [
   'organization_id',
   'created_at',
   'created_by',
   'updated_at',
   'updated_by',
   'owner_id',
-  'owning_business_unit_id',
 ] as const;
 
-/** Every injected anchor today: the measured seven, the owning company, and the ownership `queue` (ADR-0142 D3). */
-const INJECTED_ANCHORS = [...SEVEN_ANCHORS, 'owning_company_id', 'queue'] as const;
+/** Every injected anchor today: the measured ones, the owning company, and the ownership `queue` (ADR-0142 D3). */
+const INJECTED_ANCHORS = [...MEASURED_ANCHORS, 'owning_company_id', 'queue'] as const;
 
 const remoteFields = () => ({
   name: { type: 'text', label: 'Name' },
@@ -67,7 +66,6 @@ const withInjectedAnchors = (def: Record<string, unknown>) => ({
     organization_id: { ...TENANT_SCOPE_FIELD_DEF },
     ...AUDIT_FIELD_DEFS,
     owner_id: { ...OWNER_FIELD_DEF },
-    owning_business_unit_id: { ...OWNING_BUSINESS_UNIT_FIELD_DEF },
     owning_company_id: { ...OWNING_COMPANY_FIELD_DEF },
     queue: { ...QUEUE_FIELD_DEF },
     ...(def.fields as Record<string, unknown>),
@@ -92,7 +90,7 @@ describe('[#7865] platformProvisionsStorage', () => {
 
 describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
   it('marks all seven showcase anchors unprovisioned on the federated object (pre-injection input)', () => {
-    for (const anchor of SEVEN_ANCHORS) {
+    for (const anchor of MEASURED_ANCHORS) {
       expect(resolveInjectedColumnProvenance(external(), anchor), anchor).toBe(
         'injected-unprovisioned',
       );
@@ -101,7 +99,7 @@ describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
 
   it('marks the same seven anchors unprovisioned on the POST-injection registered shape', () => {
     const registered = withInjectedAnchors(external());
-    for (const anchor of SEVEN_ANCHORS) {
+    for (const anchor of MEASURED_ANCHORS) {
       expect(resolveInjectedColumnProvenance(registered, anchor), anchor).toBe(
         'injected-unprovisioned',
       );
@@ -110,7 +108,7 @@ describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
 
   it('answers injected-provisioned for the local control twin — storage is real there', () => {
     for (const shape of [local(), withInjectedAnchors(local())]) {
-      for (const anchor of SEVEN_ANCHORS) {
+      for (const anchor of MEASURED_ANCHORS) {
         expect(resolveInjectedColumnProvenance(shape, anchor), anchor).toBe('injected-provisioned');
       }
     }
@@ -191,8 +189,8 @@ describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
 
   it('respects every injection opt-out — an anchor the plan withholds is absent even on external objects', () => {
     const cases: Array<[string, Record<string, unknown>, readonly string[]]> = [
-      ['systemFields: false', { ...external(), systemFields: false }, SEVEN_ANCHORS],
-      ["managedBy: 'better-auth'", { ...external(), managedBy: 'better-auth' }, SEVEN_ANCHORS],
+      ['systemFields: false', { ...external(), systemFields: false }, MEASURED_ANCHORS],
+      ["managedBy: 'better-auth'", { ...external(), managedBy: 'better-auth' }, MEASURED_ANCHORS],
       [
         'tenancy.enabled: false',
         { ...external(), tenancy: { enabled: false } },
@@ -201,12 +199,12 @@ describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
       [
         "ownership: 'org'",
         { ...external(), ownership: 'org' },
-        ['owner_id', 'owning_business_unit_id', 'queue'],
+        ['owner_id', 'owning_company_id', 'queue'],
       ],
       [
         "ownership: 'business_unit'",
         { ...external(), ownership: 'business_unit' },
-        ['owner_id', 'queue'],
+        ['owner_id', 'owning_company_id', 'queue'],
       ],
     ];
     for (const [label, def, withheld] of cases) {
@@ -228,7 +226,7 @@ describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
 });
 
 describe('[#7865] unprovisionedInjectedColumns — the enumerable marker', () => {
-  it('lists exactly the injected anchors (the seven measured plus `owning_company_id` and `queue`) for the showcase-shaped federated object', () => {
+  it('lists exactly the injected anchors (the measured ones plus `owning_company_id` and `queue`) for the showcase-shaped federated object', () => {
     expect(unprovisionedInjectedColumns(external()).sort()).toEqual([...INJECTED_ANCHORS].sort());
     expect(unprovisionedInjectedColumns(withInjectedAnchors(external())).sort()).toEqual(
       [...INJECTED_ANCHORS].sort(),
@@ -257,7 +255,6 @@ describe('[#7865] the fence: the marker lives in the API, never in the data', ()
     const tables: Array<[string, Readonly<Record<string, unknown>>]> = [
       ['TENANT_SCOPE_FIELD_DEF', TENANT_SCOPE_FIELD_DEF],
       ['OWNER_FIELD_DEF', OWNER_FIELD_DEF],
-      ['OWNING_BUSINESS_UNIT_FIELD_DEF', OWNING_BUSINESS_UNIT_FIELD_DEF],
       ['QUEUE_FIELD_DEF', QUEUE_FIELD_DEF],
       ...Object.entries(AUDIT_FIELD_DEFS).map(
         ([k, v]) => [`AUDIT_FIELD_DEFS.${k}`, v] as [string, Readonly<Record<string, unknown>>],
@@ -271,5 +268,27 @@ describe('[#7865] the fence: the marker lives in the API, never in the data', ()
     const defs = injectedSystemColumnDefs(external());
     expect(defs.organization_id).toEqual(TENANT_SCOPE_FIELD_DEF);
     expect(defs.owner_id).toEqual(OWNER_FIELD_DEF);
+  });
+});
+
+describe('[ADR-0117] a document served before the platform stopped adding owning_business_unit_id', () => {
+  /** What 17.0.0 to 19.0.0 served; a zh-CN session read the label translated. */
+  const served = {
+    type: 'lookup', reference: 'sys_business_unit', label: '所属业务单元', required: false, hidden: true, readonly: true, system: true,
+    description: 'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; NULL until the stamping middleware lands.',
+  };
+  const saved = (def: unknown) =>
+    stripInjectedSystemColumns({ ...local(), fields: { ...remoteFields(), owning_business_unit_id: def } }).fields as Record<string, unknown>;
+
+  it('is stored without the column when it is saved after', () => {
+    expect(saved(served)).toEqual(remoteFields());
+    expect(stripInjectedSystemColumns({ ...withInjectedAnchors({ ...local(), fields: { ...remoteFields(), owning_business_unit_id: served } }) }).fields)
+      .toEqual(remoteFields());
+  });
+
+  it('CONTROL: an app\'s own field of that name is stored as written', () => {
+    const own = { type: 'lookup', reference: 'sys_business_unit', label: 'Business Unit' };
+    expect(saved(own).owning_business_unit_id).toEqual(own);
+    expect(saved({ ...served, description: 'The branch that sold it' })).toHaveProperty('owning_business_unit_id');
   });
 });
