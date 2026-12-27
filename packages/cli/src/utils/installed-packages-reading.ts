@@ -40,6 +40,15 @@
  * The six that rewrite rows boot with {@link rewritingBoot} and
  * {@link flushBeforeWriting}; the two whose report body comes from
  * `@objectstack/objectql` drop its clean line with {@link withoutCleanAnswer}.
+ *
+ * [#45748] The four that walk one named object, `recompute-base-quantities`,
+ * `recompute-home-amounts`, `record-currency-codes` and `unit-codes`, compose
+ * them as well, so `--object` takes an installed app's object. Where it cannot,
+ * the run is refused before any row is read and says why
+ * ({@link refuseObjectOutOfReach}): the object is not declared while an app
+ * could not be read or the host config could not be loaded, or the object is
+ * an installed app's and kept in a datasource this boot cannot connect. Their
+ * clean answer gives way to {@link verifiedRunIncomplete}'s, as above.
  */
 
 import chalk from 'chalk';
@@ -47,6 +56,7 @@ import { resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { printInfo, printWarning } from './format.js';
+import { refuseUndeclaredObjects } from './migrate-object-scope.js';
 
 export interface InstalledPackagesProbe {
   /** Compose this last: it reads the ledger on `kernel:ready`. `null` when no door is composed. */
@@ -346,6 +356,10 @@ export const INSTALLED_PACKAGES_NOT_READ = 'installed_packages_not_read';
 export const refusedOver = (composition: ReadComposition): InstalledPackageNotRead[] =>
   (installedPackagesOf(composition)?.notRead ?? []).filter((pkg) => pkg.message !== NOTHING_COMPOSED_HERE);
 
+/** The packages of `notRead` as a refusal names them: `id@version`, or the install record's file. */
+const namesOf = (notRead: readonly InstalledPackageNotRead[]): string =>
+  notRead.map((pkg) => (pkg.id === null ? pkg.file : `${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`)).join(', ');
+
 /**
  * [#44990] Why a write is refused over an incomplete reading, or `null` when
  * every installed package was read. Only a write that would lose data or place
@@ -356,7 +370,7 @@ export const refusedOver = (composition: ReadComposition): InstalledPackageNotRe
 export function refusalWhileUnread(composition: ReadComposition, because: string, untouched = 'Nothing was written.'): string | null {
   const notRead = refusedOver(composition);
   if (notRead.length === 0) return null;
-  const named = notRead.map((pkg) => (pkg.id === null ? pkg.file : `${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`)).join(', ');
+  const named = namesOf(notRead);
   return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} ${untouched} Install a `
     + 'version of each that this release loads, or uninstall it on the release you are running, then run this again. An install '
     + 'record that cannot be read is repaired, or removed.';
@@ -428,7 +442,8 @@ export function verifiedRunIncomplete(
  * only a boot that holds its DDL back binds them to their driver
  * (`measureComposedCoverage`). Unbound, their JSON columns read back as the
  * stored text, so an empty list stored as `'[]'` was not found. A transport
- * that cannot hold DDL back skips the sync, and each object is still bound.
+ * that cannot hold DDL back skips the sync, and each object is still bound, but
+ * no table or column is created ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}).
  */
 export function rewritingBoot(apply: boolean): {
   deferSchemaDdl: true;
@@ -438,6 +453,28 @@ export function rewritingBoot(apply: boolean): {
   return apply
     ? { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' }
     : { deferSchemaDdl: true, readOnlyProbe: true };
+}
+
+/**
+ * What an `--apply` run booted by {@link rewritingBoot} did NOT do when the
+ * primary's transport cannot hold DDL back (the Turso REMOTE transport): its
+ * boot skipped schema sync (`SchemaStack.schemaSync` `'skipped'`), so no table
+ * or column was created and {@link flushBeforeWriting} had none to run. Printed
+ * right after the boot, before any work, so a run whose walk then fails (a
+ * declared column the database lacks) says it too; every `--json` document of
+ * such a run, the error included, carries the same fact as
+ * `schemaSync: 'skipped'` ({@link skippedSchemaSyncField}), as `os migrate plan`
+ * and `apply` do.
+ */
+export const REWRITE_SKIPPED_SCHEMA_SYNC_NOTE =
+  'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back, '
+  + 'so this run created no table or column. A table or column this release declares and the database lacks is '
+  + 'not created here; on this transport the serving boot (os serve / os start) creates it, so start the '
+  + 'deployment on this release before you run --apply.';
+
+/** `{ schemaSync: 'skipped' }` for a boot that skipped schema sync, else nothing ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). */
+export function skippedSchemaSyncField(stack: { schemaSync?: string }): { schemaSync?: 'skipped' } {
+  return stack.schemaSync === 'skipped' ? { schemaSync: 'skipped' } : {};
 }
 
 /**
@@ -493,6 +530,51 @@ export function limitDestructiveWhileUnread<D extends { category: string }>(
     if (entry.category !== 'destructive' || limits.has(entry)) continue;
     limits.set(entry, '"os migrate apply" refuses destructive changes while an installed package could not be read (named above): '
       + 'the package may declare what this finding misses.');
+  }
+}
+
+/**
+ * [#45748] Refuse the `--object` of a command that walks one object, before
+ * any row is read, when this boot cannot read that object as the served
+ * deployment does, and say why.
+ *
+ * A name the boot does not declare is refused as {@link refuseUndeclaredObjects}
+ * refuses it. While an installed app could not be read, or the host config that
+ * says which apps are installed could not be loaded (`unloadable`,
+ * `describeUnloadableHostConfig`), the name may be one of those apps' objects,
+ * so the refusal says so and names what was not read. An installed app's
+ * object kept in a datasource this boot cannot connect is refused too
+ * ({@link unavailableDatasource}): the engine would read the primary database
+ * in its place, and its answer would be about rows that are not the object's.
+ */
+export function refuseObjectOutOfReach(
+  kernel: unknown,
+  composition: ReadComposition,
+  unloadable: string | null,
+  object: string,
+  declared: Iterable<string>,
+): void {
+  try {
+    refuseUndeclaredObjects([object], declared);
+  } catch (error) {
+    const notRead = refusedOver(composition);
+    const why = unloadable !== null
+      ? `The host config ${composition.hostConfigPath} could not be loaded, so which apps are installed on this `
+        + 'deployment, and which objects they declare, is not known here: fix the config, then run this again.'
+      : notRead.length > 0
+        ? `${notRead.length} installed package(s) could not be read (${namesOf(notRead)}), and the object may be one `
+          + 'of theirs: install a version of each that this release loads, then run this again.'
+        : null;
+    if (why !== null && error instanceof Error) error.message = `${error.message} ${why}`;
+    throw error;
+  }
+  const unavailable = unavailableDatasource(kernel, object);
+  if (unavailable !== null) {
+    throw new Error(
+      `${object} of the installed app ${unavailable.package} is kept in the datasource '${unavailable.datasource}', which `
+      + 'could not be connected here, so nothing was read: the walk would have read the primary database in its place. '
+      + 'Make that datasource reachable from where this runs, then run this again.',
+    );
   }
 }
 
