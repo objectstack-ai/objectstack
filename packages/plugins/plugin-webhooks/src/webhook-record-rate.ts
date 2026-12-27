@@ -56,11 +56,10 @@ export async function answeredWithin<T>(ms: number, work: Promise<T>): Promise<{
  *
  * Before each enqueue it asks for the {@link WEBHOOK_RECORD_LIMIT}th newest sent
  * row in the window. The key of a delivery ends in the change's time, so that is
- * one range of the existing unique index on `(source, dedup_key)`. A record id
- * may hold any character, so the range can hold keys of other records: when it
- * has that many rows, their keys are read and only this record's are counted. A
- * row that was never sent (`dead` with 0 attempts, `recordUndeliverable`) does
- * not count, so a refusal does not prolong itself.
+ * one range of the existing unique index on `(source, dedup_key)`. When the
+ * range has that many rows their keys are read, and a key counts when it is
+ * exactly `kind` and a time. A row that was never sent (`dead` with 0 attempts,
+ * `recordUndeliverable`) does not count, so a refusal does not prolong itself.
  *
  * Until the row that filled the count leaves the window the answer stays the
  * same, so it is held in memory and nothing is read for it again.
