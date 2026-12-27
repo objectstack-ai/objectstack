@@ -269,6 +269,30 @@ describe.each(SHAPES)('[#46003] who may press what, from one press to the next, 
         ran(TOPA)(await pressBothWays(booted, APPROVE));
     });
 
+    it('two package-less actions of one name, on two objects, beside a stored row: each address answers as the whole listings do', async () => {
+        for (const objectName of ['topa_more_0', OBJECT]) booted.engine.registry.registerItem('action', act('qa_twice', 'loose_impl', { objectName }), 'name');
+        booted.engine.registerAction('topa_more_0', 'loose_impl', async () => ({ from: 'loose' }));
+        // The list folds the two into one, so the other one's address answers nothing.
+        expect((await pressBothWays(booted, `/actions/_env/${OBJECT}/qa_twice`)).status).toBe(404);
+        ran('loose')(await pressBothWays(booted, '/actions/_env/topa_more_0/qa_twice'));
+    });
+
+    it('the objects are read a second time and that read fails: the press is answered as when it does not', async () => {
+        booted.engine.registerAction('global', 'shared_late', async () => ({ from: 'late' }));
+        await layRow('action', act('qa_late', 'shared_late'));
+        await layRow('object', { name: 'qa_late_obj', label: 'Late', fields, actions: [act('qa_late_owner', 'shared_late', gate)] } as { name: string });
+        const LATE = '/actions/global/qa_late';
+        let reads = 0;
+        const secondFails = (read: ListRead): ListRead => async (request, options) => {
+            if (request.type === 'object' && options?.namesOf && ++reads === 2) throw new Error('the store is down');
+            return read(request, options);
+        };
+        const answer = await withListing(booted, secondFails, () => press(booted, LATE));
+        refused(403, 'PERMISSION_DENIED')(answer);
+        expect(reads, 'a row held by the store alone is named by the actions only, so the objects are read again').toBe(environmentId === undefined ? 1 : 2);
+        expect(answer).toEqual(await pressBothWays(booted, LATE));
+    });
+
     it('a listing that cannot be read is refused 503, whichever half of the reading fails', async () => {
         const failing = (type: string) => (read: ListRead): ListRead => async (request, options) => {
             if (request.type === type) throw new Error('the store is down');

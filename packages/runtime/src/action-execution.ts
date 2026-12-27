@@ -6869,15 +6869,15 @@ async function collectHandlerOwnerCandidates(
     const planeListing = (type: 'object' | 'action', namesOf: DeclarationListingOptions['namesOf']) =>
         readMergedItems(protocol, type, { ...DECLARATIONS_ONLY, namesOf }) as Promise<any[] | undefined>;
     const planeObjects = () => fromPlane(async () => (await planeListing('object', owners.objects)) ?? (await meta?.listObjects?.()));
-    let listedObjects = objectLess ? await planeObjects() : [];
+    if (objectLess) objects.push(...await planeObjects());
     const standalone: any[] = [
         ...registryActions,
         ...await fromPlane(async () => (await planeListing('action', owners.actions)) ?? (await meta?.loadMany?.('action'))),
     ];
     // An owner only the plane's `action` listing named: the objects that embed
-    // an action of its name are read with it.
-    if (owners.objectsMissedAName()) listedObjects = await planeObjects();
-    objects.push(...listedObjects);
+    // an action of its name are read with it. Added to what the first read
+    // found, never in its place; an object listed twice is judged twice alike.
+    if (owners.objectsMissedAName()) objects.push(...await planeObjects());
 
     const rows: HandlerOwnerCandidate[] = [];
     for (const obj of objects) {
