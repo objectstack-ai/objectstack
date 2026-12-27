@@ -572,3 +572,143 @@ describe('[#43762] a package ships two actions of one name on different objects'
         }, CASE_MS);
     });
 });
+
+// [ADR-0146 D2/D9] A declared customization replaces its base's action whole.
+// `defineStack` copies an action bound to an object of its own stack into the
+// object, so three shapes are held here: the copied one, one on no object, and
+// one a plain manifest binds without copying it. An app is customized in its
+// own pair, a module in the pair of the app it belongs to.
+describe('[ADR-0146 D9] a declared customization is the action in force wherever its base stood', () => {
+    const APP = 'com.qa.shop', KIT = 'com.qa.kit', PLAIN = 'com.qa.plain', LATER = 'qa_later';
+    const SECOND_HOLDER = { ...HOLDER, userId: 'u_both', systemPermissions: [...HOLDER.systemPermissions, LATER] };
+    const BOUND = [
+        { pkg: APP, pair: `${APP}.custom`, ns: 'shop', name: 'shop_bound', on: 'shop_x' },
+        { pkg: APP, pair: `${APP}.custom`, ns: 'shop', name: 'shop_none', on: NONE },
+        { pkg: KIT, pair: CUSTOM, ns: 'kit', name: 'kit_bound', on: 'kit_x' },
+        { pkg: KIT, pair: CUSTOM, ns: 'kit', name: 'kit_none', on: NONE },
+        { pkg: PLAIN, pair: CUSTOM, ns: 'plain', name: 'plain_bound', on: 'plain_x' },
+    ] as const;
+    const COPIED = BOUND.filter(({ name }) => name === 'shop_bound' || name === 'kit_bound');
+    type Bound = typeof BOUND[number];
+    const stacked = (id: string, ns: string, type: 'app' | 'module', version = '1.0.0', gates: Record<string, unknown> = {}): any => {
+        const { manifest, ...rest } = JSON.parse(JSON.stringify(defineStack({
+            manifest: { id, name: ns, namespace: ns, version, type, ...(type === 'module' ? { dependencies: { [HOST]: '*' } } : {}) },
+            objects: [objectOf(`${ns}_x`)],
+            actions: [`${ns}_x`, NONE].map((on) => ({ ...script(on === NONE ? `${ns}_none` : `${ns}_bound`, { on, asks: false }, 'shipped'), ...gates })),
+        } as any)));
+        return { ...manifest, ...rest };
+    };
+    const packages = (): any[] => [
+        stacked(APP, 'shop', 'app'), stacked(KIT, 'kit', 'module'),
+        { id: PLAIN, name: 'plain', namespace: 'plain', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf('plain_x')], actions: [script('plain_bound', { on: 'plain_x', asks: false }, 'shipped')] },
+    ];
+
+    const priorHome = process.env.OS_HOME;
+    let root: string;
+    let rig: Rig | undefined;
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'os-in-force-'));
+        process.env.OS_HOME = join(root, 'home');
+    });
+    afterEach(async () => {
+        await rig?.kernel.shutdown();
+        rig = undefined;
+        if (priorHome === undefined) delete process.env.OS_HOME; else process.env.OS_HOME = priorHome;
+        rmSync(root, { recursive: true, force: true });
+    });
+    const customize = async (at: Rig, { pkg, pair, name, on }: Bound, asks = true, says = 'custom') => at.protocol.saveMetaItem({
+        type: 'action', name, packageId: pair, item: { ...script(name, { on, asks }, says), label: says, overrides: { package: pkg, basedOn: '1.0.0' } },
+    });
+    const ensurePairs = async (at: Rig) => { for (const id of [HOST, APP]) await http(at, 'POST', `/packages/${id}/ensure-customization`, {}); };
+    const customized = async (environmentId: string | undefined, arrival: Arrival): Promise<Rig> => {
+        rig = await boot(root, environmentId, arrival, arrival === 'installed' ? [] : packages());
+        if (arrival === 'installed') await install(rig, packages());
+        await ensurePairs(rig);
+        for (const each of BOUND) await customize(rig, each);
+        return rig;
+    };
+    const restarted = async (environmentId: string | undefined, arrival: Arrival): Promise<Rig> => {
+        await rig!.kernel.shutdown();
+        return (rig = await boot(root, environmentId, arrival, packages()));
+    };
+    /** What every door that runs `each` answers `caller`: the route by its bare and package address, and the AI tool by name, by object and by package. */
+    const doors = async (at: Rig, { name, on, ns }: Bound, caller: object) => {
+        const tool = (options: object) => bridgeOf(at, caller).runAction(name, options).then(ran, (err: any) => `${err.status} ${err.code}`);
+        return [
+            await call(at, caller, `${on}/${name}`), await call(at, caller, `${ns}/${on}/${name}`),
+            await tool({}), await tool({ objectName: on }), await tool({ namespace: ns, objectName: on }),
+        ];
+    };
+    /** What each read answers for `each`: its label and what it asks for. */
+    const reads = async (at: Rig, { name, on }: Bound) => {
+        const shown = (action: any) => (action ? [action.label, action.requiredPermissions ?? []] : 'none');
+        const on1 = (object: any) => shown((object?.actions ?? []).find((action: any) => action.name === name));
+        const listed = (await at.protocol.getMetaItems({ type: 'action' })).items.filter((action: any) => action.name === name);
+        const byName = await http(at, 'GET', `/meta/action/${name}`);
+        return {
+            list: listed.map(shown), item: shown(byName.data?.item ?? byName.data),
+            ...(on === NONE ? {} : {
+                objects: on1((await at.protocol.getMetaItems({ type: 'object' })).items.find((object: any) => object.name === on)),
+                object: on1((await at.protocol.getMetaItem({ type: 'object', name: on }))?.item),
+                schema: on1(at.engine.getSchema(on)),
+            }),
+        };
+    };
+    const everyRead = ({ on }: Bound, shown: unknown) => ({ list: [shown], item: shown, ...(on === NONE ? {} : { objects: shown, object: shown, schema: shown }) });
+    const five = (answer: string) => Array.from({ length: 5 }, () => answer);
+    /** The runs before the reads: on a kernel with no environmentId a list read registers rows. */
+    const expectInForce = async (at: Rig, state: string, asks = [ASKED], says = 'custom') => {
+        for (const each of BOUND) {
+            expect(await doors(at, each, MEMBER), `${state}, ${each.name}, member`).toEqual(five(asks.length > 0 ? REFUSED : says));
+            expect(await doors(at, each, HOLDER), `${state}, ${each.name}, holder`).toEqual(five(says));
+        }
+        for (const each of BOUND) expect(await reads(at, each), `${state}, ${each.name}`).toEqual(everyRead(each, [says === 'shipped' ? `${each.name} on ${each.on}` : says, asks]));
+    };
+
+    describe.each(KERNELS)('$title', ({ environmentId }) => {
+        it.each(['installed', 'booted'] as const)('%s: every door runs it and answers by its declaration, and every read shows it, after the save, a reload and a restart', async (arrival) => {
+            const at = await customized(environmentId, arrival);
+            await expectInForce(at, 'saved');
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await expectInForce(at, 'reloaded');
+            const again = await restarted(environmentId, arrival);
+            await expectInForce(again, 'restarted');
+            // The AI tool lists it to whom it would run it for.
+            const listedTo = async (caller: object) => (await bridgeOf(again, caller).listActions()).map(({ name }: { name: string }) => name).filter((name: string) => BOUND.some((each) => each.name === name)).sort();
+            expect(await listedTo(MEMBER)).toEqual([]);
+            expect(await listedTo(HOLDER)).toEqual(BOUND.map(({ name }) => name).sort());
+            // What the package ships stays what it shipped, in its export too.
+            const asShipped = ({ name, on }: Bound, actions: any[] | undefined) => expect((actions ?? []).filter((action: any) => action.name === name)
+                .map((action: any) => [action.label, action.requiredPermissions]), name).toEqual([[`${name} on ${on}`, undefined]]);
+            for (const each of BOUND.filter(({ on }) => on !== NONE)) {
+                asShipped(each, (again.engine.registry.getArtifactItem('object', each.on) as any).actions);
+                const answer = await http(again, 'GET', `/packages/${each.pkg}/export`);
+                asShipped(each, (answer.data?.manifest ?? answer.data)?.objects?.find((object: any) => object.name === each.on)?.actions);
+            }
+        }, CASE_MS);
+
+        it('on a restarted server a later save is what is in force, and once it is deleted the shipped action is again', async () => {
+            await customized(environmentId, 'installed');
+            const at = await restarted(environmentId, 'installed');
+            await ensurePairs(at);
+            for (const each of BOUND) await customize(at, each, false, 'edited');
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await expectInForce(at, 'edited', [], 'edited');
+            for (const { name, pair } of BOUND) await at.protocol.deleteMetaItem({ type: 'action', name, packageId: pair });
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await expectInForce(at, 'deleted', [], 'shipped');
+        }, CASE_MS);
+
+        it('a permission its base asks for from a later version on is still asked for on the object', async () => {
+            const at = await customized(environmentId, 'installed');
+            const gates = { requiredPermissions: [LATER] };
+            await install(at, [stacked(APP, 'shop', 'app', '2.0.0', gates), stacked(KIT, 'kit', 'module', '2.0.0', gates)]);
+            for (const each of COPIED) {
+                expect(await doors(at, each, MEMBER), each.name).toEqual(five(REFUSED));
+                expect(await doors(at, each, HOLDER), each.name).toEqual(five(REFUSED));
+                expect(await doors(at, each, SECOND_HOLDER), each.name).toEqual(five('custom'));
+                expect((await reads(at, each)).schema, each.name).toEqual(['custom', [ASKED, LATER]]);
+            }
+        }, CASE_MS);
+    });
+});

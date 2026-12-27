@@ -23,7 +23,7 @@ import { defineStack } from '@objectstack/spec';
 import { ObjectSchema } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
 import { ObjectQLPlugin } from './plugin.js';
-import { describeUnboundActionTargets } from './registry.js';
+import { describeUnboundActionTargets, FIND_BOUND_ACTION_COLLISIONS } from './registry.js';
 // [#21516] The rest of the stored-metadata family the repository writes through: the
 // engine refuses a name the registry does not resolve, so the harness registers it as a boot does.
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
@@ -653,5 +653,80 @@ describe('[#28877] an action that launches into a disabled package is withheld w
         engine.registry.disablePackage('com.test.module');
         expect(await listedActionNames(protocol, 'getMetaItemsForExecution')).toEqual(LISTED_BEFORE);
         expect(actionNames(engine.registry.getArtifactItem('object', 'mk_lead'))).toContain('inline_enroll');
+    });
+});
+
+describe('[ADR-0146 D2/D9] a declared customization stands where the object carries the action itself', () => {
+    const PKG = 'com.test.crm', OTHER = 'com.test.other', PAIR = `${PKG}.custom`;
+    const url = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: `${name} shipped`, type: 'url', target: 'https://example.com/a', locations: ['record_page'], ...extra });
+    /** What `defineStack` leaves: each bound action in the object's own list, and standalone. */
+    const shipping = (id: string, ns: string, actions: any[]) => ({
+        id, name: ns, namespace: ns,
+        objects: [{ name: `${ns}_a`, label: 'A', fields: { name: { name: 'name', type: 'text', label: 'Name' } }, actions }],
+        actions: actions.map((action) => ({ ...action, objectName: `${ns}_a` })),
+    });
+    /** The stored customization as the hydrator registers it: under its base's envelope, in its pair's slot. */
+    const customize = (engine: ObjectQL, name: string, extra: Record<string, unknown> = {}) => engine.registry.registerItem('action', {
+        ...url(name), label: `${name} customized`, objectName: 'crm_a', overrides: { package: PKG, basedOn: '1.0.0' }, _packageId: PKG, _provenance: 'package', ...extra,
+    } as any, 'name' as never, undefined, { storedRowPackage: PAIR });
+    const own = (body: any) => (body?.actions ?? []).map((action: any) => action.label);
+    const EXPOSED = { exposed: true, description: 'Opens the address this package ships for the record at hand' };
+    const entry = (engine: ObjectQL, name: string) => (engine.registry.getObject('crm_a') as any).actions.find((action: any) => action.name === name);
+
+    it('takes the entry\'s place in the object\'s order, and only that entry\'s; the shipped object keeps its own', async () => {
+        const { engine } = await hostWith([shipping(PKG, 'crm', [url('one'), url('two'), url('three')]), shipping(OTHER, 'oth', [url('two')])]);
+        customize(engine, 'two');
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['one shipped', 'two customized', 'three shipped']);
+        expect(own(engine.registry.getObject('oth_a'))).toEqual(['two shipped']);
+        expect(own(engine.registry.getArtifactItem('object', 'crm_a'))).toEqual(['one shipped', 'two shipped', 'three shipped']);
+        // One action, not two that collide.
+        expect(engine.registry[FIND_BOUND_ACTION_COLLISIONS]()).toEqual([]);
+        engine.registry.removePackageOverlaySlots('action', 'two', undefined, (id) => id === PAIR);
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['one shipped', 'two shipped', 'three shipped']);
+    });
+
+    it('is no action the package ships, also when it registered before the package did', async () => {
+        const { engine } = await hostWith([]);
+        customize(engine, 'far');
+        engine.registerApp({ id: PKG, name: 'crm', namespace: 'crm', objects: [{ name: 'crm_a', label: 'A', fields: {} }], actions: [url('far', { objectName: 'crm_a' })] } as any);
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['far customized']);
+        expect(own(engine.registry.getArtifactItem('object', 'crm_a'))).toEqual(['far shipped']);
+    });
+
+    it('withheld with the package it launches into, it leaves the object, and the shipped entry does not come back in its place', async () => {
+        const { engine } = await hostWith([
+            shipping(PKG, 'crm', [url('go')]),
+            { id: OTHER, name: 'other', flows: [{ name: 'other_flow', label: 'F', type: 'autolaunched', nodes: [], edges: [] }] },
+        ]);
+        customize(engine, 'go', { type: 'flow', target: 'other_flow' });
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['go customized']);
+        engine.registry.disablePackage(OTHER);
+        expect(own(engine.registry.getObject('crm_a'))).toEqual([]);
+        engine.registry.enablePackage(OTHER);
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['go customized']);
+    });
+
+    it.each([
+        ['adds what the customization asks for to what the base asks for', { requiredPermissions: ['a', 'b'] }, { requiredPermissions: ['b', 'c'] }, { requiredPermissions: ['b', 'c', 'a'] }],
+        ['keeps an action the base holds back from agents held back', {}, { ai: EXPOSED }, { ai: { ...EXPOSED, exposed: false } }],
+        ['keeps the confirmation the base asks an agent for', { ai: { ...EXPOSED, requiresConfirmation: true } }, { ai: EXPOSED }, { ai: { ...EXPOSED, requiresConfirmation: true } }],
+        ['takes a customization that asks for more as it is', { ai: EXPOSED }, { requiredPermissions: ['c'], ai: { exposed: false, requiresConfirmation: true } }, { requiredPermissions: ['c'], ai: { exposed: false, requiresConfirmation: true } }],
+    ])('%s', async (_title, base, custom, expected) => {
+        const { engine } = await hostWith([shipping(PKG, 'crm', [url('run', base)])]);
+        customize(engine, 'run', custom);
+        expect(entry(engine, 'run')).toMatchObject({ label: 'run customized', ...expected });
+    });
+
+    it('over a copy taken from an earlier served read, answers the customization as it is now, and the shipped action once it is gone', async () => {
+        const { engine } = await hostWith([shipping(PKG, 'crm', [url('run', { requiredPermissions: ['a'] })])]);
+        const { registry } = engine;
+        const finish = (body: unknown) => (registry as any).attachBoundActions(body).actions.map((action: any) => [action.label, action.requiredPermissions]);
+        customize(engine, 'run', { requiredPermissions: ['a', 'old'] });
+        const copy = structuredClone(registry.getObject('crm_a'));
+        expect(finish(copy)).toEqual([['run customized', ['a', 'old']]]);
+        customize(engine, 'run', { requiredPermissions: ['new'] });
+        expect(finish(copy)).toEqual([['run customized', ['new', 'a']]]);
+        registry.removePackageOverlaySlots('action', 'run', undefined, (id) => id === PAIR);
+        expect(finish(copy)).toEqual([['run shipped', ['a']]]);
     });
 });

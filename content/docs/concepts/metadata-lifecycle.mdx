@@ -149,7 +149,7 @@ document **whole** for every read that serves the base's name:
   drops a capability from the base's `requiredPermissions`, sets `ai.exposed: true` on an action
   the base keeps off the agent surface, or drops the base's `ai.requiresConfirmation: true` is
   refused `403 NOT_OVERRIDABLE` with rule `declared_action_widens_access`; adding a capability
-  is allowed.
+  is allowed, and every door that runs the action asks for it.
 - **Removing the override brings the base's back.** `DELETE /meta/:type/:name?package=hotcrm.custom`
   ("Restore package original") deletes the pair's row, for every type above, and every read
   then serves the base's document again. A `DELETE` naming `hotcrm` removes nothing of the pair's.

@@ -136,7 +136,7 @@ import {
   RESERVED_NAMESPACES, SECURITY_CATALOG_NAME_RULE, VALIDATION_RULE_COPY_REFUSED_CODE, applyFieldPatches,
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
-  overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, sameActionDeclaration,
+  overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, isShippedActionInForce,
   packageActionSlotEntriesOf, packageActionsOf, packagelessActionOwnerKey, sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
 } from './registry-top-level.js';
 import type {
@@ -3057,9 +3057,9 @@ export class SchemaRegistry {
     return (ObjectRegistrationFacet.attachBoundActions<T>).call(objectRegistrationHost.of(this), body, layer);
   }
 
-  private boundServedActions(): any[] {
+  private boundServedActions(includeWithheld?: boolean): any[] {
     // [#33949 codemod] The body moved to `registry-object-registration.ts`, its docblock with it (see `ObjectRegistrationHost`).
-    return ObjectRegistrationFacet.boundServedActions.call(objectRegistrationHost.of(this));
+    return ObjectRegistrationFacet.boundServedActions.call(objectRegistrationHost.of(this), includeWithheld);
   }
 
   private boundCodeActions(): any[] {
@@ -3088,7 +3088,7 @@ export class SchemaRegistry {
    * the object's own (rung 1 before rung 2, so {@link attachBoundActions}
    * skips the name) or another package's bound action attached first.
    *
-   * A pair that is the same declaration ({@link sameActionDeclaration}) is not
+   * A pair that is the same declaration ({@link isShippedActionInForce}) is not
    * a collision: a same-stack merge leaves a copy on the object beside the
    * top-level item, and one declaration can be shipped by two packages or
    * re-bridged under another package's stamp. Nothing here changes what is
@@ -3111,7 +3111,7 @@ export class SchemaRegistry {
       if (fqn === undefined) continue; // no target at all: findUnboundActionTargets' case
       const served = (this.resolveObject(fqn) as { actions?: unknown } | undefined)?.actions;
       const listed: any = Array.isArray(served) ? served.find((a: any) => a?.name === action.name) : undefined;
-      if (listed === undefined || listed === action || sameActionDeclaration(listed, action)) continue;
+      if (listed === undefined || listed === action || isShippedActionInForce(listed, action)) continue;
       const servedPackageId: string | undefined = isCodeArtifactBody(listed)
         ? listed._packageId
         : this.getObjectOwner(fqn)?.packageId;
