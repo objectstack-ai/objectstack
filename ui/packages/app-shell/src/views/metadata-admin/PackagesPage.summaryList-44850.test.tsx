@@ -200,22 +200,36 @@ describe('the detail sheet reads its package\'s manifest whole (objectstack#4485
     expect(manifestReads('com.acme.desk')).toHaveLength(1);
   });
 
-  it('a refused read is said on the sheet in the server\'s words, and View info reads again', async () => {
-    let refuse = true;
-    await serve(() =>
-      refuse
-        ? reply(500, { success: false, error: { code: 'INTERNAL_ERROR', message: 'The registry is restarting.' } })
-        : whole(OTHER),
-    );
-    render(sheetOf(OTHER));
-    await waitFor(() => expect(screen.getByTestId('pkg-detail-manifest-unread')).toHaveTextContent('The registry is restarting.'));
-    expect(screen.queryByTestId('pkg-detail-description-reading')).toBeNull();
+  describe('a refused read is said on the Description row in the server\'s words', () => {
+    async function refusedSheet() {
+      let refuse = true;
+      await serve(() =>
+        refuse
+          ? reply(500, { success: false, error: { code: 'INTERNAL_ERROR', message: 'The registry is restarting.' } })
+          : whole(OTHER),
+      );
+      render(sheetOf(OTHER));
+      await waitFor(() => expect(screen.getByTestId('pkg-detail-manifest-unread')).toHaveTextContent('The registry is restarting.'));
+      expect(screen.getByText(label('detail.description'))).toBeInTheDocument();
+      expect(screen.queryByTestId('pkg-detail-description-reading')).toBeNull();
+      refuse = false;
+    }
 
-    refuse = false;
-    fireEvent.click(screen.getByRole('button', { name: label('detail.viewInfo') }));
-    expect(await screen.findByDisplayValue(describeOf('com.acme.desk'))).toBeInTheDocument();
-    expect(screen.queryByTestId('pkg-detail-manifest-unread')).toBeNull();
-    expect(manifestReads('com.acme.desk')).toHaveLength(2);
+    it('and its button reads the manifest again', async () => {
+      await refusedSheet();
+      fireEvent.click(screen.getByRole('button', { name: t('engine.studio.translationTable.retry', 'en') }));
+      expect(await screen.findByText(describeOf('com.acme.desk'))).toBeInTheDocument();
+      expect(screen.queryByTestId('pkg-detail-manifest-unread')).toBeNull();
+      expect(manifestReads('com.acme.desk')).toHaveLength(2);
+    });
+
+    it('and View info reads it again and opens on it', async () => {
+      await refusedSheet();
+      fireEvent.click(screen.getByRole('button', { name: label('detail.viewInfo') }));
+      expect(await screen.findByDisplayValue(describeOf('com.acme.desk'))).toBeInTheDocument();
+      expect(screen.queryByTestId('pkg-detail-manifest-unread')).toBeNull();
+      expect(manifestReads('com.acme.desk')).toHaveLength(2);
+    });
   });
 
   it('an answer that lands after the sheet moved to another package is dropped', async () => {

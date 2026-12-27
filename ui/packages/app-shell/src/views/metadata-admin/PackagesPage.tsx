@@ -826,12 +826,18 @@ export function PackageDetailSheet({
             <DetailRow label={t('engine.packages.detail.description', locale)}>
               <Skeleton className="h-4 w-40" data-testid="pkg-detail-description-reading" />
             </DetailRow>
+          ) : manifestRead.state === 'failed' ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>
+              <div className="flex flex-col items-end gap-2">
+                <div className="font-normal text-destructive" role="alert" data-testid="pkg-detail-manifest-unread">
+                  <RefusalMessage text={manifestRead.message ?? t('engine.packages.loadFailed', locale)} />
+                </div>
+                <Button size="sm" variant="outline" onClick={rereadManifest} data-testid="pkg-detail-manifest-retry">
+                  {t('engine.studio.translationTable.retry', locale)}
+                </Button>
+              </div>
+            </DetailRow>
           ) : null}
-          {manifestRead.state === 'failed' && (
-            <div className="py-1.5 text-sm text-destructive" role="alert" data-testid="pkg-detail-manifest-unread">
-              <RefusalMessage text={manifestRead.message ?? t('engine.packages.loadFailed', locale)} />
-            </div>
-          )}
         </div>
 
         {/* objectstack#36834 — the administration face sends an authored
