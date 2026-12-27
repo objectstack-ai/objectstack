@@ -256,6 +256,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
       fixture: { objects: [REQ, BAL], expression: "previous.title > 'x'", severity: 'error', names: '`previous.title`' },
     },
     enclosingGuardKeys: { kind: 'plumbing', why: "the enclosing `conditional`s' proofs a hop or an own field is set" },
+    enclosingOptionalTests: { kind: 'plumbing', why: "the enclosing `when`s' tests on an optional read, for the wording alone" },
     nullableHopMessage: { kind: 'plumbing', why: 'words the nullable-hop finding' },
     nullableReferencesFor: { kind: 'plumbing', why: "the rule's object's optional references, read once per object" },
     // [#37909] The rule's `message` is a `{{ }}` template the rule pass

@@ -60,6 +60,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { HydrationOptions, ShippingPackages, UnboundOwnerRefusalState } from './protocol-package-bindings.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
+import { recordAwaitingOverride } from './protocol-awaited-override-base.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -1298,6 +1299,12 @@ export class ProtocolRegistryHydrationFacet {
             }
         }
         registry.registerItem(type, registered, 'name' as any, undefined, overlaySlot ? { storedRowPackage: rowPackage } : undefined);
+        // [ADR-0146 D9] …and a declared `action` override whose base has not
+        // registered yet is recorded, so the base's install lays it under the
+        // base's envelope ({@link recordAwaitingOverride}).
+        if (canonicalType === 'action' && overlaySlot && rowPackage !== undefined) {
+            recordAwaitingOverride(registry, host, rowName, rowPackage, registered);
+        }
         // [#32820] A package-less row wearing the envelope of the one holder
         // served now is recorded, so an enable serving a second holder builds
         // it again ({@link healSoleHolderEnvelopes}); any other registration

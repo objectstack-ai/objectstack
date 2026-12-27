@@ -1193,3 +1193,156 @@ describe('an approval whose approver may not write the record is advised at both
             expect(advisoryOf(await publish(protocol, ['permission', relabelledSet]), 'shyx_finance_set')).toEqual([]);
         });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41954] The same reverse order on a HOOK: its `condition` reads
+// `record.x.name` and goes live while `x` is text, then the OBJECT makes `x` a
+// lookup. The condition gate loads no related record, so every later write that
+// sets `x` would be aborted; the hook's own write refuses exactly that. The
+// object write is judged against the package's live hooks
+// (`RuntimeStackContext.hooks`) and refused for the conflict it ADDS.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The object with `x` of the given shape, plus a label. */
+const dealWith = (x: Record<string, unknown>, label = 'Deal') => ({
+    name: 'shyx_deal',
+    label,
+    sharingModel: 'private',
+    fields: { title: { type: 'text', label: 'Title' }, x: { label: 'X', ...x } },
+});
+const X_TEXT = { type: 'text' };
+const X_LOOKUP = { type: 'lookup', reference: 'shyx_customer' };
+
+const dealGate = (condition: string, label = 'Deal gate') => ({
+    name: 'shyx_deal_gate',
+    label,
+    object: 'shyx_deal',
+    events: ['beforeInsert', 'beforeUpdate'],
+    condition,
+    body: { language: 'js', source: 'return;' },
+});
+const READS_THROUGH_X = "record.x != null && record.x.name == 'Acme'";
+const READS_X_ITSELF = "record.x != null && record.x == 'acc_1'";
+
+const traversalIssues = (issues: any[] | undefined) =>
+    (issues ?? []).filter((i: any) => String(i.message).includes('never reads the related record'));
+
+/** The refusal an object write carries for the hook, located on the hook by name. */
+const expectHookSubjectIssue = (issues: any[] | undefined) => {
+    const found = traversalIssues(issues);
+    expect(found, JSON.stringify(issues)).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+        severity: 'error', rule: 'expression-invalid', path: 'hooks.shyx_deal_gate.condition',
+    });
+    expect(found[0].message).toContain('through `record.x`, a `lookup` field');
+};
+
+describe('[#41954] an object write that makes a field a reference is judged against the live hooks that read through it', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+    afterEach(() => {
+        warn.mockRestore();
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+
+    const publish = (protocol: ObjectStackProtocolImplementation) => protocol.publishPackageDrafts({ packageId: PKG });
+
+    /** The object with `x` as text and the hook, both live. */
+    async function liveTextWithHook(condition = READS_THROUGH_X) {
+        const { engine, rows } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await stageDraft(protocol, 'object', dealWith(X_TEXT));
+        await stageDraft(protocol, 'hook', dealGate(condition));
+        const res = await publish(protocol);
+        expect(res, JSON.stringify(res.failed)).toMatchObject({ outcome: 'published', publishedCount: 2 });
+        return { protocol, rows };
+    }
+
+    it('publish-drafts: the field made a lookup after the hook went live is refused 422', async () => {
+        const { protocol } = await liveTextWithHook();
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+
+        const res = await publish(protocol);
+
+        expect(res).toMatchObject({ success: false, outcome: 'refused', publishedCount: 0 });
+        const causal = res.failed.find((f) => f.name === 'shyx_deal')!;
+        expect(causal?.code, JSON.stringify(res.failed)).toBe('INVALID_METADATA');
+        expectHookSubjectIssue((causal as any).issues);
+    });
+
+    it('the live save door: the same object saved active is refused 422', async () => {
+        const { protocol } = await liveTextWithHook();
+
+        const object = dealWith(X_LOOKUP);
+        const err: any = await (protocol as any)
+            .saveMetaItem({ type: 'object', name: object.name, item: object, packageId: PKG })
+            .then(() => null, (e: unknown) => e);
+
+        expect({ code: err?.code, status: err?.status }, String(err?.message)).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expectHookSubjectIssue(err?.issues);
+    });
+
+    it('CONTROL: the same retype publishes when the hook\'s condition stays valid', async () => {
+        const { protocol } = await liveTextWithHook(READS_X_ITSELF);
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+
+    it('the way out in ONE batch: the redrafted hook replaces its live copy as the subject', async () => {
+        const { protocol } = await liveTextWithHook();
+        // The object staged first, so it is judged while the live row is still
+        // the hook that reads through `x`.
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+        await stageDraft(protocol, 'hook', dealGate(READS_X_ITSELF));
+
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 2 });
+    });
+
+    it('a hook redrafted UNFIXED in the same batch is refused on its own hook write', async () => {
+        const { protocol } = await liveTextWithHook();
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+        await stageDraft(protocol, 'hook', dealGate(READS_THROUGH_X, 'Deal gate (renamed)'));
+
+        const res = await publish(protocol);
+
+        expect(res).toMatchObject({ success: false, outcome: 'refused', publishedCount: 0 });
+        const causal = res.failed.find((f: any) => f.code !== 'BATCH_ABORTED')!;
+        expect(causal, JSON.stringify(res.failed)).toMatchObject({ name: 'shyx_deal_gate', code: 'INVALID_METADATA' });
+        expect(traversalIssues((causal as any).issues)).toHaveLength(1);
+    });
+
+    it('a hook already broken on the tenant is not charged to an unrelated object write', async () => {
+        const { protocol } = await liveTextWithHook();
+        process.env.OS_ALLOW_UNLINTED_METADATA_WRITES = '1';
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+        expect(await publish(protocol)).toMatchObject({ outcome: 'published' });
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP, 'Deal (renamed)'));
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+
+    it('a hook of ANOTHER package is out of scope', async () => {
+        const { protocol, rows } = await liveTextWithHook();
+        for (const r of rows.values()) if (r.type === 'hook') r.package_id = 'app.other';
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+});

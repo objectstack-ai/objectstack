@@ -24,7 +24,9 @@
  * refused statement would then cost the whole write. So every hook body runs in
  * a savepoint there, a nested write's included ({@link runHandlerInUnit}).
  * ADR-0169 D4 says this of code-registered hooks; a metadata hook with
- * `onError: 'log'` on the same object needs it as much.
+ * `onError: 'log'` on the same object needs it as much. The body's first
+ * statement opens the savepoint (#46095), so a body that sends none costs none:
+ * two statements for each body and row made a list of 200 up to 16 times slower.
  *
  * A body that catches the refusal and returns keeps the write, but what the body
  * itself wrote is undone with its savepoint. That is logged at `error`.
@@ -37,7 +39,7 @@ import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { HookEntry } from './engine-top-level.js';
 import { hookMatchesObject } from './engine-top-level.js';
-import { runInSavepoint } from './open-transaction.js';
+import { runInSavepoint, savepointOnceWriting } from './open-transaction.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import type { ObjectQL } from './engine.js';
 
@@ -162,10 +164,25 @@ export async function runHandlerInUnit(
   }
   let returned = false;
   try {
-    await runInSavepoint(host.facade, async () => {
-      await body();
+    const asked = savepointOnceWriting(host.facade);
+    const savepoint = asked instanceof Promise ? await asked : asked;
+    if (!savepoint) {
+      await runInSavepoint(host.facade, async () => {
+        await body();
+        returned = true;
+      });
+      return;
+    }
+    let failed: { readonly error: unknown } | undefined;
+    try {
+      await savepoint.run(body);
       returned = true;
-    });
+    } catch (error) {
+      failed = { error };
+    }
+    const ended = savepoint.end(failed);
+    if (ended) await ended;
+    if (failed) throw failed.error;
   } catch (error) {
     if (!returned || (error as { [SAVEPOINT_UNDONE]?: unknown } | null | undefined)?.[SAVEPOINT_UNDONE] !== true) throw error;
     host.logger.error(

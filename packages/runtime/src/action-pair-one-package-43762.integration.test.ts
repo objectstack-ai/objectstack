@@ -29,6 +29,7 @@ import { resolveThrownHttpError } from '@objectstack/types';
 import { resolveRouteActionDeclaration, type ActionExecutionDeps } from './action-execution.js';
 import { AppPlugin } from './app-plugin.js';
 import { bindAppArtifactHandlers } from './app-artifact-handlers.js';
+import { confirmationGatedStarterOf } from './flow-start-admission.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { loadArtifactBundle } from './load-artifact-bundle.js';
 
@@ -569,6 +570,188 @@ describe('[#43762] a package ships two actions of one name on different objects'
             await at.protocol.loadMetaFromDb();
             await at.ctx.trigger('metadata:reloaded', { changed: [] });
             await served();
+        }, CASE_MS);
+    });
+});
+
+// [ADR-0146 D2/D9] A declared customization replaces its base's action whole.
+// `defineStack` copies an action bound to an object of its own stack into the
+// object, so three shapes are held here: the copied one, one on no object, and
+// one a plain manifest binds without copying it. An app is customized in its
+// own pair, a module in the pair of the app it belongs to.
+describe('[ADR-0146 D9] a declared customization is the action in force wherever its base stood', () => {
+    const APP = 'com.qa.shop', KIT = 'com.qa.kit', PLAIN = 'com.qa.plain', LATER = 'qa_later';
+    const SECOND_HOLDER = { ...HOLDER, userId: 'u_both', systemPermissions: [...HOLDER.systemPermissions, LATER] };
+    const BOUND = [
+        { pkg: APP, pair: `${APP}.custom`, ns: 'shop', name: 'shop_bound', on: 'shop_x' },
+        { pkg: APP, pair: `${APP}.custom`, ns: 'shop', name: 'shop_none', on: NONE },
+        { pkg: KIT, pair: CUSTOM, ns: 'kit', name: 'kit_bound', on: 'kit_x' },
+        { pkg: KIT, pair: CUSTOM, ns: 'kit', name: 'kit_none', on: NONE },
+        { pkg: PLAIN, pair: CUSTOM, ns: 'plain', name: 'plain_bound', on: 'plain_x' },
+    ] as const;
+    type Bound = typeof BOUND[number];
+    const stacked = (id: string, ns: string, type: 'app' | 'module', version: string, gates: Record<string, unknown>): any => {
+        const { manifest, ...rest } = JSON.parse(JSON.stringify(defineStack({
+            manifest: { id, name: ns, namespace: ns, version, type, ...(type === 'module' ? { dependencies: { [HOST]: '*' } } : {}) },
+            objects: [objectOf(`${ns}_x`)],
+            actions: [`${ns}_x`, NONE].map((on) => ({ ...script(on === NONE ? `${ns}_none` : `${ns}_bound`, { on, asks: false }, 'shipped'), ...gates })),
+        } as any)));
+        return { ...manifest, ...rest };
+    };
+    const packages = (version = '1.0.0', gates: Record<string, unknown> = {}): any[] => [
+        stacked(APP, 'shop', 'app', version, gates), stacked(KIT, 'kit', 'module', version, gates),
+        { id: PLAIN, name: 'plain', namespace: 'plain', version, type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf('plain_x')], actions: [{ ...script('plain_bound', { on: 'plain_x', asks: false }, 'shipped'), ...gates }] },
+    ];
+
+    const priorHome = process.env.OS_HOME;
+    let root: string;
+    let rig: Rig | undefined;
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'os-in-force-'));
+        process.env.OS_HOME = join(root, 'home');
+    });
+    afterEach(async () => {
+        await rig?.kernel.shutdown();
+        rig = undefined;
+        if (priorHome === undefined) delete process.env.OS_HOME; else process.env.OS_HOME = priorHome;
+        rmSync(root, { recursive: true, force: true });
+    });
+    const customize = async (at: Rig, { pkg, pair, name, on }: Bound, asks = true, says = 'custom') => at.protocol.saveMetaItem({
+        type: 'action', name, packageId: pair, item: { ...script(name, { on, asks }, says), label: says, overrides: { package: pkg, basedOn: '1.0.0' } },
+    });
+    const ensurePairs = async (at: Rig) => { for (const id of [HOST, APP]) await http(at, 'POST', `/packages/${id}/ensure-customization`, {}); };
+    const customized = async (environmentId: string | undefined, arrival: Arrival): Promise<Rig> => {
+        rig = await boot(root, environmentId, arrival, arrival === 'installed' ? [] : packages());
+        if (arrival === 'installed') await install(rig, packages());
+        await ensurePairs(rig);
+        for (const each of BOUND) await customize(rig, each);
+        return rig;
+    };
+    const restarted = async (environmentId: string | undefined, arrival: Arrival, modules = packages()): Promise<Rig> => {
+        await rig!.kernel.shutdown();
+        return (rig = await boot(root, environmentId, arrival, modules));
+    };
+    /** What every door that runs `each` answers `caller`: the route by its bare and package address, and the AI tool by name, by object and by package. */
+    const doors = async (at: Rig, { name, on, ns }: Bound, caller: object) => {
+        const tool = (options: object) => bridgeOf(at, caller).runAction(name, options).then(ran, (err: any) => `${err.status} ${err.code}`);
+        return [
+            await call(at, caller, `${on}/${name}`), await call(at, caller, `${ns}/${on}/${name}`),
+            await tool({}), await tool({ objectName: on }), await tool({ namespace: ns, objectName: on }),
+        ];
+    };
+    /** What each read answers for `each`: its label and what it asks for. */
+    const reads = async (at: Rig, { name, on }: Bound) => {
+        const shown = (action: any) => (action ? [action.label, action.requiredPermissions ?? []] : 'none');
+        const on1 = (object: any) => shown((object?.actions ?? []).find((action: any) => action.name === name));
+        const listed = (await at.protocol.getMetaItems({ type: 'action' })).items.filter((action: any) => action.name === name);
+        const byName = await http(at, 'GET', `/meta/action/${name}`);
+        return {
+            list: listed.map(shown), item: shown(byName.data?.item ?? byName.data),
+            ...(on === NONE ? {} : {
+                objects: on1((await at.protocol.getMetaItems({ type: 'object' })).items.find((object: any) => object.name === on)),
+                object: on1((await at.protocol.getMetaItem({ type: 'object', name: on }))?.item),
+                schema: on1(at.engine.getSchema(on)),
+            }),
+        };
+    };
+    const everyRead = ({ on }: Bound, shown: unknown) => ({ list: [shown], item: shown, ...(on === NONE ? {} : { objects: shown, object: shown, schema: shown }) });
+    const five = (answer: string) => Array.from({ length: 5 }, () => answer);
+    /** The runs before the reads: on a kernel with no environmentId a list read registers rows. */
+    const expectInForce = async (at: Rig, state: string, asks = [ASKED], says = 'custom') => {
+        for (const each of BOUND) {
+            expect(await doors(at, each, MEMBER), `${state}, ${each.name}, member`).toEqual(five(asks.length > 0 ? REFUSED : says));
+            expect(await doors(at, each, HOLDER), `${state}, ${each.name}, holder`).toEqual(five(says));
+        }
+        for (const each of BOUND) expect(await reads(at, each), `${state}, ${each.name}`).toEqual(everyRead(each, [says === 'shipped' ? `${each.name} on ${each.on}` : says, asks]));
+    };
+
+    describe.each(KERNELS)('$title', ({ environmentId }) => {
+        it.each(['installed', 'booted'] as const)('%s: every door runs it and answers by its declaration, and every read shows it, after the save, a reload and a restart', async (arrival) => {
+            const at = await customized(environmentId, arrival);
+            await expectInForce(at, 'saved');
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await expectInForce(at, 'reloaded');
+            const again = await restarted(environmentId, arrival);
+            await expectInForce(again, 'restarted');
+            // The AI tool lists it to whom it would run it for.
+            const listedTo = async (caller: object) => (await bridgeOf(again, caller).listActions()).map(({ name }: { name: string }) => name).filter((name: string) => BOUND.some((each) => each.name === name)).sort();
+            expect(await listedTo(MEMBER)).toEqual([]);
+            expect(await listedTo(HOLDER)).toEqual(BOUND.map(({ name }) => name).sort());
+            // What the package ships stays what it shipped, in its export too.
+            const asShipped = ({ name, on }: Bound, actions: any[] | undefined) => expect((actions ?? []).filter((action: any) => action.name === name)
+                .map((action: any) => [action.label, action.requiredPermissions]), name).toEqual([[`${name} on ${on}`, undefined]]);
+            for (const each of BOUND.filter(({ on }) => on !== NONE)) {
+                asShipped(each, (again.engine.registry.getArtifactItem('object', each.on) as any).actions);
+                const answer = await http(again, 'GET', `/packages/${each.pkg}/export`);
+                asShipped(each, (answer.data?.manifest ?? answer.data)?.objects?.find((object: any) => object.name === each.on)?.actions);
+            }
+        }, CASE_MS);
+
+        it('on a restarted server a later save is what is in force, and once it is deleted the shipped action is again', async () => {
+            await customized(environmentId, 'installed');
+            const at = await restarted(environmentId, 'installed');
+            await ensurePairs(at);
+            for (const each of BOUND) await customize(at, each, false, 'edited');
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await expectInForce(at, 'edited', [], 'edited');
+            for (const { name, pair } of BOUND) await at.protocol.deleteMetaItem({ type: 'action', name, packageId: pair });
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await expectInForce(at, 'deleted', [], 'shipped');
+        }, CASE_MS);
+
+        it('a permission its base asks for from a later version on is still asked for on the object, after a restart too', async () => {
+            const later = packages('2.0.0', { requiredPermissions: [LATER] });
+            const expectBothAsked = async (at: Rig, state: string) => {
+                for (const each of BOUND.filter(({ on }) => on !== NONE)) {
+                    expect(await doors(at, each, MEMBER), `${state}, ${each.name}`).toEqual(five(REFUSED));
+                    expect(await doors(at, each, HOLDER), `${state}, ${each.name}`).toEqual(five(REFUSED));
+                    expect(await doors(at, each, SECOND_HOLDER), `${state}, ${each.name}`).toEqual(five('custom'));
+                    expect((await reads(at, each)).schema, `${state}, ${each.name}`).toEqual(['custom', [ASKED, LATER]]);
+                }
+            };
+            const at = await customized(environmentId, 'installed');
+            await install(at, later);
+            await expectBothAsked(at, 'installed');
+            await expectBothAsked(await restarted(environmentId, 'installed', later), 'restarted');
+        }, CASE_MS);
+
+        // [ADR-0109 A9 G-a, ADR-0151 D3 rule 3] What an AI service account's start of a flow by name is judged by.
+        it('the confirmation a package\'s action declares stays with the flow it starts, in every state of its customization, after a restart too, and goes with its package', async () => {
+            const FLOW = 'shipped_flow', NEIGHBOUR = { id: SIDE, name: 'side', namespace: 'side', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, flows: [{ name: 'side_flow', label: 'Side', type: 'autolaunched', nodes: [], edges: [] }] };
+            const shipped: any[] = [NEIGHBOUR, ...packages('2.0.0', { type: 'flow', target: FLOW, body: undefined, ai: { exposed: true, description: 'Starts the shipped flow, for this test of its confirmation.', requiresConfirmation: true } })];
+            // Written inside the app's own object alone: no item of its own, and no name of the object on it.
+            const inline = { name: 'shop_inline', label: 'Inline', type: 'flow', target: FLOW, ai: { exposed: true, description: 'Starts the shipped flow from inside the object, for this test.', requiresConfirmation: true } };
+            shipped.find(({ id }) => id === APP).objects[0].actions.push(inline);
+            const onObjects = BOUND.filter(({ on }) => on !== NONE);
+            const expectGated = async (at: Rig, state: string, by: readonly Bound[] = onObjects) => {
+                const rows = await at.dispatcher.flowStartActionDeclarations({ request: {}, environmentId: 'env_local', executionContext: MEMBER } as any);
+                for (const each of onObjects) {
+                    const own = rows.filter(({ action, objectName }) => (action as any).name === each.name && objectName === each.on);
+                    expect(confirmationGatedStarterOf(own, FLOW) !== undefined, `${state}, ${each.name}`).toBe(by.includes(each));
+                }
+                expect(rows.some(({ action }) => (action as any).name === inline.name), `${state}, ${inline.name}`).toBe(by.some(({ pkg }) => pkg === APP));
+            };
+            const served = async (at: Rig) => (await at.protocol.getMetaItems({ type: 'action' })).items.map(({ name }: { name: string }) => name).filter((name: string) => onObjects.some((each) => each.name === name)).sort();
+            const at = await customized(environmentId, 'installed');
+            await install(at, [NEIGHBOUR]);
+            for (const { pkg, pair, name, on } of onObjects) await at.protocol.saveMetaItem({
+                type: 'action', name, packageId: pair,
+                item: { name, label: name, objectName: on, type: 'flow', target: 'side_flow', overrides: { package: pkg, basedOn: '1.0.0' } },
+            });
+            await install(at, shipped);
+            for (const state of ['installed', 'restarted']) {
+                const now = state === 'installed' ? at : await restarted(environmentId, 'installed', shipped);
+                await expectGated(now, state);
+                now.engine.registry.disablePackage(SIDE);
+                expect(await served(now), `${state}, withheld`).toEqual([]);
+                await expectGated(now, `${state}, withheld`);
+                now.engine.registry.enablePackage(SIDE);
+                expect(await served(now), `${state}, served again`).toEqual(onObjects.map(({ name }) => name).sort());
+                // CONTROL: a disabled package ships nothing here.
+                now.engine.registry.disablePackage(APP);
+                await expectGated(now, `${state}, without the app`, onObjects.filter(({ pkg }) => pkg !== APP));
+                now.engine.registry.enablePackage(APP);
+            }
         }, CASE_MS);
     });
 });

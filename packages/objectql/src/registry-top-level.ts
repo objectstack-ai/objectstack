@@ -271,6 +271,16 @@ function sameActionDeclaration(a: unknown, b: unknown, depth = 0): boolean {
     && leftKeys.every((k) => right[k] !== undefined && sameActionDeclaration(left[k], right[k], depth + 1));
 }
 
+/**
+ * Is `listed`, the action an object serves, the action `shipped` binds to it:
+ * the {@link sameActionDeclaration}, or [ADR-0146 D9] the declared customization
+ * of `shipped`, which stands in its place? One action then, not two that collide.
+ */
+function isShippedActionInForce(listed: any, shipped: any): boolean {
+  return sameActionDeclaration(listed, shipped)
+    || (listed?._packageId === shipped?._packageId && listed?.overrides?.package === shipped?._packageId);
+}
+
 /** A manifest and its nested `plugins[]`, which register under its package (`registerPlugin`). */
 function manifestAndNestedPlugins(manifest: any): any[] {
   const plugins = Array.isArray(manifest?.plugins)
@@ -2392,7 +2402,7 @@ export {
   mergeValidationsByName, optionByValue, overlaySlotEntriesOf, overlaySlotKey, ownFieldNamesOf, ownFieldsTarget,
   packageActionSlotEntriesOf, packageActionSlotKey, packageActionsOf, packageBodySlot, packagedAddedFields, packagelessActionOwnerKey, packagelessActionSlotEntriesOf,
   packagelessActionSlotKey, pairedActionSlotsOf, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
-  picklistReferrerOf, recordFieldOf, ruleNamesOf, sameActionDeclaration, sameHolder, sortActionsByOrder,
+  picklistReferrerOf, recordFieldOf, ruleNamesOf, isShippedActionInForce, sameHolder, sortActionsByOrder,
   stableStringify, storedRowPackageOf, storesObjectLessPackagelessRow, tenantRuleSettingsOf, toRecordManifest,
   validationRuleName, withArrivingMembers, withDeclaredFunctionEntries, withDiscriminator, withTenantRuleSettings,
   withoutField, withoutWithheldMembers,
