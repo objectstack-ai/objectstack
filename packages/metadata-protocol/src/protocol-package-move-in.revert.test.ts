@@ -41,17 +41,25 @@ type Row = Record<string, unknown> & { id: string; type: string; name: string; s
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
 
-/** Equality, `$in` and `$or`: every predicate the doors under test send. */
+/**
+ * Equality, `$in` and `$or` (ANDed with its siblings): every predicate the
+ * doors under test send. Any other combinator or operator is refused, never
+ * read as a field name (`check:where-matcher`).
+ */
 function matchesWhere(r: Record<string, unknown>, where: Record<string, unknown>): boolean {
     for (const [k, v] of Object.entries(where)) {
         if (k === '$or') {
             if (!(v as Array<Record<string, unknown>>).some((c) => matchesWhere(r, c))) return false;
             continue;
         }
+        if (k.startsWith('$')) throw new Error(`stub engine: unsupported combinator ${k}`);
         if (v === undefined) continue;
-        const members = (v as { $in?: unknown[] } | null)?.$in;
-        if (Array.isArray(members)) {
-            if (!members.includes(r[k] ?? null)) return false;
+        if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+            const ops = Object.keys(v);
+            if (ops.length !== 1 || ops[0] !== '$in' || !Array.isArray((v as { $in: unknown }).$in)) {
+                throw new Error(`stub engine: unsupported operator ${ops.join(', ')} on ${k}`);
+            }
+            if (!(v as { $in: unknown[] }).$in.includes(r[k] ?? null)) return false;
             continue;
         }
         if ((r[k] ?? null) !== v) return false;
