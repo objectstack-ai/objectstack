@@ -1059,6 +1059,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.action.paramPlaceholder': '占位符',
   'engine.inspector.action.paramRequired': '必填',
   'engine.inspector.action.paramPrefill': '从行预填',
+  'engine.inspector.action.paramCallerCheck': '执行人须能看到所选记录',
+  'engine.inspector.action.paramCallerCheckHint': '开：执行人看不到此处所选的记录时，拒绝运行动作。关：接受任何记录，由动作自己的代码负责检查。',
   'engine.inspector.action.addInput': '添加输入项',
   'engine.inspector.action.placement': '放置位置',
   'engine.inspector.action.placementHint': '此动作在界面中出现的位置。',

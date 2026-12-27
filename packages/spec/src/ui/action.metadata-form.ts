@@ -134,6 +134,18 @@ export const actionForm = defineMetadataForm({
             { field: 'accept', label: 'Accepted Types', helpText: 'File types an upload accepts, as MIME types or extensions (e.g. image/png, .pdf). File and image params only.' },
             { field: 'maxSize', label: 'Max Size (bytes)', helpText: 'The largest file an upload accepts, in bytes. File and image params only.' },
             { field: 'reference', label: 'Reference Object', helpText: 'The object a lookup param picks its record from.' },
+            // Absent means on (#40212), so not the two-state boolean cell: that
+            // draws an absent key as off and stores `false`, the exemption, after
+            // one toggle. `default-on` has a Default state that removes the key.
+            // Gated as the parse is: a reference `type`, or no `type` and a
+            // `field` whose own type decides.
+            {
+              field: 'checkAsCaller',
+              label: 'Check As Caller',
+              widget: 'default-on',
+              visibleWhen: "data.type in ['lookup', 'master_detail', 'user', 'tree'] || (data.type == null && data.field != null)",
+              helpText: 'Refuse the action when the person running it cannot see the record picked here. Turn it off only when the action may take a record they cannot see: its own code must then check the record. For an input that picks a record.',
+            },
             { field: 'defaultFromRow', label: 'Default From Row', helpText: 'Prefill this input from the same field of the record the action runs on.' },
             { field: 'carryOver', label: 'Carry Over', helpText: 'Send the record\'s value as it is: shown read-only, never edited, always sent. Needs Default From Row.' },
             { field: 'visible', label: 'Visible When' },

@@ -56,7 +56,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { ChoicePrompt } from './ChoicePrompt.js';
 import { useMetadataLocale, t, tFormat } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
-import { fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
+import { defaultOnOptions, fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
 import { isKnownViewType, viewTypeLabel } from './viewTypeLabels.js';
 import type { FormFieldSpec, FormViewSpec, VisibilityPredicate } from './form-spec.js';
 import { positionsReached, type CapabilityAudience } from '../capabilityAudience.js';
@@ -4064,6 +4064,31 @@ function FieldHistoryWidget({ value, onChange, readOnly, formData, id, ariaLabel
   );
 }
 
+/**
+ * `default-on`: a boolean key whose absence always means on (#42877, an action
+ * param's `checkAsCaller`). Default removes the key, Off writes `false`; the
+ * choices are `fieldHistoryChoice.ts`'s, shared with the action inspector.
+ */
+function DefaultOnWidget({ value, onChange, readOnly, id, ariaLabelledBy, required }: WidgetProps) {
+  const locale = useMetadataLocale();
+  return (
+    <Select
+      value={fieldHistoryChoiceOf(value)}
+      onValueChange={(next) => onChange(fieldHistoryValueOf(next))}
+      disabled={readOnly}
+    >
+      <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })} data-testid="default-on-choice" className="h-8 text-sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {defaultOnOptions(value, locale).map((o) => (
+          <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // `satisfies` (not a `Record<string, …>` annotation) so the KEY SET survives as
 // a literal union — that union is what makes `WIDGET_LABELLING` below exhaustive
 // BY CONSTRUCTION: adding a widget here without deciding how the host's label
@@ -4096,6 +4121,7 @@ export const WIDGETS = {
   'secret': SecretWidget,
   'dynamic-config': DynamicConfigWidget,
   'field-history': FieldHistoryWidget,
+  'default-on': DefaultOnWidget,
   'knowledge-retrieval-mode': KnowledgeRetrievalModeWidget,
   'tool-binding': ToolBindingWidget,
   'tool-parameters': ToolParametersWidget,
@@ -4215,6 +4241,7 @@ export const WIDGET_LABELLING: Record<RegisteredWidgetKey, WidgetLabelling> = {
   'secret': 'control',
   'dynamic-config': 'group',
   'field-history': 'control',
+  'default-on': 'control',
   'knowledge-retrieval-mode': 'control',
   // objectstack#40519 — both are composites (pickers, mapping rows, add
   // controls), named by IDREF on their `role="group"` container.
