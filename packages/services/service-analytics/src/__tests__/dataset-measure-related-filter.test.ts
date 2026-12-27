@@ -248,6 +248,36 @@ for (const { label, config } of CELLS) {
             .toEqual([{ all_qty: 10100, taken, back, used: taken - back }]);
         }
       });
+
+      it('the nested spelling under `$not` follows the rule of the query\'s own filter: a line with no parent, or a hidden one, is counted', async () => {
+        const not = { $not: { move: { kind: 'issue' } } };
+        const negated = DatasetSchema.parse({
+          ...ds('nested'),
+          name: 'os33878_nested_not',
+          measures: [
+            { name: 'all_qty', aggregate: 'sum', field: 'qty' },
+            { name: 'taken', aggregate: 'sum', field: 'qty', filter: not },
+          ],
+        });
+        const visibleTo = (north: boolean) =>
+          new Set<unknown>(MOVES.filter((m) => !north || m.site === 'north').map((m) => m.id));
+        for (const [context, north, expected] of [
+          [undefined, false, 3600],
+          [{ userId: 'u_north' } as ExecutionContext, true, 4900],
+        ] as const) {
+          // Everything but the lines whose parent the caller can see is an issue; `orphan` (1000) is in both.
+          const visible = visibleTo(north);
+          const counted = LINES.filter((l) => !(visible.has((l as { move?: string }).move) && l.own_kind === 'issue'))
+            .reduce((sum, l) => sum + l.qty, 0);
+          expect(counted).toBe(expected);
+          for (const face of ['native', 'objectql'] as const) {
+            const measure = await faces[face]!.queryDataset(negated, { measures: ['all_qty', 'taken'] }, context);
+            expect(plain(measure.rows), `${face}, the measure's filter`).toEqual([{ all_qty: 10100, taken: expected }]);
+            const query = await faces[face]!.queryDataset(negated, { measures: ['all_qty'], runtimeFilter: not }, context);
+            expect(plain(query.rows), `${face}, the query's filter`).toEqual([{ all_qty: expected }]);
+          }
+        }
+      });
     });
   });
 }

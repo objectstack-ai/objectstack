@@ -660,6 +660,9 @@ the base rows whose relationship points at a record it returned:
   related-field condition under `$not` (write `$ne` / `$nin` inside the
   condition instead), and a related field compared with another field
   (`$field`).
+- The nested form under `$not` (`{ $not: { order: { status: 'open' } } }`) is
+  answered, and it selects every row the inner condition does not select: a row
+  with no related record, or with one the caller cannot read, is **selected**.
 
 On the native SQL path, too, a related-field condition that is not under
 `$not` never selects a row with no related record (an empty relationship, or
@@ -693,10 +696,10 @@ measures: [
 ],
 ```
 
-A direct call to `/analytics/query` is narrower: there, a related field in a
-measure's own `filter` is evaluated only on the native SQL path, and the
-engine-aggregate path refuses it (`400 INVALID_FIELD`, or `400 INVALID_FILTER`
-for the nested form) rather than count rows it cannot join.
+A direct call to `/analytics/query` is narrower. There, a dotted related field
+in a measure's own `filter` is evaluated only on the native SQL path, and the
+engine-aggregate path refuses it (`400 INVALID_FIELD`) rather than count rows it
+cannot join. The nested form is refused on both paths (`400 INVALID_FILTER`).
 
 ### Date Filter Defaults
 
