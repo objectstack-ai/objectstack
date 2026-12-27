@@ -132,7 +132,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ID 출처",
-        help: "이 ID가 만들어진 방식입니다. idp_provisioned(페더레이션 SSO JIT) 또는 env_native(로컬 가입 / 앱 최종 사용자)입니다. 시스템이 관리하므로 편집하지 마세요.",
+        help: "이 ID가 만들어진 방식입니다. ‘IdP에서 프로비저닝됨’(페더레이션 SSO JIT 또는 SCIM 디렉터리), ‘로컬 계정’(로컬 가입, 로컬 비밀번호 또는 앱 최종 사용자), ‘SSO 첫 로그인 대기’(관리형 환경에 추가되어 호스팅 조직의 ID 공급자를 통한 첫 로그인을 기다리는 상태) 중 하나입니다. 시스템이 관리하므로 편집하지 마세요.",
         options: {
           idp_provisioned: "IdP에서 프로비저닝됨",
           env_native: "로컬 계정",
