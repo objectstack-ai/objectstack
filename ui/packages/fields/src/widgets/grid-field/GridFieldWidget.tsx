@@ -1353,10 +1353,11 @@ function GridFieldBody({
   };
   // Tab has landed on `target`. A browser counts a control under the pinned
   // buttons as in view, so it is brought clear of them here ({@link LINE_ACTIONS_ROOM}).
-  // ⛔ Tab only: any other key would undo a scroll the person made.
+  // ⛔ Tab only: any other key would undo a scroll the person made, and so would
+  // the Tab of Ctrl+Tab or Alt+Tab, let go as the person comes back to the page.
   const onGridKeyUp = (e: React.KeyboardEvent) => {
     const el = e.target as Element;
-    if (e.key !== 'Tab' || !gridRef.current?.contains(el) || el.closest('[data-line-actions]')) return;
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !gridRef.current?.contains(el) || el.closest('[data-line-actions]')) return;
     el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   };
   const editable = !readonly && !isList;

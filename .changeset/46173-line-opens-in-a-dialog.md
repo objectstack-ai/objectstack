@@ -1,6 +1,7 @@
 ---
 '@object-ui/plugin-form': minor
 '@object-ui/i18n': minor
+'@object-ui/fields': patch
 ---
 
 feat(ui): a line opens in a dialog over its document, and lines can be entered one after another in it
@@ -13,3 +14,4 @@ Metadata-protocol: none
 - **Cancel** drops what was typed. Esc, the X and a press beside the dialog close the line only, never the document, and ask first when something typed would be lost.
 - **Order.** A line added through its full form takes the place after the last one in a collection that numbers its lines. It was saved with the default place, so lines entered this way could come back in another order.
 - Three language-pack keys: `form.masterDetail.previousLine`, `form.masterDetail.nextLine` and `form.masterDetail.addAnotherLine`, in all eleven packs.
+- Coming back to the page with Ctrl+Tab, Alt+Tab or Cmd+Tab no longer scrolls the line grid to the focused cell.
