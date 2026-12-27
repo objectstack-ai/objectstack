@@ -46,6 +46,7 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { EvalOptionLabels } from '@objectstack/formula';
 import { declaredOptionLabels, readerOptionLabels } from './formula-option-labels.js';
+import { readRowBlanks } from './declared-fields.js';
 import { SECURITY_SERVICE_SOURCE_SLOT, applyFormulaPlan, computeStoredExpressions, planFormulaProjection, planStoredExpressions, undeclaredRelatedFields } from './engine-top-level.js';
 import type {
   FieldOwnedFileReadAuthorizer, FormulaFaultSink, FormulaPlanEntry, FormulaRelated, HeldFileResolver,
@@ -450,6 +451,7 @@ export class SecurityResolversFacet {
       relatedFor: (plan, records) => this.resolveFormulaRelated(schema, plan, records, context),
       optionLabelsFor: (plan) => declaredOptionLabels(schema, plan),
       workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, context),
+      blanks: readRowBlanks(schema),
     });
   }
 

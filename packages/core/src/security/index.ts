@@ -831,6 +831,11 @@ export {
   type AppAutomationOwner,
 } from './app-automation-owner.js';
 
+// #44082 — the record a flow run or an app's hook runs for, on its system
+// context. Set by service-automation and objectql, read by objectql's
+// owning-company stamp (ADR-0117).
+export { TRIGGERING_RECORD, triggeringRecordOf, withTriggeringRecord, type TriggeringRecord } from './triggering-record.js';
+
 // The mark a decided flow segment's data context carries naming the user the
 // run began for (or none). Set by service-automation, read by plugin-security's
 // organization wall.

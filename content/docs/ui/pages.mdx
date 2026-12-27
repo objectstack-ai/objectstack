@@ -860,6 +860,37 @@ limit into `dataSource`, as it does the metric's object.
 }
 ```
 
+##### A related list inside a card: `variant`
+
+A `record:related_list` draws a card of its own: an outline, a fill and a side
+inset. Inside a `page:card` that is a card within a card. Set `variant` to
+`bare` there. The list drops all three, so its title and its table line up with
+the rest of the card's content:
+
+```json
+{
+  "type": "page:card",
+  "properties": {
+    "title": "Delivery",
+    "children": [
+      {
+        "type": "record:related_list",
+        "properties": {
+          "objectName": "task",
+          "relationshipField": "project",
+          "variant": "bare"
+        }
+      }
+    ]
+  }
+}
+```
+
+`card` is the default, and right for a list that stands on the page by itself.
+The list's rows, columns and actions are the same in both. Two places keep their
+own look and do not read the key: a list in the record page's related column, and
+the enlarged tab. In Studio, it is the **Outline** field of the block.
+
 ##### A related list's parent record: `parentDataSource`
 
 `record:related_list` reads two bindings. Its `dataSource` is the CHILD rows the

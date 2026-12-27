@@ -3269,6 +3269,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Objet de référence",
         helpText: "L'objet dans lequel un paramètre de recherche choisit son enregistrement."
       },
+      "params.checkAsCaller": {
+        label: "L'enregistrement doit être visible par la personne",
+        helpText: "Activé : l'action est refusée quand la personne qui l'exécute ne peut pas voir l'enregistrement choisi ici. Désactivé : tout enregistrement est accepté, et le code de l'action doit le vérifier lui-même."
+      },
       "params.defaultFromRow": {
         label: "Valeur par défaut issue de la ligne",
         helpText: "Préremplit cette saisie avec le même champ de l'enregistrement sur lequel l'action s'exécute."

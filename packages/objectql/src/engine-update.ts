@@ -84,6 +84,7 @@ import type { BatchSummaryAccumulator, SummaryDependents, SummaryFoldStandDownSi
 import type { RelatedRecordBinding } from './validation/rule-validator.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
+import { storedRowBlanks } from './declared-fields.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
@@ -692,6 +693,8 @@ export class UpdateFacet {
          relatedFor: (plan, records) => this.resolveFormulaRelated(updateSchema, plan, records, opCtx.context),
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
+         // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
+         blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
        const undeclared = undeclaredWriteFieldErrors(
          object,

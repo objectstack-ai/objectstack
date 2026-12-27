@@ -216,7 +216,7 @@
           "verifiedAt": "2026-12-22",
           "evidenceScope": "in-repo",
           "evidence": "ui/packages/layout/src/NavigationRenderer.tsx#resolveHref (the entry's link: the object's record route under the app) and ui/packages/layout/src/NavigationRenderer.tsx#itemMatchScore (marks the entry on that record's page only); ui/packages/layout/src/NavigationRenderer.tsx#resolveNavRecordId (substitutes the template variables); ui/packages/app-shell/src/hooks/useNavMemberGates.ts#useNavVisibility (`entryData`, the value the entry's own `dataSource` selected, handed to the sidebar, the account menu, `nav:menu`, the search page, the command palette and the app root's landing) and ui/packages/app-shell/src/hooks/useNavMemberGates.ts#navEntryVisible (hides a `{data}` entry whose value names no record)",
-          "note": "direct-to-record deep link; {current_user_id}/{current_org_id} and context-selector {<id>} template vars substituted by the shell. #41604 added `{data}`: the value the entry's own `dataSource` selects. With no value it has no address (`#`), never the object's list. Pinned in ui/packages/layout/src/__tests__/resolveHref.test.ts and ui/packages/app-shell/src/hooks/__tests__/navEntryDataSource-13029.test.tsx."
+          "note": "direct-to-record deep link; {current_user_id}/{current_org_id} and context-selector {<id>} template vars substituted by the shell. #41604 added `{data}`: the value the entry's own `dataSource` selects. With no value it has no address (`#`), never the object's list; `{data}` on an entry with no `dataSource` is refused at parse. Pinned in ui/packages/layout/src/__tests__/resolveHref.test.ts and ui/packages/app-shell/src/hooks/__tests__/navEntryDataSource-13029.test.tsx."
         },
         "recordMode": {
           "status": "live",
@@ -293,7 +293,7 @@
           "status": "live",
           "verifiedAt": "2026-08-01",
           "evidence": "ui/packages/app-shell/src/layout/ContextSelectors.tsx (:199 at objectui @940ba24)",
-          "note": "also the nav template-variable name ({<id>} substitution into recordId/params)."
+          "note": "also the nav template-variable name ({<id>} substitution into recordId/params). `data` is refused at parse: `{data}` is the value a navigation entry's own `dataSource` selects."
         },
         "label": {
           "status": "live",
