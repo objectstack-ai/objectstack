@@ -145,7 +145,8 @@ jobs:
     #     that a person or a newer run cancelled measured nothing by choice, and
     #     a card saying "main is red" on its strength is a false statement that
     #     costs somebody an investigation: it files none. The step reads which
-    #     one it was from the annotations of the cancelled jobs.
+    #     one it was from the annotations of the cancelled jobs, and is red when
+    #     they name neither (no runner picked the job up, for one).
     #   head_branch == 'main' — belt and braces. A scheduled run can only be on
     #     the default branch today; if that ever changes, this must not file.
     if: >-
