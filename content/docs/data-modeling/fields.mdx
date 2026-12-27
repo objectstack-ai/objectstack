@@ -305,6 +305,11 @@ product's `list_price`.
   permission `editable: false`): the save would leave the value out, so the field
   stays as it was. The other targets of the same pick still fill. In a line-item grid
   the same holds for each line.
+- **Lock rule.** On a saved record, a pick fills no `target` whose `readonlyWhen` is true,
+  because the save would leave the value out. The rule is judged on the stored record and
+  on the record with the pick applied, the picked reference and the other filled values
+  included. A new record is not judged, so there the pick fills as usual. In a line-item
+  grid the same holds for each saved line.
 - **Client-side only.** The fill edits the form, and the filled value is saved as an
   ordinary write. Nothing on the write path reads the key: an import or an API
   write that sets the lookup fills nothing.

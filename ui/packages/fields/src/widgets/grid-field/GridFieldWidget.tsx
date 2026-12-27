@@ -79,6 +79,7 @@ import {
   cellsNotCopied,
   lineCurrencies,
   planLookupAutofill,
+  storedLineLock,
   sumColumn,
   sumColumnByCurrency,
   totalAwaitsSave,
@@ -743,6 +744,11 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  Also the lookups, persons and selects of the line's full form that hang on
    *  another field (objectstack#46040): an edit empties them as it does a column. */
   offGridColumns?: readonly GridColumn[];
+  /** The lines as the server stores them, matched to `value` by id. A pick on a
+   *  stored line leaves a field alone while its `readonlyWhen` holds on that
+   *  stored line (objectstack#45719), whatever edits have made of it since.
+   *  Absent, or for a line it does not hold: the line is judged as it stands. */
+  storedRows?: readonly Row[];
 };
 
 /**
@@ -945,6 +951,7 @@ function GridFieldBody({
   columnHelp,
   offGridColumns,
   fieldAccess,
+  storedRows,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -1192,7 +1199,11 @@ function GridFieldBody({
         : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
       const mayWrite = (name: string) => fieldAccess?.mayWrite(name, rowHasId(row) ? 'stored' : 'new') ?? true;
-      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite }, currency);
+      const lineId = lineIdOf(line);
+      const stored = lineId === undefined ? undefined : storedRows?.find((r) => sameValue(lineIdOf(r), lineId)) ?? line;
+      const isLocked = stored
+        && storedLineLock(allColumns, columnFields, (filledIn) => ruleRecordOf(booleanColumns, filledIn ? { ...line, ...filledIn, [col.name]: option?.value } : stored), contextRecord);
+      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite, isLocked }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
       const { [col.name]: _reference, ...written } = fills;
       if (Object.keys(hostFilled).length > 0) {
@@ -1209,7 +1220,7 @@ function GridFieldBody({
       });
       applyPatch(rowIdx, patch);
     },
-    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys],
+    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys, allColumns, booleanColumns, contextRecord, storedRows],
   );
 
   /** Set a cell to an already-typed value (lookup ids, etc.) without coercion. */
