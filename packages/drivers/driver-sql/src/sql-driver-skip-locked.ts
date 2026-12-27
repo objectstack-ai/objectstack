@@ -34,7 +34,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
 import { isMariaDbServerVersion } from './mysql-column-restatement.js';
-import { knownMysqlServer, readMysqlServer, type MysqlServerIdentity } from './mysql-server-identity.js';
+import { knownMysqlServer, readMysqlServer, type MysqlServerIdentity, type MysqlServerProduct } from './mysql-server-identity.js';
 import type { CrudHost } from './sql-driver-crud.js';
 
 function refusal(code: 'LOCK_CONFLICT' | 'NOT_IMPLEMENTED' | 'PRECONDITION_REQUIRED', status: number, message: string, cause?: unknown): Error {
@@ -72,6 +72,11 @@ export function mysqlServerSkipsLockedRows(version: unknown): boolean {
   const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const since = isMariaDbServerVersion(version) ? [10, 6, 0] : [8, 0, 1];
   return (major - since[0]! || minor - since[1]! || patch - since[2]!) >= 0;
+}
+
+/** `SqlDriver#serverProduct`: which product answers a MySQL client, once `connect()` has asked. */
+export function serverProductOf(knex: Knex): MysqlServerProduct | undefined {
+  return knownMysqlServer(knex)?.product;
 }
 
 /** Whether this server skips held rows: its version does, and it is no product that only claims the version. */
