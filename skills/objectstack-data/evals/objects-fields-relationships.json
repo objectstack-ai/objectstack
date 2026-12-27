@@ -843,7 +843,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["owningCompany", "inheritFrom"],
-        "must_not_contain_in_code": ["owning_company_id: {", "\"owning_company_id\": {", "defineHook("]
+        "must_not_contain_in_code": ["owning_company_id: {", "owning_company_id: Field.", "\"owning_company_id\": {", "defineHook("]
       }
     }
   ]
