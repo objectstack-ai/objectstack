@@ -553,6 +553,7 @@ describe('[#44363] audit rows record the package of the item they concern', () =
         } as any));
         expect(caught?.code).toBe('METADATA_CONFLICT');
         expect(caught?.status).toBe(409);
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
         const denial = opRows(h, 'publish').find((a) => a.code === 'metadata_conflict');
         expect(denial, JSON.stringify(h.auditRows)).toBeDefined();
         expect(denial.package_id).toBe(TEST_PKG);
@@ -660,6 +661,7 @@ describe('[#44363] audit rows record the package of the item they concern', () =
         } as any));
         expect(caught?.code).toBe('METADATA_CONFLICT');
         expect(caught?.status).toBe(409);
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
         const denial = opRows(h, 'delete').find((a) => a.code === 'metadata_conflict');
         expect(denial, JSON.stringify(h.auditRows)).toBeDefined();
         expect(denial.package_id).toBe(TEST_PKG);
@@ -682,6 +684,7 @@ describe('[#44363] audit rows record the package of the item they concern', () =
             type: 'view', name: 'case_grid', packageId: TEST_PKG, toVersion: 1, actor: 'admin',
         } as any));
         expect(caught?.status).toBe(403);
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
         const locked = opRows(h, 'rollback').filter((a) => a.code === 'item_locked');
         expect(locked.map((a) => a.package_id), JSON.stringify(h.auditRows)).toEqual([TEST_PKG]);
     });
