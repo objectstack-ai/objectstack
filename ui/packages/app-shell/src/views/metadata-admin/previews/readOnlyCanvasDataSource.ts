@@ -26,7 +26,8 @@
  * listed here, and one added to `DataSource` does not compile until
  * {@link CONTRACT_MEMBERS} says which kind it is.
  *
- * Every kind of page is drawn over it, through `ReadOnlyPreview`.
+ * Every kind of page, and a view in its editor, is drawn over it, through
+ * `ReadOnlyPreview`.
  *
  * ⚠️ What this cannot stop is a block that writes past the data source, with a
  * fetch of its own or through the host's action runner.
