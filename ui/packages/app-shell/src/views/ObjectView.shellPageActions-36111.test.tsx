@@ -65,6 +65,9 @@ vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { ShellPageActionsScope } from '../layout/ShellPageActions';
@@ -258,7 +261,7 @@ describe('objectstack#36113 — the list page\'s top: object row, view bar, cond
   it('the 视图设置 footer repeats no export beside 「Import / Export」 (objectstack#46212)', async () => {
     mount('/apps/crm/crm_lead/view/mine');
     await listToolbar();
-    expect(await screen.findByTestId('object-view-import-export')).toHaveTextContent('Import / Export');
+    await waitFor(() => expect(screen.getByTestId('object-view-import-export')).toHaveTextContent('Import / Export'));
     fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
     expect(await screen.findByTestId('view-settings-content')).toBeInTheDocument();
     expect(screen.queryByTestId('display-export-group')).toBeNull();

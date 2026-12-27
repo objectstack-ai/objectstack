@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { SidebarProvider } from '@object-ui/components';
@@ -153,7 +153,7 @@ describe('objectstack#44901 — an administrator without the export grant', () =
   it('the object list page: View settings beside that menu repeats none of it', async () => {
     mount('/apps/crm/crm_account', ADMIN);
     // The verdict is in: the menu beside it offers Export.
-    expect(await screen.findByTestId('object-view-import-export')).toHaveTextContent('Export');
+    await waitFor(() => expect(screen.getByTestId('object-view-import-export')).toHaveTextContent('Export'));
     await expectNoExportInSettings();
   });
 });

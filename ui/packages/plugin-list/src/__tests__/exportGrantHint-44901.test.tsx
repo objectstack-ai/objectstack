@@ -177,7 +177,7 @@ describe('objectstack#46212 — a phone\'s row hands its host no export door, so
   it('without the grant: Export disabled, with its link', async () => {
     const { door } = await mount({ hostEnd: true });
     fireEvent.click(await screen.findByTestId('open-settings'));
-    expect(await screen.findByTestId('export-grant-link')).toHaveAttribute('href', LINK.href);
+    await waitFor(() => expect(screen.getByTestId('export-grant-link')).toHaveAttribute('href', LINK.href));
     expect(screen.getByTestId('export-grant-entry')).toBeDisabled();
     expect(door()).toBeUndefined();
   });
