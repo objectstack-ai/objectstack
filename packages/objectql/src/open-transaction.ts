@@ -144,16 +144,51 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
   });
 }
 
-/** A savepoint of the ambient transaction that its first statement opens. */
-export interface SavepointOnceWriting {
+/**
+ * A savepoint of the ambient transaction that its first statement opens, and the
+ * unit entry its body runs with. `end` must always be called: the next savepoint
+ * waits for this one.
+ */
+class SavepointOnceWriting implements UnitEntry {
+  readonly savepoint = true;
+  scope: unknown;
+  readonly #engine: TransactionJoinableEngine;
+  readonly #late: LateSavepoint;
+  #handle: object | undefined;
+  #over = false;
+
+  constructor(engine: TransactionJoinableEngine, unit: UnitEntry, late: LateSavepoint) {
+    this.#engine = engine;
+    this.#late = late;
+    // What else the engine keeps on the unit (its commit queue, its marks) holds in here too.
+    for (const key in unit) if (key !== 'transaction') (this as Record<string, unknown>)[key] = (unit as Record<string, unknown>)[key];
+  }
+
+  /** Made for whoever reads it first: a body that sends nothing needs none. */
+  get transaction(): unknown {
+    if (this.#over) return undefined;
+    if (this.#handle === undefined) {
+      this.#handle = this.#late.handle;
+      this.#engine.openedUnits?.set(this.#handle, this);
+    }
+    return this.#handle;
+  }
+
   /** Run the body, with the savepoint as the ambient unit. */
-  run<R>(body: () => R): R;
+  run<R>(body: () => R): R {
+    return this.#late.run(() => this.#engine.txStore!.run!(this, body));
+  }
+
   /**
    * The body is over, with `failed.error` when it threw. Answers how the
    * savepoint ends, or `undefined` when nothing was sent and none was opened.
-   * ⛔ Always call it: the next savepoint waits for this one.
    */
-  end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined;
+  end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined {
+    // Emptied as `runInSavepoint` empties its own entry.
+    this.#over = true;
+    this.scope = undefined;
+    return this.#late.end(failed);
+  }
 }
 
 /**
@@ -162,39 +197,16 @@ export interface SavepointOnceWriting {
  * (`SqlDriver`, #46095). What it promises is the same, for every statement of
  * the body is in the savepoint.
  *
- * In two calls and not in one that takes the body, because a hook body that
- * sends nothing must cost next to nothing: it answers at once unless another
- * savepoint has to end first. `undefined` where {@link runInSavepoint} must be
- * used: no transaction is open, or its driver has no such form.
+ * The caller runs the body and ends the savepoint itself, because a hook body
+ * that sends nothing must cost next to nothing: the answer comes at once, unless
+ * another savepoint has to end first. `undefined` where {@link runInSavepoint}
+ * must be used: no transaction is open, or its driver has no such form.
  */
 export function savepointOnceWriting(engine: unknown): SavepointOnceWriting | Promise<SavepointOnceWriting | undefined> | undefined {
   const unit = savepointUnit(engine);
-  const ask = (unit?.transaction as { [SAVEPOINT_ON_FIRST_STATEMENT]?: () => LateSavepoint | Promise<void> | undefined } | undefined)?.[SAVEPOINT_ON_FIRST_STATEMENT];
-  const late = ask?.();
-  if (!unit || !late) return undefined;
-  if ('then' in late) return late.then(() => savepointOnceWriting(engine));
-  const e = engine as TransactionJoinableEngine;
-  let over = false;
-  let known = false;
-  const entry: UnitEntry = {
-    ...unit,
-    savepoint: true,
-    // The handle is made for whoever reads it first: a body that sends nothing does not.
-    get transaction() {
-      if (over) return undefined;
-      const { handle } = late;
-      if (!known) e.openedUnits?.set(handle, entry);
-      known = true;
-      return handle;
-    },
-  };
-  return {
-    run: (body) => late.run(() => e.txStore!.run!(entry, body)),
-    end(failed) {
-      // Emptied as `runInSavepoint` empties its own.
-      over = true;
-      entry.scope = undefined;
-      return late.end(failed);
-    },
-  };
+  if (!unit) return undefined;
+  const late = (unit.transaction as { [SAVEPOINT_ON_FIRST_STATEMENT]?: () => LateSavepoint | Promise<void> | undefined })[SAVEPOINT_ON_FIRST_STATEMENT]?.();
+  if (!late) return undefined;
+  if (late instanceof Promise) return late.then(() => savepointOnceWriting(engine));
+  return new SavepointOnceWriting(engine as TransactionJoinableEngine, unit, late);
 }

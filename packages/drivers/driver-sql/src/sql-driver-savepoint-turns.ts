@@ -107,8 +107,8 @@ interface Savepoint {
   refused?: { readonly error: unknown };
   /** The database answered its ROLLBACK TO, and without an error. */
   rolledBack: boolean;
-  /** Opens it. There only until it has been called: until then the savepoint holds no work. */
-  open?: () => Promise<Knex.Transaction>;
+  /** There until its first statement comes and opens it. Until then the savepoint holds no work. */
+  unopened?: SavepointInLine;
   /** knex's own nested form of its handle, once it is open. */
   nest?: Nest;
   /** Set once somebody waits, so a savepoint nobody waits for starts no timer. */
@@ -139,14 +139,16 @@ function* outwards(from: Savepoint | undefined): Generator<Savepoint> {
 
 /** The innermost savepoint a statement has to go into that is still to be opened for it. */
 function toOpen(whole: Whole, handle: Savepoint | undefined): Savepoint | undefined {
-  if (!whole.innermost?.open && !whole.innermost?.outer) return undefined;
+  if (!whole.innermost?.unopened && !whole.innermost?.outer) return undefined;
   const inside = insideOf(handle);
-  return [...outwards(whole.innermost)].find((at) => at.open && inside.has(at));
+  return [...outwards(whole.innermost)].find((at) => at.unopened && inside.has(at));
 }
 
 /** The savepoints a statement on `handle`'s handle is inside, asked where it is made. */
 function insideOf(handle: Savepoint | undefined): ReadonlySet<Savepoint> {
-  return new Set([...(calledIn.getStore() ?? []), ...outwards(handle)]);
+  const inside = new Set(calledIn.getStore());
+  for (let at = handle; at; at = at.outer) inside.add(at);
+  return inside;
 }
 
 /** The step knex rolls a savepoint back with, sent on the savepoint's own handle. */
@@ -185,7 +187,7 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
   const abortsOnRefusal = (trx.client as { dialect?: unknown }).dialect === 'postgresql';
   /** Note a refusal on the savepoint the statement went into, before the caller can catch it. */
   const noted = (sent: Promise<unknown>): Promise<unknown> => {
-    const at = [...outwards(whole.innermost)].find((open) => !open.open);
+    const at = [...outwards(whole.innermost)].find((open) => !open.unopened);
     if (!abortsOnRefusal || !at) return sent;
     return sent.catch((error: unknown) => {
       if (isServerRefusal(error)) at.refused ??= { error };
@@ -198,11 +200,11 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
     const send = client[method];
     const held: Send = async (connection, query, ...rest) => {
       const inside = insideOf(own);
-      const inTheWay = () => [...outwards(whole.innermost)].find((at) => !at.shared && !at.open && !inside.has(at));
+      const inTheWay = () => [...outwards(whole.innermost)].find((at) => !at.shared && !at.unopened && !inside.has(at));
       for (let at = inTheWay(); at; at = inTheWay()) await quietOrEnded(at);
       // Nothing may come between the look above and the sending.
       if (!PLAIN_READ.test(String((query as { sql?: unknown }).sql))) {
-        for (const at of outwards(whole.innermost)) if (!at.open && !inside.has(at)) at.tookIn = true;
+        for (const at of outwards(whole.innermost)) if (!at.unopened && !inside.has(at)) at.tookIn = true;
       }
       return counted(inside, noted(send(connection, query, ...rest)));
     };
@@ -214,7 +216,7 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
         return step.then((answer) => { own.rolledBack = true; return answer; });
       }
       const first = toOpen(whole, own);
-      if (first) return first.open!().then(() => client[method](connection, query, ...rest));
+      if (first) return first.unopened!.open().then(() => client[method](connection, query, ...rest));
       if (whole.innermost !== own) return held(connection, query, ...rest);
       const sent = send(connection, query, ...rest);
       return own || calledIn.getStore() ? counted(insideOf(own), noted(sent)) : sent;
@@ -254,7 +256,10 @@ function savepointsOn(whole: Whole, own: Savepoint | undefined, nest: Nest): Nes
     const first = () => lineTakenBy(whole, inside)?.ended.given ?? statementsGone(whole.trx);
     for (let wait = first(); wait; wait = first()) await wait;
     // Asked for on a handle from inside a savepoint of that handle: knex runs it after that one.
-    if (whole.innermost !== own) return nest(body, config);
+    if (whole.innermost !== own) {
+      await toOpen(whole, own)?.unopened?.open();
+      return nest(body, config);
+    }
     const mine = takePlace(whole, own);
     return runSavepoint(whole, mine, nest, (nested) => calledIn.run(new Set([...inside, mine]), () => body(nested)), config);
   };
@@ -265,47 +270,59 @@ function lateSavepoint(whole: Whole, own: Savepoint | undefined, nest: Nest): La
   const inside = insideOf(own);
   const taken = lineTakenBy(whole, inside);
   if (taken) return taken.ended.given;
-  if (whole.innermost !== own) return undefined;
-  const mine = takePlace(whole, own);
-  const inMine = new Set([...inside, mine]);
-  let savepoint: Promise<unknown> | undefined;
-  let opening: Promise<Knex.Transaction> | undefined;
-  let over = false;
-  let settle!: (failed: { readonly error: unknown } | undefined) => void;
-  const open = (): Promise<Knex.Transaction> => {
-    if (!opening && over) return Promise.reject(new Error('This savepoint has ended, so nothing more runs in it.'));
-    return (opening ??= new Promise((given, refused) => {
-      mine.open = undefined;
-      const settled = new Promise<{ readonly error: unknown } | undefined>((resolve) => { settle = resolve; });
-      savepoint = runSavepoint(whole, mine, nest, async (nested) => {
+  return whole.innermost === own ? new SavepointInLine(whole, takePlace(whole, own), inside, nest) : undefined;
+}
+
+/** A savepoint that has its place in the line and is opened by its first statement. */
+class SavepointInLine implements LateSavepoint {
+  private readonly inside: ReadonlySet<Savepoint>;
+  private made: Knex.Transaction | undefined;
+  private opening: Promise<Knex.Transaction> | undefined;
+  /** How the savepoint ends, once it is being opened. */
+  private ending: Promise<unknown> | undefined;
+  private settle: ((failed: { readonly error: unknown } | undefined) => void) | undefined;
+  private over = false;
+
+  constructor(private readonly whole: Whole, private readonly mine: Savepoint, around: Iterable<Savepoint>, private readonly nest: Nest) {
+    this.inside = new Set(around).add(mine);
+    mine.unopened = this;
+  }
+
+  get handle(): Knex.Transaction {
+    const nest: Nest = async (body, config) => { await this.open(); return this.mine.nest!(body, config); };
+    return (this.made ??= handleBeforeSavepoint(
+      this.whole.trx, () => this.open(), savepointsOn(this.whole, this.mine, nest),
+      () => lateSavepoint(this.whole, this.mine, nest), () => this.over,
+    ));
+  }
+
+  run<T>(body: () => T): T {
+    return calledIn.run(this.inside, body);
+  }
+
+  open(): Promise<Knex.Transaction> {
+    if (!this.opening && this.over) return Promise.reject(new Error('This savepoint has ended, so nothing more runs in it.'));
+    return (this.opening ??= new Promise((given, refused) => {
+      this.mine.unopened = undefined;
+      const settled = new Promise<{ readonly error: unknown } | undefined>((resolve) => { this.settle = resolve; });
+      this.ending = runSavepoint(this.whole, this.mine, this.nest, async (nested) => {
         given(nested);
         const failed = await settled;
         if (failed) throw failed.error;
       });
-      savepoint.catch(refused);
+      this.ending.catch(refused);
     }));
-  };
-  mine.open = open;
-  const nestInMine: Nest = async (body, config) => { await open(); return mine.nest!(body, config); };
-  let handle: Knex.Transaction | undefined;
-  return {
-    get handle() {
-      return (handle ??= handleBeforeSavepoint(
-        whole.trx, open, savepointsOn(whole, mine, nestInMine), () => lateSavepoint(whole, mine, nestInMine), () => over,
-      ));
-    },
-    run: (body) => calledIn.run(inMine, body),
-    end(failed) {
-      over = true;
-      if (savepoint) {
-        settle(failed);
-        return savepoint;
-      }
-      mine.open = undefined;
-      end(whole, mine);
-      return undefined;
-    },
-  };
+  }
+
+  end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined {
+    this.over = true;
+    if (this.ending) this.settle!(failed);
+    else {
+      this.mine.unopened = undefined;
+      end(this.whole, this.mine);
+    }
+    return this.ending;
+  }
 }
 
 /** Open the savepoint `mine`, run `body` in it, and end it. */
