@@ -488,6 +488,16 @@ search shows the area that holds its entry. On a phone the sheet that switches
 apps lists the areas the same way, and the app's home shows the area last used,
 else the one holding the `landing` entry, else the first.
 
+An administrator edits an area's menu where it is seen, in the Console's
+[design mode](/docs/build-without-code). The app menu then lists the areas of
+this app alone, the ones people do not see yet included, and pressing one shows
+its menu for editing without opening a page. An item's **⋮** menu has **Move to
+area**. In an installed app that was customized this way, **Restore the original
+menu** at the end of the menu removes the customization of the whole app, its
+name and icon included, and the package's own menu is shown again. The same goes
+for an app whose package moves its menu to areas later: a deployment that
+customized the menu keeps the one it has until it is restored.
+
 ### When to use an area instead of a top-level group
 
 Both split a long sidebar, but they split it differently, and the choice is
