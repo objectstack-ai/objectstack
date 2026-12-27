@@ -183,7 +183,6 @@ export type {
 export { buildRecordReachReport, EMPTY_RECORD_REACH_REPORT } from './record-reach-report.js';
 export type {
   RecordReach,
-  RecordReachBefore,
   RecordReachChange,
   RecordReachInput,
   RecordReachMixedDepths,

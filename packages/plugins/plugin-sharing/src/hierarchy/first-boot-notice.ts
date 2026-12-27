@@ -13,8 +13,9 @@
  * ## Once, by the deployment ledger
  *
  * The row {@link RECORD_DEPTHS_APPLY_ID} in `sys_migration` records that it was
- * settled, and how. It is a receipt: `verified_at: null`, `blocking: 0`, it
- * gates nothing. Settled without a word:
+ * settled, and how. It is a receipt: `verified_at: null`, `blocking: 0`. No
+ * reader takes it for a migration that ran or is owed: each asks the ledger for
+ * its own id, and no gate passes on a row that is not verified. Settled without a word:
  *
  *  - a database this boot created from empty: nothing ran before it;
  *  - a deployment whose distribution registered its own resolver: the depths
@@ -29,13 +30,16 @@
 
 import { securityCatalogReaderOf } from '@objectstack/core';
 import { findHierarchyScopeGrants } from '@objectstack/spec/security';
-import { DATA_MIGRATION_FLAG_OBJECT, type DataMigrationFlag } from '@objectstack/spec/system';
+import type { DATA_MIGRATION_FLAG_OBJECT, DataMigrationFlag } from '@objectstack/spec/system';
 
 /**
  * The ledger row of this notice. Spelled here, not in `@objectstack/spec/system`:
  * the writer and the only reader are this module.
  */
 export const RECORD_DEPTHS_APPLY_ID = 'sharing-record-depths-apply';
+
+/** The deployment ledger; the type ties it to the spec's name for it. */
+const LEDGER: typeof DATA_MIGRATION_FLAG_OBJECT = 'sys_migration';
 
 /** How many permission sets the line names; the ledger row holds them all. */
 const NAMED_SETS = 20;
@@ -119,8 +123,8 @@ async function readPermissionSets({ engine, metadata }: FirstBootNoticeInput): P
 /** Is the notice settled on this deployment? "Cannot say" is no. */
 async function isSettled(engine: NoticeEngine): Promise<boolean> {
   try {
-    if (!engine.getObject?.(DATA_MIGRATION_FLAG_OBJECT)) return false;
-    const row = await engine.findOne?.(DATA_MIGRATION_FLAG_OBJECT, { where: { id: RECORD_DEPTHS_APPLY_ID }, context: SYSTEM });
+    if (!engine.getObject?.(LEDGER)) return false;
+    const row = await engine.findOne?.(LEDGER, { where: { id: RECORD_DEPTHS_APPLY_ID }, context: SYSTEM });
     return (row as { id?: unknown } | null | undefined)?.id === RECORD_DEPTHS_APPLY_ID;
   } catch {
     return false;
@@ -130,8 +134,8 @@ async function isSettled(engine: NoticeEngine): Promise<boolean> {
 /** Did this boot create the store that holds the ledger? "Cannot say" is no. */
 function isNewDatabase(engine: NoticeEngine): boolean {
   try {
-    if (!engine.getObject?.(DATA_MIGRATION_FLAG_OBJECT)) return false;
-    const stats = engine.getDriverForObject?.(DATA_MIGRATION_FLAG_OBJECT)?.getSchemaSyncStats?.();
+    if (!engine.getObject?.(LEDGER)) return false;
+    const stats = engine.getDriverForObject?.(LEDGER)?.getSchemaSyncStats?.();
     return stats !== undefined && stats.existing === 0 && stats.created > 0;
   } catch {
     return false;
@@ -146,8 +150,8 @@ async function settle({ engine, now = new Date() }: FirstBootNoticeInput, outcom
     details: JSON.stringify({ outcome, ...(declared.length > 0 ? { permissionSets: declared } : {}) }),
   };
   try {
-    if (!engine.getObject?.(DATA_MIGRATION_FLAG_OBJECT)) return;
-    await engine.insert?.(DATA_MIGRATION_FLAG_OBJECT, { ...row, created_at: at, updated_at: at }, { context: SYSTEM });
+    if (!engine.getObject?.(LEDGER)) return;
+    await engine.insert?.(LEDGER, { ...row, created_at: at, updated_at: at }, { context: SYSTEM });
   } catch { /* another replica wrote it, or the next boot says the line again */ }
 }
 

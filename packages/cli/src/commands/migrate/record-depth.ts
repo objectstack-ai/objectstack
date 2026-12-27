@@ -3,7 +3,7 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { bindSecurityCatalogReader, createSecurityCatalogReader, STACK_TIER_PRESETS } from '@objectstack/core';
-import type { RecordReach, RecordReachBefore, RecordReachChange, RecordReachOwner, RecordReachPerson, RecordReachReport, RecordReachUser } from '@objectstack/plugin-security';
+import type { RecordReach, RecordReachChange, RecordReachOwner, RecordReachInput, RecordReachPerson, RecordReachReport, RecordReachUser } from '@objectstack/plugin-security';
 import {
   printHeader,
   printSuccess,
@@ -227,7 +227,7 @@ export default class MigrateRecordDepth extends Command {
     stack: Awaited<ReturnType<typeof bootSchemaStack>>,
     json: boolean,
     timer: { elapsed: () => number; display: () => string },
-    before: RecordReachBefore,
+    before: NonNullable<RecordReachInput['before']>,
   ): Promise<number> {
     const refuse = async (error: string, message: string): Promise<number> => {
       if (json) await emitJson({ error, message }, 0, { compact: true });

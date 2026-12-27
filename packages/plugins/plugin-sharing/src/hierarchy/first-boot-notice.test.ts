@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQL } from '@objectstack/objectql';
 import { SysMigration } from '@objectstack/platform-objects/system';
+import * as ledger from '@objectstack/spec/system';
 import { declaredDepths, noticeRecordDepthsApply, recordDepthsApplyNotice, RECORD_DEPTHS_APPLY_ID } from './first-boot-notice.js';
 
 const SETS = [
@@ -87,6 +88,21 @@ describe('a database an earlier release created', () => {
     expect(await notice(engine, { sets: undefined })).toEqual({ outcome: 'unreadable', lines: [] });
     expect(await receipt(engine)).toBeNull();
     expect((await notice(await boot())).outcome).toBe('told');
+  });
+});
+
+describe('the row in the deployment ledger is no migration', () => {
+  it('it opens no gate that reads the ledger, and bears the id of no migration a reader asks for', async () => {
+    const engine = await boot();
+    await notice(engine);
+    const row = await receipt(engine);
+    expect(ledger.isDataMigrationFlagVerified(row)).toBe(false);
+    expect(ledger.authorisesIrreversibleAction(row)).toBe(false);
+    // Every reader asks by one id. These are the ids the platform's gates ask for.
+    const asked = Object.entries(ledger).filter(([name]) => name.endsWith('_MIGRATION_ID')).map(([, id]) => id);
+    expect(asked.length).toBeGreaterThan(3);
+    expect(asked).not.toContain(RECORD_DEPTHS_APPLY_ID);
+    expect(ledger.CREATION_ATTESTED_MIGRATION_IDS).not.toContain(RECORD_DEPTHS_APPLY_ID);
   });
 });
 

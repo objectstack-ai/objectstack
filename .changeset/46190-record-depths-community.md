@@ -6,9 +6,9 @@
 
 feat(plugin-sharing)!: the record depths `unit`, `unit_and_below` and `own_and_reports` apply on every deployment
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
-Skills-docs: none — no published skill teaches the resolver or `os migrate record-depth`; the skills that name the edition of the depths change with the publish check
+Skills-docs: none — no published skill teaches the resolver or `os migrate record-depth`; the skills that name the edition of the depths change with the `requires` check of `defineStack`
 
 <!-- adr-0087: not-required (no-migration-prescription) no metadata changes shape; a refused manager link is corrected on the user record -->
 
