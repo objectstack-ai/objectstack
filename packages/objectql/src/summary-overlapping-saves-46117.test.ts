@@ -180,15 +180,15 @@ describe('[#46117] a roll-up after two saves that overlap', () => {
     await one.update('line', { id: 'l1', qty: 6 } as any);
     expect(db.writes.map(([object]) => object)).toEqual(['line', 'shelf', 'region']);
     expect(hooks).toBe(2);
-    // Two roll-ups over the lines: each read before the write, and once after it.
-    expect(db.reads).toEqual(['line', 'line', 'line', 'line']);
+    // Two roll-ups over the same lines, one question (#46215): asked before the write, and once after it.
+    expect(db.reads).toEqual(['line', 'line']);
   });
 
   it('one that finds the total moved leaves it to the save that has written it since', async () => {
     // The first save has written, and is about to read again; the second runs whole in between.
     await passing('read', 'line',
       () => one.update('line', { id: 'l1', qty: 6 } as any),
-      () => two.update('line', { id: 'l2', qty: 0 } as any), 2);
+      () => two.update('line', { id: 'l2', qty: 0 } as any), 1);
     expect(written(), 'the first writes nothing more').toEqual([11, 6]);
     expect(shelf()).toMatchObject({ total: 6 });
   });
@@ -206,7 +206,7 @@ describe('[#46117] a roll-up after two saves that overlap', () => {
   it('a parent that is removed in between has no total to keep', async () => {
     await passing('read', 'line',
       () => one.update('line', { id: 'l1', qty: 6 } as any),
-      async () => { db.rowsOf('line').get('l1')!.shelf = 's2'; db.rowsOf('shelf').delete('s1'); }, 2);
+      async () => { db.rowsOf('line').get('l1')!.shelf = 's2'; db.rowsOf('shelf').delete('s1'); }, 1);
     expect(db.rowsOf('shelf').has('s1')).toBe(false);
   });
 
@@ -222,7 +222,7 @@ describe('[#46117] a roll-up after two saves that overlap', () => {
 
   it('a total that cannot be read again is reported, never taken for right', async () => {
     let reads = 0;
-    db.pause.read = () => { if (++reads > 2) throw new Error('no answer'); };
+    db.pause.read = () => { if (++reads > 1) throw new Error('no answer'); };
     await expect(one.update('line', { id: 'l1', qty: 6 } as any)).rejects.toMatchObject({
       code: 'ERR_SUMMARY_RECOMPUTE',
       failures: [{ field: 'total', error: { message: 'no answer' } }, { field: 'lines', error: { message: 'no answer' } }],
@@ -238,7 +238,7 @@ describe('[#46117] a roll-up after two saves that overlap', () => {
       const failed: unknown[] = [];
       const parent: WrittenTotals = { parentObject: 'shelf', parentId: 's1', totals: new Map([[desc, first]]), answered: { total: first } };
       await settleTotals([parent], {
-        read: async () => new Map([['s1', answers[Math.min(reads++, answers.length - 1)]]]),
+        read: async () => new Map([[desc, new Map([['s1', answers[Math.min(reads++, answers.length - 1)]]])]]),
         stored: async () => ({ total: stored }),
         write: async (_object, _id, fields) => { stored = fields.total as number; return { ...fields }; },
         failed: (_parent, _desc, error) => failed.push(error),
