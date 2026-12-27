@@ -9,6 +9,7 @@
  */
 
 import type { DriverOptions, ValueShapeFieldDef } from '@objectstack/spec/data';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverAggregateQuery, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { IsolationLevel } from '@objectstack/spec/shared';
@@ -248,8 +249,8 @@ export class MongoDBDriver implements IDataDriver {
   private config: MongoDBDriverConfig;
 
   /**
-   * [ADR-0120 D6] The objects {@link refuseCompanyUniques} refused, each with
-   * the schema it was refused for. The platform's two sync passes log a refused
+   * [ADR-0120 D6] The objects that declare `unique: 'company'`, each with that
+   * schema ({@link noteCompanyUniques}). The platform's two sync passes log a refused
    * sync and go on to serve the object, so the refusal is kept here and
    * {@link getCollection} repeats it on every read and write: such an object
    * holds no record its declaration does not cover.
@@ -467,6 +468,7 @@ export class MongoDBDriver implements IDataDriver {
   }
 
   async find(object: string, query: DriverQuery, options?: DriverOptions): Promise<Record<string, unknown>[]> {
+    this.assertServed(object);
     if (this.returnsNoRecords(query)) return [];
 
     const collection = this.getCollection(object);
@@ -488,6 +490,7 @@ export class MongoDBDriver implements IDataDriver {
     // a record, where the contract says none. `null` is this signature's empty
     // result. Leaving it out would have recreated, inside one driver, exactly
     // the "one query, two answers" divergence this issue is about.
+    this.assertServed(object);
     if (this.returnsNoRecords(query)) return null;
 
     const collection = this.getCollection(object);
@@ -823,8 +826,9 @@ export class MongoDBDriver implements IDataDriver {
   async syncSchema(object: string, schema: unknown, _options?: DriverOptions): Promise<void> {
     // An object asking for row-level tenant isolation gets none here (#3724) —
     // refuse rather than materialise a collection that silently mixes tenants.
+    this.noteCompanyUniques([{ object, schema }]);
     assertObjectsNotTenantScoped([{ object, schema }]);
-    this.refuseCompanyUniques([{ object, schema }]);
+    assertNoCompanyUnique([{ object, schema }]);
 
     const objectDef = schema as { name: string; fields?: Record<string, any> };
     // Learn which fields are temporal BEFORE any write can land, so the write
@@ -839,21 +843,44 @@ export class MongoDBDriver implements IDataDriver {
   async syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, options?: DriverOptions): Promise<void> {
     // Pre-scan so the failure names every tenant-scoped object at once instead
     // of surfacing them one boot at a time.
+    this.noteCompanyUniques(schemas);
     assertObjectsNotTenantScoped(schemas);
-    this.refuseCompanyUniques(schemas);
+    assertNoCompanyUnique(schemas);
 
     for (const { object, schema } of schemas) {
       await this.syncSchema(object, schema, options);
     }
   }
 
-  /** Refuse `unique: 'company'` and remember for which objects; an object synced without it is served again. */
-  private refuseCompanyUniques(schemas: ReadonlyArray<{ object: string; schema: unknown }>): void {
+  /**
+   * The start that runs no schema sync (`OS_SKIP_SCHEMA_SYNC=1`) tells the
+   * driver its objects here. It asks nothing of the database, and only the
+   * refusal of `unique: 'company'` is taken from it: the object is named at
+   * `error`, as a refused sync is, and {@link getCollection} refuses it.
+   */
+  registerObjectMetadata(objects: unknown[]): void {
+    const schemas = objects.map((schema) => ({ object: StorageNameMapping.resolveTableName(schema as { name: string }), schema }));
+    this.noteCompanyUniques(schemas);
+    for (const each of schemas) {
+      try {
+        assertNoCompanyUnique([each]);
+      } catch (refusal) {
+        this.logger.error((refusal as Error).message, undefined, { object: each.object });
+      }
+    }
+  }
+
+  /** Keep which objects declare `unique: 'company'`; one that no longer does is served again. */
+  private noteCompanyUniques(schemas: ReadonlyArray<{ object: string; schema: unknown }>): void {
     for (const { object, schema } of schemas) {
       if (declaresCompanyUnique(schema)) this.refusedObjects.set(object, schema);
       else this.refusedObjects.delete(object);
     }
-    assertNoCompanyUnique(schemas);
+  }
+
+  /** Throws for an object whose declaration this driver does not enforce ({@link refusedObjects}). */
+  private assertServed(object: string): void {
+    if (this.refusedObjects.has(object)) assertNoCompanyUnique([{ object, schema: this.refusedObjects.get(object) }]);
   }
 
   async dropTable(object: string, _options?: DriverOptions): Promise<void> {
@@ -887,7 +914,7 @@ export class MongoDBDriver implements IDataDriver {
 
   /** The collection of an object, for every read and write; an object refused at its sync stays refused. */
   private getCollection(name: string): Collection<Document> {
-    if (this.refusedObjects.has(name)) assertNoCompanyUnique([{ object: name, schema: this.refusedObjects.get(name) }]);
+    this.assertServed(name);
     return this.db.collection(name);
   }
 

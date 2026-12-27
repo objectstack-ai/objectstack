@@ -166,8 +166,11 @@ number is still refused.
 
 **MongoDB does not support it yet.** There, an object that declares
 `unique: 'company'` is not served: the start names it and its fields in an error
-line, and every read and write of it is refused with the same sentence. The rest
-of the app runs.
+line, and every read and write of it is refused with the same sentence, the
+records it already holds included. The rest of the app runs. The same is true of
+an object that an extension of another package adds the scope to. Disabling that
+package is not enough, because the database keeps what it added: uninstall it and
+restart the server, or give its field or index another scope.
 
 ### Already have a hand-written organization composite?
 

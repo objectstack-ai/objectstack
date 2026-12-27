@@ -233,7 +233,8 @@ describe("an object that declares unique: 'company' is not served on MongoDB unt
     }
   });
 
-  it('the platform logs the refused sync and starts: every read and write of the object is refused, the object beside it is served', async () => {
+  /** The platform started over the driver and a stand-in database: `asked` holds every collection it opened. */
+  const start = async (packages: any[], options: { skipSchemaSync?: boolean } = {}) => {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const mongo = driver();
     const asked: string[] = [];
@@ -245,36 +246,45 @@ describe("an object that declares unique: 'company' is not served on MongoDB unt
         indexes: async () => [],
         insertOne: async () => ({ acknowledged: true }),
         findOne: async () => null,
+        find: () => ({ toArray: async () => [] }),
       }),
     };
     vi.spyOn(mongo, 'connect').mockImplementation(async () => void ((mongo as any).db = db));
     vi.spyOn(mongo, 'disconnect').mockResolvedValue(undefined);
-    const objects = [
-      { ...invoice('company', undefined, false), label: 'Invoice' },
-      { name: 'receipt', label: 'Receipt', fields: { code: { type: 'text', unique: 'organization' } } },
-    ];
+    const said = [vi.spyOn((kernel as any).logger, 'error'), vi.spyOn((mongo as any).logger, 'error').mockImplementation(() => {})];
     await kernel.use({ name: 'mongo', type: 'driver', version: '1.0.0', init: async (ctx: any) => ctx.registerService('driver.mongo', mongo) } as any);
     await kernel.use({
-      name: 'app', type: 'app', version: '1.0.0',
-      init: async (ctx: any) => ctx.registerService('app.t', { id: 'com.test.t', name: 't', namespace: 't', version: '1.0.0', objects }),
+      name: 'apps', type: 'app', version: '1.0.0',
+      init: async (ctx: any) => packages.forEach((p) => ctx.registerService(`app.${p.id}`, { version: '1.0.0', ...p })),
     } as any);
-    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new ObjectQLPlugin(options));
     await kernel.bootstrap();
+    /** The error lines of the start, each with the text of the error it carries. */
+    const errors = () => said.flatMap((spy) => spy.mock.calls.map(([message, error]: any[]) => `${message} ${error?.message ?? ''}`));
+    return { kernel, mongo, asked, errors, engine: kernel.getService<ObjectQL>('objectql') };
+  };
+  const system = { context: { isSystem: true } } as any;
+  const refusal = { code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining('invoice (code)') };
+  const plain = (unique: unknown) => ({ ...invoice(unique, undefined, false), label: 'Invoice' });
+  const receipt = { name: 'receipt', label: 'Receipt', fields: { code: { type: 'text', unique: 'organization' } } };
+
+  it.each([
+    ['a start that syncs', {}],
+    ['a start without a schema sync', { skipSchemaSync: true }],
+  ])('%s names the object at error and goes on: each read and write of it is refused, the object beside it is served', async (_, options) => {
+    const { kernel, mongo, asked, errors, engine } = await start([{ id: 'com.test.t', name: 't', namespace: 't', objects: [plain('company'), receipt] }], options);
     try {
-      const engine = kernel.getService<ObjectQL>('objectql');
-      const refusal = { code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining('invoice (code)') };
-      const system = { context: { isSystem: true } } as any;
+      expect(errors()).toContainEqual(expect.stringContaining("unique: 'company' is not supported on MongoDB yet: invoice (code)"));
       for (const run of [
         () => engine.insert('invoice', { code: 'INV-0001' }, system),
         () => engine.insert('invoice', [{ code: 'INV-0001' }, { code: 'INV-0002' }], system),
         () => engine.find('invoice', system),
+        () => mongo.find('invoice', { limit: 0 }),
+        () => mongo.findOne('invoice', { limit: 0 }),
         () => engine.update('invoice', { id: 'i1', code: 'INV-0001' }, system),
         () => engine.delete('invoice', { where: { id: 'i1' }, ...system }),
       ]) await expect(run()).rejects.toMatchObject(refusal);
       expect(asked).not.toContain('invoice'); // no collection, no index, no record
-
-      // The object beside it is synced and served.
-      expect(asked).toContain('receipt');
       expect(await engine.insert('receipt', { code: 'R-1' }, system)).toMatchObject({ code: 'R-1' });
 
       // The install door goes through the engine's own sync, which logs and goes on as well.
@@ -287,6 +297,28 @@ describe("an object that declares unique: 'company' is not served on MongoDB unt
     } finally {
       await kernel.shutdown();
     }
+  });
+
+  it('an extension that declares it takes the object it extends out of service, its package enabled or not', async () => {
+    const { kernel, engine } = await start([
+      { id: 'com.test.t', name: 't', namespace: 't', objects: [plain(undefined), receipt] },
+      { id: 'com.test.more', name: 'more', namespace: 'more', objectExtensions: [{ extend: 'invoice', indexes: [{ fields: ['code'], unique: 'company' }] }] },
+    ]);
+    try {
+      await expect(engine.find('invoice', system)).rejects.toMatchObject(refusal);
+      (engine as any).registry.disablePackage('com.test.more');
+      await engine.syncSchemas();
+      await expect(engine.find('invoice', system)).rejects.toMatchObject(refusal);
+      expect(await engine.insert('receipt', { code: 'R-1' }, system)).toMatchObject({ code: 'R-1' });
+    } finally {
+      await kernel.shutdown();
+    }
+  });
+
+  it('is kept when another refusal of the same sync comes first', async () => {
+    const mongo = driver();
+    await expect(mongo.syncSchema('invoice', { ...plain('company'), tenancy: { enabled: true } })).rejects.toThrow();
+    await expect(mongo.find('invoice', {} as any)).rejects.toMatchObject(refusal);
   });
 });
 
