@@ -273,6 +273,7 @@ const pt = {
         membershipEnded: "o usuário já fez parte dela e essa participação terminou; altere o campo “Vigente até” para incluí-lo novamente",
         unitNotAssigned: "a unidade de negócios não foi atribuída",
         heldElsewhere: "não adicionado: até que o banco de dados seja atualizado com “os migrate apply”, um usuário só pode ocupar um cargo em uma unidade de negócios; já ocupado em outra unidade de negócios",
+        endedWithoutUnit: "não adicionado: até que o banco de dados seja atualizado com “os migrate apply”, um usuário só pode ter uma atribuição de cada cargo, e a dele, sem unidade de negócios, terminou",
         heldWithoutUnit: "já ocupado, sem unidade de negócios",
         assignmentEnded: "o usuário já ocupou este cargo e essa atribuição terminou; altere o campo “Válido até” para atribuí-lo novamente",
         assignmentNotStarted: "já atribuído, mas só começa na data de “Válido a partir de”",

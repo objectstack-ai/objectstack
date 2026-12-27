@@ -130,6 +130,7 @@ describe('IdentityImportResultExtra: what the import did not save', () => {
         { position: 'buyer', outcome: 'assigned', cause: 'later_step_failed', code: 'DUPLICATE_RECORD' },
       ] },
       { row: 3, ...created, positions: [{ position: 'sales', outcome: 'already_assigned' }] },
+      { row: 4, ...created, positions: [{ position: 'sales', outcome: 'held_elsewhere' }] },
     ])]);
     render(<IdentityImportResultExtra serverResult={dated} />);
     const text = (row: number) => screen.queryByTestId(`identity-import-not-saved-row-${row}`)?.textContent;
@@ -137,6 +138,8 @@ describe('IdentityImportResultExtra: what the import did not save', () => {
     expect(text(2)).toContain('Positions: sales (already assigned, but it only starts on its Valid From date), '
       + 'buyer (the user holds it, but a later step failed after it was saved)');
     expect(text(3)).toBeUndefined();
+    expect(text(4)).toMatch(/sales \(not added: .*os migrate apply.*with no business unit, has ended\)/);
+    expect(text(4)).not.toContain('another');
   });
 
   it('names each column nothing took, with its rows, by its label where the object serves one', () => {

@@ -265,6 +265,7 @@ const en = {
         membershipEnded: 'the user was in it before and that membership has ended; change its Effective To date to place them again',
         unitNotAssigned: 'the business unit was not assigned',
         heldElsewhere: 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit',
+        endedWithoutUnit: 'not added: until the database is updated with “os migrate apply”, a user can have one assignment of a position only, and theirs, with no business unit, has ended',
         heldWithoutUnit: 'already held, with no business unit',
         assignmentEnded: 'the user held it before and that assignment has ended; change its Valid Until date to give it again',
         assignmentNotStarted: 'already assigned, but it only starts on its Valid From date',

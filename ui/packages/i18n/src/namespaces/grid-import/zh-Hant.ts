@@ -268,6 +268,7 @@ const zhHant = {
         membershipEnded: '該使用者以前在這個業務單元，任職已到期；要重新加入，請修改「失效時間」',
         unitNotAssigned: '業務單元沒有分配',
         heldElsewhere: '未新增：在用「os migrate apply」更新資料庫之前，一個人只能在一個業務單元擔任同一職位；已在另一個業務單元任職',
+        endedWithoutUnit: '未新增：在用「os migrate apply」更新資料庫之前，一個人的同一職位只能有一條任職，而該使用者那條沒有指定業務單元的任職已到期',
         heldWithoutUnit: '已任職，但沒有指定業務單元',
         assignmentEnded: '該使用者以前擔任過，任職已到期；要重新分配，請修改「失效時間」',
         assignmentNotStarted: '已分配，但要到「生效時間」才開始',

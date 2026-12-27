@@ -791,6 +791,11 @@ async function readHolds(
  * is read again, and an assignment that is there now and was not before is
  * `assigned`, with the failure beside it.
  *
+ * [#46339] The users exist by now, and a created one's temporary password is only
+ * in the answer. So a first read that fails costs the row its positions and never
+ * the request: they are `refused` with the failure's code, ⛔ never read as "holds
+ * nothing", which could widen the user's access.
+ *
  * A duplicate refusal of `sys_user_position` is read against what the user holds by then. The row's
  * unit among it: another request assigned the position at the same moment.
  * Another unit alone: the database still has the old key (`held_elsewhere`).
@@ -802,6 +807,7 @@ async function assignRowPositions(
   unit: ImportNamedUnit | null | undefined,
   organizationId: string | undefined,
   nameOf: (unitId: string, context: Record<string, unknown>) => Promise<ImportNamedUnit>,
+  logger: IdentityImportDeps['logger'],
 ): Promise<ImportPositionOutcome[]> {
   const read = () => readHolds(grant.engine, userId, positions, organizationId);
   /** The assignment that answers for this row, or `undefined` when none does and one may be written. */
@@ -829,7 +835,17 @@ async function assignRowPositions(
     held.state === 'ended' ? answer(position, 'refused', held.unit, { cause: 'position_assignment_ended' })
       : answer(position, 'already_assigned', held.unit, held.state === 'not_started' ? { cause: 'position_assignment_not_started' } : {});
 
-  const before = await read();
+  let before: Map<string, PositionHold[]>;
+  try {
+    before = await read();
+  } catch (error) {
+    logger?.warn(
+      `[AuthPlugin] import-users: the read of the positions user ${userId} holds FAILED, so none was assigned. `
+        + `Cause: ${(error as Error)?.message ?? error}`,
+    );
+    const { code } = resolveThrownHttpError(error, 500);
+    return positions.map((position) => ({ position, outcome: 'refused', code }));
+  }
   const outcomes: ImportPositionOutcome[] = [];
   for (const position of positions) {
     const held = heldFor(before, position);
@@ -1570,11 +1586,12 @@ export async function runAdminImportUsers(
       }
       const unit = businessUnits.unitOf(i);
       const outcomes = await assignRowPositions(
-        grant!, r.id, wanted, unit, join?.organizationId, businessUnits.nameOf,
+        grant!, r.id, wanted, unit, join?.organizationId, businessUnits.nameOf, deps.logger,
       );
       r.positions = outcomes;
       const failed: string[] = [];
       const oldKey: string[] = [];
+      const oldKeyEnded: string[] = [];
       const noUnit: string[] = [];
       const ended: string[] = [];
       const notStarted: string[] = [];
@@ -1592,7 +1609,9 @@ export async function runAdminImportUsers(
           failed.push(o.position);
         } else {
           positionLinks.refused++;
-          (o.outcome === 'held_elsewhere' ? oldKey : o.cause === 'position_assignment_ended' ? ended : failed).push(o.position);
+          // [#46339] One held with no unit is named here only when it has ended: otherwise it is `already_assigned`.
+          (o.outcome === 'held_elsewhere' ? (o.businessUnit ? oldKey : oldKeyEnded)
+            : o.cause === 'position_assignment_ended' ? ended : failed).push(o.position);
         }
       }
       if (r.error === undefined) {
@@ -1605,6 +1624,10 @@ export async function runAdminImportUsers(
         if (oldKey.length > 0) {
           notes.push(`${oldKey.join(', ')}: not added in the business unit this row names, because the user has `
             + `an assignment of it in another one (see rows[].positions for where). ${OLD_KEY_REMEDY}`);
+        }
+        if (oldKeyEnded.length > 0) {
+          notes.push(`${oldKeyEnded.join(', ')}: not added in the business unit this row names, because the user has `
+            + `an assignment of it with no business unit, which has ended. ${OLD_KEY_REMEDY}`);
         }
         if (noUnit.length > 0) {
           notes.push(`${noUnit.join(', ')}: already held, with no business unit, so nothing was added in the one this `

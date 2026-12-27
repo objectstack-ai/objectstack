@@ -272,6 +272,7 @@ const zh = {
         membershipEnded: '该用户以前在这个业务单元，任职已到期；要重新加入，请修改「失效时间」',
         unitNotAssigned: '业务单元没有分配',
         heldElsewhere: '未添加：在用「os migrate apply」更新数据库之前，一个人只能在一个业务单元担任同一岗位；已在另一个业务单元任职',
+        endedWithoutUnit: '未添加：在用「os migrate apply」更新数据库之前，一个人的同一岗位只能有一条任职，而该用户那条没有指定业务单元的任职已到期',
         heldWithoutUnit: '已任职，但没有指定业务单元',
         assignmentEnded: '该用户以前担任过，任职已到期；要重新分配，请修改「失效时间」',
         assignmentNotStarted: '已分配，但要到「生效时间」才开始',

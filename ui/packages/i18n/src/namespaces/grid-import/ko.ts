@@ -263,6 +263,7 @@ const ko = {
         membershipEnded: "사용자가 이전에 속해 있었지만 그 소속이 종료되었습니다. 다시 배정하려면 '유효 종료일'을 변경하세요",
         unitNotAssigned: "사업부가 할당되지 않았습니다",
         heldElsewhere: "추가되지 않았습니다. 'os migrate apply'로 데이터베이스를 업데이트할 때까지 사용자는 한 직위를 하나의 사업부에서만 맡을 수 있습니다. 이미 다른 사업부에서 할당되어 있습니다",
+        endedWithoutUnit: "추가되지 않았습니다. 'os migrate apply'로 데이터베이스를 업데이트할 때까지 사용자는 한 직위에 할당을 하나만 가질 수 있으며, 사업부가 없는 기존 할당은 종료되었습니다",
         heldWithoutUnit: "이미 할당되어 있지만 사업부가 없습니다",
         assignmentEnded: "사용자가 이전에 맡았지만 그 할당이 종료되었습니다. 다시 할당하려면 '유효 종료'를 변경하세요",
         assignmentNotStarted: "이미 할당되어 있지만 '유효 시작' 시점에야 시작됩니다",

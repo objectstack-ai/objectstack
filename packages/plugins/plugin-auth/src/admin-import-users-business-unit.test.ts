@@ -603,5 +603,36 @@ describe('import-users: the business unit column', () => {
         expect((await importOld(m, 'buyer', 'E-S')).positions).toEqual([{ position: 'buyer', ...answer }]);
       }
     });
+
+    it('[#46339] refused by the old key for one that ended with no unit names no other unit', async () => {
+      const m = setup([{ ...hold('p-1', 'buyer', null), valid_until: '2020-01-01T00:00:00.000Z' }], 'per-person');
+      const answer = await importOld(m, 'buyer', 'E-S');
+      expect(answer).toMatchObject({ positions: [{ position: 'buyer', outcome: 'held_elsewhere' }], counts: { refused: 1 } });
+      expect(answer.positions[0]).not.toHaveProperty('businessUnit');
+      expect(answer.error).toContain('with no business unit, which has ended');
+      expect(answer.error).toContain('os migrate apply');
+      expect(answer.error).not.toContain('another one');
+    });
+
+    it('[#46339] a failed read of what a user holds costs the row its positions, never the users or their passwords', async () => {
+      const m = setup([]);
+      const read = m.find.getMockImplementation()!;
+      m.find.mockImplementation(async (object, q) => {
+        if (object === 'sys_user_position') throw new Error('connect ECONNREFUSED 10.0.0.7');
+        return read(object, q);
+      });
+      const { rows, summary } = await m.run({
+        mode: 'upsert', passwordPolicy: 'temporary',
+        rows: [{ email: 'new@x.co', positions: 'buyer' }, { email: old.email, positions: 'buyer;clerk' }],
+      });
+      expect(rows[0]).toMatchObject({ ok: true, action: 'created', temporaryPassword: expect.any(String) });
+      expect(rows[1]).toMatchObject({ ok: true, action: 'updated' });
+      const refused = (position: string) => ({ position, outcome: 'refused', code: 'INTERNAL_ERROR' });
+      expect(rows.map((r: any) => r.positions)).toEqual([[refused('buyer')], [refused('buyer'), refused('clerk')]]);
+      expect(rows[1].error).not.toContain('ECONNREFUSED');
+      expect(summary).toMatchObject({ created: 1, updated: 1, errors: 0, positions: { assigned: 0, refused: 3 } });
+      expect(m.positionWrites()).toEqual([]);
+      expect(m.warn).toHaveBeenCalledWith(expect.stringContaining('ECONNREFUSED'));
+    });
   });
 });

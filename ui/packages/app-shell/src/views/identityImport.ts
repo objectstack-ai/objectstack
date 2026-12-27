@@ -446,7 +446,10 @@ export type IdentityNotSavedReason =
   // The dates of a position's assignment, and a step after it was stored
   // (objectstack#46339): it has ended; it has not started; the user holds it, and
   // what runs after the save failed.
-  | 'assignmentEnded' | 'assignmentNotStarted' | 'laterStepFailed';
+  | 'assignmentEnded' | 'assignmentNotStarted' | 'laterStepFailed'
+  // The same database refused the row's unit, and the one assignment the user has
+  // names no unit and has ended (objectstack#46339).
+  | 'endedWithoutUnit';
 
 /** One part of a row that was not saved: the refused names, or none where the
  *  part is a single link (the manager) or a cell that could not be read. */
@@ -509,7 +512,7 @@ function positionsNotSaved(row: IdentityRowExtras): IdentityNotSavedPart['names'
     else if (p.outcome === 'refused' || p.outcome === 'unresolved') out.push(notSavedName(p.position, p));
     else if (p.outcome === 'held_elsewhere') {
       const unit = p.businessUnit?.name ?? p.businessUnit?.code ?? p.businessUnit?.id;
-      out.push({ name: p.position, reason: 'heldElsewhere', ...(unit ? { unit } : {}) });
+      out.push({ name: p.position, ...(unit ? { reason: 'heldElsewhere', unit } : { reason: 'endedWithoutUnit' }) });
     } else if (p.outcome === 'already_assigned' && inUnit && !p.businessUnit) out.push({ name: p.position, reason: 'heldWithoutUnit' });
   }
   return out;

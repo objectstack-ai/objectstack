@@ -1706,7 +1706,8 @@ every row through better-auth so the accounts are login-capable:
   their access. A position they hold with no unit is `already_assigned` as well,
   and the row says so. `held_elsewhere` means the position was not added in the
   row's unit because the database still allows one assignment of it per person;
-  it counts under `refused`, and
+  it counts under `refused`, carries no `businessUnit` when the one they have names
+  no unit and has ended, and
   [Positions](/docs/permissions/positions#record-depth-with-several-positions)
   says how to update the database. A cell that
   is not a list of names (a number or an object on a JSON row) assigns

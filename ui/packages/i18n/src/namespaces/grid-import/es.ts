@@ -273,6 +273,7 @@ const es = {
         membershipEnded: "el usuario estuvo antes en ella y esa pertenencia ha terminado; cambie su «Vigente hasta» para volver a asignarlo",
         unitNotAssigned: "la unidad de negocio no se asignó",
         heldElsewhere: "no se agregó: hasta que la base de datos se actualice con «os migrate apply», un usuario solo puede ocupar un puesto en una unidad de negocio; ya se ocupa en otra unidad de negocio",
+        endedWithoutUnit: "no se agregó: hasta que la base de datos se actualice con «os migrate apply», un usuario solo puede tener una asignación de cada puesto, y la suya, sin unidad de negocio, ha terminado",
         heldWithoutUnit: "ya se ocupa, sin unidad de negocio",
         assignmentEnded: "el usuario lo ocupó antes y esa asignación ha terminado; cambie su «Válido hasta» para volver a asignarlo",
         assignmentNotStarted: "ya asignado, pero no empieza hasta la fecha de «Válido desde»",

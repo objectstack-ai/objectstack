@@ -17,4 +17,6 @@ Metadata-protocol: none
 
 An assignment that ended with no business unit no longer keeps the person from the position in the unit the row names: it is added there. `outcome` has no new value. A position in force still answers `already_assigned`.
 
+When the read of what a user holds fails, that row's positions are `refused` with the failure's code and nothing is written for them. The request goes on, so the other rows and the temporary passwords are still in the answer.
+
 The import wizard says each of the three in every language the Console ships.

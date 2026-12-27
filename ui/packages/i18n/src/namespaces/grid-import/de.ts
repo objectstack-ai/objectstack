@@ -263,6 +263,7 @@ const de = {
         membershipEnded: "der Benutzer war früher darin und diese Zugehörigkeit ist beendet; ändern Sie dort „Gültig bis“, um ihn wieder zuzuordnen",
         unitNotAssigned: "die Geschäftseinheit wurde nicht zugewiesen",
         heldElsewhere: "nicht hinzugefügt: Bis die Datenbank mit „os migrate apply“ aktualisiert ist, kann ein Benutzer eine Position nur in einer Geschäftseinheit innehaben; bereits in einer anderen Geschäftseinheit gehalten",
+        endedWithoutUnit: "nicht hinzugefügt: Bis die Datenbank mit „os migrate apply“ aktualisiert ist, kann ein Benutzer nur eine Zuweisung je Position haben, und die vorhandene, ohne Geschäftseinheit, ist beendet",
         heldWithoutUnit: "bereits gehalten, ohne Geschäftseinheit",
         assignmentEnded: "der Benutzer hatte sie früher inne und diese Zuweisung ist beendet; ändern Sie dort „Gültig bis“, um sie erneut zuzuweisen",
         assignmentNotStarted: "bereits zugewiesen, beginnt aber erst zum Zeitpunkt in „Gültig ab“",
