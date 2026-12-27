@@ -65,7 +65,7 @@
 
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches } from '@object-ui/react';
+import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches, sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { cn, Card, CardHeader, CardTitle, CardContent, Badge, Skeleton, RelatedCountStore, WithheldFieldsNotice } from '@object-ui/components';
 import {
   composeParentScopeFilter,
@@ -673,6 +673,41 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
       );
     })();
   }, [railVisible, dataSource, parentId, entriesSig, invalidationNonce]);
+
+  // objectstack#45359 — the record page asks this after a write nobody names
+  // (the assistant's): each card takes its rows from the page's one request, or
+  // sends its own query again. A card that failed to load asks too: any answer is
+  // news to it (objectstack#45464).
+  const shownEntries = entries.filter((entry) => {
+    const shown = states[entry.objectName];
+    return shown && !shown.loading
+      && !refersToWithheldField(entry.relationshipField, new Set(entryWithheld[entry.objectName] ?? []));
+  });
+  const limitOf = (entry: ReferenceRailEntry) => resolveRowLimit(entry.limit, DEFAULT_REFERENCE_RAIL_LIMIT);
+  // The entry's object when its card differs from a new read; a failed read rejects.
+  const rereadEntry = async (entry: ReferenceRailEntry): Promise<string | null> => {
+    const { objectName, relationshipField } = entry;
+    let read = await RelatedCountStore.takeRows(objectName, relationshipField, String(parentId), undefined, limitOf(entry));
+    if (!read) {
+      const res: any = await dataSource!.find(objectName, {
+        $filter: composeParentScopeFilter(relationshipField, parentId!, entryFields[objectName]),
+        $top: limitOf(entry),
+        $count: true,
+      });
+      const rows = Array.isArray(res) ? res : res?.data || [];
+      read = { rows, total: res?.total ?? rows.length };
+    }
+    const shown = states[objectName];
+    if (shown.error) return objectName;
+    return sameRelatedRows({ rows: shown.items, total: shown.total }, read!) ? null : objectName;
+  };
+  useRelatedReader({
+    windows: () => shownEntries.map((entry) => ({ object: entry.objectName, field: entry.relationshipField, top: limitOf(entry) })),
+    readAgain: async () => {
+      const changed = await Promise.all(shownEntries.map((entry) => rereadEntry(entry).catch(() => null)));
+      return changed.filter((name): name is string => name !== null);
+    },
+  });
 
   // useState must run unconditionally — declared above the empty-entries early
   // return so hook order stays stable across renders.

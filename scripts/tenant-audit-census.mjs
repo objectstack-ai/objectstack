@@ -2028,9 +2028,7 @@ export const COUNTS = 'docs/audits/2026-08-tenant-audit-write-call-sites.counts.
  * same lines -- in GitHub's server-side merge, which runs no driver -- and each
  * landing left every other one `dirty` until a merge-and-regenerate round.
  *
- * ⇒ The cure is the one the strictness ledger's `.counts/` shards and the
- *   liveness `state-counts/` shards already carry (`.gitattributes` records
- *   both): one file per PACKAGE, each holding that package's rows AND that
+ * ⇒ The cure: one file per PACKAGE, each holding that package's rows AND that
  *   package's totals, and ⛔ no total across packages committed anywhere. Two
  *   branches that add a write call site in two different packages now edit two
  *   different files. `node scripts/check-tenant-audit-census.mjs` prints the
@@ -2093,11 +2091,9 @@ export function shardPathOf(key) {
  *
  * ## Why the rows live in `docs/audits/` and not on the page
  *
- * Same split, and the same reason, as `packages/spec`'s strictness ledger and its
- * generated `.counts/` shards: the page has prose to preserve and the row tables
- * have none, so the tables are regenerated WHOLE while the page keeps a small
- * generated region. A reader gets a page they can read; a re-deriver gets a
- * ledger they can diff.
+ * The page has prose to preserve and the row tables have none, so the tables are
+ * regenerated WHOLE while the page keeps a small generated region. A reader gets a
+ * page they can read; a re-deriver gets a ledger they can diff.
  *
  * It also keeps 140-odd rows of machine output out of the published docs site,
  * and out of `content/docs`-scoped prose ratchets that have no way to tell an

@@ -63,7 +63,9 @@
  * ran past the edge. The last step gives the actions a line of their own
  * under the title, wrapping where one line cannot hold them, so every action
  * stays inside the column. The title keeps the first line, with the `pager`
- * (‹ ›) at its end.
+ * (‹ ›) at its end. The `meta` starts the actions' line (objectstack#45504):
+ * the item a pillar keeps in it (a flow's run status) shows there without
+ * taking the title's room.
  *
  * objectstack#37455 — the page's Cancel and Save and the AI assistant, which
  * sat in the Studio top bar, end the actions slot: Cancel and Save after the
@@ -196,8 +198,10 @@ function useTabRowFade(ref: React.RefObject<HTMLElement | null>): 'none' | 'star
   const measure = React.useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const before = el.scrollLeft > 1;
-    const after = el.scrollLeft < el.scrollWidth - el.clientWidth - 1;
+    // Right to left, `scrollLeft` counts down from 0.
+    const past = Math.abs(el.scrollLeft);
+    const before = past > 1;
+    const after = past < el.scrollWidth - el.clientWidth - 1;
     setFade(before && after ? 'both' : before ? 'start' : after ? 'end' : 'none');
   }, [ref]);
   // Every render: the tabs a pillar passes can change without the row resizing.
@@ -243,7 +247,8 @@ const ACTIONS_BOX = '[data-slot="item-actions"]';
  */
 function actionsWidth(actions: HTMLElement): number {
   if (!actions.hasAttribute('data-own-line')) return actions.getBoundingClientRect().width;
-  const boxes = rowBoxes(actions);
+  // The meta slot shares that line (objectstack#45504); it is not an action.
+  const boxes = (rowBoxes(actions) as HTMLElement[]).filter((el) => el.dataset?.slot !== 'meta');
   const gap = parseFloat(getComputedStyle(actions).columnGap) || 0;
   return boxes.reduce((sum, el) => sum + el.getBoundingClientRect().width, gap * Math.max(0, boxes.length - 1));
 }
@@ -252,7 +257,7 @@ function actionsWidth(actions: HTMLElement): number {
  * objectui#12897 — the room the title row leaves its title with everything on
  * one line: the row's width less every other box it draws and the gaps
  * between them. The meta slot is not counted: it takes only what the row has
- * left (objectui#12611).
+ * left (objectui#12611), but for the item it keeps (objectstack#42846).
  */
 function titleRoom(row: HTMLElement, title: HTMLElement): number {
   const boxes = rowBoxes(row);
@@ -262,6 +267,7 @@ function titleRoom(row: HTMLElement, title: HTMLElement): number {
     if (el === title || el.dataset?.slot === 'meta') continue;
     others += el.matches(ACTIONS_BOX) ? actionsWidth(el) : el.getBoundingClientRect().width;
   }
+  others += row.querySelector('[data-slot="meta"] [data-studio-meta-keep]')?.getBoundingClientRect().width ?? 0;
   return row.clientWidth - others - gap * Math.max(0, boxes.length - 1);
 }
 
@@ -746,6 +752,15 @@ export function StudioItemHeader({
   const save = titleRowControls?.save ?? null;
   const assistant = titleRowControls?.assistant ?? null;
   const pagerInActions = ownLine ? null : pager;
+  const hasActions = !!(pagerInActions || actions || (ownMenu && hasFolded) || save || assistant);
+  // objectstack#45504 — with the actions on a line of their own, the meta goes
+  // to the start of that line: on a phone the first one holds the title alone.
+  const metaInActions = ownLine && hasActions;
+  const metaSlot = meta && (
+    <span data-slot="meta" className={cn(STUDIO_META, STUDIO_ITEM_META_FOLD)}>
+      {meta}
+    </span>
+  );
   return (
     <div data-testid={testId} className={cn(STUDIO_ITEM_HEADER, !tabs && 'pb-3', className)}>
       <div ref={titleRowRef} className={cn(STUDIO_ITEM_ROW, ownLine && STUDIO_ITEM_ROW_LINES)}>
@@ -770,24 +785,21 @@ export function StudioItemHeader({
           {!folded && chips}
         </span>
         {status && <StudioStatusChip {...status} fold />}
-        {meta && (
-          <span data-slot="meta" className={cn(STUDIO_META, STUDIO_ITEM_META_FOLD)}>
-            {meta}
-          </span>
-        )}
+        {!metaInActions && metaSlot}
         {ownLine && pager && (
           // The actions' group, so the pager's text stays folded with their labels.
           <div data-slot="item-pager" data-fold="labels" className="group/item-actions ms-auto shrink-0">
             {pager}
           </div>
         )}
-        {(pagerInActions || actions || (ownMenu && hasFolded) || save || assistant) && (
+        {hasActions && (
           <div
             data-slot="item-actions"
             className={cn('group/item-actions ms-auto flex shrink-0 items-center gap-2', ownLine && STUDIO_ITEM_ACTIONS_LINE)}
             data-fold={foldStage >= 2 ? 'labels' : undefined}
             data-own-line={ownLine ? '' : undefined}
           >
+            {metaInActions && metaSlot}
             {pagerInActions}
             <StudioItemHeaderFoldContext.Provider value={foldValue}>
               <StudioFoldRowContext.Provider value={titleFold}>{actions}</StudioFoldRowContext.Provider>

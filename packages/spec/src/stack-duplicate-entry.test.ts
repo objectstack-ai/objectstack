@@ -312,6 +312,16 @@ describe('defineStack - a duplicate identity inside one named collection is refu
     findingFor(r, 'views', "View container 'dupe_thing'", [0, 1]);
   });
 
+  it('views: a container bound only through its `listViews` collides with the object\'s own container', () => {
+    const r = refusal({
+      manifest,
+      objects: [thing],
+      views: [{ object: 'dupe_thing', list: listOf('dupe_thing') }, { listViews: { mine: listOf('dupe_thing') } }],
+    });
+    expectCrossReferenceEnvelope(r, 1);
+    findingFor(r, 'views', "View container 'dupe_thing'", [0, 1]);
+  });
+
   it('apps: on an `app` package two apps under one name are this refusal, which runs before the single-app count', () => {
     const app = { name: 'dupe_app', label: 'App' };
     const r = refusal({ manifest: { ...manifest, type: 'app' }, objects: [thing], apps: [app, { ...app, label: 'Second' }] });

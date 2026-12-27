@@ -2409,7 +2409,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     return (
       <div className={className}>
         <div className="flex items-center justify-center h-96">
-          <div className="text-muted-foreground">Loading Gantt chart...</div>
+          <div className="text-muted-foreground">{t('gantt.loading')}</div>
         </div>
       </div>
     );
@@ -2441,7 +2441,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     return (
       <div className={className}>
         <div className="flex items-center justify-center h-96">
-          <div className="text-destructive">Error: {error.message}</div>
+          <div className="text-destructive">{t('calendar.loadError', { message: error.message })}</div>
         </div>
       </div>
     );

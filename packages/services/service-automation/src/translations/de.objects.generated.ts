@@ -347,7 +347,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Ergebnis",
-        help: "Nur für geplante Flows. „Erfolgreich“: Der Flow ist gelaufen, und der Zeitraum wird nur wiederholt, wenn man es erzwingt. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Leer heißt nicht erledigt: Es kam kein Ergebnis zurück, der Eintrag ist älter als dieses Feld, oder der Flow hängt vom Datum eines Datensatzes ab und erhält nie ein Ergebnis.",
+        help: "Was aus dem Start geworden ist. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, sein Ergebnis ließ sich nicht speichern, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
         options: {
           succeeded: "Erfolgreich",
           failed: "Fehlgeschlagen"
@@ -512,11 +512,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Gelesen ab",
-        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat. Ist keine gespeichert, beginnt eine Datenquelle bei `watermark.start` (mit `full: true` immer); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
+        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat, abzüglich der Strecke, die laut Zuordnung erneut gelesen wird (`rereadSeconds` oder `rereadAmount`), falls angegeben. Ist keine gespeichert, beginnt eine Datenquelle bei `watermark.start` (mit `full: true` immer); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
       },
       watermark_committed: {
         label: "Gespeicherte Leseposition",
-        help: "Die Leseposition, die dieser Lauf gespeichert hat: am Ende des letzten fertigen Leseabschnitts, bei einem Konnektor nach der letzten Seite (dort bei einem Datumsfeld nie später als der Beginn des Lesens). Die nächste Synchronisierung derselben Zuordnung in dieser Organisation beginnt hier, wenn Quelle, Feld und Ziel gleich sind. Leer, wenn keine Position gespeichert wurde: Es wurde keine Zeile geschrieben, ein Konnektor wurde vollständig synchronisiert, er hielt vor der letzten Seite an, oder seine erste Antwort enthielt keine Angabe zur nächsten Seite."
+        help: "Die Leseposition, die dieser Lauf gespeichert hat: am Ende des letzten fertigen Leseabschnitts, bei einem Konnektor nach der letzten Seite (dort bei einem Datumsfeld nie später als der Beginn des Lesens). Die nächste Synchronisierung derselben Zuordnung in dieser Organisation beginnt hier, abzüglich der Strecke, die laut Zuordnung erneut gelesen wird, wenn Quelle, Feld und Ziel gleich sind. Leer, wenn keine Position gespeichert wurde: Es wurde keine Zeile geschrieben oder nur Zeilen vor der Position, ab der fortgesetzt wurde, ein Konnektor wurde vollständig synchronisiert, er hielt vor der letzten Seite an, oder seine erste Antwort enthielt keine Angabe zur nächsten Seite."
       },
       committed_at: {
         label: "Position gespeichert am",

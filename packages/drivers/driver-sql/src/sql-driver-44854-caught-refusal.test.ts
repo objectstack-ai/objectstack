@@ -14,7 +14,7 @@
  * `OS_TEST_MYSQL_URL`); see `live-dialect-matrix.testkit.ts`.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { SAVEPOINT_UNDONE } from './sql-driver-savepoint-turns.js';
@@ -102,6 +102,60 @@ for (const cell of DIALECT_CELLS) {
         await driver.rollback(trx);
         expect(outcome).toBeDefined();
         expect((outcome as { [SAVEPOINT_UNDONE]?: unknown })[SAVEPOINT_UNDONE]).toBeUndefined();
+      });
+
+      /** Let `answer` stand between the database and knex for the ROLLBACK TO of `sp`. */
+      const answerRollbackTo = (sp: Knex.Transaction, answer: (given: Promise<unknown>) => Promise<unknown>) => {
+        const client = sp.client as unknown as { _query: (connection: unknown, query: { sql?: string }) => Promise<unknown> };
+        const send = client._query;
+        client._query = (connection, query) => {
+          const given = send.call(client, connection, query);
+          return /^rollback to/i.test(String(query.sql)) ? answer(given) : given;
+        };
+      };
+      /** Only PostgreSQL rolls such a savepoint back. */
+      const onPostgres = it.skipIf(c.id !== 'pg');
+      const markOn = (error: unknown) => (error as { [SAVEPOINT_UNDONE]?: unknown })[SAVEPOINT_UNDONE];
+
+      // [#45836] knex waits 5 s for the answer and then rejects as if it had come.
+      onPostgres('without the answer to its ROLLBACK there is no mark, and nothing of the transaction is stored', async () => {
+        await insert('before');
+        let inBody: unknown;
+        let giveAnswer!: () => void;
+        const late = new Promise<void>((resolve) => { giveAnswer = resolve; });
+        const wait = globalThis.setTimeout;
+        const timers = vi.spyOn(globalThis, 'setTimeout')
+          .mockImplementation(((run: () => void, ms?: number) => wait(run, ms === 5_000 ? 20 : ms)) as never);
+        try {
+          const outcome = await caught(trx.transaction(async (sp) => {
+            answerRollbackTo(sp, async (given) => { const answer = await given; await late; return answer; });
+            await insert('mine', sp);
+            inBody = await caught(insert('taken again', sp));
+          }));
+          expect(outcome).toBe(inBody);
+          expect(outcome).toMatchObject({ code: '23505' });
+          expect(markOn(outcome)).toBeUndefined();
+          await driver.rollback(trx);
+          expect(await ids()).toEqual([]);
+          giveAnswer();
+          await late;
+          expect(markOn(outcome)).toBeUndefined();
+        } finally {
+          giveAnswer();
+          timers.mockRestore();
+        }
+      });
+
+      onPostgres('CONTROL a ROLLBACK that failed ends in its own error, and nothing carries the mark', async () => {
+        const failed = new Error('the connection failed');
+        let inBody: unknown;
+        const outcome = await caught(trx.transaction(async (sp) => {
+          answerRollbackTo(sp, (given) => given.then(() => { throw failed; }));
+          inBody = await caught(insert('taken again', sp));
+        }));
+        await driver.rollback(trx);
+        expect(outcome).toBe(failed);
+        expect([markOn(outcome), markOn(inBody)]).toEqual([undefined, undefined]);
       });
 
       // `EPIPE` has the five characters of an SQLSTATE. A failed socket undoes nothing.

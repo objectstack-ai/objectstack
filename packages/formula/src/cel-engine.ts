@@ -1350,9 +1350,9 @@ function buildTypedEnv(
  * [#34756] The typed check envs {@link buildTypedEnv} has built, keyed on its
  * inputs, least recently used first.
  *
- * Building one is not cheap: a fresh cel-js `Environment` clones the global
- * registry and then registers the whole stdlib, the null comparisons and the
- * temporal overloads one signature at a time. The runtime authoring gate runs
+ * Building one was not cheap: each registered the whole stdlib, the null
+ * comparisons and the temporal overloads one signature at a time (since #45950
+ * that part is prepared once, {@link TYPED_ENV_BASES}). The runtime authoring gate runs
  * the expression passes over the WHOLE stack on every metadata publish, and
  * each expression asks for up to three of these envs. Measured on the
  * showcase (one object publish): 903 builds for 97 distinct inputs, about
@@ -1371,6 +1371,40 @@ function buildTypedEnv(
 const TYPED_ENV_CACHE = new Map<string, Environment>();
 const TYPED_ENV_CACHE_LIMIT = 512;
 
+/**
+ * [#45950] The part of a typed check env no field map changes: the stdlib, the
+ * null comparisons, the temporal overloads and, with `throughEquality`, the
+ * mixed-type equalities. Registering them is nearly all of what building an
+ * env costs, so each combination is prepared once and {@link createTypedEnv}
+ * clones it. The combinations are few, so this map is not bounded.
+ *
+ * ⛔ Never declare anything on a base after it is stored. cel-js refuses it once
+ * the base has been cloned, and what a clone declares stays on the clone.
+ */
+const TYPED_ENV_BASES = new Map<string, Environment>();
+
+function typedEnvBase(
+  scope: 'record' | 'flattened',
+  temporal: TemporalTyping,
+  throughEquality: boolean,
+): Environment {
+  const key = `${scope}|${temporal}|${throughEquality}`;
+  const prepared = TYPED_ENV_BASES.get(key);
+  if (prepared) return prepared;
+  const env = new Environment({
+    unlistedVariablesAreDyn: scope === 'flattened',
+    enableOptionalTypes: true,
+    limits: DEFAULT_LIMITS,
+  });
+  registerStdLib(env, () => new Date(0));
+  registerNullComparisons(env);
+  if (temporal === 'date-text') registerDateTextOverloads(env);
+  else if (temporal === 'text') registerDateTextAnswersOnString(env);
+  if (throughEquality) registerHeterogeneousEqualities(env, temporal === 'date-text' ? [DATE_TEXT_CEL_TYPE] : []);
+  TYPED_ENV_BASES.set(key, env);
+  return env;
+}
+
 /** {@link buildTypedEnv}'s uncached body: a fresh env for these inputs. */
 function createTypedEnv(
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
@@ -1385,20 +1419,9 @@ function createTypedEnv(
     t !== 'timestamp' || temporal === 'timestamp' ? celTypeName(t)
     : temporal === 'date-text' ? DATE_TEXT_CEL_TYPE
     : 'string';
-  const registerTemporal = (env: Environment): void => {
-    if (temporal === 'date-text') registerDateTextOverloads(env);
-    else if (temporal === 'text') registerDateTextAnswersOnString(env);
-    if (throughEquality) registerHeterogeneousEqualities(env, temporal === 'date-text' ? [DATE_TEXT_CEL_TYPE] : []);
-  };
+  // Everything but the field declarations is on the prepared base (#45950).
+  const env = typedEnvBase(scope, temporal, throughEquality).clone();
   if (scope === 'flattened') {
-    const env = new Environment({
-      unlistedVariablesAreDyn: true,
-      enableOptionalTypes: true,
-      limits: DEFAULT_LIMITS,
-    });
-    registerStdLib(env, () => new Date(0));
-    registerNullComparisons(env);
-    registerTemporal(env);
     if (recordRootTypes) {
       // [#29959] A flow run binds the record it was handed as `record` too
       // (`seedRunVariables`), beside the flattened bare names, so
@@ -1421,14 +1444,6 @@ function createTypedEnv(
     }
     return env;
   }
-  const env = new Environment({
-    unlistedVariablesAreDyn: false,
-    enableOptionalTypes: true,
-    limits: DEFAULT_LIMITS,
-  });
-  registerStdLib(env, () => new Date(0));
-  registerNullComparisons(env);
-  registerTemporal(env);
   const fields: Record<string, string> = {};
   for (const [name, t] of Object.entries(fieldCelTypes)) fields[name] = typeName(t);
   try { env.registerType('OsRecordScope', { fields }); } catch { /* invalid field name — ignore */ }

@@ -334,19 +334,46 @@ requests it covers:
   disabled packages hold answers `404` (the by-name draft read, `404
   NO_DRAFT`; an object read by name, `404 OBJECT_PACKAGE_DISABLED`). Naming the
   disabled package does not bring its item back. A row stored under no package
-  at such a name is that package's customization and is hidden with it, as is a
-  draft stored under no package.
+  at such a name is that package's customization and is hidden with it, however
+  many disabled packages hold the name, as is a draft stored under no package.
+  Where a disabled package stores a row of the name, the by-name read does not
+  depend on which row was loaded first in these cases, and answers as the type's
+  list does: one enabled package holds the name too (its item, and its draft on
+  a draft read or a preview, where for an `action` it ships in code a draft
+  stored under no package comes first), or no enabled package does (no item). An `object`
+  the environment itself defines, and an `action` of the environment's own on an
+  object no package's action of that name uses, stay the environment's item.
+  Where two or more enabled packages store the name, the disabled package's row
+  changes nothing: the read answers as it does without that row (`409` for some
+  types, `action`, `flow` and `page` among them), and a save or delete that names
+  no package is refused `409`. The same holds where the second one is the enabled
+  package's own paired `.custom` package, for a type the registry does not read by
+  package (`view`, `translation`, `position`, `capability`, `doc`, `form`, `action`
+  and others): the read serves the row stored first. For other types, `dashboard`
+  and `skill` among them, a read beside a row in a paired `.custom` package can
+  still be refused or depend on which row was loaded first.
+
+  A delete that names no package removes no row stored under no package that
+  this read does not serve, where two or more packages store a row of the name
+  and no enabled one ships it in code. To remove such a row, first delete each
+  package's row by naming that package, then send the delete again; enabling the
+  packages is not enough. The environment's own `object` is an exception: the
+  read serves it, but while only disabled packages store the name beside it, a
+  delete that names no package is refused `409 RESOURCE_CONFLICT` too.
 - **Saves and other writes that name no package.** A save, draft save, draft
-  discard, per-item publish, rollback or delete is refused `409 RESOURCE_CONFLICT`, and
-  changes nothing, where it would reach a disabled package's row or draft, or a
-  row or draft stored under no package that is hidden with it. This covers every
-  type that can be written at runtime, except `package`: a disable hides no
-  `package` item. The message gives the remedy that works for the request:
-  - **Name the package** (`?package=`), where that reaches the row or draft. A
-    delete of some types, `view` and `object` among them, offers this beside
-    enabling the package. A rollback offers it only for a type whose rollback
-    takes `?package=`, `action`, `doc`, `view`, `form`, `position` and
-    `translation` among them.
+  discard, per-item publish, rollback or delete is refused `409
+  RESOURCE_CONFLICT`, and changes nothing, where it would reach a disabled
+  package's row or draft, or one hidden with it: in its paired `.custom`
+  package, or stored under no package. So is a write that would store a new row
+  or draft no read shows. This covers every type that can be written at runtime,
+  except `package`: a disable hides no `package` item. The message gives the
+  remedy that works for the request:
+  - **Name the package** (`?package=`), where that reaches the row or draft. For
+    one in the paired `.custom` package, name the `.custom` package. A delete of
+    some types, `view` and `object` among them, offers this beside enabling the
+    package. A rollback offers it only for a type whose rollback takes
+    `?package=`, `action`, `doc`, `view`, `form`, `position` and `translation`
+    among them.
   - **Enable the package first** (`PATCH /packages/:id/enable`), then send the
     same request, where the row or draft is stored under no package: naming the
     package does not reach it. A rollback of a type whose rollback takes no
@@ -364,13 +391,10 @@ requests it covers:
   enabled, the same request is still refused `403`, and the message then names
   the paired `.custom` package the stored row moves into.
 
-  Some requests that name no package are not refused this way and can still
-  change a stored row, so check that the package is enabled before you send one:
-  - A write that reaches a row or draft in the disabled package's paired
-    `.custom` package.
-  - Some writes to a row or draft stored under no package, where the disabled
-    package ships the item in code and has no stored row: a delete of a
-    `position` or `form`, or a save of a `translation`, for example.
+  One request that names no package is not refused this way, so check that the
+  package is enabled before you send it: a write that reaches a row or draft in
+  the disabled package's paired `.custom` package, while an enabled package
+  holds the name too.
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.

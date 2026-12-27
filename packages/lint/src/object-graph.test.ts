@@ -26,6 +26,7 @@ import { MEASURE_AGGREGATE_FIELD_TYPE_REFUSED, validateDatasetMeasureAggregates 
 import { FIELD_NO_CONSUMERS, validateFieldConsumers } from './validate-field-consumers.js';
 import { LIST_VIEW_FIELD_UNKNOWN, LIST_VIEW_KANBAN_LANE_UNKNOWN, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
 import { MAPPING_TARGET_FIELD_UNKNOWN, validateMappingTargetFields } from './validate-mapping-target-fields.js';
+import { MAPPING_UPSERT_KEY_UNMATCHABLE, validateMappingUpsertKeys } from './validate-mapping-upsert-key.js';
 import { OBJECT_FIELD_REF_UNKNOWN, validateObjectFieldRefs } from './validate-object-field-refs.js';
 import { PAGE_FIELD_UNKNOWN, validatePageFieldBindings } from './validate-page-field-bindings.js';
 import { FILTER_PRESET_COMPARAND, validatePresetComparands } from './validate-preset-comparands.js';
@@ -647,6 +648,9 @@ describe('[#30383] the field-path rules read the objects as served', () => {
     })],
     ['validate-mapping-target-fields', MAPPING_TARGET_FIELD_UNKNOWN, validateMappingTargetFields, (f) => ({
       mappings: [{ name: 'm', targetObject: 'xs_deal', fieldMapping: [{ source: 'R', target: f }] }],
+    })],
+    ['validate-mapping-upsert-key', MAPPING_UPSERT_KEY_UNMATCHABLE, validateMappingUpsertKeys, (f) => ({
+      mappings: [{ name: 'm', targetObject: 'xs_deal', mode: 'upsert', upsertKey: [f], fieldMapping: [{ source: 'R', target: f }] }],
     })],
   ];
   // The per-package leg of `os build` (`packageBodyAsStack` in the cli): the

@@ -353,7 +353,7 @@ const en = {
         dismissedToast: 'Suggestion for "{{set}}" dismissed.',
         guestUnsupported: 'Cannot be granted here: the Guest position takes no sets from accepted suggestions.',
         acceptedState: '"{{set}}" was accepted for all signed-in users (the Everyone position).',
-        notInForceState: '"{{set}}" was accepted but is not in force yet: the Everyone position did not change on this request. The server log says why.',
+        notInForceState: '"{{set}}" was accepted but is not in effect, so it gives members nothing.',
         dismissedState: '"{{set}}" is not granted: the suggestion was dismissed or revoked.',
         revoke: 'Revoke',
         revoking: 'Revoking…',

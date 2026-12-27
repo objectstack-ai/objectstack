@@ -343,6 +343,16 @@ describe('SolutionBlueprintSchema', () => {
       expect(shape.sort.unwrap().element).toBe(SortItemSchema);
     });
 
+    it('refuses a rule that compares two fields, which the strict mirror cannot carry (#45477)', () => {
+      const rule = { field: 'due_date', operator: 'after', value: { $field: 'promised_on' } };
+      expect(ViewFilterRuleSchema.safeParse(rule).success).toBe(true);
+      const parsed = BlueprintViewSchema.safeParse({ object: 'task', name: 'late_tasks', filters: [rule] });
+      expect(parsed.error?.issues).toEqual([expect.objectContaining({
+        path: ['filters', 0, 'value'],
+        message: expect.stringContaining('compares a field with a value, never with another field'),
+      })]);
+    });
+
     it('refuses an operator outside the view-filter vocabulary, at the rule\'s own path', () => {
       expect(firstIssue({
         summary: 's',

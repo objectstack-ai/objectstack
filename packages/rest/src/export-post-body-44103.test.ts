@@ -266,7 +266,8 @@ describe('[#44103] a JSON value the GET could not carry is refused, never droppe
         // A parameter added to the closed set and forgotten here still reads as text.
         for (const name of DATA_EXPORT_PARAMS) {
             const text = { format: 'csv', limit: '5', page: '50', filter: '{}', orderby: 'id:asc', template: 'false' }[name] ?? 'title';
-            expect((await boot().post({ [name]: text })).status, name).toBe(200);
+            // [#44963] `mappingName` is read, and refused without `template=true` beside it.
+            expect((await boot().post({ [name]: text })).status, name).toBe(name === 'mappingName' ? 400 : 200);
         }
     });
 });

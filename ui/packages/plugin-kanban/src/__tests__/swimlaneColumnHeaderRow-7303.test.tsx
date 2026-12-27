@@ -167,7 +167,7 @@ const KEEPS_ITS_HEIGHT_TOKEN = /^(?:[a-z]+:)*(?:shrink-0|flex-shrink-0|min-h-(?!
 const tokens = (el: Element): string[] => el.className.split(/\s+/).filter(Boolean);
 
 /** Left-padding tokens — what lines the header cells up with their columns. */
-const indent = (el: Element): string[] => tokens(el).filter((t) => /(^|:)pl-/.test(t));
+const indent = (el: Element): string[] => tokens(el).filter((t) => /(^|:)ps-/.test(t));
 
 describe('objectui#7303 — swimlane column-header row', () => {
   it('renders above the lanes and stays out of the flex shrink pool', async () => {
@@ -227,7 +227,7 @@ describe('objectui#7303 — swimlane column-header row', () => {
     ).toBe(false);
 
     // The header cells line up with the lane content rows below only while the
-    // two carry the same left indent — so a "fix" that bought height by moving
+    // two carry the same start indent — so a "fix" that bought height by moving
     // the indent would leave every title over the wrong column.
     const laneContentRow = laneList!.parentElement!.parentElement!;
     expect(indent(headerRow), 'header row indent').toEqual(indent(laneContentRow));

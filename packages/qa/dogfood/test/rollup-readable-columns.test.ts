@@ -55,6 +55,8 @@ const person = {
     id: { name: 'id', type: 'text' },
     team: { name: 'team', type: 'text' },
     home_team: { name: 'home_team', type: 'text' },
+    // Ordinary here, `internal: true` on the child.
+    hidden_order: { name: 'hidden_order', type: 'text' },
     mark: { name: 'mark', type: 'text', internal: true },
     pin: { name: 'pin', type: 'password' },
   },
@@ -112,6 +114,7 @@ const COMPUTED: Array<[string, Record<string, unknown>, number]> = [
   ['a filter on an ordinary column', { filter: { amount: { $gt: 1 } } }, 1],
   ['a condition on a related object\'s ordinary column', { filter: { owner_ref: { team: 'red' } } }, 1],
   ['a comparison of two columns of a related object', { filter: { owner_ref: { team: { $eq: { $field: 'home_team' } } } } }, 1],
+  ['a comparison with a column of the related object that shares the name of the child\'s internal one', { filter: { owner_ref: { team: { $eq: { $field: 'hidden_order' } } } } }, 1],
   ['whether a password field holds a value', { filter: { pin: { $null: false } } }, 1],
   ['a count beside a field it does not read', { field: 'rank' }, 1],
   ['the sum of an ordinary column', { function: 'sum', field: 'amount' }, 5],
@@ -147,7 +150,7 @@ describe('a roll-up names no column the platform never returns', () => {
   for (const [title, operations, value] of COMPUTED) {
     it(`CONTROL: still computes ${title}`, async () => {
       const { ql, logger } = await boot({ n: rollUp(operations) });
-      await ql.insert('qa_person', { id: 'p1', team: 'red', home_team: 'red' }, SYS);
+      await ql.insert('qa_person', { id: 'p1', team: 'red', home_team: 'red', hidden_order: 'red' }, SYS);
       await ql.insert('qa_order', { id: 'o1', title: 'One' }, SYS);
       await ql.insert('qa_line', { id: 'l1', ...LINE }, SYS);
       expect(await ql.findOne('qa_order', { where: { id: 'o1' }, ...SYS })).toMatchObject({ n: value });

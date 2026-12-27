@@ -179,3 +179,38 @@ describe('#34756 — one typed check env per input, not one per call', () => {
     }
   });
 });
+
+/**
+ * #45950 — a new field map clones a prepared env instead of registering the
+ * stdlib again. A clone does not pass through the counted constructor, so what
+ * is counted here is the prepared bases alone.
+ */
+describe('#45950 — a new field map does not register the stdlib again', () => {
+  it('many field maps build no environment once their base exists', async () => {
+    const { firstTypeMismatch } = await import('./cel-engine');
+    const judge = (field: string, scope: 'record' | 'flattened') =>
+      firstTypeMismatch(scope === 'record' ? `record.${field} > 3` : `${field} > 3`, { [field]: 'string' }, scope);
+    judge('warm', 'record');
+    judge('warm', 'flattened');
+    expect(built(() => {
+      for (let i = 0; i < 30; i++) {
+        for (const scope of ['record', 'flattened'] as const) {
+          expect(judge(`base_${i}`, scope)).toMatchObject({ celType: 'string', field: `base_${i}` });
+        }
+      }
+    })).toBe(0);
+  });
+
+  it('a field declared for one map is not declared for the next', async () => {
+    const { firstTypeMismatch } = await import('./cel-engine');
+    for (const scope of ['record', 'flattened'] as const) {
+      const source = scope === 'record' ? 'record.only_here > 3' : 'only_here > 3';
+      const mine = { only_here: 'string', other: 'dyn' } as const;
+      expect(firstTypeMismatch(source, mine, scope)).toMatchObject({ field: 'only_here' });
+      // The next map does not know the field, or knows it as another type.
+      expect(firstTypeMismatch(source, { other: 'string' }, scope)).toBeNull();
+      expect(firstTypeMismatch(source, { only_here: 'bool', other: 'dyn' }, scope)).toMatchObject({ celType: 'bool' });
+      expect(firstTypeMismatch(source, mine, scope)).toMatchObject({ celType: 'string' });
+    }
+  });
+});

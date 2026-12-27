@@ -150,10 +150,12 @@ describe('the stored roll-up and the event of a write', () => {
     expect(totals).toEqual({ P: 0, Q: 0, R: 0 });
   });
 
-  it('the caller still gets the hook\'s answer', async () => {
+  it('the caller still gets the hook\'s answer, and the stored record where an insert is left without one', async () => {
     for (const [event, write] of [['afterInsert', CREATES.create], ['afterUpdate', UPDATES.update]] as const) {
       expect((await run(write, event, ANSWERS['edited in place']!)).answer).toMatchObject({ parent: 'R', amount: 999, name: 'ANSWER' });
-      expect((await run(write, event, ANSWERS['`null`']!)).answer).toBeNull();
+      const { answer } = await run(write, event, ANSWERS['`null`']!);
+      if (event === 'afterInsert') expect(answer).toMatchObject({ id: 'one', parent: 'P', amount: 5, name: 'n-one' });
+      else expect(answer).toBeNull();
     }
   });
 

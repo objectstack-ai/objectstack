@@ -45,23 +45,25 @@ OS_DOCS_CHANNEL=next pnpm docs:build
 OS_DOCS_CHANNEL=next pnpm build
 ```
 
-- `next`: the development version, which is what `main` is. `vercel.json` says this for the
-  deployment and for CI, and the `dev` script says it for a local preview.
+- `next`: the development version, which is what `main` is. CI builds this one. Only `pnpm dev`
+  fills it in for you, because a preview is of your working tree and is never published.
 - `released`: the version npm serves as `latest`.
 
 The release number is not typed anywhere: `docs-version-inputs.mjs` reads the newest stable heading
 of `packages/spec/CHANGELOG.md`. `lib/version.ts` owns the sentence the pages, the Markdown routes,
 `/llms.txt` and `/llms-full.txt` show.
 
+To serve what you built: `pnpm docs:start` from the repository root, or `pnpm start` here.
+
 ## Deployment
 
-```bash
-# From repository root
-pnpm docs:start
+`.github/workflows/docs-deploy.yml` publishes the latest release to objectstack.ai. A docs change on
+`main` is on the site after the next release; until then its text is `content/docs` on GitHub. How a
+page is corrected sooner: [`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
 
-# Or from apps/docs
-pnpm start
-```
+The site code here is always `main`'s, so the home page, the navigation and the redirect targets may
+link only to pages that the latest release has: a link to a page only `main` has passes CI and answers
+404 on objectstack.ai until the next release.
 
 ## Features
 

@@ -390,6 +390,13 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       + 'written on a standalone form node\'s field is read and not executed (the pick fills nothing, and a development '
       + 'build names the field), per ruling 7138010812.',
   },
+  requiredParts: {
+    readers: ['entry@fields/src/widgets/AddressField.tsx'],
+    why: 'RUNTIME-ONLY (objectstack#44816) — object-field metadata (the spec\'s `FieldSchema.requiredParts`) read off the '
+      + 'resolved `field` stash: which parts of an address must be filled in is a fact about the object, and the server '
+      + 'refuses a write by it. The form renderer checks it off that stash only, so the key written on a standalone form '
+      + 'node\'s field would star the inputs and refuse nothing.',
+  },
   recordBeingEdited: {
     readers: ['entry@fields/src/widgets/lookupRecordReference.ts'],
     why: 'RUNTIME-ONLY (objectstack#34197, objectstack#34344) — the record form\'s statement that one record is being '

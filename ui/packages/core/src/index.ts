@@ -55,8 +55,14 @@ export {
   OWN_ROW_DELETE_DOORS,
   resolveOwnRowDelete,
   ownsOwnRowDoorRow,
+  ownRowDeleteOf,
+  deletesOwnRowsOnly,
+  ownRowDeleteField,
+  type OwnRowDelete,
   type OwnRowDeleteAffordance,
 } from './utils/affordanceGrants.js';
+// The parent's say in creating a child under it: the child's `create` predicates.
+export { evalCreatePredicate, relatedCreateVisible, type CreatePredicateParent } from './utils/relatedCreate.js';
 export * from './utils/extract-records.js';
 // The non-grid row ceiling (objectui#7210), homed beside the `extractRecords`
 // it wraps by objectui#7508's ruling A′. `@object-ui/react` re-exports three of
@@ -73,10 +79,14 @@ export * from './utils/expand-fields.js';
 // A list column that shows a field of the related record (`<lookup>.<field>`):
 // the one reader of the form, and of what a request asks for because of it.
 export * from './utils/related-column.js';
+export * from './utils/related-read-fields.js';
 // The `enable`-block API denial predicate, read by `@object-ui/react` and
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';
 export * from './utils/external-write-refusal.js';
+// The refusal text the producer marked for the end user (`userMessage`),
+// re-exported by `@object-ui/react`.
+export * from './utils/declared-user-message.js';
 // Whether a served audit / activity row arrived without the details its action
 // records: the "Details not shown for now" notice the audit surfaces draw.
 export * from './utils/audit-details-withheld.js';
@@ -376,6 +386,7 @@ export {
   type FieldColorDefinition,
 } from './utils/record-color.js';
 export * from './utils/export-filename.js';
+export * from './utils/export-count.js';
 // The one shape of a CSV file the Console builds in the browser: a leading
 // UTF-8 byte-order mark, so Excel opens non-ASCII text readably.
 export * from './utils/csv-blob.js';
@@ -399,6 +410,9 @@ export * from './utils/without-denied-fields.js';
 // One implementation, imported by BOTH the row query and the tab-badge count
 // probe — objectui#8882 is what two of them cost.
 export * from './utils/parent-scope.js';
+// What the other `record:details` blocks of a page draw, for `{ group: '*' }` (objectstack#45872).
+export { withRestOfPage } from './utils/rest-of-page.js';
+export type { RestOfPage } from './utils/rest-of-page.js';
 // The other half of a view's field appetite: the fields its PREDICATES read,
 // which the column-derived `$select` never asked the server for.
 export * from './utils/predicate-fields.js';

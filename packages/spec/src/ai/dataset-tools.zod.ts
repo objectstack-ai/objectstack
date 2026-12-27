@@ -471,15 +471,20 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     })).min(1).optional().describe(
       'The options of a select field that `runtimeFilter` compares it with, each with the label a reader shows the '
       + 'value by, in the order the filter first names them. Only a whole stored value is an option: one compared '
-      + 'by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), never the text of a `$contains` or a bound. A value '
-      + 'that is not listed is shown as sent: it is no option of the field, or its label would make two values read '
+      + 'by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), or, on a field that stores several values, the member '
+      + 'a `$contains` or `$notContains` names; never the text either looks for on any other field, nor a bound. A '
+      + 'listed value reads by its label under each of these operators. A value '
+      + 'that is not listed is shown as sent: it is no option of the field, or the filter also looks for it as text, '
+      + 'or its label would make two values read '
       + 'the same. Absent when none is listed, never an empty list',
     ),
   })).min(1).optional().describe(
     'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
     + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
     + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
-    + 'listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. '
+    + 'listed only when a dimension this caller may use labels it, or when no dimension of the dataset reads it and '
+    + 'this caller may read it and filter on it: then by its own label, as the caller is served it (for a field of a '
+    + 'related record, the labels of the path joined by a dot). One that is not listed is shown by its name. '
     + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
     + 'or two of its fields would read the same',
   ),
@@ -501,6 +506,34 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     + 'none applied. It says that a restriction applied or may have, never which one nor how many records it left '
     + 'out. Absent when the producer does not judge it, so absence claims neither',
   ),
+}));
+
+/**
+ * One choice field a filter compares with a value that is none of its options:
+ * an entry of `notAnOption`, the member `query_dataset` answers and the object
+ * tools (`query_records`, `aggregate_records`, a `delete_records` preview)
+ * answer in the same shape (card #45413).
+ *
+ * A note, not a refusal and not a verdict on the figure: a stored row may hold
+ * a value its field no longer offers, and a filter on it is right.
+ */
+export const NotAnOptionSchema = lazySchema(() => z.object({
+  field: z.string().describe('The field, as the filter spells the key'),
+  values: z.array(z.object({
+    value: z.union([z.string(), z.number(), z.boolean()]).describe('The value, as the filter sent it'),
+    storedValue: z.string().optional().describe(
+      'The stored value of the one option the value names: by its label at the caller\'s locale, or by its label or '
+      + 'stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one',
+    ),
+  })).min(1).describe('The values that are none of the field\'s options, in the order the filter first names them'),
+  options: z.array(z.object({
+    value: z.string().describe('Stored value: what a filter compares'),
+    label: z.string().describe('The option\'s label at the caller\'s locale'),
+  })).min(1).optional().describe(
+    'The field\'s options in declared order, from the first, up to the tool\'s cap. Present exactly when one of '
+    + '`values` has no `storedValue`',
+  ),
+  truncated: z.literal(true).optional().describe('Present, and `true`, when the field has more options than `options` lists'),
 }));
 
 /**
@@ -529,6 +562,17 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
       + '`visible_to_you`, that the figures cover only the records the caller may see. '
       + 'The wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1). Absent when '
       + 'the tool composed none, never an empty string',
+    ),
+    notAnOption: z.array(NotAnOptionSchema).min(1).optional().describe(
+      'The choice fields `selection.runtimeFilter` compares with a value that is none of their options, such as an '
+      + 'option\'s label in place of its stored value. Read from a plain value, `$eq`, `$ne`, `$in` and `$nin`, and '
+      + 'from `$contains` and `$notContains` on a field that stores a list, at any depth of `$and` / `$or` / `$not`. '
+      + 'A condition nested on a related record is not read. The query ran on the filter as sent. Absent when there is '
+      + 'none, never an empty list',
+    ),
+    ifNotAnOption: z.string().min(1).optional().describe(
+      'What to do about `notAnOption`, as one finished text in the caller\'s locale. The wording is the executor\'s; '
+      + 'the schema declares the slot and fixes no text (ADR-0149 M1). Present exactly when `notAnOption` is',
     ),
     rowCount: z.number().int().nonnegative().describe('How many rows `rows` holds'),
     truncated: z.boolean().describe(
@@ -626,4 +670,5 @@ export type DatasetToolCatalogEntry = z.input<typeof DatasetToolCatalogEntrySche
 export type ListDatasetsOutput = z.input<typeof ListDatasetsOutputSchema>;
 export type QueryDatasetInput = z.input<typeof QueryDatasetInputSchema>;
 export type DatasetProvenance = z.input<typeof DatasetProvenanceSchema>;
+export type NotAnOption = z.input<typeof NotAnOptionSchema>;
 export type QueryDatasetOutput = z.input<typeof QueryDatasetOutputSchema>;

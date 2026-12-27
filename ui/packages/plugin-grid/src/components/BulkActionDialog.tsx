@@ -22,6 +22,7 @@ import {
 import { AlertTriangle, Ban, CheckCircle2, Hourglass, Loader2, XCircle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/react';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
+import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
 import { getLazyFieldWidget } from '@object-ui/fields';
 // The two shared allow-tables of widgets that are fed the dialog's own
 // in-progress values as their record — one definition each for this dialog, the
@@ -39,6 +40,8 @@ import {
   isLookupishParam,
   lookupTargetObject,
 } from './bulkParamToField';
+import { GridRangeStrings } from '../objectGridRangeSave';
+import { useGridRangeTranslation } from '../objectGridTranslations';
 import { unresolvedFieldOf } from '../resolveBulkActions';
 import { bulkConfirmText } from './bulkConfirmText';
 import { BulkAggregateMessage } from './BulkAggregateMessage';
@@ -74,10 +77,6 @@ export interface BulkActionDialogProps {
    * widgets (candidate search) + the confirm step's id→label resolution.
    */
   dataSource: BulkExecutorOptions['dataSource'] & {
-    find?: (
-      resource: string,
-      query?: Record<string, unknown>,
-    ) => Promise<{ data?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>;
     // ⚠️ The id is a `string`, not `string | number` (objectui#9511). This is a
     // hand-restated face, so it does not follow `DataSource` on its own — and
     // because it declares `findOne` as a PROPERTY rather than a method, it is
@@ -134,6 +133,12 @@ export interface BulkActionDialogProps {
    * shrinking the selection.
    */
   skippedCount?: number;
+  /**
+   * Selected records left out of a Delete because the caller may delete only
+   * the records they own (ADR-0148 D2). Said apart
+   * from {@link skippedCount}: the reason is the person, not the record.
+   */
+  notOwnedCount?: number;
 }
 
 type Step = 'params' | 'confirm' | 'running' | 'result';
@@ -141,6 +146,17 @@ type Step = 'params' | 'confirm' | 'running' | 'result';
 interface LookupOption {
   value: string;
   label: string;
+}
+
+/**
+ * How many of the selected records are gone (objectstack#45728). It reads the
+ * namespace itself, so a sentence said before the words have landed is drawn
+ * again in the language of the page once they have.
+ */
+function SelectedMissing({ count, total }: { count: number; total: number }) {
+  useGridRangeNamespace();
+  const { t } = useGridRangeTranslation();
+  return <>{t('grid.range.selectedMissing', { count, total })}</>;
 }
 
 /**
@@ -160,6 +176,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   runAction,
   runAggregate,
   skippedCount = 0,
+  notOwnedCount = 0,
 }) => {
   const { t } = useObjectTranslation();
   // The viewer's display locale, the one every date, number and currency
@@ -196,7 +213,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // confirm step — the params step needs no preloaded option list because the
   // picker widgets fetch their own candidates (#3064).
   const [lookupLabels, setLookupLabels] = useState<Record<string, Record<string, string>>>({});
-  const { run, undo, retry, progress, result, reset } = useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate });
+  const { run, undo, undoable, retry, progress, result, reset } = useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate });
   const [retrying, setRetrying] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [undoneAt, setUndoneAt] = useState<number | null>(null);
@@ -359,15 +376,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     URL.revokeObjectURL(url);
   }, [result, def?.name]);
 
-  // Undo is only meaningful for `update` runs where at least one row landed.
-  // For delete / custom we never captured a snapshot, so the executor will
-  // refuse the undo — but we hide the button up-front to avoid dead UI.
-  const canUndo =
-    !!def
-    && def.operation === 'update'
-    && !!result
-    && result.succeeded > 0
-    && undoneAt === null;
+  // Undo is offered only when the executor can put back everything the run
+  // wrote: an `update` run that landed, with every prior value known.
+  const canUndo = !!result && undoable;
 
   const handleUndo = useCallback(async () => {
     setUndoing(true);
@@ -403,6 +414,32 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     const row = rows.find(r => r.id != null && String(r.id) === id);
     return row ? affectedRecordName(objectDef, row, id) : id;
   };
+
+  // [#3067] The selection shrank because this action's `visible` excluded some
+  // records, or because the caller does not own them (ADR-0148 D2). Say it here
+  // rather than let the count silently disagree with what the user ticked, and
+  // under the list: above it, the list reads as the records left out.
+  const noticeClass = noEligibleRows ? undefined : 'text-muted-foreground text-xs';
+  const skipNotices = skippedCount > 0 || notOwnedCount > 0 ? (
+    <>
+      {skippedCount > 0 && (
+        <div className={noticeClass} data-testid="bulk-skipped-notice">
+          {t('grid.bulk.skippedIneligible', {
+            count: skippedCount,
+            defaultValue: `${skippedCount} selected record(s) are not eligible for this action and will be skipped.`,
+          })}
+        </div>
+      )}
+      {notOwnedCount > 0 && (
+        <div className={noticeClass} data-testid="bulk-not-owned-notice">
+          {t('grid.bulk.skippedNotOwned', {
+            count: notOwnedCount,
+            defaultValue: `${notOwnedCount} selected record(s) are not owned by you and will be skipped.`,
+          })}
+        </div>
+      )}
+    </>
+  ) : null;
 
   const title = def.label ?? def.name;
   const previewRows = rows.slice(0, 5);
@@ -456,12 +493,17 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           if (popperOpenAtPointerDown.current) e.preventDefault();
         }}
       >
-        <DialogHeader>
+        <GridRangeStrings />
+        <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2">
             {step === 'running' && <Loader2 className="h-4 w-4 animate-spin" />}
             {title}
           </DialogTitle>
-          {step === 'confirm' && (
+          {step === 'confirm' && noEligibleRows && skipNotices && (
+            // No record is left to act on: why is the whole message.
+            <DialogDescription asChild><div>{skipNotices}</div></DialogDescription>
+          )}
+          {step === 'confirm' && !(noEligibleRows && skipNotices) && (
             <DialogDescription>
               {bulkConfirmText(def.confirmText, { count: rows.length, params, values, lookupLabels }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
             </DialogDescription>
@@ -530,34 +572,28 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 </div>
               </div>
             )}
-            <div className="text-muted-foreground">
-              {t('grid.bulk.affectedRecords', { count: rows.length, defaultValue: `Affected records (${rows.length}):` })}
-            </div>
-            {/* [#3067] The selection shrank because this action's `visible`
-                excluded some records. Say it here rather than let the count
-                silently disagree with what the user ticked. */}
-            {skippedCount > 0 && (
-              <div className="text-muted-foreground text-xs" data-testid="bulk-skipped-notice">
-                {t('grid.bulk.skippedIneligible', {
-                  count: skippedCount,
-                  defaultValue: `${skippedCount} selected record(s) are not eligible for this action and will be skipped.`,
-                })}
-              </div>
+            {!noEligibleRows && (
+              <>
+                <div className="text-muted-foreground">
+                  {t('grid.bulk.affectedRecords', { count: rows.length, defaultValue: `Affected records (${rows.length}):` })}
+                </div>
+                <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
+                  <ul className="text-xs space-y-1">
+                    {previewRows.map((r, i) => (
+                      <li key={String(r.id ?? i)} className="break-words">
+                        • {affectedRecordName(objectDef, r, t('grid.bulk.rowFallback', { index: i + 1, defaultValue: `Row ${i + 1}` }))}
+                      </li>
+                    ))}
+                    {restCount > 0 && (
+                      <li className="text-muted-foreground">
+                        {t('grid.bulk.andMore', { count: restCount, defaultValue: `… and ${restCount} more` })}
+                      </li>
+                    )}
+                  </ul>
+                </ScrollArea>
+                {skipNotices}
+              </>
             )}
-            <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
-              <ul className="text-xs space-y-1">
-                {previewRows.map((r, i) => (
-                  <li key={String(r.id ?? i)} className="break-words">
-                    • {affectedRecordName(objectDef, r, t('grid.bulk.rowFallback', { index: i + 1, defaultValue: `Row ${i + 1}` }))}
-                  </li>
-                ))}
-                {restCount > 0 && (
-                  <li className="text-muted-foreground">
-                    {t('grid.bulk.andMore', { count: restCount, defaultValue: `… and ${restCount} more` })}
-                  </li>
-                )}
-              </ul>
-            </ScrollArea>
             {Object.keys(values).length > 0 && (
               <div className="rounded border bg-muted/30 p-2 text-xs space-y-0.5">
                 {Object.entries(values).map(([k, v]) => {
@@ -593,7 +629,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
              rows it wrote before it stopped, so the panel reports no per-row
              count ("Succeeded 0 / N" would be false after a partial move) and
              no per-row list — it says the action did not complete, and shows
-             the rejection's message once. */
+             the rejection's message once. When some of several selected records
+             are gone, how many stands in its place (objectstack#45728): the
+             message then speaks of one record and does not say which. */
           <div className="space-y-3 text-sm" data-testid="bulk-aggregate-rejection">
             <div className="flex items-start gap-2">
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />
@@ -607,7 +645,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
               className="rounded border bg-destructive/5 p-2 text-xs break-words"
               data-testid="bulk-aggregate-rejection-message"
             >
-              {result.aggregateRejection.message}
+              {result.aggregateRejection.missing && result.total > 1
+                ? <SelectedMissing count={result.aggregateRejection.missing} total={result.total} />
+                : result.aggregateRejection.message}
             </p>
           </div>
         )}
@@ -763,7 +803,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                         <XCircle className="h-3 w-3 mt-0.5 shrink-0 text-destructive" />
                         <div className="min-w-0 flex-1">
                           <div className="break-words">
-                            <span className="text-muted-foreground" data-testid={`bulk-error-record-${e.id}`}>{listedRecordName(e.id)}:</span> {e.userMessage ?? e.error}
+                            <span className="text-muted-foreground" data-testid={`bulk-error-record-${e.id}`}>{listedRecordName(e.id)}:</span> {e.changedSince
+                              ? t('actions.undoConflict', { defaultValue: 'This record was changed after that action, so its latest values were kept.' })
+                              : e.userMessage ?? e.error}
                           </div>
                         </div>
                         {/* A plain `custom` callout has nothing to re-run, but
@@ -773,8 +815,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                             re-attempt: the whole-run re-run is the retry (a
                             total failure keeps the selection for exactly that),
                             so the button is hidden — the executor's retry()
-                            refuses it anyway. */}
-                        {(def.operation !== 'custom' || !!def.actionDef)
+                            refuses it anyway. Nor does a record someone changed
+                            after the run: its restore is refused every time. */}
+                        {!e.changedSince && (def.operation !== 'custom' || !!def.actionDef)
                           && def.execution !== 'aggregate' && (
                           <Button
                             variant="ghost"
@@ -874,8 +917,9 @@ interface ParamFieldProps {
  */
 /**
  * Which widgets in this dialog are handed the dialog's live record as
- * `dependentValues` — and the reason is not one rule but TWO, over overlapping
- * families, exactly as the object form already splits them (`form.tsx`'s
+ * `dependentValues`. A **currency** box reads a `record`-mode amount's code off
+ * it, for its symbol and decimals. For the rest the reason is not one rule but
+ * TWO, over overlapping families, exactly as the object form already splits them (`form.tsx`'s
  * `needsDataSourceWiring` line beside its `CASCADE_OPTION_WIDGET_TYPES` line)
  * and as the single-record dialog does since objectui#8672 ruling A.
  *
@@ -933,7 +977,9 @@ interface ParamFieldProps {
  */
 function paramNeedsDependentValues(widgetType: string): boolean {
   return (
-    CASCADE_OPTION_WIDGET_TYPES.has(widgetType) || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    CASCADE_OPTION_WIDGET_TYPES.has(widgetType)
+    || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    || widgetType === 'currency'
   );
 }
 

@@ -57,6 +57,7 @@ import { createAutomationDomain, handleAutomationRequest, servedActionDeclaratio
 import type { FlowStartActionDeclaration } from './flow-start-admission.js';
 import { createAuthDomain, handleAuthRequest } from './domains/auth.js';
 import { createApprovalsActDomain, APPROVALS_ACT_ROUTE } from './domains/approvals.js';
+import { createJobsRunAgainDomain } from './domains/jobs.js';
 import { createWebhooksRedeliverDomain, createWebhooksTestDomain } from './domains/webhooks.js';
 import { createCommentsDomain } from './domains/comments.js';
 import { createPersonalViewsDomain } from './domains/personal-views.js';
@@ -1111,6 +1112,8 @@ export class HttpDispatcher {
         // `POST /webhooks/test`, forwarded to the same slot's optional
         // `handleTest` (#40711): one test delivery through the outbox.
         this.domainRegistry.register(createWebhooksTestDomain(this.domainDeps));
+        // `POST /jobs/run-again` (#45722): run a failed background job once more. See `./domains/jobs.ts`.
+        this.domainRegistry.register(createJobsRunAgainDomain(this.domainDeps));
         // The three comment doors and the comment threads read for a kernel
         // with no `http.server` (#36469, #39134; ruling A on #22438): exactly
         // their four method and path shapes, forwarded to the `comments`

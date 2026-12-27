@@ -38,12 +38,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           user: "Utilisateur",
           group: "Groupe",
           position: "Poste",
-          unit_and_subordinates: "Unité commerciale et subordonnées"
+          unit_and_subordinates: "Unité commerciale et subordonnées",
+          business_unit: "Unité commerciale"
         }
       },
       recipient_id: {
         label: "Destinataire",
-        help: "ID de l’utilisateur, du groupe ou du poste qui reçoit l’accès"
+        help: "ID de l’utilisateur, du groupe, du poste ou de l’unité commerciale qui reçoit l’accès"
       },
       access_level: {
         label: "Niveau d’accès",

@@ -141,6 +141,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "收件使用者",
         help: "此傳送的對象使用者。收件者是沒有對應使用者的電子郵件地址或電話號碼時為空。"
       },
+      recipient_address: {
+        label: "收件地址",
+        help: "此傳送寄往的電子郵件地址或電話號碼。收件者是使用者時為空（讀取時計算）。"
+      },
       channel: {
         label: "通道"
       },

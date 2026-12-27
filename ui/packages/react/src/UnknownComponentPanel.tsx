@@ -106,7 +106,7 @@ function BuilderView({ schema, caseSuggestion, loadError }: UnknownComponentPane
       {isDevelopmentBuild() && (
         <p className="text-xs mt-1">💡 {ERROR_CODES['OBJUI-001'].suggestion} (OBJUI-001)</p>
       )}
-      <pre className="text-xs mt-2 overflow-auto">{JSON.stringify(schema, null, 2)}</pre>
+      <pre dir="ltr" className="text-xs mt-2 overflow-auto">{JSON.stringify(schema, null, 2)}</pre>
     </div>
   );
 }

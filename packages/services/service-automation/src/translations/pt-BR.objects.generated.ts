@@ -347,7 +347,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "Só para fluxos agendados. “Concluído”: o fluxo foi executado, e o período só é repetido se for forçado. “Falhou”: houve um erro no fluxo, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Vazio significa não concluído: nenhum resultado chegou, a entrada é anterior a este campo, ou o fluxo depende da data de um registro e nunca tem resultado.",
+        help: "No que deu o início. “Concluído”: está feito, e uma repetição normal não o faz de novo. “Falhou”: houve um erro no fluxo, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Um fluxo que depende da data dos registros tem linhas próprias para cada registro. Vazio significa que não há resultado anotado: a execução ainda está em andamento, foi interrompida, o resultado não pôde ser salvo, ou a linha foi escrita por uma versão anterior. Nesse caso, uma repetição normal executa de novo um fluxo agendado, mas um registro de um fluxo por data só se for forçada.",
         options: {
           succeeded: "Concluído",
           failed: "Falhou"
@@ -512,11 +512,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Lido a partir de",
-        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma. Se não há nenhuma, uma fonte de dados começa em `watermark.start` (sempre, com `full: true`) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
+        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma, menos o trecho que o mapeamento declara para ler de novo (`rereadSeconds` ou `rereadAmount`), se houver. Se não há nenhuma, uma fonte de dados começa em `watermark.start` (sempre, com `full: true`) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
       },
       watermark_committed: {
         label: "Posição de leitura salva",
-        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, foi uma sincronização completa de um conector, o conector parou antes da última página, ou a primeira resposta não trazia a marca de próxima página."
+        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui, menos o trecho que o mapeamento declara para ler de novo, se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, ou só linhas anteriores à posição de onde a leitura foi retomada, foi uma sincronização completa de um conector, o conector parou antes da última página, ou a primeira resposta não trazia a marca de próxima página."
       },
       committed_at: {
         label: "Posição salva em",

@@ -300,6 +300,31 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >
 > Code: the list, `packages/metadata-protocol/src/protocol-meta-list-reads.ts`; the one judgment the six writes ask, `packages/metadata-protocol/src/protocol-save.ts#packagelessHolderRefusal`. The pins are those the notes above name.
 
+> **Amendment note (2026-12-25, carried by [#42883](https://github.com/objectstack-ai/objectstack/issues/42883)).**
+> The second bullet of the 2026-12-18 note above, "Its customization is hidden with it", states its condition too
+> widely: "While every package that holds the name is disabled". On `main` the condition has a second half: **and at
+> least one of those packages ships the name.** No decision changes, and the note above is left as written.
+>
+> - **Whose customization a package-less row is, is asked of the packages that ship the name.** The registry binds a
+>   package-less row to a holder only among the packages that hold the name in what they ship, a disabled one included
+>   (`packages/objectql/src/registry-package-addressing.ts#PackageAddressingFacet.overlaySlotBinding`, asked through
+>   `packages/objectql/src/registry-package-addressing.ts#PackageAddressingFacet.overlayRowBinding` with every holder counted). Where none ships it, the row binds to no package: it is the
+>   environment's own item.
+>
+> - **So a package that holds the name by a stored row of its own alone hides nothing.** With every such package
+>   disabled and no package shipping the name, a package-less row or draft at that name is not their customization.
+>   The reads withhold nothing for it
+>   (`packages/metadata-protocol/src/protocol-withheld-row-holder.ts#packagelessRowWithheldHolder`), and it is served
+>   as the bullet's last sentence says of a name no package holds.
+>
+> - **Where the same rule is already worded this way.** The status line of
+>   [ADR-0048](./0048-cross-package-metadata-collision.md), as PR
+>   [#43635](https://github.com/objectstack-ai/objectstack/pull/43635) (merge `299e52545`) revised it, says of a
+>   package-unbound draft: "while every holder of the name is disabled and at least one of them ships the name". The
+>   two records now say one thing.
+>
+> This note qualifies that one bullet. The note's first and third bullets are not re-read here.
+
 > **Amendment note (2026-12-22, #42036 — PR #43381).** This note answers the question the 2026-11-26 note above leaves open in its fourth "Unchanged" bullet: "Whether that sentence should, over a disabled base, name the pair and prescribe the write this note calls never the fix". Where a row or a draft is stored for the name under no package, it should not. Since PR #43381 it does not for a `dashboard`, a `report` and an `email_template`; the last bullet says why a `view` and a `translation` wait. No decision is made here and no ruled sentence is rewritten. The answer follows from the maintainer's ruling that the 2026-11-26 note records, and from that note's own words for a hidden row: "its remedy is the enable" and "it is never `?package=`".
 >
 > - **The answer.** While every package that holds the name is disabled, and a row or a draft is stored for the name under no package at the member the write addresses (for an `email_template`, its locale), the ADR-0146 D11 close's sentence gives the enable as its remedy (`PATCH /api/v1/packages/:id/enable`) and names no package and no pair. That is so on the five writes naming no package that the close answers: the publish-mode save, the draft save, the per-item publish, the delete and the rollback.
@@ -510,7 +535,7 @@ This replaces #30806 S3's name rewrite. Nothing is renamed, so nothing is rewrit
 | R6 | `sys_queue_member.queue` | `queue_package` | position recipients stay bare |
 | R7 | `sys_approval_request.process_name` (`flow:NAME`) | `process_package` | open requests only; `sys_approval_approver.approver` (`position:NAME`) stays (D7) |
 | R8 | `sys_automation_run.flow_name` | `flow_package` | paused runs resume by it |
-| R9 | `sys_flow_credential.flow_name` | `flow_package` | the hook and signing secrets |
+| R9 | `sys_flow_credential.flow_name` | `flow_package` | the hook and signing secrets; whose row it is, and when it is settled: the amendment note of 2026-12-25 under this table |
 | R10 | `sys_flow_dispatch.id` | the key gains the package segment | keys inside retention |
 | R11 | `sys_connector_connection.connector_name` | `connector_package` | per-organization OAuth connections |
 | R13 | `sys_assignment_cursor.rule` | `rule_package` | |
@@ -520,6 +545,44 @@ This replaces #30806 S3's name rewrite. Nothing is renamed, so nothing is rewrit
 | R17 | `sys_metadata` bodies that name another item | nothing stored | resolved by D3; an ambiguous one is reported, and so is a package item's reference whose only holder is the environment (D3 (a), D10) |
 | R20 | `sys_email_template` overlays | `package_id` | |
 | R12, R18, R19, R21 | informational, prose and code, history, `NS.SHORT` scopes | none | |
+
+> **Amendment note (2026-12-25, [#43080](https://github.com/objectstack-ai/objectstack/issues/43080) — PR
+> [#43145](https://github.com/objectstack-ai/objectstack/pull/43145), merge `4b8ffc912`; carried by
+> [#42883](https://github.com/objectstack-ai/objectstack/issues/42883)).** Row R9 is settled by a rule of its own,
+> which "backfilled from the one holder" does not state. No decision changes: no row is given to a package on a guess,
+> and the table is left as written but for the pointer in R9's note cell.
+>
+> - **A flow credential belongs to one flow of one package.** The inbound hook's secret and an `http` step's signing
+>   secret are stored under the package whose flow they are. Every write names that package and touches its rows only,
+>   and every read answers from them only (`packages/services/service-automation/src/flow-credential-channel.ts`,
+>   "Whose row it is").
+>
+> - **The first boot that carries the rule settles the stored rows, once.** It runs after every package of the boot
+>   has registered, in the automation service and not in a migration step
+>   (`packages/services/service-automation/src/flow-credential-channel.ts#settleStoredRows`). A row whose flow name one package holds at that boot, a disabled
+>   package and a draft counted, belongs to that package from then on, also when another package takes the name later.
+>   The boot leaves the record `flow-credential-owners` in `sys_migration`. A row written by an older release after
+>   that record exists is given to nobody.
+>
+> - **A row of a name two or more packages hold, or none holds, is given to nobody, and is refused until the
+>   credential is saved again.** This is D8's ambiguous set, with one difference: the row is not only left unbound, it
+>   stops serving. A post to the flow's webhook answers `503 SERVICE_UNAVAILABLE`; an `http` step that signs is not
+>   sent and its run fails, naming the flow; saving or publishing the flow without the credential answers `409
+>   RESOURCE_CONFLICT`. Every boot logs one warning per such flow, starting `[Automation] flow 'NAME' of package`,
+>   until the credential is saved again. Uninstalling one of the holders does not settle it.
+>
+> - **Left as it was, with a warning:** a row whose package was not loaded at that boot, or beside which another
+>   package has a draft of a flow of the name. It works while one package holds the name, and saving the flow with its
+>   credential once keeps it when another takes the name.
+>
+> - **The operator's command (D10).** While two or more packages hold the name, `os migrate stored-references bind`
+>   may give a refused row that names no package to one of them. For any other refused row, saving the credential
+>   again is the only way.
+>
+> - **A flow registered in code**, whose name no package and no stored environment flow holds, uses only a row that
+>   names no package.
+>
+> The customer's words for all of this are in the changeset of PR #43145.
 
 ### D9 — What retires, and what stays
 

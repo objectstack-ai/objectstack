@@ -39,7 +39,9 @@
  * 1. EXISTENCE (`sort-field-unknown`): a name that resolves to no field at all.
  *    Judged on the HEAD segment, which is the ingress gate's own rule
  *    (`!gate.known.has(f.split('.')[0])`) — so linter and gate agree about
- *    which names are "unknown" rather than disagreeing on dotted paths.
+ *    which names are "unknown" rather than disagreeing on dotted paths. A
+ *    dotted name whose head IS a field is the gate's second verdict, asked here
+ *    under `list-view-field-dotted` ({@link dottedSortFinding}, #43970).
  *
  * 2. VIRTUALITY (`sort-field-unsortable`): a `formula` entry names a real
  *    field, so check 1 passes it, but the value is computed on read with no
@@ -75,6 +77,13 @@
  *    whole-set aggregate query of it, so it is judged by the list view's own
  *    verdict (`columnSummaryRefusal`, `validate-list-view-field-refs.ts`) and
  *    reported under the list view's rule id, from the walk check 4 rides.
+ *
+ * 6. RECORD IDS (`sort-field-by-record-id`, #44945, `warning`): a field whose
+ *    stored value is another record's id (`RELATIONSHIP_FIELD_TYPES`: `lookup`,
+ *    `master_detail`, `user`, `tree`), authored or injected (`owner_id`). Every
+ *    door runs the sort, over the id, so the rows follow no order a reader can
+ *    see while the column shows a name; the Console labels it "(by ID)". Asked
+ *    on list views and page sorts alike, of a name no check above reported.
  *
  * Checks 2 and 3 are ONE question — the served sortability projection's
  * `sortable: false` — answered by `resolveObjectSortability`
@@ -255,21 +264,21 @@
  * the SEARCH twin, and deliberately: `validate-searchable-fields` asks about
  * dotted entries because `resolveSearchFields` matches by exact string and
  * drops them like a typo, whereas a dotted SORT name is REFUSED by the ingress
- * gate as its own second verdict (`400 INVALID_SORT`, loudly, on every fetch).
- * The silent-degradation this finding reports therefore cannot happen on that
- * path, and answering there would give the SORT axis its own dotted verdict —
- * precisely what the paragraph below records this rule as declining to do.
- * `validate-page-field-bindings` takes the same posture, skipping a dotted ref
- * before either question (#8340).
+ * gate as its own second verdict (`400 INVALID_SORT`). The silent-degradation
+ * this finding reports therefore cannot happen on that path.
  *
- * A DOTTED name (`account.name`) is refused by the ingress gate as its own
- * second verdict, and this rule deliberately does not add a third finding for
- * it — it judges the head for existence and stops there, so a dotted path with
- * a known head passes here and is refused at request time. The dotted verdict
- * is a posture shared with the FILTER and PROJECTION axes (#4256 / #7532 /
- * #7589), so the rule that holds it for those two holds it here: on a list
- * view, `validate-list-view-field-refs.ts` warns about such a name (#43828),
- * under `list-view-field-dotted`.
+ * ── A DOTTED name (`account.name`) is refused (#43970) ───────────────────
+ *
+ * `error`, on a list view and on a stored page sort alike, whatever the head
+ * is: the gate refuses the path into a related record and the path into a
+ * stored value in the same place ({@link dottedSortFinding}). Measured on the
+ * showcase: a page grid shows the refusal in place of its records, and the
+ * Console leaves the entry out of a list view's request, so that list opens in
+ * another order while its toolbar still names the sort. Reported under
+ * `list-view-field-dotted`, the id `validate-list-view-field-refs.ts` gives the
+ * FILTER and PROJECTION axes' dotted refusals and gave this one while it was a
+ * warning on list views (#43828). It lives here because this file reads both
+ * spellings of `sort` and walks the page sorts.
  */
 
 import {
@@ -285,6 +294,7 @@ import {
   refusedAggregateRemedy,
 } from './aggregate-pair-verdict.js';
 import {
+  RELATIONSHIP_FIELD_TYPES,
   indexServedObjectGraph,
   isUnjudgeable,
   objectsAsServed,
@@ -295,8 +305,8 @@ import {
   type ObjectGraph,
 } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
-import { LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, columnSummaryRefusal } from './validate-list-view-field-refs.js';
-import { PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED, blockObjectBinding } from './validate-page-field-bindings.js';
+import { LIST_VIEW_FIELD_DOTTED, LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, columnSummaryRefusal } from './validate-list-view-field-refs.js';
+import { PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED, blockObjectBinding, valuesAtSlot } from './validate-page-field-bindings.js';
 import type { UserTextParams } from './finding-user-text.js';
 import {
   SYSTEM_FIELDS,
@@ -314,6 +324,8 @@ export const SORT_FIELD_UNKNOWN = 'sort-field-unknown';
 export const SORT_FIELD_UNSORTABLE = 'sort-field-unsortable';
 /** [#10474] The provenance verdict — a WARNING, unlike the two above. */
 export const SORT_FIELD_UNPROVISIONED = 'sort-field-unprovisioned';
+/** [#44945] The sort runs over a stored record id — a WARNING: no door refuses it. */
+export const SORT_FIELD_BY_RECORD_ID = 'sort-field-by-record-id';
 /**
  * [#32144, #32449] An `object-grid` group-header aggregation whose function
  * the aggregate door refuses over the field's declaration (every row of the
@@ -331,7 +343,7 @@ export interface SortableFieldFinding {
    * request time, and since #32144 `400 INVALID_FIELD` for a grid aggregation
    * the aggregate door refuses); `warning` for the #10474 provenance verdict, which no
    * runtime door refuses and which this pass cannot prove against a remote
-   * schema it cannot see.
+   * schema it cannot see, and for #44945's sort over a record id, which runs.
    */
   severity: SortableFieldSeverity;
   /** Diagnostic rule id. */
@@ -346,8 +358,8 @@ export interface SortableFieldFinding {
   hint: string;
   /**
    * The names this finding's user sentence interpolates: set on
-   * `sort-field-unprovisioned`, the list-view advisory the publish door returns
-   * (its sentences are `validate-sortable-fields.user-text.ts`), and on the
+   * `sort-field-unprovisioned` and `sort-field-by-record-id`, advisories the
+   * publish door returns (their sentences are `validate-sortable-fields.user-text.ts`), and on the
    * page-sort `page-field-unprovisioned` warning, the advisory the page publish
    * door returns (its sentences belong to `validate-page-field-bindings.ts`, the
    * id's owner, in `validate-page-field-bindings.user-text.ts`). The errors
@@ -477,6 +489,11 @@ export function checkSortDeclaration(
     // (`!gate.known.has(f.split('.')[0])`); matching it keeps the two doors
     // from disagreeing about which names are unknown.
     const head = name.split('.')[0];
+    const dotted = dottedSortFinding(name, objectName, known, where, `${path}${key.at}`, subject);
+    if (dotted) {
+      findings.push(dotted);
+      continue;
+    }
     // ③ Registry-injected system column — real at runtime, absent from
     // authored `fields`. `created_at` is the platform's own most common list
     // ordering, and flagging it would be the false finding ADR-0072 D1 warns
@@ -492,10 +509,8 @@ export function checkSortDeclaration(
       // `target.fields`, so the virtuality check below is a no-op for it and
       // there is nothing to fall through to.
       //
-      // Undotted only — see the module note. A dotted SORT name is refused by
-      // the ingress gate as its own verdict, so the silent degradation this
-      // finding reports cannot happen on that path.
-      if (!name.includes('.') && anchors?.has(head)) {
+      // Undotted only: a dotted name was refused above.
+      if (anchors?.has(head)) {
         findings.push({
           severity: 'warning',
           rule: SORT_FIELD_UNPROVISIONED,
@@ -515,7 +530,6 @@ export function checkSortDeclaration(
     }
 
     if (!known.has(head)) {
-      const dotted = name.includes('.');
       findings.push({
         severity: 'error',
         rule: SORT_FIELD_UNKNOWN,
@@ -524,12 +538,11 @@ export function checkSortDeclaration(
         message:
           `${subject} orders by "${name}", which is not a field on object ` +
           `"${objectName}", so every load of this view answers 400 INVALID_SORT.` +
-          (dotted ? '' : suggestName(head, known)),
+          (name.includes('.') ? '' : suggestName(head, known)),
         // [#22161] One remedy line; the field roster is not echoed, since the
         // verdict's "Did you mean" names the near miss.
-        hint: dotted
-          ? `'sort' reaches only "${objectName}"'s own columns, never a related record's: denormalise ` +
-            `the value onto a stored field here and sort by that`
+        hint: name.includes('.')
+          ? dottedSortHint(objectName)
           : `Fix the name, or add "${name}" to ${objectName}.fields`,
       });
       continue;
@@ -548,6 +561,40 @@ export function checkSortDeclaration(
   }
 
   return findings;
+}
+
+/** What to write in place of a dotted sort name. */
+const dottedSortHint = (objectName: string): string =>
+  `'sort' reaches only "${objectName}"'s own columns, never a related record's: denormalise ` +
+  `the value onto a stored field here and sort by that`;
+
+/**
+ * [#43970] The finding for one sort key that is a DOTTED path from a field the
+ * object has, or `undefined` for any other name. It is the ingress gate's
+ * second verdict (`assertSortFieldsExist`: `unknown` > `dotted` >
+ * unmaterializable), which refuses the path whatever its head is. A head the
+ * object does not have is the unknown verdict, the caller's.
+ */
+function dottedSortFinding(
+  name: string,
+  objectName: string,
+  known: ReadonlySet<string>,
+  where: string,
+  path: string,
+  subject: string,
+): SortableFieldFinding | undefined {
+  const head = name.split('.')[0]!;
+  if (head === name || !(known.has(head) || SYSTEM_FIELDS.has(head))) return undefined;
+  return {
+    severity: 'error',
+    rule: LIST_VIEW_FIELD_DOTTED,
+    where,
+    path,
+    message:
+      `${subject} orders by "${name}", a dotted path, which the server refuses to sort ` +
+      `"${objectName}" by: 400 INVALID_SORT`,
+    hint: dottedSortHint(objectName),
+  };
 }
 
 /** One object's sortability projection: field name → its served verdict. */
@@ -653,15 +700,74 @@ function unsortableFinding(
 }
 
 /**
+ * The fields a list view or grid groups its rows by, or `undefined` where it
+ * cannot group. The list hands its `grouping` to a grid (the kind of a view that
+ * names none), a gallery and a kanban board, and the board reads the first level
+ * alone, as its swimlane, after the `swimlaneField` its page block can name. No
+ * other kind reads the key.
+ */
+function groupingFieldsOf(list: AnyRec | undefined): ReadonlySet<unknown> | undefined {
+  const kind = list?.type ?? 'grid';
+  if (!list || (kind !== 'grid' && kind !== 'gallery' && kind !== 'kanban')) return undefined;
+  const levels = valuesAtSlot(list, 'grouping.fields[]', '').map(({ value }) => (isRec(value) ? value.field : value));
+  return new Set(kind === 'kanban' ? [strName(list.swimlaneField) ?? levels[0]] : levels);
+}
+
+/**
+ * [#44945] The keys of one `sort` whose field stores another record's id, as
+ * warnings. `reported` is what the refusing checks found on the same
+ * declaration: a key they name (unknown, `sortable: false`, no storage) is not
+ * reported twice. The type is read off the SERVED graph, injected columns
+ * included, with a field two packages tie on left out.
+ */
+function recordIdSortFindings(
+  declared: unknown,
+  objectName: string | undefined,
+  graph: () => ObjectGraph,
+  reported: readonly SortableFieldFinding[],
+  where: string,
+  path: string,
+  subject: string,
+  /** The list view or grid the sort orders, which may group by the field instead. */
+  list: AnyRec | undefined,
+): SortableFieldFinding[] {
+  if (!objectName) return [];
+  // Rows grouped by the field are already kept together, each group under its
+  // name, and inside one group the sort by it orders nothing.
+  const groupedBy = groupingFieldsOf(list);
+  return readSortKeys(declared).flatMap((key): SortableFieldFinding[] => {
+    const name = key.field;
+    const at = `${path}${key.at}`;
+    if (name.includes('.') || groupedBy?.has(name) || reported.some((f) => f.path === at)) return [];
+    const verdict = resolveFieldPath(graph(), objectName, name);
+    if (verdict?.kind !== 'ok') return [];
+    const type = verdict.meta?.type;
+    if (!type || !RELATIONSHIP_FIELD_TYPES.has(type)) return [];
+    // The engine refuses to group by a field that holds several records.
+    const groupable = groupedBy !== undefined && !verdict.meta?.multiple;
+    return [{
+      severity: 'warning',
+      rule: SORT_FIELD_BY_RECORD_ID,
+      where,
+      path: at,
+      message:
+        `${subject} orders by "${name}", a \`${type}\` field of object "${objectName}", so the rows follow the ` +
+        'stored record id, not the name shown',
+      hint: `Sort by a field of "${objectName}" that holds the value itself${groupable ? `, or group the list by "${name}"` : ''}`,
+      userTextParams: { object: objectName, field: name, kind: groupable ? 'groupable' : 'plain' },
+    }];
+  });
+}
+
+/**
  * [#30023] Page blocks that declare their own `properties.sort`, and the
  * position inside `properties` that names the object it orders (dotted for a
  * nested one) — the `ComponentPropsMap` rows with a live `sort` key (pinned
  * against the spec in the test). Each block resolves its query as
  * `dataSource.<key> ?? properties.<key>`, so the node-level binding's `object`
  * wins over this position. A page `list-view` node's bag is a list view, so its
- * binding is the list view's own `data.object`. `object-tree` never reads the
- * node's binding: it reads `data`, then `staticData`, then this position, so its
- * sort is bound by `blockObjectBinding`, and a tree of inline rows is not judged.
+ * binding is the list view's own `data.object`. `blockObjectBinding` reads this
+ * table and answers which object a block's fields and sort are judged against.
  */
 export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
   'list-view': 'data.object',
@@ -699,9 +805,10 @@ export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
  *   3. SORTABILITY (`sort-field-unsortable`, `error`) — the projection's
  *      `sortable: false`, a `formula` or an author-declared one.
  *
- * Two skips, the `page-field-unknown` family's own: a DOTTED name, which the
- * door refuses as its own verdict and this family does not judge, and an
- * object this stack does not define or that declares no field map.
+ * A DOTTED name is asked the door's first two verdicts (#43970): a head the
+ * object does not have is question 1, and any other is refused as a path
+ * ({@link dottedSortFinding}). Skipped: an object this stack does not define or
+ * that declares no field map.
  */
 function checkPageSortDeclaration(
   declared: unknown,
@@ -724,7 +831,14 @@ function checkPageSortDeclaration(
   for (const key of readSortKeys(declared)) {
     const name = key.field;
     const at = `${path}${key.at}`;
-    if (name.includes('.')) continue;
+    const dotted = name.includes('.');
+    if (dotted) {
+      const refused = target && dottedSortFinding(name, objectName, target.names, where, at, subject);
+      if (refused) {
+        findings.push(refused);
+        continue;
+      }
+    }
     if (SYSTEM_FIELDS.has(name)) {
       if (anchors?.has(name)) {
         findings.push({
@@ -754,7 +868,9 @@ function checkPageSortDeclaration(
           'so every load answers 400 INVALID_SORT.',
         // The `page-field-unknown` family's one remedy line: the nearest
         // declared field, never the field list.
-        hint: `Fix the field name, or add "${name}" to ${objectName}.${suggestName(name, target.names)}`,
+        hint: dotted
+          ? dottedSortHint(objectName)
+          : `Fix the field name, or add "${name}" to ${objectName}.${suggestName(name, target.names)}`,
       });
       continue;
     }
@@ -791,16 +907,17 @@ function validatePageSorts(
   fieldsByObject: ReadonlyMap<string, ObjectSearchTarget | null>,
   sortability: ReadonlyMap<string, SortabilityFields>,
   unprovisionedAnchors: ReadonlyMap<string, ReadonlySet<string>>,
+  graph: () => ObjectGraph,
 ): SortableFieldFinding[] {
   const findings: SortableFieldFinding[] = [];
   const check = (
     declared: unknown, objectName: string | undefined, where: string, path: string, subject: string, pageShown: string,
+    list?: AnyRec,
   ) => {
-    findings.push(
-      ...checkPageSortDeclaration(
-        declared, objectName, fieldsByObject, sortability, unprovisionedAnchors, where, path, subject, pageShown,
-      ),
+    const reported = checkPageSortDeclaration(
+      declared, objectName, fieldsByObject, sortability, unprovisionedAnchors, where, path, subject, pageShown,
     );
+    findings.push(...reported, ...recordIdSortFindings(declared, objectName, graph, reported, where, path, subject, list));
   };
 
   const pages = recordsOf(stack.pages);
@@ -815,22 +932,27 @@ function validatePageSorts(
       const where = `page "${pageName}" · ${type}`;
       const props = isRec(component.properties) ? component.properties : undefined;
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
+      // The three blocks that can group. The data-source gate writes `dataSource.sort`
+      // onto the block, so its `grouping` answers for that sort as well.
+      const list = type === 'object-kanban' ? { ...props, type: 'kanban' }
+        : type === 'list-view' || type === 'object-grid' ? props ?? {} : undefined;
 
       if (dataSource) {
-        check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageShown);
+        check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageShown, list);
       }
       if (!props) continue;
-      const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type];
-      if (objectProp) {
+      if (PAGE_BLOCK_SORT_OBJECT_PROP[type]) {
         check(
           props.sort,
-          type === 'object-tree'
-            ? blockObjectBinding(type, props, dataSource)?.object
-            : strName(dataSource?.object) ?? strName(valueAt(props, objectProp)),
+          // [#44717, #45391] The records the block reads, as for its other field
+          // slots: `data.object` first on the blocks that read it first, and none
+          // for inline rows, whose keys are not an object's fields.
+          blockObjectBinding(type, props, dataSource)?.object,
           where,
           `${path}.properties.sort`,
           `${type} sort`,
           pageShown,
+          list,
         );
       }
       // The PARENT binding is declared on `record:related_list` alone.
@@ -902,6 +1024,9 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
   // asked on the path where the existence check stays silent. Object-level
   // (`external`, the injected anchors), so it stays on the declared objects.
   const unprovisionedAnchors = indexUnprovisionedAnchors(stack);
+  // [#44945] Field types as served, built once and only when a sort is read.
+  let served: ObjectGraph | undefined;
+  const graph = () => (served ??= indexServedObjectGraph(stack, { tied: 'drop' }));
 
   const check = (
     declared: unknown,
@@ -909,19 +1034,19 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
     where: string,
     path: string,
     subject: string,
+    listView: AnyRec,
   ) => {
-    findings.push(
-      ...checkSortDeclaration(
-        declared,
-        objectName,
-        fieldsByObject,
-        where,
-        path,
-        subject,
-        unprovisionedAnchors,
-        sortability,
-      ),
+    const reported = checkSortDeclaration(
+      declared,
+      objectName,
+      fieldsByObject,
+      where,
+      path,
+      subject,
+      unprovisionedAnchors,
+      sortability,
     );
+    findings.push(...reported, ...recordIdSortFindings(declared, objectName, graph, reported, where, path, subject, listView));
   };
 
   // ── The object's built-in named list views ──
@@ -942,6 +1067,7 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
           `${label} › listViews.${key}`,
           `objects[${oi}].listViews.${key}.sort`,
           'list-view sort',
+          lv,
         );
       }
     }
@@ -983,6 +1109,7 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
         `view "${viewLabel}" (flattened list overlay)`,
         `views[${vi}].sort`,
         'list-view sort',
+        view,
       );
     }
 
@@ -1019,6 +1146,7 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
         `view "${viewLabel}" (ViewItem record)`,
         `views[${vi}].config.sort`,
         'list-view sort',
+        view.config,
       );
     }
 
@@ -1029,6 +1157,7 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
         `view "${viewLabel}" › list`,
         `views[${vi}].list.sort`,
         'list-view sort',
+        view.list,
       );
     }
 
@@ -1041,13 +1170,14 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
           `view "${viewLabel}" › listViews.${key}`,
           `views[${vi}].listViews.${key}.sort`,
           'list-view sort',
+          lv,
         );
       }
     }
   }
 
   // ── [#30023] Stored page sorts: existence (#30093), provenance, sortability ──
-  findings.push(...validatePageSorts(stack, fieldsByObject, sortability, unprovisionedAnchors));
+  findings.push(...validatePageSorts(stack, fieldsByObject, sortability, unprovisionedAnchors, graph));
 
   // ── [#32144, #32449, #32503] `object-grid` aggregations and column summaries the aggregate door refuses ──
   findings.push(...validateGridAggregations(stack));
@@ -1072,19 +1202,28 @@ function userTextName(doc: unknown, fallback: string): string {
  * The findings with each user sentence's `object` param named by the object's
  * label as served ({@link userTextName}), else left as its API name. Done once
  * here rather than in {@link checkSortDeclaration}, whose exported signature
- * stays as published. The `field` param is a registry-injected column the
- * object does not author, so it has no label and keeps its name.
+ * stays as published. The `field` param is shown by the field's label where the
+ * object declares one; a registry-injected column has none and keeps its name.
  */
 function withShownObjectNames(findings: SortableFieldFinding[], stack: AnyRec): SortableFieldFinding[] {
   if (!findings.some((f) => f.userTextParams?.object !== undefined)) return findings;
-  const shown = new Map<string, string>();
+  const served = new Map<string, AnyRec>();
   for (const obj of objectsAsServed(stack).objects) {
-    if (typeof obj.name === 'string' && !shown.has(obj.name)) shown.set(obj.name, userTextName(obj, obj.name));
+    if (typeof obj.name === 'string' && !served.has(obj.name)) served.set(obj.name, obj);
   }
   return findings.map((f) => {
-    const object = f.userTextParams?.object;
-    if (object === undefined) return f;
-    return { ...f, userTextParams: { ...f.userTextParams, object: shown.get(object) ?? object } };
+    const { object, field } = f.userTextParams ?? {};
+    const obj = object === undefined ? undefined : served.get(object);
+    if (object === undefined || !obj) return f;
+    const declared = field === undefined ? undefined : recordsOf(obj.fields).find((def) => def.name === field);
+    return {
+      ...f,
+      userTextParams: {
+        ...f.userTextParams,
+        object: userTextName(obj, object),
+        ...(field === undefined ? {} : { field: userTextName(declared, field) }),
+      },
+    };
   });
 }
 

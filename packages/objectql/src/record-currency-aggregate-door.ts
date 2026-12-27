@@ -83,6 +83,9 @@
 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import {
+  homeAmountRateFromAmountError,
+  homeAmountRateFromLookupError,
+  homeAmountRateFromOf,
   isRecordCurrencyCodeField,
   dynamicRollupChainDefectOf,
   type DynamicRollupChainDefect,
@@ -639,7 +642,15 @@ export interface RecordCurrencyFollowRegistryView {
  *   The faces draw such a total in the organization's home currency, which
  *   its rows are not known to be in (ADR-0144 D8 rule 5). Judged at both ends, as (c) is; a child
  *   field the child does not hold is no verdict. A child amount in its own
- *   record currency is D6's first, as for (c).
+ *   record currency is D6's first, as for (c);
+ * - (f) an amount whose `homeAmount.rateFrom` starts at no single-value
+ *   `lookup` declaring `deleteBehavior: 'restrict'`, or names, on the object
+ *   that lookup references, an amount that stores no rate
+ *   (`homeAmountRateFromLookupError`, `homeAmountRateFromAmountError`). The
+ *   first half may be a field only the owner of an extended object declares,
+ *   and the second is on another object, so both are read as served, at the
+ *   registration of either end. A write whose lookup is filled is otherwise
+ *   refused, since there is no rate to take over.
  *
  * `served` is the layer's object AS SERVED with the layer in place: its base
  * (`overlay ?? own`), every enabled extension, and the incoming layer filling
@@ -713,7 +724,7 @@ export function recordCurrencyFollowRefusal(
  * well as the pointer: a run that re-points the pair's master_detail onto
  * another parent makes a new pair, so it is that run's to answer for.
  */
-function followPairKey(kind: 'follow' | 'sibling' | 'via' | 'rollup' | 'dynamic', object: string, field: string, target: string): string {
+function followPairKey(kind: 'follow' | 'sibling' | 'via' | 'rollup' | 'dynamic' | 'rate', object: string, field: string, target: string): string {
   return `${kind}\u0000${object}\u0000${field}\u0000${target}`;
 }
 
@@ -733,6 +744,31 @@ function chainDefectOf(
   view: RecordCurrencyFollowRegistryView,
 ): DynamicRollupChainDefect | undefined {
   return dynamicRollupChainDefectOf({ object, field }, (n) => (n === name ? own : fieldsOf(view.lookup(n))));
+}
+
+/** What the `homeAmount.rateFrom` of `def` names, `OBJECT.AMOUNT`, or `''` when it declares none. */
+function rateFromTarget(def: unknown, fields: Record<string, unknown>): string {
+  const pointer = homeAmountRateFromOf(def);
+  const lookup = pointer && Object.prototype.hasOwnProperty.call(fields, pointer.via) ? fields[pointer.via] : undefined;
+  return pointer ? `${String((lookup as { reference?: unknown } | null | undefined)?.reference ?? '')}.${pointer.amount}` : '';
+}
+
+/** (f): the refusal of the `homeAmount.rateFrom` of `object.field`, or `undefined`. An object `fieldsAt` cannot resolve is no verdict. */
+function rateFromError(
+  object: string,
+  field: string,
+  def: unknown,
+  fields: Record<string, unknown>,
+  fieldsAt: (name: string) => Record<string, unknown> | undefined,
+): string | undefined {
+  const pointer = homeAmountRateFromOf(def);
+  if (!pointer) return undefined;
+  const at = { object, field, ...pointer };
+  const refusal = homeAmountRateFromLookupError(at, fields);
+  if (refusal !== undefined) return refusal;
+  const target = (fields[pointer.via] as { reference: string }).reference;
+  const targetFields = fieldsAt(target);
+  return targetFields && homeAmountRateFromAmountError(at, fields, target, targetFields);
 }
 
 /** Every refusal {@link recordCurrencyFollowRefusal} weighs for `incoming`, in the order it asks. */
@@ -829,12 +865,39 @@ function* followRefusalsOf(
     yield [followPairKey('via', name, field, pointer), new RecordCurrencyFollowRefusedError(name, field, message)];
   }
 
-  // The other ends, already registered: (a) at the parent, (c) and (d) at the child.
+  // (f) at the amount: the lookup of its `rateFrom`, and the amount on the object it references (or on itself).
+  for (const [field, def] of Object.entries(own)) {
+    const message = rateFromError(name, field, def, own, (n) => (n === name ? own : fieldsOf(view.lookup(n))));
+    if (message === undefined) continue;
+    // As (b) names it: an amount an extension adds is named with its package.
+    const extendedBy = layerWrotePointer(field) ? undefined : view.extensionPackageOf(name, field);
+    yield [followPairKey('rate', name, field, rateFromTarget(def, own)), new RecordCurrencyFollowRefusedError(
+      name,
+      field,
+      extendedBy === undefined ? message : `${message} '${name}.${field}' is added to '${name}' by package '${extendedBy}'.`,
+    )];
+  }
+
+  // The other ends, already registered: (a) and (f) at the parent, (c) and (d) at the child.
   for (const other of view.all()) {
     const otherName = typeof other.name === 'string' ? other.name : undefined;
     const otherFields = fieldsOf(other);
     if (!otherName || otherName === name || !otherFields) continue;
     for (const [field, def] of Object.entries(otherFields)) {
+      // Its lookup is that object's own, judged at its registration.
+      const rateFrom = rateFromTarget(def, otherFields).startsWith(`${name}.`) ? homeAmountRateFromOf(def) : undefined;
+      const rateMessage = rateFrom && homeAmountRateFromLookupError({ object: otherName, field, ...rateFrom }, otherFields) === undefined
+        ? homeAmountRateFromAmountError({ object: otherName, field, ...rateFrom }, otherFields, name, own)
+        : undefined;
+      if (rateMessage !== undefined) {
+        const extendedBy = view.extensionPackageOf(otherName, field);
+        yield [followPairKey('rate', otherName, field, rateFromTarget(def, otherFields)), new RecordCurrencyFollowRefusedError(
+          otherName,
+          field,
+          `'${name}' does not store the rate a registered amount takes over`
+            + `${extendedBy === undefined ? '' : `: '${otherName}.${field}', which package '${extendedBy}' adds to '${otherName}'`}. ${rateMessage}`,
+        )];
+      }
       const pointer = recordCurrencyFieldOf(def);
       const path = pointer === undefined ? undefined : recordCurrencyPathOf(pointer, otherFields);
       if (path?.master === name) {

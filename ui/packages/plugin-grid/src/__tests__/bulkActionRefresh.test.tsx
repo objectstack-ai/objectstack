@@ -20,7 +20,7 @@
  * test means the grid refetches after the action and a failing one pinpoints
  * the missing refresh.
  */
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
@@ -28,6 +28,8 @@ import React from 'react';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
+import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
+import { installExplainDouble } from './explainDouble';
 
 registerAllFields();
 
@@ -35,6 +37,16 @@ beforeAll(() => {
   if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = vi.fn() as any;
   }
+});
+
+// A selection with a field update to offer asks for each record's edit answer
+// (objectstack#45546); every record here may be edited.
+beforeEach(() => {
+  __clearRecordCrudVerdictCache();
+  installExplainDouble();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const OBJECT = 'os_prod_plan';
@@ -290,8 +302,11 @@ describe('ObjectGrid — bulk dialog Done keeps selection in sync', () => {
 
     // Nothing changed on the server, so: no refetch, and the user keeps the
     // exact rows they picked (toolbar present, boxes still ticked) to retry.
+    // The one read beyond the list's is the run's own, of the values it was
+    // about to replace, naming its records by id.
     await new Promise((r) => setTimeout(r, 50));
-    expect(ds.find.mock.calls.length).toBe(findCallsBefore);
+    const later = (ds.find.mock.calls as unknown as Array<[string, { $filter?: unknown }?]>).slice(findCallsBefore);
+    expect(later.map(([, query]) => query?.$filter)).toEqual([{ id: { $in: ['r1', 'r2'] } }]);
     expect(screen.queryByTestId('bulk-actions-bar')).toBeInTheDocument();
     expect(headerChecked()).toBe('checked');
   });

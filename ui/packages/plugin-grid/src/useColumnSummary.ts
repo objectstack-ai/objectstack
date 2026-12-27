@@ -16,6 +16,7 @@ import {
   isColumnSummaryCompatibleWithFieldType,
   resolveFieldScale,
 } from '@objectstack/spec/browser-safe';
+import { percentDisplayValue } from '@object-ui/core';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyField, createSafeTranslation } from '@object-ui/i18n';
 import { formatCurrency, formatPercent, percentCellScale, summaryDeclaresCurrency } from '@object-ui/fields';
 import { temporalCellFaceOf, temporalCellText, temporalExtreme, temporalInstant } from './temporalCellFace';
@@ -339,9 +340,9 @@ function computeAggregation(type: string, rows: SummaryRow[], field: string): nu
         return seen.size;
       }
       case 'percent_filled':
-        return (rows.filter((r) => !isEmptyValue(r[field])).length / total) * 100;
+        return percentDisplayValue(rows.filter((r) => !isEmptyValue(r[field])).length / total, 'fraction');
       case 'percent_empty':
-        return (rows.filter((r) => isEmptyValue(r[field])).length / total) * 100;
+        return percentDisplayValue(rows.filter((r) => isEmptyValue(r[field])).length / total, 'fraction');
       // A boolean column's yes / no counts: only a real boolean is a value of
       // the column (the cell's own reading), so a null cell is neither — it is
       // `count_empty`'s, as on the server (`deriveColumnSummary`).
@@ -929,7 +930,9 @@ export function useScopedColumnSummary(
         ? serverFigure(deriveColumnSummary(wholeRow, col.summary as ColumnSummarySetting, col.field))
         : undefined;
       if (fromServer !== undefined) {
-        result = fromServer !== null && PERCENT_TYPES.has(config.type) ? fromServer * 100 : fromServer;
+        result = fromServer !== null && PERCENT_TYPES.has(config.type)
+          ? percentDisplayValue(fromServer, 'fraction')
+          : fromServer;
       } else {
         result = computeAggregation(config.type, data, targetField);
         if (scope === 'whole') pageOnly = true;

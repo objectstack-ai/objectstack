@@ -250,7 +250,7 @@ function manifestNamesWithoutNamespace(sduiManifest: unknown): string[] {
 }
 
 /** What the author calls a block: its own title, label or id, the first that is plain text. */
-function blockName(component: AnyRec): string | undefined {
+export function blockName(component: AnyRec): string | undefined {
   const props = isRec(component.properties) ? component.properties : {};
   return [props.title, props.label, component.label, component.id].map(strName).find((v) => v?.trim());
 }

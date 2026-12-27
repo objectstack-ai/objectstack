@@ -15,6 +15,8 @@ export * from './handLock.js';
 export { planObjectFormulas, type ObjectFormulaPlan } from './formulaRecord.js';
 export {
   evaluateExpressionDefault,
+  readsOnlyOwnFields,
+  recordFieldsRead,
   type ExpressionDefaultAnswer,
   type ExpressionDefaultScope,
 } from './expressionDefault.js';

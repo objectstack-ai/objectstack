@@ -159,17 +159,26 @@ describe('[#43792] translations travel as `translations`', () => {
         expect(manifest.leftOut).toEqual([{ type: 'translation', count: 1, names: ['crm_lost'], reason: 'no_language' }]);
     });
 
-    it('a customization package names its translations instead: its install refuses the key', async () => {
+    // [#43949] Its install writes each language back as one item of the
+    // target's pair, so the export carries them as any package's: one bundle
+    // per item, in the order the server merges them, two of one language too.
+    it('a customization package carries its translations, one bundle per item, two of one language included', async () => {
         const manifest = await exportOf(make({
             [APP]: {},
             [PAIR]: {
-                translation: [{ name: 'crm_custom_zh', locale: 'zh-CN', objects: {}, _packageId: PAIR }],
+                translation: [
+                    { name: 'crm_stage_dashboard_zh_cn', locale: 'zh-CN', dashboards: { crm_stage: { label: '阶段' } }, _packageId: PAIR },
+                    { name: 'crm_custom_zh', locale: 'zh-CN', objects: { crm_stage: { label: '改' } }, _packageId: PAIR },
+                ],
                 seed: [{ name: 'crm_more', object: 'crm_stage', records: [{ code: 'p' }], _packageId: PAIR }],
             },
         }), PAIR);
-        expect(manifest).not.toHaveProperty('translations');
+        expect(manifest.translations).toEqual([
+            { 'zh-CN': { objects: { crm_stage: { label: '改' } } } },
+            { 'zh-CN': { dashboards: { crm_stage: { label: '阶段' } } } },
+        ]);
         expect(manifest.data).toEqual([{ object: 'crm_stage', records: [{ code: 'p' }] }]);
-        expect(manifest.leftOut).toEqual([{ type: 'translation', count: 1, names: ['crm_custom_zh'], reason: 'customization_package' }]);
+        expect(manifest).not.toHaveProperty('leftOut');
     });
 });
 

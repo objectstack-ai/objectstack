@@ -208,6 +208,20 @@ describe('isTemplateRequired — the `*` mark', () => {
     expect(isTemplateRequired({ required: true, type: 'text', defaultValue: '' })).toBe(true);
     expect(isTemplateRequired({ required: true, type: 'multiselect', defaultValue: [], options: STAGES })).toBe(true);
   });
+  it('marks an address whose default has no filled part, and not one whose default has a filled part', () => {
+    const address = { required: true, type: 'address' };
+    expect(isTemplateRequired(address)).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: {} })).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: { street: '' } })).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: { street: ' ', city: null } })).toBe(true);
+    expect(isTemplateRequired({ ...address, defaultValue: { street: '', country: 'United States' } })).toBe(false);
+  });
+  it('a default that is empty only for another type is a value: `{}` on json, `[]` on json or on a field with no type', () => {
+    expect(isTemplateRequired({ required: true, type: 'json', defaultValue: {} })).toBe(false);
+    expect(isTemplateRequired({ required: true, type: 'json', defaultValue: [] })).toBe(false);
+    expect(isTemplateRequired({ required: true, defaultValue: {} })).toBe(false);
+    expect(isTemplateRequired({ required: true, defaultValue: [] })).toBe(false);
+  });
   it('does not mark a field the insert never runs `required` on: system, readonly, autonumber', () => {
     expect(isTemplateRequired({ required: true, system: true })).toBe(false);
     expect(isTemplateRequired({ required: true, readonly: true })).toBe(false);
@@ -472,6 +486,16 @@ describe('describeTemplateColumns: unit, currency and address columns', () => {
     const home = describeIn('en').get('home');
     expect(home?.example).toBeUndefined();
     expect(home?.howToFill).toContain('home.street');
+    expect(home?.howToFill).not.toContain('the row is refused');
+  });
+
+  it('an address that must carry some of its parts names their columns, and the rows that need them', () => {
+    const sentence = (locale: string, extra: object) =>
+      describeIn(locale, { fields: { home: { type: 'address', label: 'Address', requiredParts: ['street', 'postalCode'], ...extra } } }, ['home']).get('home')?.howToFill;
+    expect(sentence('en', {})).toMatch(/Fill home\.street, home\.postalCode on every row that fills any part of the address: without it the row is refused\.$/);
+    expect(sentence('en', { required: true })).toMatch(/Fill home\.street, home\.postalCode on every row: without it the row is refused\.$/);
+    expect(sentence('zh-CN', {})).toMatch(/填写了地址任一部分的行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    expect(sentence('zh-CN', { required: true })).toMatch(/每一行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
   });
 
   it('a code column names the value columns that need it, unless a default fills it or the column is not in the template', () => {
@@ -509,6 +533,17 @@ describe('describeTemplateColumns', () => {
     expect(cols.map((c) => c.header)).toEqual([
       'Name *', 'Tier', 'Amount', 'Won', 'Tags', 'Close date', 'Call at', 'Slot', 'Account', 'Watchers',
     ]);
+  });
+
+  it('a required address whose default has no filled part is starred, and its instructions row says required', () => {
+    const [empty, filled] = describeTemplateColumns({
+      fields: {
+        home: { type: 'address', label: 'Home', required: true, defaultValue: { street: '' } },
+        office: { type: 'address', label: 'Office', required: true, defaultValue: { country: 'United States' } },
+      },
+    }, ['home', 'office'], { locale: 'en' });
+    expect([empty?.header, empty?.required]).toEqual(['Home *', true]);
+    expect([filled?.header, filled?.required]).toEqual(['Office', false]);
   });
 
   it('closed single-valued domains carry a dropdown; multi-valued and open ones do not', () => {

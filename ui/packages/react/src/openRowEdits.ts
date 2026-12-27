@@ -23,7 +23,8 @@ export interface OpenRowEdits {
   onClose(hear: () => void): () => void;
   /**
    * The registry of a record page, not of a list (objectstack#44608): the page
-   * reads its record again on its own, and the lists on it only with the record.
+   * reads its record again on its own, and tells the lists on it when they differ
+   * (`relatedReaders`, objectstack#45359).
    */
   readonly ofRecordPage?: boolean;
 }

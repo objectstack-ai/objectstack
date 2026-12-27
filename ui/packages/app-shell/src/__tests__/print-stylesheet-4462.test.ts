@@ -277,3 +277,22 @@ describe('objectstack#44975 — a printed detail field prints its whole value', 
     expect(css.replace(block, '')).not.toContain('.truncate');
   });
 });
+
+describe("objectstack#45170 — an action's answer prints alone, with its headings on every sheet", () => {
+  // Rendered half measured on Chromium PDFs: 1,060 rows on 27 sheets, headings on each.
+  it('hides everything else in the body while the paper is there', () => {
+    expect(block).toMatch(
+      /body:has\(> \[data-action-result-paper\]\) > :not\(\[data-action-result-paper\]\)\s*\{\s*display:\s*none\s*!important;\s*\}/,
+    );
+    expect(block).toMatch(/\[data-action-result-paper\]\s*\{\s*display:\s*block\s*!important;/);
+  });
+
+  it('repeats the header row and keeps a row whole', () => {
+    expect(block).toMatch(/\[data-action-result-paper\] thead\s*\{\s*display:\s*table-header-group;\s*\}/);
+    expect(block).toMatch(/\[data-action-result-paper\] tr\s*\{\s*break-inside:\s*avoid;\s*\}/);
+  });
+
+  it('shows the paper on paper only', () => {
+    expect(css.replace(block, '')).not.toContain('data-action-result-paper');
+  });
+});

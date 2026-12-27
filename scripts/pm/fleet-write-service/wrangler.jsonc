@@ -21,6 +21,6 @@
     "code_update_strategy": { "mode": "immediate" }
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FleetWriter"] }],
-  // cloudflare.mjs fills both in from the deploy's environment. The App key is a secret a person types in Cloudflare.
+  // cloudflare.mjs fills both in from the deploy's environment and adds the deploy's own id. The App key is a secret a person types in Cloudflare.
   "vars": { "FLEET_WRITE_SERVICE_MODE": "record", "OS_FLEET_APP_ID": "" }
 }

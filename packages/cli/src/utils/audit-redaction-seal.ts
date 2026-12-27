@@ -4,13 +4,16 @@ import { isServiceNotRegisteredError } from '@objectstack/core';
 import type { KeyMaterialMigrationOptions } from '@objectstack/plugin-audit';
 import { AUDIT_CHECKPOINT_SIGNER_SERVICE, AUDIT_CHECKPOINT_SINK_SERVICE } from '@objectstack/spec/contracts';
 import { oneShotCrypto, type OneShotCrypto } from './one-shot-settings.js';
+import { redactionSigning, type RedactionSigning } from './redaction-seal-boot.js';
+import type { SchemaMigrationComposition } from './schema-migration-plugins.js';
 
 /**
  * [ADR-0154 D7] What an `os migrate audit-*` ledger-copy rewrite composes so a
  * sealed row is amended before it is rewritten: the crypto provider `os serve`
  * seals with ({@link oneShotCrypto}), which opens each checkpoint's seed and
- * the signing key, and the host's checkpoint signer and sink when its boot
- * registers them.
+ * the signing key, and the host's checkpoint signer and sink. A plugin of the
+ * host registers those two, so the run boots with `sealedRewriteBoot`
+ * (`./redaction-seal-boot.ts`), which composes the host's plugins.
  *
  * Composing it never stops a run. When the crypto composition refuses (two
  * declared providers, a host config that cannot be read) or no data key
@@ -39,6 +42,8 @@ export interface RedactionSealRun {
    * ABSENT signer leaves the run to the local key.
    */
   seal(kernel: RedactionSealKernel, engine: unknown): Promise<RedactionSeal>;
+  /** Who signs this run's amendments, and which plugins it left out. Read after {@link seal}. */
+  signing(seal: RedactionSeal, composition: SchemaMigrationComposition): RedactionSigning;
   /** The line a run that refused `refused` sealed rows ends with: why, and the fix. */
   refusedLine(refused: number): string;
 }
@@ -72,6 +77,7 @@ export async function composeRedactionSeal(): Promise<RedactionSealRun> {
         sink: await hostSeam<RedactionSeal['sink']>(kernel, AUDIT_CHECKPOINT_SINK_SERVICE, redactionStops('amend without the off-host export')),
       };
     },
+    signing: (seal, composition) => redactionSigning(seal, unavailable, composition),
     refusedLine(refused) {
       return (
         `${refused} sealed row(s) were NOT rewritten: a checkpoint seals each, and its redaction amendment could not be ` +

@@ -21,7 +21,9 @@ import { describeSecurityPluginComposition, describeUnloadableHostConfig } from 
 import {
   incompleteAnswer,
   installedPackagesOf,
+  packagesNotKnownHere,
   printInstalledPackages,
+  unreadInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -52,7 +54,13 @@ function describeRow(row: SecurityCatalogOverlayRow): string {
   return `${label} "${row.name}"${spelling}, ${binding}, row ${row.id} — held by ${row.heldBy.join(', ')}`;
 }
 
-function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverlayOutcome): Record<string, unknown> {
+/** [#44990] A listed row that may be an unread installed package's own set: not deleted while that is not known. */
+type KeptRow = { readonly outcome: 'kept' };
+
+/** What the text faces say of a {@link KeptRow}. */
+const KEPT = 'kept: it may be the own set of an installed package that could not be read, and a deleted row does not come back';
+
+function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverlayOutcome | KeptRow): Record<string, unknown> {
   return {
     id: row.id,
     type: row.storedType,
@@ -130,8 +138,10 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  *
  * Exit status: 0 when nothing is listed or everything listed was deleted; 1
  * when the preview lists a row (the boot would be refused), when a deletion
- * of a listed row failed (the boot is still refused over it), or when the
- * composition could not be read. Another namespace's package's own
+ * of a listed row failed (the boot is still refused over it), when the
+ * composition could not be read, or while an installed package could not be
+ * read (what the boot refuses is not fully known then, and a permission set that
+ * may be that package's own is kept). Another namespace's package's own
  * permission set is never listed, so it never fails the run (one corner the
  * boot does not refuse is still listed: the utility's header, N4).
  */
@@ -311,10 +321,22 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     // table that does not exist stores no row (the `meta --stored` reading).
     const reads = absentTableReads(stack);
     const rows = reads.absent('sys_metadata') ? [] : await listSecurityCatalogOverlayRows(stack.kernel, stack.driver);
-    const outcomes = apply && rows.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, rows, stack.driver) : [];
+    // [#44990] A permission set bound to a package this boot does not know is listed because no
+    // namespace of its own can be read for it. While an installed package is unread it may be that
+    // package's own set, which is never listed once the package loads. The other types have one holder
+    // per name, so for them nothing depends on the unread package.
+    const unknown = unreadInstalledPackages(composition) > 0
+      ? await packagesNotKnownHere(stack, rows.flatMap((row) => (row.catalogType === 'permission' && row.packageId !== null ? [row.packageId] : [])))
+      : new Set<string>();
+    const isKept = (row: SecurityCatalogOverlayRow): boolean => row.catalogType === 'permission' && row.packageId !== null && unknown.has(row.packageId);
+    const deletable = rows.filter((row) => !isKept(row));
+    const kept = rows.length - deletable.length;
+    const outcomes = apply && deletable.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, deletable, stack.driver) : [];
     const deleted = outcomes.filter((o) => o.outcome === 'deleted').length;
     const failed = outcomes.filter((o) => o.outcome === 'failed').length;
-    const exitCode = (apply ? failed > 0 : rows.length > 0) ? 1 : 0;
+    // [#44990] A script reads exit 0 as "the cold boot refuses nothing", which an
+    // unread installed package leaves unknown.
+    const exitCode = (apply ? failed > 0 : rows.length > 0) || unreadInstalledPackages(composition) > 0 ? 1 : 0;
 
     if (json) {
       reads.notice(true);
@@ -328,7 +350,8 @@ export default class MigrateSecurityCatalogOverlays extends Command {
         listed: rows.length,
         deleted,
         failed,
-        rows: rows.map((row, i) => jsonRow(row, outcomes[i])),
+        kept,
+        rows: rows.map((row) => jsonRow(row, isKept(row) ? { outcome: 'kept' } : outcomes[deletable.indexOf(row)])),
         duration: timer.elapsed(),
       });
       return exitCode;
@@ -357,11 +380,12 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     }
     if (!apply) {
       console.log(chalk.bold(`${rows.length} row(s) the cold boot refuses:`));
-      for (const row of rows) console.log(`  • ${describeRow(row)}`);
+      for (const row of rows) console.log(`  • ${describeRow(row)}${isKept(row) ? ` — ${KEPT}` : ''}`);
       console.log('');
+      if (deletable.length === 0) return exitCode;
       printWarning(
-        'A v18 boot of this deployment is refused while these rows are stored. Re-run with --apply to delete '
-        + 'them (each through the metadata write path, with a history tombstone). Nothing is adopted: a row the '
+        `A v18 boot of this deployment is refused while these rows are stored. Re-run with --apply to delete ${kept > 0 ? 'the ones not kept' : 'them'} `
+        + '(each through the metadata write path, with a history tombstone). Nothing is adopted: a row the '
         + 'environment needs under its own name must be re-created under a name no package holds.',
       );
       return exitCode;
@@ -378,9 +402,12 @@ export default class MigrateSecurityCatalogOverlays extends Command {
         console.log(`  ${chalk.red('✗')} not deleted: ${describeRow(outcome.row)} — ${outcome.error}`);
       }
     }
+    for (const row of rows.filter(isKept)) console.log(`  ${chalk.yellow('•')} ${describeRow(row)} — ${KEPT}`);
     console.log('');
     if (failed > 0) {
-      printError(`${failed} of ${rows.length} row(s) could not be deleted; the cold boot still refuses them.`);
+      printError(`${failed} of ${deletable.length} row(s) could not be deleted; the cold boot still refuses them.`);
+    } else if (kept > 0) {
+      printWarning(`Deleted ${deleted} row(s) and kept ${kept}, which the cold boot still refuses. Get the installed package to load, then run this again.`);
     } else {
       printSuccess(`Deleted ${deleted} row(s) — the cold boot no longer refuses them ${chalk.dim(`(${timer.display()})`)}`);
     }

@@ -37,46 +37,48 @@ const FILES: Record<string, string> = {
   'packages/app-shell/src/console/home': `HomeAppsStrip.tsx HomePage.tsx`,
   'packages/app-shell/src/console/linked-accounts': `LinkedAccountsPage.tsx`,
   'packages/app-shell/src/console/marketplace': `EarlierSampleDataPrompt.tsx MarkdownText.tsx MarketplaceEmptyNextStep.tsx
-    MarketplaceFacetFilters.tsx MarketplacePage.tsx MarketplaceRowActions.tsx`,
+    MarketplaceFacetFilters.tsx MarketplaceLanguages.tsx MarketplacePage.tsx MarketplaceRowActions.tsx`,
   'packages/app-shell/src/console/mobile-app': `MobileAppPage.tsx`,
   'packages/app-shell/src/console/notification-settings': `NotificationSettingsPage.tsx`,
   'packages/app-shell/src/console/organizations': `OrganizationsPage.tsx`,
   'packages/app-shell/src/console/organizations/manage': `AcceptInvitationPage.tsx InvitationsPage.tsx`,
   'packages/app-shell/src/console/workbench': `WorkbenchStartWizard.tsx`,
-  'packages/app-shell/src/layout': `AiStoppedBanner.tsx AppHeader.tsx CurrentOrganizationIndicator.tsx DesignModeBar.tsx
-    LanguageOptions.tsx PhoneAppNavBar.tsx ShellPageActions.tsx`,
+  'packages/app-shell/src/layout': `AiStoppedBanner.tsx AiUsageBreakdownDialog.tsx AppHeader.tsx CurrentOrganizationIndicator.tsx
+    DesignModeBar.tsx LanguageOptions.tsx PhoneAppNavBar.tsx ShellPageActions.tsx`,
   'packages/app-shell/src/layout/unheldPositions': `UnheldPositionsNotice.tsx`,
   'packages/app-shell/src/preview': `DraftChangesPanel.tsx DraftPreviewBar.tsx PreviewDraftEmptyState.tsx UnpublishedAppBar.tsx`,
   'packages/app-shell/src/skeletons': `SkeletonGrid.tsx`,
   'packages/app-shell/src/views': `AttachmentUploadRows.tsx DashboardInPageEditor.tsx DashboardView.tsx DeclaredActionsBar.tsx
-    MetadataInspector.tsx PageView.tsx RecordFormPage.tsx RecordTabsConfig.tsx RuntimeDraftBar.tsx
-    StudioReturnButton.tsx UserAssignedWorkPanel.tsx nav-menu-renderer.tsx objectViewCommentsColumn.tsx
-    objectViewSwitcherMenu.tsx`,
-  'packages/app-shell/src/views/approval-decision': `approvalQueueAdvance.tsx`,
+    MetadataInspector.tsx PageView.tsx RecordApprovalsPanel.tsx RecordFormPage.tsx RecordTabsConfig.tsx
+    RuntimeDraftBar.tsx StudioReturnButton.tsx UserAssignedWorkPanel.tsx nav-menu-renderer.tsx
+    objectViewCommentsColumn.tsx objectViewSwitcherMenu.tsx`,
+  'packages/app-shell/src/views/approval-decision': `ApprovalDecisionPanel.tsx approvalQueueAdvance.tsx`,
   'packages/app-shell/src/views/approval-progress': `ApprovalActionTimeline.tsx`,
   'packages/app-shell/src/views/inbox': `InboxPage.tsx InboxPageDetail.tsx InboxPageList.tsx`,
   'packages/app-shell/src/views/item-tools': `AuditPanel.tsx ItemToolTabs.tsx LayeredDiff.tsx ResourceHistoryPage.tsx`,
-  'packages/app-shell/src/views/metadata-admin': `AgentPlanUpgrade.tsx ConditionalFormattingEditor.tsx DiagnosticsPage.tsx DirectoryPage.tsx
-    EmbeddedItemEditor.tsx MetadataListCreateDialog.tsx MetadataTypeActions.tsx
-    PackageDependenciesEditor.tsx PageShell.tsx PermissionAdvancedFacets.tsx ResourceEditPage.tsx
-    StudioListHeader.tsx ToolBindingFields.tsx packageActions.tsx`,
+  'packages/app-shell/src/views/metadata-admin': `AgentPlanUpgrade.tsx ConditionalFormattingEditor.tsx ContextPackRelatedEntries.tsx
+    DiagnosticsPage.tsx DirectoryPage.tsx EmbeddedItemEditor.tsx MetadataListCreateDialog.tsx
+    MetadataTypeActions.tsx PackageDependenciesEditor.tsx PackageRemovalSummary.tsx PageShell.tsx
+    PermissionAdvancedFacets.tsx ResourceEditPage.tsx ResourceListPage.tsx StudioListHeader.tsx
+    ToolBindingFields.tsx packageAccessCensus.tsx packageActions.tsx`,
   'packages/app-shell/src/views/metadata-admin/datasource': `DatasourcePackageField.tsx`,
   'packages/app-shell/src/views/metadata-admin/external': `ExternalDatasourcePanel.tsx SchemaBrowser.tsx ValidationPanel.tsx`,
   'packages/app-shell/src/views/metadata-admin/inspectors': `ActionDefaultInspector.tsx CurrencyConfigField.tsx FieldTypePicker.tsx FilterConditionField.tsx
     FlowKeyValueField.tsx FlowObjectListField.tsx FlowRecipientsField.tsx FlowStringListField.tsx
-    ObjectPicker.tsx PageBlockInspector.tsx _shared.tsx`,
+    ObjectPicker.tsx OptionValueField.tsx PageBlockInspector.tsx _shared.tsx`,
   'packages/app-shell/src/views/metadata-admin/previews': `ActionPreview.tsx AddWidgetPicker.tsx AgentRunsPanel.tsx AppPreview.tsx BookPreview.tsx
-    EmailTemplatePreview.tsx FlowPreview.tsx FlowSimulatorPanel.tsx JobPreview.tsx ObjectFormCanvas.tsx
-    PageBlockCanvas.tsx ToolPreview.tsx`,
+    DocPreview.tsx EmailTemplatePreview.tsx FlowPreview.tsx FlowRunsPanel.tsx FlowSimulatorPanel.tsx
+    JobPreview.tsx ObjectFormCanvas.tsx PageBlockCanvas.tsx ToolPreview.tsx`,
   'packages/app-shell/src/views/setup': `PublicFormsSetupPage.tsx RecycleBinPage.tsx`,
   'packages/app-shell/src/views/setup/permission-sets': `PermissionSetsListPage.tsx`,
   'packages/app-shell/src/views/setup/positions': `PositionSetsTab.tsx PositionWhatTab.tsx PositionsListPage.tsx`,
   'packages/app-shell/src/views/setup/positions/members': `MembersTab.tsx`,
-  'packages/app-shell/src/views/studio-design': `ObjectActionsPanel.tsx ObjectFormDesigner.tsx ObjectHooksPanel.tsx ObjectValidationsPanel.tsx
-    StudioAiDraftNotice.tsx StudioItemDraftStrip.tsx StudioPackageSwitcher.tsx StudioRail.tsx
-    StudioRailCustomizations.tsx`,
+  'packages/app-shell/src/views/studio-design': `AutomationsPillar.tsx HighlightFieldsEditor.tsx ObjectActionsPanel.tsx ObjectFormDesigner.tsx
+    ObjectHooksPanel.tsx ObjectValidationsPanel.tsx RelatedListsEditor.tsx StudioAiDraftNotice.tsx
+    StudioItemDraftStrip.tsx StudioPackageSwitcher.tsx StudioRail.tsx StudioRailCustomizations.tsx
+    translatedLabel.tsx`,
   'packages/app-shell/src/views/studio-design/publicForm': `PublicFormsDesigner.tsx`,
-  'packages/app-shell/src/views/sync-wizard': `SyncRunsPanel.tsx`,
+  'packages/app-shell/src/views/sync-wizard': `SyncRunsPanel.tsx SyncWizard.tsx`,
   'packages/auth/src': `SocialSignInButtons.tsx`,
   'packages/components/src/custom': `config-panel-renderer.tsx date-picker.tsx field.tsx record-top-bar.tsx sort-builder.tsx`,
   'packages/components/src/dev': `DebugPanel.tsx`,
@@ -87,30 +89,34 @@ const FILES: Record<string, string> = {
   'packages/components/src/renderers/form': `button.tsx checkbox.tsx date-picker.tsx form.tsx input.tsx select.tsx textarea.tsx`,
   'packages/components/src/renderers/layout': `containers.tsx`,
   'packages/components/src/renderers/navigation': `header-bar.tsx`,
+  'packages/components/src/ui': `carousel.tsx navigation-menu.tsx sidebar.tsx`,
+  'packages/fields/src': `RequiredFieldsDialog.tsx`,
   'packages/fields/src/widgets': `AvatarField.tsx FileField.tsx FilePreviewDialog.tsx GeolocationField.tsx ImageField.tsx
     MasterDetailField.tsx QRCodeField.tsx RatingField.tsx SignatureField.tsx TagsField.tsx
-    WorkCalendarWeekField.tsx`,
+    VectorField.tsx WorkCalendarWeekField.tsx`,
   'packages/fields/src/widgets/grid-field': `GridFieldWidget.tsx`,
   'packages/layout/src': `AppSchemaRenderer.tsx NavigationRenderer.tsx PageHeader.tsx SidebarNav.tsx`,
   'packages/plugin-charts/src': `ObjectChart.tsx`,
   'packages/plugin-chatbot/src': `AiPendingActionsInbox.tsx ChatbotEnhanced.tsx FloatingChatbotPanel.tsx`,
   'packages/plugin-chatbot/src/chat': `AnswerRating.tsx composerNotices.tsx toolSummary.tsx`,
-  'packages/plugin-chatbot/src/elements': `message.tsx`,
+  'packages/plugin-chatbot/src/elements': `code-block.tsx message.tsx`,
   'packages/plugin-chatbot/src/elements/ui': `input-group.tsx`,
-  'packages/plugin-dashboard/src': `DashboardGridLayout.tsx DashboardRenderer.tsx DashboardWithConfig.tsx MetricCard.tsx MetricWidget.tsx
-    OpenInListButton.tsx`,
+  'packages/plugin-dashboard/src': `DashboardGridLayout.tsx DashboardRenderer.tsx DashboardWithConfig.tsx MetricCard.tsx MetricWidget.tsx`,
   'packages/plugin-designer/src': `BrandingEditor.tsx DataModelDesigner.tsx PageDesigner.tsx`,
-  'packages/plugin-detail/src': `DetailSection.tsx DetailTabs.tsx EmptySectionsFold.tsx RecordActivityTimeline.tsx`,
+  'packages/plugin-detail/src': `DetailSection.tsx DetailTabs.tsx DetailView.tsx EmptySectionsFold.tsx HeaderHighlight.tsx
+    InlineEditSaveBar.tsx RecordActivityTimeline.tsx RelatedList.tsx ThreadedReplies.tsx`,
   'packages/plugin-detail/src/comments': `CommentText.tsx CommentThread.tsx ViewCommentsPanel.tsx`,
   'packages/plugin-detail/src/renderers': `record-path.tsx record-quick-actions.tsx`,
-  'packages/plugin-form/src': `DrawerForm.tsx EmbeddableForm.tsx ModalForm.tsx`,
+  'packages/plugin-form/src': `DrawerForm.tsx EmbeddableForm.tsx LineItemsPanel.tsx ModalForm.tsx`,
   'packages/plugin-grid/src': `InlineEditing.tsx objectGridGenerateColumns.tsx objectGridPhoneCardFace.tsx`,
   'packages/plugin-grid/src/components': `BulkActionDialog.tsx`,
   'packages/plugin-list/src': `ListEmptyState.tsx ListRefreshFailedNotice.tsx listToolbarRow.ts`,
   'packages/plugin-list/src/components': `ViewSettingsPopover.tsx`,
   'packages/plugin-list/src/conditions': `FieldList.tsx FilterValuePanel.tsx ListConditionControls.tsx`,
+  'packages/plugin-map/src': `ObjectMap.tsx`,
   'packages/plugin-report/src': `ReportExport.tsx ReportViewer.tsx`,
   'packages/plugin-report/src/builder': `ReportBuilder.tsx`,
+  'packages/plugin-timeline/src': `index.tsx renderer.tsx`,
   'packages/plugin-timesheet/src': `ObjectTimesheet.tsx`,
   'packages/plugin-view/src': `ViewTabBar.tsx`,
   'packages/runner/src': `App.tsx LayoutRenderer.tsx`,

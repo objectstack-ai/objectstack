@@ -74,7 +74,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Highlight Fields",
-        helpText: "Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, cards, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish."
+        helpText: "Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, the phone cards of a list that declares no columns and of a related list that names none, the cards of a board that names neither card fields nor columns, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish."
       },
       relatedLists: {
         label: "Related Lists",
@@ -82,7 +82,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. On, also when nothing is set: it pins wherever the page is wide enough and has other tabs. Off: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
       fieldTabs: {
         label: "Field Tabs",
@@ -453,29 +453,36 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Enable/disable system features"
       },
       "enable.trackHistory": {
-        label: "Track History"
+        label: "Track History",
+        helpText: "Show changes to a record's fields on its timeline."
       },
       "enable.fieldHistory": {
         label: "Field History",
         helpText: "Old → new values of changed fields on the record activity timeline. Default is on. Off turns values off for the whole object, whatever a field says."
       },
       "enable.searchable": {
-        label: "Searchable"
+        label: "Searchable",
+        helpText: "Include the records of this object in global search."
       },
       "enable.apiEnabled": {
-        label: "Api Enabled"
+        label: "Api Enabled",
+        helpText: "Serve the records of this object through the API. When this is off, pages that read them through the API stop working too."
       },
       "enable.files": {
-        label: "Files"
+        label: "Files",
+        helpText: "Show an attachments panel on records. When this is off, no file can be attached to them."
       },
       "enable.feeds": {
-        label: "Feeds"
+        label: "Feeds",
+        helpText: "Let people comment on records. When this is off, new comments are refused."
       },
       "enable.activities": {
-        label: "Activities"
+        label: "Activities",
+        helpText: "Keep a timeline of when a record was created, changed or deleted."
       },
       "enable.clone": {
-        label: "Clone"
+        label: "Clone",
+        helpText: "Let people make a copy of a record."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Approvals Visible To Readers",
@@ -546,6 +553,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "Organization",
           none: "None — no per-record owner, neither anchor"
         }
+      },
+      owningCompany: {
+        label: "Owning Company",
+        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Lookup fields",
+        helpText: "Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record."
       },
       sharingModel: {
         label: "Sharing Model",
@@ -634,7 +649,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "User Actions",
-        helpText: "Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object's records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only and better-auth only Export. An untouched switch writes nothing, so it reads off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry)."
+        helpText: "Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object's records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only, synced and better-auth only Export. An untouched switch writes nothing: Export reads on, since every default offers it, and the others read off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry)."
       },
       "userActions.create": {
         label: "Create",
@@ -662,19 +677,43 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Action Layout",
-        helpText: "The order of this object's actions and which are buttons, per scope: pinned (at most 3 buttons, in order) and more (the More menu's order; an action named in neither follows in its default order). Unset: each surface picks its buttons by the actions' order, as before."
+        helpText: "Which of this object's actions are shown as buttons, and the order of all of them. Left empty, each place picks its buttons by the usual order of the actions."
       },
       "actionLayout.list": {
         label: "List",
-        helpText: "The list page toolbar, as {\"pinned\": [...], \"more\": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing."
+        helpText: "The toolbar of the list page. Use the API names of actions that are placed on it; other names show nothing. $import and $export stand for Import and Export, and can only be buttons. Without them, the page shows its own menu for the two."
+      },
+      "actionLayout.list.pinned": {
+        label: "Buttons",
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
+      },
+      "actionLayout.list.more": {
+        label: "More menu",
+        helpText: "Names of the actions at the top of the More menu, in this order. The others follow in their usual order."
       },
       "actionLayout.record": {
         label: "Record",
-        helpText: "The record header (record page, side preview, phone bar), as {\"pinned\": [...], \"more\": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing."
+        helpText: "The top of a record, on its page, in the side preview and in the bar on a phone. Use the API names of actions that are placed on the record page; other names show nothing."
+      },
+      "actionLayout.record.pinned": {
+        label: "Buttons",
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
+      },
+      "actionLayout.record.more": {
+        label: "More menu",
+        helpText: "Names of the actions at the top of the More menu, in this order. The others follow in their usual order."
       },
       "actionLayout.selection": {
         label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. With this set, a view's own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        helpText: "The bar that appears when two or more rows of a grid are selected. Use the API names of actions that are placed there; other names show nothing. Once this is set, the bulk actions of a view stand first under More."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Buttons",
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
+      },
+      "actionLayout.selection.more": {
+        label: "More menu",
+        helpText: "Names of the actions at the top of the More menu, in this order. The others follow in their usual order."
       },
       editMode: {
         label: "Edit Mode",
@@ -882,6 +921,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           plain: "Plain"
         }
       },
+      nullLabel: {
+        label: "Empty value text",
+        helpText: "Word shown where the value is empty, instead of a dash, e.g. Unlimited. Display only: the value stays empty in filters, reports and exports. A formula that cannot be computed is empty too and shows this word."
+      },
       currencyConfig: {
         label: "Currency Config",
         helpText: "Which currency this field is in — a currency field, or a formula whose return type is Currency. Unset: dynamic mode. The value is a bare number in every mode."
@@ -910,6 +953,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       maxSize: {
         label: "Max Size",
         helpText: "Maximum permitted file size in BYTES (positive integer). Enforced server-side on write against the stored file size — a file with no recorded size cannot fail it."
+      },
+      requiredParts: {
+        label: "Required Parts",
+        helpText: "Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough."
       },
       accept: {
         label: "Accept",
@@ -1189,10 +1236,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case identifier (immutable after creation)"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this hook."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the hook does and why, for the people who maintain it."
       },
       object: {
         label: "Object",
@@ -1274,12 +1323,17 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Handler",
         helpText: "Handler function name (deprecated — prefer `body`)"
       },
+      batch: {
+        label: "Batch",
+        helpText: "Run once for all records of one insert, which the code reads in ctx.records, instead of once per record. Insert events only"
+      },
       async: {
         label: "Async",
         helpText: "Run in background, do not block the transaction"
       },
       onError: {
         label: "On Error",
+        helpText: "What happens when the hook fails. Abort refuses the operation and shows the error; Log records the error and goes on.",
         options: {
           abort: "Abort",
           log: "Log"
@@ -1429,10 +1483,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique per environment"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this view."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "A sentence that tells people what this view shows."
       },
       type: {
         label: "Type",
@@ -1440,7 +1496,23 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Data",
-        helpText: "Data source — e.g. {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "Where the view gets its rows."
+      },
+      "data.provider": {
+        label: "Source",
+        helpText: "Read the records of an object, or show a fixed list of rows.",
+        options: {
+          object: "An object",
+          value: "A fixed list"
+        }
+      },
+      "data.object": {
+        label: "Object",
+        helpText: "The object whose records the view shows."
+      },
+      "data.items": {
+        label: "Rows",
+        helpText: "The rows of the fixed list."
       },
       columns: {
         label: "Columns",
@@ -1584,22 +1656,363 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Available page size options"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "How the board and its cards are drawn."
+      },
+      "kanban.groupByField": {
+        label: "Columns by",
+        helpText: "The board has one column for each choice of this field, usually a status."
+      },
+      "kanban.lanes": {
+        label: "Visible columns",
+        helpText: "The columns to draw, in this order. Write the stored value of each choice, not its name. Left empty, every choice has a column. Records with any other value stand under Uncategorized."
+      },
+      "kanban.columns": {
+        label: "Card fields",
+        helpText: "The fields each card shows under its title."
+      },
+      "kanban.titleField": {
+        label: "Title field",
+        helpText: "The field each card is headed by. Left empty, it is the name of the record."
+      },
+      "kanban.summarizeField": {
+        label: "Column total",
+        helpText: "A number field. The top of each column shows its total. Not shown when the column summary below is set."
+      },
+      "kanban.summary": {
+        label: "Column summary",
+        helpText: "A figure at the foot of each column, such as a count or an average."
+      },
+      "kanban.summary.type": {
+        label: "Figure",
+        helpText: "What the figure is.",
+        options: {
+          none: "None",
+          count: "Count",
+          sum: "Sum",
+          avg: "Average",
+          min: "Min",
+          max: "Max"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Field",
+        helpText: "The field the figure is worked out from. A sum, an average, a min or a max needs one."
+      },
+      "kanban.showFieldLabels": {
+        label: "Show field names",
+        helpText: "Write the name of each field beside its value. On unless you turn it off."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Hide empty fields",
+        helpText: "Leave out a field that has no value. On unless you turn it off."
+      },
+      "kanban.cardFooter": {
+        label: "Counts on a card",
+        helpText: "Counts at the foot of each card, each shown when it is above zero."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Open comments",
+        helpText: "How many comment threads of the record are not resolved yet."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Attachments",
+        helpText: "How many files are attached to the record. The object must allow attachments."
       },
       calendar: {
-        label: "Calendar"
+        label: "Calendar",
+        helpText: "Which fields place a record on the calendar, and how it looks there."
+      },
+      "calendar.startDateField": {
+        label: "Start date field",
+        helpText: "The calendar places each record on this date."
+      },
+      "calendar.endDateField": {
+        label: "End date field",
+        helpText: "The last day of a record that runs over several days. Left empty, a record takes one day."
+      },
+      "calendar.titleField": {
+        label: "Title field",
+        helpText: "The text of an entry. Left empty, it is the name of the record."
+      },
+      "calendar.colorField": {
+        label: "Color field",
+        helpText: "Each entry takes the color set on its choice in this field."
+      },
+      "calendar.allDayField": {
+        label: "All-day field",
+        helpText: "A yes/no field. An entry with Yes stands at the top of the day, without a clock time."
+      },
+      "calendar.initialDate": {
+        label: "Opens on",
+        helpText: "Left empty, the calendar opens on today. Write first_record for the earliest record, next_record for the next one from today, or a date word such as {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Which fields make a bar, and what people can do with the chart."
+      },
+      "gantt.startDateField": {
+        label: "Start date field",
+        helpText: "Each bar begins on this date."
+      },
+      "gantt.endDateField": {
+        label: "End date field",
+        helpText: "Each bar ends on this date."
+      },
+      "gantt.titleField": {
+        label: "Title field",
+        helpText: "The name of a task in the list and on its bar."
+      },
+      "gantt.progressField": {
+        label: "Progress field",
+        helpText: "A percentage from 0 to 100. The bar is filled that far."
+      },
+      "gantt.dependenciesField": {
+        label: "Predecessors field",
+        helpText: "The field that lists the tasks this one waits for. The chart draws a line between them."
+      },
+      "gantt.colorField": {
+        label: "Color field",
+        helpText: "Each bar takes the color set on its choice in this field."
+      },
+      "gantt.parentField": {
+        label: "Parent field",
+        helpText: "The field that names the parent task. The list then shows tasks as a tree."
+      },
+      "gantt.typeField": {
+        label: "Row type field",
+        helpText: "A field that holds task, summary, milestone or group. It decides how the row is drawn."
+      },
+      "gantt.baselineStartField": {
+        label: "Planned start field",
+        helpText: "When the task was planned to start. With both planned dates, the plan is drawn beside the bar."
+      },
+      "gantt.baselineEndField": {
+        label: "Planned end field",
+        helpText: "When the task was planned to end."
+      },
+      "gantt.groupByField": {
+        label: "Group by field",
+        helpText: "Tasks with the same value in this field stand together under one heading."
+      },
+      "gantt.resourceView": {
+        label: "Show workload",
+        helpText: "Show how much work each person or resource has, in place of the task bars. It needs a resource field."
+      },
+      "gantt.assigneeField": {
+        label: "Resource field",
+        helpText: "The person or resource a task counts for in the workload."
+      },
+      "gantt.effortField": {
+        label: "Effort field",
+        helpText: "A number field: how much a task counts in the workload. Left empty, each task counts as 1."
+      },
+      "gantt.capacity": {
+        label: "Capacity",
+        helpText: "How much one person or resource can take in the workload. Anything above it is marked. Left empty, it is 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Tooltip fields",
+        helpText: "Fields shown when the pointer rests on a bar, in this order. Write their names as a list, for example [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Quick filters",
+        helpText: "Filter menus above the chart, one for each row. Leave Options empty to offer the field's own choices."
+      },
+      "gantt.quickFilters.field": {
+        label: "Field"
+      },
+      "gantt.quickFilters.label": {
+        label: "Label"
+      },
+      "gantt.quickFilters.options": {
+        label: "Options"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Zoom to the filtered tasks",
+        helpText: "After people filter, fit the dates to the tasks that are left. On unless you turn it off."
+      },
+      "gantt.viewMode": {
+        label: "Time unit",
+        helpText: "What one column stands for when the chart opens.",
+        options: {
+          day: "Day",
+          week: "Week",
+          month: "Month",
+          quarter: "Quarter",
+          year: "Year"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Outline color field",
+        helpText: "A field that holds a color, such as red or #ff0000. The bar gets an outline in that color, for example for an overdue task."
+      },
+      "gantt.lockField": {
+        label: "Lock field",
+        helpText: "A yes/no field. A bar with Yes can be opened, but not moved, resized or linked."
+      },
+      "gantt.objectField": {
+        label: "Row object field",
+        helpText: "For a chart that mixes records of several objects: the field that holds the API name of the object a row belongs to. Opening the row then opens that record."
+      },
+      "gantt.summaryExtent": {
+        label: "Length of a parent bar",
+        helpText: "Where the bar of a parent task takes its dates from. Left empty, from its subtasks. A parent with no dates of its own always takes them from its subtasks.",
+        options: {
+          children: "From its subtasks",
+          self: "From its own dates"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Folded from level",
+        helpText: "Tasks at this level and below start folded. The top level is 0. Left empty, everything starts open."
+      },
+      "gantt.dependencyTypes": {
+        label: "Kinds of links",
+        helpText: "Let people choose the kind of a link, such as start to start. It is on by default. Turn it off when the predecessors field stores only which task comes first."
+      },
+      "gantt.timeZone": {
+        label: "Time zone",
+        helpText: "The time zone of the chart, such as Asia/Shanghai. Left empty, it is the one the other pages use."
+      },
+      "gantt.exportFileName": {
+        label: "Export file name",
+        helpText: "What the name of an exported PNG or PDF file begins with. The time is added after it."
+      },
+      "gantt.interactions": {
+        label: "What people can change",
+        helpText: "What a person who may edit the records can do on the chart. Each is on unless you turn it off."
+      },
+      "gantt.interactions.move": {
+        label: "Move bars",
+        helpText: "Drag a bar to other dates."
+      },
+      "gantt.interactions.resize": {
+        label: "Change length",
+        helpText: "Drag the start or the end of a bar."
+      },
+      "gantt.interactions.progress": {
+        label: "Set progress",
+        helpText: "Drag the progress of a bar."
+      },
+      "gantt.interactions.link": {
+        label: "Link tasks",
+        helpText: "Add and remove the lines between tasks."
+      },
+      "gantt.timeSegments": {
+        label: "Shifts",
+        helpText: "Split each day into shifts. Used when the time unit is Day."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "Day starts at",
+        helpText: "When the first shift starts, such as 08:00. Left empty, a day starts at midnight."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Shifts of a day",
+        helpText: "The shifts in order, from the start of the day. Write times as 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Key"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Label"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Start"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "End"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Color"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Mark midnight",
+        helpText: "Draw a dashed line at midnight in a shift that runs past it. On unless you turn it off."
       },
       gallery: {
-        label: "Gallery"
+        label: "Gallery",
+        helpText: "What each card shows and how large it is."
+      },
+      "gallery.coverField": {
+        label: "Image field",
+        helpText: "The image or attachment field the cover of each card comes from."
+      },
+      "gallery.coverFit": {
+        label: "Image fit",
+        helpText: "A filled cover crops the image. A whole image is drawn small beside the title, which suits logos and icons.",
+        options: {
+          cover: "Fill the cover",
+          contain: "Whole image"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Card size",
+        helpText: "How large the cards are at first. People can change it for themselves in the toolbar.",
+        options: {
+          small: "Small",
+          medium: "Medium",
+          large: "Large"
+        }
+      },
+      "gallery.titleField": {
+        label: "Title field",
+        helpText: "The field each card is headed by. Left empty, it is the name of the record."
+      },
+      "gallery.visibleFields": {
+        label: "Card fields",
+        helpText: "The fields each card shows under its title."
       },
       timeline: {
-        label: "Timeline"
+        label: "Timeline",
+        helpText: "Which fields place a record on the timeline, and how entries are grouped."
+      },
+      "timeline.startDateField": {
+        label: "Start date field",
+        helpText: "Each record stands on the timeline by this date."
+      },
+      "timeline.endDateField": {
+        label: "End date field",
+        helpText: "When it differs from the start date, an entry shows both dates."
+      },
+      "timeline.titleField": {
+        label: "Title field",
+        helpText: "The text of an entry."
+      },
+      "timeline.groupByField": {
+        label: "Group by field",
+        helpText: "Entries with the same value stand together. Left empty, they are grouped by date, such as Today and This week."
+      },
+      "timeline.colorField": {
+        label: "Color field",
+        helpText: "Each entry takes the color set on its choice in this field."
       },
       chart: {
-        label: "Chart"
+        label: "Chart",
+        helpText: "What the chart draws. It needs a dataset and at least one measure."
+      },
+      "chart.chartType": {
+        label: "Chart type",
+        helpText: "How the numbers are drawn. Left empty, it is a bar chart.",
+        options: {
+          bar: "Bar",
+          line: "Line",
+          pie: "Pie",
+          area: "Area",
+          scatter: "Scatter"
+        }
+      },
+      "chart.dataset": {
+        label: "Dataset",
+        helpText: "The dataset the chart reads its numbers from."
+      },
+      "chart.dimensions": {
+        label: "Dimensions",
+        helpText: "What the numbers are grouped by, by their names in the dataset."
+      },
+      "chart.values": {
+        label: "Measures",
+        helpText: "The numbers to draw, by their names in the dataset."
       },
       userFilters: {
         label: "User Filters",
@@ -1688,10 +2101,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Row Color",
         helpText: "Allow users to configure row colouring from the toolbar. Boolean toggle — the colour rules themselves live in the view-level `rowColor` block. Off by default: row colouring is opt-in."
       },
-      "userActions.buttons": {
-        label: "Buttons",
-        helpText: "Custom action button IDs to show in the toolbar"
-      },
       addRecord: {
         label: "Add Record",
         helpText: "Add record entry point configuration"
@@ -1702,7 +2111,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Position",
-        helpText: "Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`"
+        helpText: "Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`",
+        options: {
+          top: "In the toolbar",
+          bottom: "Under the list",
+          both: "Both"
+        }
       },
       showRecordCount: {
         label: "Show Record Count",
@@ -1888,6 +2302,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Appearance",
         helpText: "Allowed visualizations (Grid / Kanban / Calendar / …) and description visibility"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Show description",
+        helpText: "Show the description above the list."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Allowed visualizations",
+        helpText: "The ways people may look at this list. With one chosen, the page stays on it."
+      },
       "interfaceConfig.userFilters": {
         label: "User Filters",
         helpText: "End-user filter bar: None (no bar) / Tabs (named presets) / Dropdown (per-field). None removes the config."
@@ -1896,19 +2318,82 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "User Actions",
         helpText: "Toolbar toggles (search, sort, filter, row height)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Sort",
+        helpText: "Allow users to sort records"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Search",
+        helpText: "Allow users to search records"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filter",
+        helpText: "Allow users to filter records"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Row Height",
+        helpText: "Let people change how tall the rows are."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Group",
+        helpText: "Let people change how the list is grouped."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Edit Inline",
+        helpText: "Let people who may edit a record change it in the list itself."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Hide Fields",
+        helpText: "Let people hide and show columns for themselves."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Row Color",
+        helpText: "Let people color the rows from the toolbar."
+      },
       "interfaceConfig.addRecord": {
         label: "Add Record",
         helpText: "Add-record entry point"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Enabled"
+        label: "Enabled",
+        helpText: "Show the button that adds a record."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Position"
+        label: "Position",
+        helpText: "Where the button that adds a record stands.",
+        options: {
+          top: "In the toolbar",
+          bottom: "Under the list",
+          both: "Both"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Empty State",
         helpText: "What the page shows when its list has no rows: a heading, a message, an icon and one link. Set here, it replaces the source view's empty state."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Heading",
+        helpText: "The heading shown when the list has no rows."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Message",
+        helpText: "A line of text under the heading, for example what to do next."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Icon",
+        helpText: "The icon above the heading. Left empty, the standard one is shown."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Link",
+        helpText: "One link under the message, for example to a how-to page."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Link text",
+        helpText: "The words people click."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Address",
+        helpText: "The page or web address the link opens."
       },
       "interfaceConfig.buttons": {
         label: "Buttons",
@@ -1942,6 +2427,18 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "Aria",
         helpText: "Accessibility attributes (ARIA labels, roles)"
+      },
+      "aria.ariaLabel": {
+        label: "Name for screen readers",
+        helpText: "What a screen reader calls this page."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Described by",
+        helpText: "ID of the element on the page whose text describes the page further."
+      },
+      "aria.role": {
+        label: "Role",
+        helpText: "What a screen reader takes this page for, such as main or region. Leave it empty if you are not sure."
       }
     }
   },
@@ -1983,7 +2480,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The title people see for this dashboard."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One sentence on what this dashboard shows, displayed under its title."
       },
       columns: {
         label: "Columns",
@@ -2563,6 +3061,22 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Branding",
         helpText: "Primary/secondary colors, logo, theme"
       },
+      "branding.primaryColor": {
+        label: "Primary color",
+        helpText: "The main color of the page while this app is open, as a hex code such as #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Accent color",
+        helpText: "The color behind highlighted items while this app is open, as a hex code."
+      },
+      "branding.logo": {
+        label: "Logo",
+        helpText: "Web address of the logo. Use a square image of at least 64 pixels, SVG if you can."
+      },
+      "branding.favicon": {
+        label: "Browser tab icon",
+        helpText: "Web address of the icon on the browser tab while this app is open."
+      },
       requiredPermissions: {
         label: "Required Permissions",
         helpText: "Permissions needed to access this app"
@@ -2933,7 +3447,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case unique identifier"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this report."
       },
       description: {
         label: "Description",
@@ -3027,6 +3542,144 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       chart: {
         label: "Chart",
         helpText: "Chart type and settings."
+      },
+      "chart.type": {
+        label: "Chart type",
+        helpText: "How the chart is drawn. A chart needs this, a horizontal axis and a vertical axis."
+      },
+      "chart.title": {
+        label: "Title",
+        helpText: "The heading above the chart."
+      },
+      "chart.subtitle": {
+        label: "Subtitle",
+        helpText: "A smaller line under the heading."
+      },
+      "chart.description": {
+        label: "Description for screen readers",
+        helpText: "What the chart shows, read aloud by a screen reader."
+      },
+      "chart.xAxis": {
+        label: "Horizontal axis (group)",
+        helpText: "Name of the data source dimension the chart is grouped by."
+      },
+      "chart.yAxis": {
+        label: "Vertical axis (metric)",
+        helpText: "Name of the data source measure the chart shows."
+      },
+      "chart.series": {
+        label: "Series",
+        helpText: "Changes the look of single series. Each row names the measure it changes, or one value of the split below."
+      },
+      "chart.series.name": {
+        label: "Name"
+      },
+      "chart.series.label": {
+        label: "Label"
+      },
+      "chart.series.type": {
+        label: "Chart type",
+        helpText: "Draws this series as bars, a line or an area. Any other type changes nothing."
+      },
+      "chart.series.color": {
+        label: "Color"
+      },
+      "chart.series.stack": {
+        label: "Stack group"
+      },
+      "chart.series.yAxis": {
+        label: "Side of the axis",
+        options: {
+          left: "Left",
+          right: "Right"
+        }
+      },
+      "chart.series.variant": {
+        label: "Role",
+        options: {
+          primary: "Main",
+          comparison: "Comparison"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Dash pattern"
+      },
+      "chart.series.opacity": {
+        label: "Opacity"
+      },
+      "chart.colors": {
+        label: "Colors",
+        helpText: "The colors of the chart, in the order they are used."
+      },
+      "chart.height": {
+        label: "Height (px)",
+        helpText: "A fixed height in pixels. Left empty, it is 280."
+      },
+      "chart.showLegend": {
+        label: "Show legend",
+        helpText: "Show which color stands for what."
+      },
+      "chart.showDataLabels": {
+        label: "Show values",
+        helpText: "Write the numbers on the chart."
+      },
+      "chart.annotations": {
+        label: "Reference lines and bands",
+        helpText: "Lines or bands drawn over the chart, for example a target."
+      },
+      "chart.annotations.type": {
+        label: "Kind",
+        options: {
+          line: "Line",
+          region: "Band"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Axis",
+        options: {
+          x: "Horizontal",
+          y: "Vertical"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Value"
+      },
+      "chart.annotations.endValue": {
+        label: "End value"
+      },
+      "chart.annotations.color": {
+        label: "Color"
+      },
+      "chart.annotations.label": {
+        label: "Label"
+      },
+      "chart.annotations.style": {
+        label: "Line style",
+        options: {
+          solid: "Solid",
+          dashed: "Dashed",
+          dotted: "Dotted"
+        }
+      },
+      "chart.interaction": {
+        label: "Interaction",
+        helpText: "What people can do on the chart."
+      },
+      "chart.interaction.tooltips": {
+        label: "Show details on hover",
+        helpText: "Show the numbers under the pointer."
+      },
+      "chart.interaction.brush": {
+        label: "Range selector",
+        helpText: "Show a slider under the chart that zooms into a part of it."
+      },
+      "chart.seriesBy": {
+        label: "Split by",
+        helpText: "Name of a second dimension; the chart draws one series for each of its values. It must differ from the horizontal axis. Pie, donut, funnel, treemap and Sankey charts take none."
+      },
+      "chart.showEmptyGroups": {
+        label: "Show empty groups",
+        helpText: "Also show the choices of the horizontal axis that have no records. Works on bar, column, horizontal bar, line, area, radar and combo charts."
       },
       dateRange: {
         label: "Date Range",
@@ -3213,7 +3866,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Basics",
-        description: "Flow identity and how it starts."
+        description: "What the flow is called and what it is for."
       },
       canvas: {
         label: "Canvas",
@@ -3350,7 +4003,36 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Error Handling",
-        helpText: "What to do when a node fails (fail, retry, continue)"
+        helpText: "What to do when a node fails (fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "When a step fails",
+        helpText: "Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again. Continue marks the step as failed and goes on with the next one; a decision, an approval, a screen or a wait that fails still ends the run.",
+        options: {
+          fail: "Stop",
+          retry: "Try again",
+          continue_on_error: "Continue"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Number of retries",
+        helpText: "How many times to try again, 1 to 10. Fill this in when the flow tries again."
+      },
+      "errorHandling.backoffMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. 1 keeps every wait the same."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two retries is longer than this, in milliseconds."
+      },
+      "errorHandling.jitter": {
+        label: "Vary the wait",
+        helpText: "Shorten each wait by a random amount, so that runs that failed together do not all retry at the same moment."
       },
       successMessage: {
         label: "Success Message",
@@ -3403,6 +4085,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Enabled",
         helpText: "Turn off to keep the job without running it."
       },
+      organization: {
+        label: "Organization",
+        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
+      },
       schedule: {
         label: "Schedule",
         helpText: "Choose how the job repeats, then fill in the boxes that choice shows."
@@ -3439,10 +4125,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "Mapping",
         helpText: "Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how."
-      },
-      organization: {
-        label: "Organization",
-        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
       },
       timeoutMs: {
         label: "Time limit (ms)",
@@ -3497,7 +4179,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Handler",
-        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set."
+        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set. Clear it to turn the job into an import; a job with code cannot be saved here."
       }
     }
   },
@@ -3533,15 +4215,24 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Translation",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What this translation is called, and its language. The texts to translate are added after it is saved."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name shown in lists, such as Sales app, Japanese."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, such as sales_ja_jp. It cannot be changed after the translation is created."
       },
       locale: {
-        label: "Locale"
+        label: "Locale",
+        helpText: "Code of the language it translates into, such as zh-CN or ja-JP."
       }
     }
   },
@@ -3566,7 +4257,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Declared variables. Rendered as hints in App Studio and validated by sendTemplate() when required."
+        description: "The values this template needs. Sending is refused while a required one is missing."
       },
       delivery_overrides: {
         label: "Delivery overrides",
@@ -3582,31 +4273,69 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Dotted snake_case (e.g. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name shown in lists."
       },
       locale: {
         label: "Locale",
         helpText: "BCP-47 tag — e.g. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the mail is for. Recipients do not see it."
       },
       subject: {
-        label: "Subject"
+        label: "Subject",
+        helpText: "One line. Write {{user.name}} where a value goes, or {{amount | currency:EUR}} to format it."
       },
       bodyHtml: {
-        label: "Body Html"
+        label: "Body Html",
+        helpText: "Write {{user.name}} where a value goes, or {{amount | currency:EUR}} to format it."
       },
       bodyText: {
-        label: "Body Text"
+        label: "Body Text",
+        helpText: "For mail programs that do not show HTML. Blank: made from the HTML body."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "One row for each value written between braces, such as {{user.name}}."
+      },
+      "variables.name": {
+        label: "Name",
+        helpText: "As written between the braces, such as user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Kind of value. Blank: text.",
+        options: {
+          string: "Text",
+          number: "Number",
+          boolean: "Yes or no",
+          date: "Date",
+          url: "Web address",
+          user: "User",
+          record: "Record"
+        }
+      },
+      "variables.required": {
+        label: "Required",
+        helpText: "Refuse to send while this value is missing."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Note for whoever edits this template."
       },
       fromOverride: {
         label: "From Override",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Sends this mail from another address. Blank: the usual sender."
+      },
+      "fromOverride.name": {
+        label: "Sender name",
+        helpText: "Name shown beside the address."
+      },
+      "fromOverride.address": {
+        label: "Email address",
+        helpText: "Address the mail is sent from."
       },
       replyTo: {
         label: "Reply To",
@@ -3614,49 +4343,143 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Active",
-        helpText: "When unchecked, sendTemplate() returns TEMPLATE_INACTIVE."
+        helpText: "When off, sending this template is refused."
       }
     }
   },
   doc: {
     label: "Documentation",
     description: "A help page written in Markdown that a package ships or you write yourself",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the page is called, and how readers find it."
+      },
+      page: {
+        label: "Page",
+        description: "The text of the page, its translations, and its place in a book."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the page name."
       },
-      group: {
-        label: "Group"
-      },
-      tags: {
-        label: "Tags"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, also the page's address. It cannot be changed after the page is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One line on what the page covers, shown in page lists."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the page comes in its group: lower numbers first, then by title."
+      },
+      tags: {
+        label: "Tags",
+        helpText: "A book group can gather its pages by tag: it then lists every page that has the tag."
+      },
+      group: {
+        label: "Group",
+        helpText: "Key of the book group this page belongs to. Leave it blank when the group already gathers the page by name or tag."
+      },
+      content: {
+        label: "Content",
+        helpText: "The text of the page, in Markdown."
+      },
+      translations: {
+        label: "Translations",
+        helpText: "The page in other languages, one entry per language, for example zh-CN. A reader whose language is missing sees the text above."
+      },
+      "translations.label": {
+        label: "Label",
+        helpText: "The title in this language."
+      },
+      "translations.description": {
+        label: "Description",
+        helpText: "The one-line description in this language."
+      },
+      "translations.content": {
+        label: "Content",
+        helpText: "The text of the page in this language, in Markdown."
       }
     }
   },
   book: {
     label: "Documentation Book",
     description: "A table of contents that groups help pages into ordered sections",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the book is called, and who can read it."
+      },
+      contents: {
+        label: "Table of contents",
+        description: "The groups readers see. Each group gathers its pages by name or tag, or takes them from a list you give."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the book name."
       },
-      audience: {
-        label: "Audience"
-      },
-      groups: {
-        label: "Groups"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. It cannot be changed after the book is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the book covers."
+      },
+      audience: {
+        label: "Audience",
+        helpText: "Who can read the book. Blank: everyone who is signed in. To limit it to one permission set or capability, set that in the book's source.",
+        options: {
+          org: "Everyone who is signed in",
+          public: "Anyone, without signing in"
+        }
+      },
+      slug: {
+        label: "Address",
+        helpText: "Last part of the book's web address. Blank: made from the name."
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the title."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the book comes in the list of books: lower numbers first."
+      },
+      groups: {
+        label: "Groups",
+        helpText: "One entry per group, in reading order."
+      },
+      "groups.label": {
+        label: "Label",
+        helpText: "Group title."
+      },
+      "groups.key": {
+        label: "Key",
+        helpText: "Short identifier in snake_case, unique in this book. A page can name it to join the group."
+      },
+      "groups.include": {
+        label: "Pages to gather",
+        helpText: "Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_. To gather by tag, set that in the book's source."
+      },
+      "groups.pages": {
+        label: "Pages in this order",
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used. Emptied, it gives way to them again."
+      },
+      "groups.order": {
+        label: "Order",
+        helpText: "Where the group comes in the book: lower numbers first. Blank: as listed here."
+      },
+      "groups.package": {
+        label: "Package",
+        helpText: "ID of the package to gather pages from. Blank: the book's own package."
       }
     }
   },
@@ -3738,13 +4561,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Name",
-        helpText: "snake_case"
+        helpText: "Unique identifier in snake_case, such as sales_manager."
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name people see, such as Sales manager."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the position is for."
       },
       permissionSets: {
         label: "Permission Sets",
@@ -3752,7 +4577,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Delegatable",
-        helpText: "Holders may delegate this position themselves, time-boxed and with a reason. Default false — delegation is admin-only."
+        helpText: "Holders may delegate this position themselves, for a limited time and with a reason. When off, only administrators can."
       }
     }
   },
@@ -3893,17 +4718,94 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Model",
         helpText: "AI model configuration (model name, temperature, etc.)"
       },
+      "model.model": {
+        label: "Model",
+        helpText: "The AI model this agent uses. Left empty, it uses the default model of this environment."
+      },
+      "model.temperature": {
+        label: "Temperature",
+        helpText: "How much the answers vary, 0 to 2. Lower is steadier, higher is freer. Left empty, it is 0.7."
+      },
+      "model.maxTokens": {
+        label: "Longest answer (tokens)",
+        helpText: "The longest answer the model may write, in tokens."
+      },
+      "model.topP": {
+        label: "Top P",
+        helpText: "Another way to say how much the answers vary, above 0 up to 1. Set this or the temperature, not both; some models take neither."
+      },
       planning: {
         label: "Planning",
         helpText: "Autonomous reasoning configuration: a runaway fuse counted in model calls, each one model call plus its tool batch, after which the agent stops (1–1000, default 10)."
+      },
+      "planning.maxIterations": {
+        label: "Step limit",
+        helpText: "How many times one run may call the model before it stops, 1 to 1000. Left empty, it is 10."
       },
       memory: {
         label: "Memory",
         helpText: "Long-term memory: distilled notes kept per user, recalled before each conversation and written by a reflection every reflectionInterval delivered interactions. When long-term memory is enabled, maxEntries and reflectionInterval are required. Enforced by the cloud AI runtime."
       },
+      "memory.longTerm": {
+        label: "Long-term memory",
+        helpText: "Notes kept for each person and recalled at the start of a conversation."
+      },
+      "memory.longTerm.enabled": {
+        label: "Enabled",
+        helpText: "Keep notes from one conversation to the next. When this is on, fill in the two numbers below."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Notes kept",
+        helpText: "How many notes are kept for each person. The oldest are dropped first."
+      },
+      "memory.reflectionInterval": {
+        label: "Replies between notes",
+        helpText: "A new note is written each time the agent has given this many replies. Leave it empty while long-term memory is off."
+      },
       structuredOutput: {
         label: "Structured Output",
         helpText: "Output contract for the agent's final answer: JSON format, the JSON Schema it is checked against, retries, fallback format and transform steps. Enforced by the cloud AI runtime."
+      },
+      "structuredOutput.format": {
+        label: "Format",
+        helpText: "What the final answer must be. Fill this in whenever you set anything else here.",
+        options: {
+          json_object: "JSON object",
+          json_schema: "JSON that follows a schema"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON schema",
+        helpText: "The shape the answer must have, written as a JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Strict",
+        helpText: "The answer must match the schema exactly."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Try again when the check fails",
+        helpText: "Ask the model again when its answer does not pass the check."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Number of retries",
+        helpText: "How many times to ask the model again. Left empty, it is 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Fallback format",
+        helpText: "When the retries are used up, the last answer is checked against this format instead.",
+        options: {
+          json_object: "JSON object",
+          json_schema: "JSON that follows a schema"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Steps on the answer",
+        helpText: "What is done to the answer before it is used.",
+        options: {
+          trim: "Trim spaces",
+          parse_json: "Read as JSON",
+          validate: "Check against the schema"
+        }
       },
       skills: {
         label: "Skills",
@@ -3952,14 +4854,23 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Condition",
-        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). A new record has no previous: a condition that reads one of its fields starts no run for it. Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",
         helpText: "Safety rules and content policies"
       },
-      "model.model": {
-        label: "Model"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Token limit",
+        helpText: "The most tokens one turn may use. The turn stops when it is reached."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Time limit (seconds)",
+        helpText: "The longest one turn may take, in seconds."
+      },
+      "guardrails.blockedTopics": {
+        label: "Blocked tools and actions",
+        helpText: "What the agent may not use. Enter the exact name of a tool, a tool category, or action_ followed by the kind of action."
       }
     }
   },
@@ -4261,6 +5172,237 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the connector is called, and whether it is in use."
+      },
+      connection: {
+        label: "Connection",
+        description: "How the connector reaches the other system and signs in to it."
+      },
+      actions: {
+        label: "Actions",
+        description: "What a flow can ask the connector to do."
+      },
+      limits: {
+        label: "Time limit and retries",
+        description: "How long to wait for the other system, and when to try again."
+      },
+      notes: {
+        label: "Notes"
+      }
+    },
+    fields: {
+      label: {
+        label: "Label",
+        helpText: "The name people see, for example Billing API."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. Flows call the connector by it, and it cannot be changed after the connector is created."
+      },
+      type: {
+        label: "Kind of system",
+        helpText: "What the connector connects to.",
+        options: {
+          saas: "Business application",
+          database: "Database",
+          file_storage: "File storage",
+          message_queue: "Message queue",
+          api: "Web service (API)",
+          custom: "Other"
+        }
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the name."
+      },
+      description: {
+        label: "Description",
+        helpText: "What the connector is for."
+      },
+      enabled: {
+        label: "Enabled",
+        helpText: "Turn off to keep the connector without using it."
+      },
+      provider: {
+        label: "Provider",
+        helpText: "What makes the calls: rest, openapi or mcp, or a provider a plugin adds. Blank: the entry only describes a system and cannot be called."
+      },
+      providerConfig: {
+        label: "Provider settings",
+        helpText: "Settings for the provider, as JSON. For rest, the base address: {\"baseUrl\": \"https://api.example.com\"}. For openapi, add \"spec\" with the address of the API description. For mcp, \"transport\". Never put a password or key here."
+      },
+      auth: {
+        label: "Sign-in",
+        helpText: "How the connector signs in. When the system asks for no sign-in, choose none or leave all of it blank."
+      },
+      "auth.type": {
+        label: "Method",
+        helpText: "none: no sign-in. bearer: a token. api-key: a key in a header or in the address. basic: a user name and password. oauth2: OAuth 2.0. app-credential: a Feishu, DingTalk or WeCom app. signed: each request is signed with a key."
+      },
+      "auth.grant": {
+        label: "OAuth flow",
+        helpText: "Whether an administrator signs in once, or the connector signs in as itself.",
+        options: {
+          authorization_code: "An administrator signs in",
+          client_credentials: "The connector signs in as itself"
+        }
+      },
+      "auth.vendor": {
+        label: "Vendor",
+        helpText: "The platform the app belongs to.",
+        options: {
+          feishu: "Feishu app",
+          dingtalk: "DingTalk app",
+          wecom: "WeCom app"
+        }
+      },
+      "auth.scheme": {
+        label: "Signing scheme",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay."
+      },
+      "auth.username": {
+        label: "User name",
+        helpText: "The user name to sign in with."
+      },
+      "auth.appId": {
+        label: "App ID",
+        helpText: "Feishu: the App ID. DingTalk: the AppKey. WeCom: the corp ID."
+      },
+      "auth.keyId": {
+        label: "Key ID",
+        helpText: "Alibaba Cloud: the AccessKey ID. Tencent Cloud: the SecretId. Alipay: the app ID."
+      },
+      "auth.clientSource": {
+        label: "Client comes from",
+        helpText: "Set this when the administrator of each deployment registers their own OAuth client and enters it on the connection. Client ID and Secret name are then not asked for here.",
+        options: {
+          installer: "The administrator who connects it"
+        }
+      },
+      "auth.clientId": {
+        label: "Client ID",
+        helpText: "ID of the OAuth client registered with the other system."
+      },
+      "auth.credentialRef": {
+        label: "Secret name",
+        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Alipay public key name",
+        helpText: "The name the Alipay public key is stored under. It is used to check Alipay's answers."
+      },
+      "auth.headerName": {
+        label: "Header",
+        helpText: "HTTP header that carries the key. Blank: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Address parameter",
+        helpText: "Fill this in when the system takes the key as a query parameter instead of a header."
+      },
+      "auth.authorizationUrl": {
+        label: "Authorization address",
+        helpText: "Page where the administrator signs in. Leave it blank only for mcp over HTTP, which finds it."
+      },
+      "auth.tokenUrl": {
+        label: "Token address",
+        helpText: "Address that issues tokens. Leave it blank only for mcp over HTTP, which finds it."
+      },
+      "auth.scopes": {
+        label: "Scopes",
+        helpText: "The permissions to ask for, as the other system names them."
+      },
+      "auth.resource": {
+        label: "Resource",
+        helpText: "Address of the API the token is for. Fill it in only when the other system asks for a resource or audience."
+      },
+      actions: {
+        label: "Actions",
+        helpText: "One entry per action. With a provider, the actions come from the provider and are not listed here."
+      },
+      "actions.label": {
+        label: "Label",
+        helpText: "The name people see."
+      },
+      "actions.key": {
+        label: "Key",
+        helpText: "Identifier of the action, unique in this connector."
+      },
+      "actions.description": {
+        label: "Description",
+        helpText: "What the action does."
+      },
+      "actions.effect": {
+        label: "Effect",
+        helpText: "Whether the action changes anything in the other system. Blank: not known.",
+        options: {
+          read: "Only reads",
+          write: "Makes changes"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Input",
+        helpText: "What the action takes, as a JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Output",
+        helpText: "What the action returns, as a JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Time limit (ms)",
+        helpText: "How long to wait for an answer, in milliseconds, from 1000 to 300000."
+      },
+      retryConfig: {
+        label: "Retries",
+        helpText: "When to try a failed request again."
+      },
+      "retryConfig.strategy": {
+        label: "Strategy",
+        helpText: "How the wait changes from one attempt to the next. Fixed: every wait is the first wait.",
+        options: {
+          exponential_backoff: "Longer each time, multiplied",
+          linear_backoff: "Longer each time, by the same step",
+          fixed_delay: "Fixed",
+          no_retry: "Do not retry"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Attempts",
+        helpText: "How many times to send the request in all, counting the first, up to 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two attempts is longer than this, in milliseconds."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. Used by the multiplied strategy only."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Status codes to retry",
+        helpText: "HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504, or 429 and everything from 500 up when nothing under Retries is set."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Retry network errors",
+        helpText: "Also try again when the other system cannot be reached."
+      },
+      "retryConfig.jitter": {
+        label: "Vary the wait",
+        helpText: "Add a little random time to each wait, so that many requests do not retry at the same moment."
+      },
+      metadata: {
+        label: "Extra information",
+        helpText: "Notes of your own, as JSON. They do not change how the connector works."
       }
     }
   }

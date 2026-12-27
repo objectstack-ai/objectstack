@@ -59,6 +59,8 @@ const onUser = (field: Record<string, unknown>, over: Record<string, unknown> = 
 const saveInto = (stack: VerifyStack, token: string, packageId: string, body: Extension, mode = '&mode=draft') =>
   call(stack, token, 'PUT', `/meta/object_extension/${body.extend}?package=${encodeURIComponent(packageId)}${mode}`, body);
 const save = (stack: VerifyStack, token: string, body: Extension, mode?: string) => saveInto(stack, token, ORG, body, mode);
+/** A draft save past the question a save that drops a live field asks first: what is under test is another answer, or the drop itself. */
+const FORCED = '&mode=draft&force=true';
 const publish = (stack: VerifyStack, token: string, object: string) =>
   call(stack, token, 'POST', `/meta/object_extension/${object}/publish?package=${encodeURIComponent(ORG)}`, {});
 const served = async (stack: VerifyStack, token: string, object: string) =>
@@ -154,7 +156,7 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     ['unique, a constant default', onUser({ unique: true, defaultValue: 'x' }), 'fields.employee_number__c'],
     ['a rule that refuses every new row', onUser({}, { validations: [rule('given__c', 'record.employee_number__c == null')] }), 'validations[0]'],
   ])('a setting that would stop every sign-up is refused at the save: %s', async (_what, body, path) => {
-    for (const mode of ['&mode=draft', '']) {
+    for (const mode of [FORCED, '&force=true']) {
       const refused = await save(source, admin, body, mode);
       expect(refused.status, JSON.stringify(refused.body)).toBe(400);
       expect(errorOf(refused)).toMatchObject({ code: 'VALIDATION_ERROR', paths: [path] });
@@ -197,7 +199,7 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     const { registry } = (await source.kernel.getServiceAsync('objectql')) as any;
     if (body.extend === 'loose_44447') registry.registerObject({ name: body.extend, label: 'Loose', fields: { title: text() } });
     expect(registry.getObject(body.extend), `${body.extend} is registered`).toBeDefined();
-    const refused = await saveInto(source, admin, packageId, body);
+    const refused = await saveInto(source, admin, packageId, body, FORCED);
     expect(refused.status, JSON.stringify(refused.body)).toBe(status);
     if (body.extend !== USER) {
       expect(errorOf(refused).message).toContain(body.extend === 'sys_team'
@@ -233,7 +235,7 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     ['`unique` spelled with its scope', rollUp({}, { unique: 'global' }), 'fields.sessions__c.unique'],
     ['a unique index over it', { ...rollUp(), indexes: [{ fields: ['sessions__c'], unique: 'global' }] }, 'indexes[0].unique'],
   ])('refused: a roll-up with %s', async (_what, body, path) => {
-    const refused = await save(source, admin, body);
+    const refused = await save(source, admin, body, FORCED);
     expect(refused.status, JSON.stringify(refused.body)).toBe(400);
     expect(errorOf(refused)).toMatchObject({ code: 'VALIDATION_ERROR', paths: [path] });
   });
@@ -273,7 +275,7 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
   it('a rule never takes the name of a rule the platform ships', async () => {
     const shipped = (await served(source, admin, USER)).validations.map((v: any) => v.name).filter((n: string) => !n.endsWith('__c'));
     expect(shipped.length).toBeGreaterThan(0);
-    const refused = await save(source, admin, onUser({}, { validations: [rule(shipped[0], 'false')] }));
+    const refused = await save(source, admin, onUser({}, { validations: [rule(shipped[0], 'false')] }), FORCED);
     expect(refused.status, JSON.stringify(refused.body)).toBe(400);
     expect(errorOf(refused).paths).toEqual(['validations[0].name']);
   });
@@ -372,7 +374,7 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
       },
     });
     const store = async (body: Extension) => {
-      const saved = await save(source, admin, body);
+      const saved = await save(source, admin, body, FORCED);
       expect(saved.status, JSON.stringify(saved.body)).toBe(200);
       const published = await publish(source, admin, body.extend);
       expect(published.status, JSON.stringify(published.body)).toBe(200);
@@ -390,7 +392,7 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     await store(reading('badge'));
 
     for (const own of [{}, { badge__c: { type: 'number', label: 'badge' } }]) {
-      const refused = await save(source, admin, people({ ...own, ...field('spare') }));
+      const refused = await save(source, admin, people({ ...own, ...field('spare') }), FORCED);
       expect(refused.status, JSON.stringify(refused.body)).toBe(400);
       expect(errorOf(refused)).toMatchObject({
         code: 'VALIDATION_ERROR', paths: ['fields.badge__c'], message: expect.stringContaining("roll-up 'members_with__c' on 'sys_organization'"),

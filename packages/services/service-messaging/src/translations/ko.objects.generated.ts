@@ -141,6 +141,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "수신 사용자",
         help: "이 전송의 대상 사용자입니다. 수신자가 어떤 사용자에게도 속하지 않는 이메일 주소나 전화번호이면 비어 있습니다."
       },
+      recipient_address: {
+        label: "수신 주소",
+        help: "전송이 보내지는 이메일 주소 또는 전화번호입니다. 수신자가 사용자이면 비어 있습니다(읽을 때 계산)."
+      },
       channel: {
         label: "채널"
       },

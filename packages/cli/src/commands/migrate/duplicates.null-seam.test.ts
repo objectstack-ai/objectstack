@@ -51,6 +51,17 @@ import MigrateDuplicates, {
   isResultSet,
   seamAnswersNothing,
 } from './duplicates.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// command module reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 // ⛔ `vi.hoisted`, never a value import of `bootSchemaStack`: this suite boots
 // nothing, and a value import of that symbol is what files a test in the
@@ -96,6 +107,8 @@ function stackOver(engine: unknown) {
     allObjects: () => OBJECTS,
     dbLabel: 'seam-double',
     driver: undefined,
+    // No host config, and no install door to read installed apps through.
+    composition: { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] },
     shutdown: vi.fn(async () => {}),
   };
 }
@@ -206,6 +219,8 @@ describe('#10677 a driver whose execute answers nothing, through the real resolv
       globalTenant: GLOBAL_TENANT,
       organizationField: ORGANIZATION_FIELD,
       sequencesTable: SEQUENCES_TABLE,
+      installedPackages: null,
+      incomplete: null,
       runtimeIndexPreflight: [],
     };
 

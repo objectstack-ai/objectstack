@@ -24,7 +24,7 @@ import {
   usePrintPage,
   resolveInlineAriaProps,
 } from '@object-ui/react';
-import { ComponentRegistry, toDomProps } from '@object-ui/core';
+import { ComponentRegistry, toDomProps, withRestOfPage } from '@object-ui/core';
 import { pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { compile, manifestFromConfigs, type Diagnostic } from '@objectstack/sdui-parser';
 import { PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
@@ -908,24 +908,27 @@ export const PageRenderer: React.FC<{
        * code names its declared type instead.
        */
       const validatedTree = tree as unknown as DeclaredNode;
-      return <SchemaRenderer schema={validatedTree} />;
+      return <SchemaRenderer schema={withRestOfPage(validatedTree)} />;
     }
+    // objectstack#45872 — a `record:details` section `{ group: '*' }` counts
+    // what the page's other details blocks draw, read here off the whole page.
+    const page = withRestOfPage(schema);
     const TemplateLayout = resolveTemplate(schema);
     if (TemplateLayout) {
       // Template takes priority over page type
       // eslint-disable-next-line react-hooks/static-components -- TemplateLayout is resolved from a stable template registry
-      return <TemplateLayout schema={schema} />;
+      return <TemplateLayout schema={page} />;
     }
     switch (pageType) {
       case 'home':
-        return <HomePageLayout schema={schema} />;
+        return <HomePageLayout schema={page} />;
       case 'app':
-        return <AppPageLayout schema={schema} />;
+        return <AppPageLayout schema={page} />;
       case 'utility':
-        return <UtilityPageLayout schema={schema} />;
+        return <UtilityPageLayout schema={page} />;
       case 'record':
       default:
-        return <RecordPageLayout schema={schema} />;
+        return <RecordPageLayout schema={page} />;
     }
     // `registryTick` only matters to the kind:'html' branch above, which
     // recompiles against the (now larger) whitelist. Every other branch just

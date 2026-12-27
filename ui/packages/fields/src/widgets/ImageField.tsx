@@ -19,6 +19,7 @@ import { acceptError } from './file-accept-guard.js';
 // rejection.
 import { uploadErrorMessage } from './upload-error-message.js';
 import {
+  fileIdOf,
   fileValueForSubmit,
   readFileValues,
   uploadResultView,
@@ -26,6 +27,7 @@ import {
   type FileValueView,
 } from './file-value.js';
 import { fileValueForResubmit } from './file-refused.js';
+import { filesOf, useCurrentFiles, withUploadedFiles } from './uploadedFiles.js';
 // The restricted state a file the reader may not open draws (objectui#12339).
 import { RestrictedFileAffordance } from './file-affordance.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
@@ -57,7 +59,7 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
    * Set `field.crop = false` to opt out of inline cropping. Defaults to enabled.
    */
   const cropEnabled = imageField?.crop !== false;
-  const [cropTarget, setCropTarget] = useState<{ index: number; src: string; name: string } | null>(null);
+  const [cropTarget, setCropTarget] = useState<{ index: number; image: unknown; src: string; name: string } | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const { upload } = useUpload();
   const { t } = useObjectTranslation();
@@ -82,7 +84,8 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
 
   // Derived value + memoized handlers must run before the readonly early return
   // so hook order stays stable across renders.
-  const images = value ? (Array.isArray(value) ? value : [value]) : [];
+  const images = filesOf(value);
+  const currentImages = useCurrentFiles(value);
   // An EMPTY fallback name, as the image cell's `displayableImagesOf` passes:
   // a value that carries no name of its own (a bare id, a `data:` URI) stays
   // nameless, so every reader below falls through to its own fallback — the
@@ -123,8 +126,16 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
         const next = fileValueForSubmit(result, name);
         remember(result, name);
         if (multiple) {
-          const updated = images.map(fileValueForResubmit);
-          updated[cropTarget.index] = next;
+          // The image that was cropped, wherever it stands by now. When it is
+          // gone, so is its crop.
+          const { image, index } = cropTarget;
+          const same = (other: unknown) => other === image || (!!fileIdOf(image) && fileIdOf(other) === fileIdOf(image));
+          const now = currentImages.current;
+          const at = same(now[index]) ? index : now.findIndex(same);
+          if (at < 0) return;
+          const updated = now.map(fileValueForResubmit);
+          updated[at] = next;
+          currentImages.current = updated;
           onChange(updated);
         } else {
           onChange(next);
@@ -139,14 +150,14 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
         setCropTarget(null);
       }
     },
-    [cropTarget, images, multiple, onChange, upload, remember, maxSize, t, holdScope],
+    [cropTarget, currentImages, multiple, onChange, upload, remember, maxSize, t, holdScope],
   );
 
   const openCropper = useCallback(
     (index: number) => {
       const img = views[index];
       if (!img?.url || img.metadataRefused) return;
-      setCropTarget({ index, src: img.url, name: img.name || `image-${index}.png` });
+      setCropTarget({ index, image: img.raw, src: img.url, name: img.name || `image-${index}.png` });
     },
     [views],
   );
@@ -270,8 +281,9 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
       if (imageIds.length === 0) return;
 
       if (multiple) {
-        // The refused marker goes back as its bare id (objectui#12339).
-        onChange([...images.map(fileValueForResubmit), ...imageIds]);
+        const next = withUploadedFiles(currentImages.current, imageIds);
+        currentImages.current = next;
+        onChange(next);
       } else {
         onChange(imageIds[0]);
       }

@@ -474,7 +474,7 @@ export const RichTextCommentInput: React.FC<RichTextCommentInputProps> = ({
               <div
                 className={cn(
                   'absolute w-56 bg-popover border rounded-md shadow-md z-50 max-h-40 overflow-y-auto',
-                  !mentionPlacement && 'left-2 bottom-full mb-1',
+                  !mentionPlacement && 'start-2 bottom-full mb-1',
                 )}
                 // Positional only (no colour): the caret's place is known at
                 // run time, so it cannot be a utility class.

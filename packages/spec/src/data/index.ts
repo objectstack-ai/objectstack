@@ -344,7 +344,7 @@ export type {
   BodyObjectApi,
   BodyObjectName,
 } from './app-objects';
-export type { BodyContext, BodyLog, BodyMailContext, HookBodyContext, HookWriteEventType } from './body-context';
+export type { BatchHookContext, BatchHookEventType, BatchHookRecord, BodyContext, BodyLog, BodyMailContext, HookBodyContext, HookWriteEventType } from './body-context';
 // The bulk-write hook dispatch contract (ADR-0058 Addendum II) — what a
 // predicate (`multi: true`) write hands a lifecycle hook in BOTH phases: per-row
 // dispatch, per-row `previous`, a batch-scoped payload, and one budget ceiling
@@ -558,3 +558,8 @@ export * from './related-list-entry';
 // Feed & Activity Protocol — retains only the UI activity-timeline config enums
 // (FeedItemType / FeedFilterMode); the feed backend contracts were retired (ADR-0052 §5).
 export * from './feed.zod';
+
+// The one reading of an object's resolvable query-field set — shared by the
+// data door's field-existence checks and the engine's read-path undeclared-name
+// refusal, so the two decide a query name the one way.
+export * from './declared-field-set';

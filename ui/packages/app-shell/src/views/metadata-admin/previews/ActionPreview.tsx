@@ -371,7 +371,7 @@ export function ActionPreview({ name, draft, locale }: MetadataPreviewProps) {
               title={tFormat('engine.actionPreview.section.scriptBody', locale, { language: body.language ?? 'expression' })}
               icon={Code2}
             >
-              <pre className="m-0 rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap max-h-[200px] overflow-auto">
+              <pre dir="ltr" className="m-0 rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap max-h-[200px] overflow-auto">
                 {body.source}
               </pre>
             </Section>
@@ -998,7 +998,7 @@ function ApiTestPanel({ target, method, bodyExtra, params, locale }: {
         <span className="font-semibold">{m}</span> {target}
       </div>
       {Object.keys(reqBody).length > 0 && (
-        <pre className="m-0 rounded border bg-muted/30 p-2 text-[10px] font-mono whitespace-pre-wrap">{JSON.stringify(reqBody, null, 2)}</pre>
+        <pre dir="ltr" className="m-0 rounded border bg-muted/30 p-2 text-[10px] font-mono whitespace-pre-wrap">{JSON.stringify(reqBody, null, 2)}</pre>
       )}
       {params.length > 0 && (
         <div className="text-[10px] text-muted-foreground">
@@ -1023,7 +1023,7 @@ function ApiTestPanel({ target, method, bodyExtra, params, locale }: {
           <div className="mb-1 text-[11px] font-medium">
             {resp.error ? tr('engine.actionPreview.api.networkError', locale) : 'HTTP ' + resp.status + (resp.ok ? ' OK' : '')}
           </div>
-          <pre className="m-0 max-h-[200px] overflow-auto text-[10px] font-mono whitespace-pre-wrap">{resp.error ?? (typeof resp.body === 'string' ? resp.body : JSON.stringify(resp.body, null, 2))}</pre>
+          <pre dir="auto" className="m-0 max-h-[200px] overflow-auto text-[10px] font-mono whitespace-pre-wrap">{resp.error ?? (typeof resp.body === 'string' ? resp.body : JSON.stringify(resp.body, null, 2))}</pre>
         </div>
       )}
     </div>

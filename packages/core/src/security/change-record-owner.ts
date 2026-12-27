@@ -198,9 +198,9 @@ export const CHANGE_OWNER_NOTIFICATION_TOPIC = 'record.owner_changed';
  * list: this package loads no bundle of its own. That bundle's `en` entries ARE
  * these strings, so the two cannot drift.
  *
- * Title holes: `{{object}}`, the object's label (itself rendered in the
- * recipient's language from `objects.<object>.label`, else the declared
- * label), and, for a bulk move of two or more, `{{count}}`.
+ * Title holes: `{{object}}`, the object's label (rendered in the recipient's
+ * language as the metadata route serves the object, else the declared label),
+ * and, for a bulk move of two or more, `{{count}}`.
  */
 export const CHANGE_OWNER_NOTIFICATION_TEXT = {
   recordOwnerChangedTitle: 'You are now the owner of this {{object}} record',
@@ -294,10 +294,15 @@ export interface ChangeOwnerMessaging {
     actorId?: string;
     organizationId?: string;
     payload?: Record<string, unknown>;
-    /** The title as catalog keys, rendered per recipient at delivery (`EmitInput.keyedText`). */
+    /**
+     * The title as catalog keys, rendered per recipient at delivery
+     * (`EmitInput.keyedText`). A param is the text itself, a catalog entry, or
+     * the label of the object whose API name is `object`, read as the metadata
+     * route serves it.
+     */
     keyedText?: {
       titleKey: string;
-      params: Record<string, string | { key: string; fallback: string }>;
+      params: Record<string, string | { key: string; fallback: string } | { object: string; fallback: string }>;
     };
   }): Promise<ChangeOwnerEmitResult>;
 }
@@ -478,7 +483,9 @@ async function notifyNewOwner(
       keyedText: {
         titleKey: `messages.${messageId}`,
         params: {
-          object: { key: `objects.${object}.label`, fallback: label },
+          // The label is metadata, so it rides as the object's name: a catalog
+          // key would fall back to the deployment's language before `label`.
+          object: { object, fallback: label },
           ...(single ? {} : { count }),
         },
       },

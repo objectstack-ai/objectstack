@@ -60,6 +60,7 @@ Translation data for a single field
 | **label** | `string` | optional | Translated field label |
 | **help** | `string` | optional | Translated help text |
 | **placeholder** | `string` | optional | Translated placeholder text for form inputs |
+| **nullLabel** | `string` | optional | Translated word shown where the value is null (overlays the field's authored `nullLabel`; a field that authors none gains none) |
 | **options** | `Record<string, string>` | optional | Option value to translated label map |
 | **inlineTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of the table a parent's form draws for a child is the label of the parent's field group that places it. Move the string to `objects.PARENT._sections.GROUP.label`. Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **relatedListTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a related list's title is the label of the parent's `relatedLists` entry. Move the string to `objects.PARENT._relatedLists.LIST.label` (LIST is the child, or `CHILD.FIELD` when the child has several relationships to the parent). Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
@@ -87,7 +88,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -105,6 +106,7 @@ Translation data for a single field
 | **label** | `string` | optional | Translated field label |
 | **help** | `string` | optional | Translated help text |
 | **placeholder** | `string` | optional | Translated placeholder text for form inputs |
+| **nullLabel** | `string` | optional | Translated word shown where the value is null (overlays the field's authored `nullLabel`; a field that authors none gains none) |
 | **options** | `Record<string, string>` | optional | Option value to translated label map |
 | **inlineTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of the table a parent's form draws for a child is the label of the parent's field group that places it. Move the string to `objects.PARENT._sections.GROUP.label`. Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **relatedListTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a related list's title is the label of the parent's `relatedLists` entry. Move the string to `objects.PARENT._relatedLists.LIST.label` (LIST is the child, or `CHILD.FIELD` when the child has several relationships to the parent). Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
@@ -205,6 +207,7 @@ Platform translation data — the per-app groups plus the platform-only `setting
 | **hooks** | `Record<string, { refusals?: Record<string, object>; texts?: Record<string, object> }>` | optional | Hook translations keyed by hook name |
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
+| **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -221,7 +224,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -321,7 +324,7 @@ Translation data for a single object
 | **errorMessage** | `string` | optional | Translated failure toast — a `{{ }}` template like the flow's own `errorMessage`, picked by the engine in the run's locale and rendered in its place over the variables at the failure point; only a flow that authors one is translated |
 | **screens** | `Record<string, { title?: string; description?: string; fields?: Record<string, object> }>` | optional | Screen translations keyed by screen node id (`FlowNode.id`, the client's `ScreenSpec.nodeId`) |
 | **refusals** | `Record<string, { message?: string }>` | optional | Refusal translations keyed by the node id (`FlowNode.id`) of an `end` node declaring `outcome: 'refused'` |
-| **approvals** | `Record<string, { label?: string }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
+| **approvals** | `Record<string, { label?: string; groups?: Record<string, string> }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
 | **nodes** | `Record<string, { label?: string }>` | optional | Node-label translations keyed by node id (`FlowNode.id`) — every node other than an untitled `screen` or an `approval` |
 | **notices** | `Record<string, { message?: string }>` | optional | Save-notice translations keyed by the node id (`FlowNode.id`) of a `save_notice` node |
 | **records** | `Record<string, { fields?: Record<string, string> }>` | optional | Record-write text translations keyed by the node id (`FlowNode.id`) of a `create_record` / `update_record` node |
@@ -346,6 +349,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated permission-set label — overlays the set's own `label` |
 | **description** | `string` | optional | Translated permission-set description — overlays the set's own `description` |
+
+### Nested Shape: `PlatformTranslationData.queues[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
+| **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
 ### Nested Shape: `PlatformTranslationData.books[string]`
 
@@ -419,6 +429,7 @@ Served translation data — the platform groups the browser reads, without the s
 | **hooks** | `Record<string, { refusals?: Record<string, object>; texts?: Record<string, object> }>` | optional | Hook translations keyed by hook name |
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
+| **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -434,7 +445,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -534,7 +545,7 @@ Translation data for a single object
 | **errorMessage** | `string` | optional | Translated failure toast — a `{{ }}` template like the flow's own `errorMessage`, picked by the engine in the run's locale and rendered in its place over the variables at the failure point; only a flow that authors one is translated |
 | **screens** | `Record<string, { title?: string; description?: string; fields?: Record<string, object> }>` | optional | Screen translations keyed by screen node id (`FlowNode.id`, the client's `ScreenSpec.nodeId`) |
 | **refusals** | `Record<string, { message?: string }>` | optional | Refusal translations keyed by the node id (`FlowNode.id`) of an `end` node declaring `outcome: 'refused'` |
-| **approvals** | `Record<string, { label?: string }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
+| **approvals** | `Record<string, { label?: string; groups?: Record<string, string> }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
 | **nodes** | `Record<string, { label?: string }>` | optional | Node-label translations keyed by node id (`FlowNode.id`) — every node other than an untitled `screen` or an `approval` |
 | **notices** | `Record<string, { message?: string }>` | optional | Save-notice translations keyed by the node id (`FlowNode.id`) of a `save_notice` node |
 | **records** | `Record<string, { fields?: Record<string, string> }>` | optional | Record-write text translations keyed by the node id (`FlowNode.id`) of a `create_record` / `update_record` node |
@@ -559,6 +570,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated permission-set label — overlays the set's own `label` |
 | **description** | `string` | optional | Translated permission-set description — overlays the set's own `description` |
+
+### Nested Shape: `ServedTranslationData.queues[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
+| **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
 ### Nested Shape: `ServedTranslationData.books[string]`
 
@@ -695,6 +713,7 @@ Per-app translation data for objects, apps, and UI messages
 | **hooks** | `Record<string, { refusals?: Record<string, object>; texts?: Record<string, object> }>` | optional | Hook translations keyed by hook name |
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
+| **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -710,7 +729,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -810,7 +829,7 @@ Translation data for a single object
 | **errorMessage** | `string` | optional | Translated failure toast — a `{{ }}` template like the flow's own `errorMessage`, picked by the engine in the run's locale and rendered in its place over the variables at the failure point; only a flow that authors one is translated |
 | **screens** | `Record<string, { title?: string; description?: string; fields?: Record<string, object> }>` | optional | Screen translations keyed by screen node id (`FlowNode.id`, the client's `ScreenSpec.nodeId`) |
 | **refusals** | `Record<string, { message?: string }>` | optional | Refusal translations keyed by the node id (`FlowNode.id`) of an `end` node declaring `outcome: 'refused'` |
-| **approvals** | `Record<string, { label?: string }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
+| **approvals** | `Record<string, { label?: string; groups?: Record<string, string> }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
 | **nodes** | `Record<string, { label?: string }>` | optional | Node-label translations keyed by node id (`FlowNode.id`) — every node other than an untitled `screen` or an `approval` |
 | **notices** | `Record<string, { message?: string }>` | optional | Save-notice translations keyed by the node id (`FlowNode.id`) of a `save_notice` node |
 | **records** | `Record<string, { fields?: Record<string, string> }>` | optional | Record-write text translations keyed by the node id (`FlowNode.id`) of a `create_record` / `update_record` node |
@@ -835,6 +854,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated permission-set label — overlays the set's own `label` |
 | **description** | `string` | optional | Translated permission-set description — overlays the set's own `description` |
+
+### Nested Shape: `TranslationData.queues[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
+| **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
 ### Nested Shape: `TranslationData.books[string]`
 
@@ -929,6 +955,7 @@ One locale of translations — the `translation` metadata type
 | **hooks** | `Record<string, { refusals?: Record<string, object>; texts?: Record<string, object> }>` | optional | Hook translations keyed by hook name |
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
+| **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -955,7 +982,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -1055,7 +1082,7 @@ Translation data for a single object
 | **errorMessage** | `string` | optional | Translated failure toast — a `{{ }}` template like the flow's own `errorMessage`, picked by the engine in the run's locale and rendered in its place over the variables at the failure point; only a flow that authors one is translated |
 | **screens** | `Record<string, { title?: string; description?: string; fields?: Record<string, object> }>` | optional | Screen translations keyed by screen node id (`FlowNode.id`, the client's `ScreenSpec.nodeId`) |
 | **refusals** | `Record<string, { message?: string }>` | optional | Refusal translations keyed by the node id (`FlowNode.id`) of an `end` node declaring `outcome: 'refused'` |
-| **approvals** | `Record<string, { label?: string }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
+| **approvals** | `Record<string, { label?: string; groups?: Record<string, string> }>` | optional | Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node |
 | **nodes** | `Record<string, { label?: string }>` | optional | Node-label translations keyed by node id (`FlowNode.id`) — every node other than an untitled `screen` or an `approval` |
 | **notices** | `Record<string, { message?: string }>` | optional | Save-notice translations keyed by the node id (`FlowNode.id`) of a `save_notice` node |
 | **records** | `Record<string, { fields?: Record<string, string> }>` | optional | Record-write text translations keyed by the node id (`FlowNode.id`) of a `create_record` / `update_record` node |
@@ -1080,6 +1107,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated permission-set label — overlays the set's own `label` |
 | **description** | `string` | optional | Translated permission-set description — overlays the set's own `description` |
+
+### Nested Shape: `TranslationItem.queues[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
+| **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
 ### Nested Shape: `TranslationItem.books[string]`
 

@@ -385,7 +385,7 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
 
     it.each([
       ['en', { needs_analysis: 'Needs Analysis', proposal: 'Proposal' }, ['Stage In Needs Analysis, Proposal, on_hold', 'AND Stage Does not equal Proposal']],
-      ['zh', { needs_analysis: '需求分析', proposal: '方案报价' }, ['Stage 属于 需求分析, 方案报价, on_hold', '且 Stage 不等于 方案报价']],
+      ['zh', { needs_analysis: '需求分析', proposal: '方案报价' }, ['Stage 属于 需求分析、方案报价、on_hold', '且 Stage 不等于 方案报价']],
     ])('objectstack#45042 — %s: a select value reads by its option label, the stored value on its tooltip', async (language, labels, filter) => {
       const options = Object.entries(labels).map(([value, label]) => ({ value, label }));
       const el = await section(
@@ -403,10 +403,32 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
       ]);
     });
 
+    it.each([
+      ['en', 'Website', ['Channels Contains Website', 'AND Channels Does not contain fax', 'AND Notes Contains web']],
+      ['zh', '官网', ['Channels 包含 官网', '且 Channels 不包含 fax', '且 Notes 包含 web']],
+    ])('objectstack#45369 — %s: a contains reads by the option the answer lists, else as sent', async (language, label, filter) => {
+      const el = await section(
+        {
+          dimensions: [{ name: 'channels', label: 'Channels' }, { name: 'owner', label: 'Owner' }],
+          runtimeFilter: {
+            $and: [{ channels: { $contains: 'web' } }, { channels: { $notContains: 'fax' } }, { notes: { $contains: 'web' } }],
+          },
+          filterFields: [
+            { name: 'channels', label: 'Channels', options: [{ value: 'web', label }] },
+            { name: 'notes', label: 'Notes' },
+          ],
+        },
+        language,
+      );
+      await waitFor(() => expect(conditions(el)).toEqual(filter));
+      expect(within(el).getAllByTestId('answer-source-filter-option').map((v) => [v.title, v.textContent])).toEqual([['web', label]]);
+      expect(el).toHaveTextContent(language === 'zh' ? 'Channels、Owner' : 'Channels, Owner');
+    });
+
     it('objectstack#45042 — the text of a contains and an unlisted value are drawn as sent', async () => {
       const el = await section({
         runtimeFilter: { stage: { $contains: 'proposal' }, region: 'proposal' },
-        filterFields: [{ name: 'stage', label: 'Stage', options: [{ value: 'proposal', label: 'Proposal' }] }, { name: 'region', label: 'Region' }],
+        filterFields: [{ name: 'stage', label: 'Stage' }, { name: 'region', label: 'Region' }],
       });
       expect(conditions(el)).toEqual(['Stage Contains proposal', 'AND Region Equals proposal']);
       expect(within(el).queryByTestId('answer-source-filter-option')).toBeNull();

@@ -141,6 +141,15 @@ const CALLERS: Record<string, Classification> = {
       + 'task or note is the read\'s; a refused parent answers the empty set, an admitted one is read as the explained '
       + 'principal, through the engine middleware, for the pointed-at id alone, and no row and no field of the parent is served',
   },
+  // [#44501] A pending approver's read of a `controlled_by_parent` record.
+  'packages/plugins/plugin-security/src/pending-approver-read-admission.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the read scope of a `controlled_by_parent` object a pending approval step opens a record of (`everyMasterIsOpen`): it asks '
+      + 'the admission of each MASTER object only to leave the scope as derived for a reader every master is open to; the answer '
+      + 'picks between two row scopes for the read the caller addressed, whose own door judged it, and no row and no field of a '
+      + 'master is served',
+  },
   'packages/metadata-protocol/src/protocol-batch-data.ts': {
     kind: 'not-a-door',
     reason:

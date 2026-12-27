@@ -9,8 +9,8 @@
 /**
  * The line-item grid's cell faces that open a panel under the cell
  * (objectstack#36023): a select cell's searchable option list, a date or
- * date-time cell's calendar, and a text cell that floats right over its
- * neighbours while its text is longer than the column. objectstack#36043 adds
+ * date-time cell's calendar, and a text cell that floats over the
+ * cells that follow it while its text is longer than the column. objectstack#36043 adds
  * the panel shell that hosts a widget's own in-cell face (multi-select, tags,
  * people) under the cell.
  *
@@ -55,6 +55,13 @@ export const GRID_CELL_CONTROL_CLASS =
 /** The panel's popper box: under the cell, at least as wide as it. */
 const PANEL_CLASS = 'w-auto min-w-[var(--radix-popover-trigger-width)] p-1';
 
+/** The tabbable controls inside `root`, in document order. */
+function tabbablesIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])'),
+  ).filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0);
+}
+
 /**
  * The tabbable control after (or before) `from` in its table, so Tab pressed
  * inside a panel (which the popover portals out of the table) still moves to
@@ -63,9 +70,7 @@ const PANEL_CLASS = 'w-auto min-w-[var(--radix-popover-trigger-width)] p-1';
 function neighbourTabbable(from: HTMLElement, backwards: boolean): HTMLElement | null {
   const table = from.closest('table');
   if (!table) return null;
-  const all = Array.from(
-    table.querySelectorAll<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])'),
-  ).filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0);
+  const all = tabbablesIn(table);
   const at = all.indexOf(from);
   if (at < 0) return null;
   return all[at + (backwards ? -1 : 1)] ?? null;
@@ -160,7 +165,7 @@ export function GridSelectCell({
             PHONE_TOUCH_HEIGHT,
             // The ring on any focus, mouse included, as the Select trigger this replaces drew it.
             'focus:ring-1 focus:ring-ring/60',
-            'flex w-full items-center text-left text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
+            'flex w-full items-center text-start text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           <span className={cn('truncate', shown == null && 'text-muted-foreground')}>{shown ?? '—'}</span>
@@ -232,6 +237,12 @@ export interface GridPanelCellProps<V> {
    * it. Absent, the cell takes neither.
    */
   onPasteText?: (text: string) => boolean;
+  /**
+   * For a face of several inputs (the address cell): Tab moves between them,
+   * and leaves the panel only from the last (Shift+Tab, from the first).
+   * Absent, any Tab leaves.
+   */
+  tabWithinPanel?: boolean;
   /** The panel's test id. */
   panelTestId: string;
   /** The face drawn in the panel: a widget's own `inCell` face. */
@@ -265,6 +276,7 @@ export function GridPanelCell<V>({
   onNavKeyDown,
   'data-cell': dataCell,
   onPasteText,
+  tabWithinPanel,
   panelTestId,
   children,
 }: GridPanelCellProps<V>) {
@@ -337,7 +349,7 @@ export function GridPanelCell<V>({
             GRID_CELL_CONTROL_CLASS,
             PHONE_TOUCH_HEIGHT,
             'focus:ring-1 focus:ring-ring/60',
-            'flex w-full items-center overflow-hidden text-left text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
+            'flex w-full items-center overflow-hidden text-start text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           {display}
@@ -347,6 +359,8 @@ export function GridPanelCell<V>({
         align="start"
         side="bottom"
         sideOffset={2}
+        // On a phone the panel is about as wide as the screen: keep it off the edges.
+        collisionPadding={16}
         className={cn(PANEL_CLASS, 'max-w-[min(24rem,calc(100vw-2rem))]')}
         data-testid={panelTestId}
         onOpenAutoFocus={onPasteText && focusSearchBox}
@@ -358,6 +372,11 @@ export function GridPanelCell<V>({
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Tab') return;
+          if (tabWithinPanel) {
+            const inside = tabbablesIn(e.currentTarget);
+            const at = inside.indexOf(e.target as HTMLElement);
+            if (at >= 0 && inside[at + (e.shiftKey ? -1 : 1)]) return;
+          }
           // The panel lives outside the table, so Tab is moved on by hand.
           e.preventDefault();
           close(true);
@@ -534,8 +553,8 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
 
 /**
  * A text cell's input that, while it holds the focus and its text is longer
- * than the column, floats right over the neighbouring cells (as far as the
- * grid's own scroll box allows) instead of scrolling its text out of sight.
+ * than the column, floats over the cells that follow it (as far as the grid's
+ * own scroll box allows) instead of scrolling its text out of sight.
  * The column and the row keep their size: a spacer holds the cell's place.
  */
 export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof Input>>(
@@ -573,7 +592,10 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
         return;
       }
       const box = cell.closest('[data-line-items-scroll]') ?? cell.closest('table');
-      const room = box ? box.getBoundingClientRect().right - cell.getBoundingClientRect().left - 4 : needed;
+      // The input grows the way its line runs: to the right in English, to the left in Arabic.
+      const from = cell.getBoundingClientRect();
+      const to = box?.getBoundingClientRect();
+      const room = !to ? needed : (cs.direction === 'rtl' ? from.right - to.left : to.right - from.left) - 4;
       roomRef.current = Math.max(base, room);
       setWidth(Math.max(base, Math.min(needed, room)));
     };
@@ -603,7 +625,7 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
           data-cell-grown={width != null || undefined}
           className={cn(
             className,
-            width != null && 'absolute left-0 top-0 z-20 bg-background shadow-md ring-1 ring-ring',
+            width != null && 'absolute start-0 top-0 z-20 bg-background shadow-md ring-1 ring-ring',
           )}
           // A measured width only: the one size utilities cannot know ahead.
           style={width != null ? { width } : undefined}

@@ -158,6 +158,7 @@ describe('only the wizard reads the namespace', () => {
     }
     walk(join(ui, 'apps', 'console', 'src'));
     expect(readers.sort()).toEqual([
+      'packages/plugin-grid/src/ImportDocumentParts.tsx',
       'packages/plugin-grid/src/ImportWizard.tsx',
       'packages/plugin-grid/src/importIdentityRowErrors.ts',
     ]);

@@ -106,7 +106,7 @@ export function shapeOf(value: unknown): string {
 }
 
 /** Walk a dot path inside the action result (`body.results`). */
-function atPath(value: unknown, path: string): unknown {
+export function atPath(value: unknown, path: string): unknown {
     let at: unknown = value;
     for (const segment of path.split('.')) {
         if (!isPlainObject(at)) return undefined;

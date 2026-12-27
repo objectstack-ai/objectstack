@@ -869,19 +869,34 @@ export function filterFieldNames(filter: unknown): string[] {
 
 /**
  * [#45042] The operators whose comparand is a whole stored value, or a list of
- * them: the ones an option's value can stand in. The text a `$contains` looks
- * for and the bound of a range are no option. The in-product chat labels a
- * value under the same four (`AnswerSource.tsx`, `@object-ui/plugin-chatbot`).
+ * them, on every field: the ones an option's value can stand in. The bound of a
+ * range is no option. The in-product chat labels a value under the same
+ * operators, these and {@link MEMBER_OPERATORS} (`AnswerSource.tsx`,
+ * `@object-ui/plugin-chatbot`).
  */
 const STORED_VALUE_OPERATORS: ReadonlySet<string> = new Set(['$eq', '$ne', '$in', '$nin']);
+
+/**
+ * [#45369] The operators that ask for one member of the list on a field that
+ * stores several values, so their comparand is a whole stored value there. On
+ * any other field it is a piece of text, and no option.
+ */
+const MEMBER_OPERATORS: ReadonlySet<string> = new Set(['$contains', '$notContains']);
 
 /**
  * [#45042] The stored values `filter` compares each field with, by the field's
  * key, through `$and` / `$or` / `$not`. A condition nested on a related record
  * compares fields of that record, so it gives its outer key none.
+ *
+ * [#45369] `multiValue` names the fields that store a list of values: the one
+ * place that decides what a {@link MEMBER_OPERATORS} comparand is. On any other
+ * field it is text, and a value the filter also looks for as text there is left
+ * out: a reader of `provenance` is told the value and not under which operator,
+ * and would show the text by the option's label.
  */
-export function filterStoredValues(filter: unknown): Map<string, Set<unknown>> {
+export function filterStoredValues(filter: unknown, multiValue: ReadonlySet<string> = new Set()): Map<string, Set<unknown>> {
   const found = new Map<string, Set<unknown>>();
+  const texts: Array<readonly [string, unknown]> = [];
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) node.forEach(walk);
     if (!isPlainRecord(node)) return;
@@ -891,13 +906,18 @@ export function filterStoredValues(filter: unknown): Map<string, Set<unknown>> {
         continue;
       }
       const values = isPlainRecord(comparand)
-        ? Object.entries(comparand).flatMap(([op, value]) => (STORED_VALUE_OPERATORS.has(op) ? value : []))
+        ? Object.entries(comparand).flatMap(([op, value]) => {
+          if (MEMBER_OPERATORS.has(op) && !multiValue.has(key)) texts.push([key, value]);
+          else if (STORED_VALUE_OPERATORS.has(op) || MEMBER_OPERATORS.has(op)) return value;
+          return [];
+        })
         : [comparand];
       found.set(key, new Set([...(found.get(key) ?? []), ...values]));
     }
   };
   walk(filter);
-  return found;
+  const isText = (key: string, value: unknown): boolean => texts.some(([field, text]) => field === key && text === value);
+  return new Map([...found].map(([key, values]) => [key, new Set([...values].filter((value) => !isText(key, value)))]));
 }
 
 type FilterField = NonNullable<DatasetProvenance['filterFields']>[number];
@@ -916,13 +936,17 @@ function withFilterLabels(filter: unknown, fields: ReadonlyMap<string, FilterFie
   }));
 }
 
-/** One condition's comparand with each stored value {@link STORED_VALUE_OPERATORS} compares written by its option's label. */
+/**
+ * One condition's comparand with each stored value written by its option's
+ * label. A listed option is a stored value wherever the filter names it, under
+ * {@link MEMBER_OPERATORS} too ({@link filterStoredValues}).
+ */
 function withOptionLabels(comparand: unknown, { options }: FilterField): unknown {
   if (options === undefined) return comparand;
   const show = (value: unknown): unknown => options.find((o) => o.value === value)?.label ?? value;
   if (!isPlainRecord(comparand)) return show(comparand);
   return Object.fromEntries(Object.entries(comparand).map(([op, value]) => {
-    if (!STORED_VALUE_OPERATORS.has(op)) return [op, value];
+    if (!STORED_VALUE_OPERATORS.has(op) && !MEMBER_OPERATORS.has(op)) return [op, value];
     return [op, Array.isArray(value) ? value.map(show) : show(value)];
   }));
 }

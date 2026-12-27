@@ -492,7 +492,8 @@ require, tightens them to `NOT NULL` when you run it.
 1. Before the first 18.0 boot, run `os migrate security-catalog-overlays`. It
    lists the stored permission-set and position rows whose name a package now
    holds, which an 18.0 cold boot refuses with `422 NAMESPACE_CONFLICT`; it exits
-   `1` when it lists one, and `--apply` deletes them.
+   `1` when it lists one, and `--apply` deletes them. It also exits `1` while
+   [an installed app could not be read](/docs/deployment/cli#when-this-release-cannot-load-an-installed-app).
 2. Start 18.0 against the database once (`os serve` / `os start`). The boot is
    refused, but its schema sync has already created the tables 18.0 adds, which
    the ceremony moves rows into.

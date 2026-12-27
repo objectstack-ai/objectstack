@@ -50,7 +50,7 @@ function SchemaTab({ schema }: { schema?: unknown }) {
     return <p className="text-xs text-muted-foreground italic">No schema available</p>;
   }
   return (
-    <pre className="text-[11px] leading-relaxed font-mono overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
+    <pre dir="ltr" className="text-[11px] leading-relaxed font-mono overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
       {JSON.stringify(schema, null, 2)}
     </pre>
   );
@@ -61,7 +61,7 @@ function DataTab({ dataContext }: { dataContext?: unknown }) {
     return <p className="text-xs text-muted-foreground italic">No data context available</p>;
   }
   return (
-    <pre className="text-[11px] leading-relaxed font-mono overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
+    <pre dir="ltr" className="text-[11px] leading-relaxed font-mono overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
       {JSON.stringify(dataContext, null, 2)}
     </pre>
   );
@@ -102,7 +102,7 @@ function FlagsTab({ flags }: { flags?: DebugFlags }) {
     return <p className="text-xs text-muted-foreground italic">No debug flags</p>;
   }
   return (
-    <pre className="text-[11px] leading-relaxed font-mono overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
+    <pre dir="ltr" className="text-[11px] leading-relaxed font-mono overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
       {JSON.stringify(flags, null, 2)}
     </pre>
   );
@@ -199,7 +199,7 @@ function EventsTab() {
             </span>
           </div>
           {ev.payload !== undefined && (
-            <pre className="mt-0.5 text-[10px] text-muted-foreground truncate">
+            <pre dir="ltr" className="mt-0.5 text-[10px] text-muted-foreground truncate">
               {JSON.stringify(ev.payload)}
             </pre>
           )}

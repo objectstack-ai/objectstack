@@ -27,7 +27,7 @@
 import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, cn } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
-import { useLocalization } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import type { ExplainDecision } from '@objectstack/spec/security';
@@ -35,6 +35,7 @@ import { membershipOrganization } from '../../metadata-admin/organization-member
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
 import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 import { isWidening, sharingCopyKey, visibilityWidth } from './accessOverviewModel.js';
 
@@ -114,7 +115,7 @@ function bareSourceSentence(contributor: Contributor, w: ExplainWording): string
     case 'direct': {
       const own = directSentence(source.until, set, w);
       return source.position
-        ? `${own}${w.c('explain.join')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
+        ? `${own}${w.c('list.clause')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
         : own;
     }
     case 'baseline':
@@ -201,7 +202,7 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   // it is where the answer names a set, never the default (#42596).
   if (rowRulesOf(d) === 'limits') {
     const ruled = (layerOf(d, 'rls')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
-    const sets = ruled.map((c) => w.c('explain.setName', { set: w.setLabel(c.name) })).join(w.c('explain.list'));
+    const sets = ruled.map((c) => w.c('list.quoted', { name: w.setLabel(c.name) })).join(w.c('list.sep'));
     const reach = sets ? w.c('explain.reach.rowRule', { sets }) : w.c('explain.reach.anyRowRule');
     return w.c('explain.records', { op: verb, reach: bypassed && reads ? `${reach}${w.c('explain.reach.besideViewAll')}` : reach });
   }
@@ -213,7 +214,7 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   if (depth?.scope) {
     return w.c('explain.records', {
       op: verb,
-      reach: w.c('explain.reach.scope', { scope: w.c(`explain.scope.${depth.scope}` as AccessOverviewCopyKey) }),
+      reach: w.c(`explain.reach.${depth.scope}` as AccessOverviewCopyKey),
     });
   }
   if (!owd) return null;
@@ -281,7 +282,7 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
     case 'object_crud': {
       const positions = d.principal.positions ?? [];
       return positions.length > 0
-        ? w.c('explain.why.crud', { ...values, positions: positions.map(w.positionLabel).join(w.c('explain.list')) })
+        ? w.c('explain.why.crud', { ...values, positions: joinNames(positions.map(w.positionLabel), w.c('list.sep')) })
         : w.c('explain.why.crudNoPosition', values);
     }
     case 'rls':
@@ -292,7 +293,7 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
 }
 
 /**
- * The answer to one decision, in the designer locale's words. Reads only the
+ * The answer to one decision, in the page's language. Reads only the
  * report's structured fields (module doc), so a decision the server answered
  * reads the same here as in the explain contract.
  */
@@ -317,7 +318,7 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   const lines: string[] = [];
   const granting = (layerOf(d, 'object_crud')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
   if (granting.length > 0) {
-    lines.push(w.c('explain.from', { sources: granting.map((c) => sourceSentence(c, w)).join(w.c('explain.join')) }));
+    lines.push(w.c('explain.from', { sources: granting.map((c) => sourceSentence(c, w)).join(w.c('list.clause')) }));
   } else if (d.principal.posture === 'TENANT_ADMIN' || d.principal.posture === 'PLATFORM_ADMIN') {
     lines.push(w.c('explain.from', { sources: w.c('explain.src.admin') }));
   }
@@ -374,6 +375,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   const organization = membershipOrganization(auth.activeOrganization?.id ?? null, registered);
   const selfId = auth.user?.id ? String(auth.user.id) : '';
   const { timezone } = useLocalization();
+  const { t } = useObjectTranslation();
   const zone = calendarZone(timezone);
 
   const [people, setPeople] = React.useState<PeopleRead>({ state: 'loading' });
@@ -491,19 +493,19 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[560px]" data-testid="explain-access-dialog">
-        <DialogHeader>
-          <DialogTitle>{c('explain')}</DialogTitle>
+        <DialogHeader className="px-6 sm:ps-0">
+          <DialogTitle>{c('explain.title')}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-wrap gap-1.5">
           <select
-            className={cn(SELECT, 'max-w-[10rem]')}
+            className={cn(SELECT, 'max-w-[11rem]')}
             value={personId}
             onChange={(e) => setPersonId(e.target.value)}
             aria-label={c('explain.person')}
             data-testid="explain-access-person"
             disabled={people.state !== 'ready'}
           >
-            <option value="">{people.state === 'loading' ? c('loading') : c('explain.person')}</option>
+            <option value="">{people.state === 'loading' ? t('common.loading', { defaultValue: 'Loading…' }) : c('explain.person')}</option>
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.text}

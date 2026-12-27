@@ -98,6 +98,7 @@
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import type { ActionResult } from './ActionRunner.js';
 import { getRecordDisplayName } from '../utils/record-title.js';
+import { declaredUserMessage } from '../utils/declared-user-message.js';
 import { isExternalWriteRefusal } from '../utils/external-write-refusal.js';
 import { recycleBinRestoreRefusalText, type RecycleBinRefusalLabels } from './recycleBinRestore.js';
 
@@ -225,11 +226,16 @@ function recycledText(
 }
 
 /**
- * The text a refused delete gives the user: the external-datasource refusal
- * reads as the read-only sentence (as the one-record toast reads it), any
- * other error as its message.
+ * The text a refused delete gives the user, one record or one row of a batch:
+ * the words the server marked for them ({@link declaredUserMessage}) when the
+ * refusal carries some; else a delete the object's external datasource does not
+ * admit (ADR-0015, `EXTERNAL_WRITE_FORBIDDEN`) says the table is read-only, not
+ * the gate's diagnostic, which names datasource flags and machine names; any
+ * other error reads as its message.
  */
 function refusalText(deps: Pick<RecordDeleteDeps, 't'>, err: unknown): string {
+  const marked = declaredUserMessage(err);
+  if (marked !== null) return marked.trim();
   if (isExternalWriteRefusal(err)) {
     return deps.t('form.readOnlyExternalSource', { defaultValue: READ_ONLY_EXTERNAL_SOURCE_EN });
   }
@@ -473,8 +479,8 @@ export const recordDelete = Object.freeze({
    * one with an `id`) are deleted one call each and settled together, then the
    * list refreshes and ONE summary toast reports the batch. Otherwise one
    * record is deleted; on success the list refreshes and a success toast shows,
-   * on failure an error
-   * toast carries the error message and the list is left as it is.
+   * on failure an error toast carries the refusal's reason ({@link refusalText})
+   * and the list is left as it is.
    */
   async run(deps: RecordDeleteDeps, request: RecordDeleteRequest): Promise<ActionResult> {
     const { objectName, t, label, dataSource, toast, onRefresh } = deps;
@@ -548,15 +554,8 @@ export const recordDelete = Object.freeze({
       recordDelete.successToast(deps, record, entryId);
       return { success: true, reload: true, silent: true };
     } catch (err) {
-      // A delete the object's external datasource does not admit (ADR-0015,
-      // `EXTERNAL_WRITE_FORBIDDEN`) says the table is read-only, not the
-      // gate's diagnostic, which names datasource flags and machine names.
-      toast.error(t('objectActions.deleteFailed', { label }), {
-        description: isExternalWriteRefusal(err)
-          ? t('form.readOnlyExternalSource', { defaultValue: READ_ONLY_EXTERNAL_SOURCE_EN })
-          : (err as Error).message,
-      });
-      // The toast above (label + error message) is the feedback; returning
+      toast.error(t('objectActions.deleteFailed', { label }), { description: refusalText(deps, err) });
+      // The toast above (label + the refusal's reason) is the feedback; returning
       // WITHOUT `error` keeps the runner from toasting the raw message again.
       return { success: false };
     }

@@ -79,6 +79,33 @@ describe('the derivation carries a lookup field\'s lookupFilters and allowCreate
   });
 });
 
+describe('the derivation carries dependsOn, and a person field\'s keys (objectstack#45414)', () => {
+  const DEPENDS_ON = [{ field: 'product', param: 'item' }];
+  const SALES_ONLY = [{ field: 'department', operator: 'eq', value: 'sales' }];
+  const child = {
+    ...lineSchema,
+    fields: {
+      ...lineSchema.fields,
+      offer: { type: 'lookup', label: 'Offer', reference: 'offer', dependsOn: DEPENDS_ON },
+      agent: { type: 'user', label: 'Agent', lookupFilters: SALES_ONLY, dependsOn: ['product'] },
+    },
+  };
+
+  it.each([
+    ['derived', () => deriveColumns(child, { relationshipField: 'order', booleanLabel })],
+    ['named by its author', () => hydrateColumns([{ name: 'offer' }, { name: 'agent' }], child, { booleanLabel })],
+    ['typed by its author', () => hydrateColumns([{ name: 'offer', type: 'lookup', reference: 'offer' }, { name: 'agent', type: 'user' }], child, { booleanLabel })],
+  ])('a column %s carries them, with the label of each parent', (_how, columns) => {
+    expect(columnNamed(columns(), 'offer')).toMatchObject({ dependsOn: DEPENDS_ON, dependsOnLabels: { product: 'Product' } });
+    expect(columnNamed(columns(), 'agent')).toMatchObject({ lookupFilters: SALES_ONLY, dependsOn: ['product'] });
+  });
+
+  it('a person column over a field of another object, and a column pointed elsewhere, carry none', () => {
+    const cols = hydrateColumns([{ name: 'offer', type: 'user' }, { name: 'agent', type: 'lookup', reference: 'offer' }], child, { booleanLabel });
+    for (const col of cols) for (const key of ['lookupFilters', 'dependsOn', 'dependsOnLabels']) expect(col).not.toHaveProperty(key);
+  });
+});
+
 describe('the derived grid\'s lookup cell queries through the field\'s filter and offers no "+ New" (objectstack#41749)', () => {
   const PACK_SPECS = [
     { id: 'ps1', name: 'Carton', active: true },

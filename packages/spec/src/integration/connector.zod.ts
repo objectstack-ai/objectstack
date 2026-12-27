@@ -892,11 +892,11 @@ export type ConnectorActionEffect = z.input<typeof ConnectorActionEffectSchema>;
  * {@link retryConfigShape} records.
  */
 const connectorActionShape = sharedFields(() => ({
-  key: z.string().describe('Action key (machine name)'),
-  label: z.string().describe('Human readable label'),
-  description: z.string().optional(),
-  inputSchema: z.record(z.string(), z.unknown()).optional().describe('Input parameters schema (JSON Schema)'),
-  outputSchema: z.record(z.string(), z.unknown()).optional().describe('Output schema (JSON Schema)'),
+  key: z.string().describe('Action key (machine name)').meta({ title: 'Key' }),
+  label: z.string().describe('Human readable label').meta({ title: 'Label' }),
+  description: z.string().optional().meta({ title: 'Description' }),
+  inputSchema: z.record(z.string(), z.unknown()).optional().describe('Input parameters schema (JSON Schema)').meta({ title: 'Input' }),
+  outputSchema: z.record(z.string(), z.unknown()).optional().describe('Output schema (JSON Schema)').meta({ title: 'Output' }),
   /**
    * What this action does upstream (#4395) — see
    * {@link ConnectorActionEffectSchema}. Optional on purpose: every connector
@@ -910,7 +910,7 @@ const connectorActionShape = sharedFields(() => ({
    * hand-registered path and the ADR-0097 declarative materialization path read
    * the declaration from right here.
    */
-  effect: ConnectorActionEffectSchema.optional(),
+  effect: ConnectorActionEffectSchema.optional().meta({ title: 'Effect' }),
 }));
 
 /**

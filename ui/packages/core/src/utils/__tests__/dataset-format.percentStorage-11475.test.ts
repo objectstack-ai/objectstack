@@ -59,3 +59,53 @@ describe('formatMeasure — a `%` column the server does not annotate reads as a
     expect(formatMeasure(50, '0%', undefined, 'whole')).toBe('50%');
   });
 });
+
+/** Every share `a` of `b` whose percentage ends on a half at `decimals` places, with the text it rounds up to. */
+function sharesEndingOnAHalf(decimals: number): Array<{ a: number; b: number; text: string }> {
+  const unit = 100 * 10 ** decimals;
+  const shares: Array<{ a: number; b: number; text: string }> = [];
+  for (let b = 1; b <= 4000; b++) {
+    for (let a = 1; a < b; a++) {
+      const halves = (2 * a * unit) / b;
+      if (!Number.isInteger(halves) || halves % 2 === 0) continue;
+      const steps = String((halves + 1) / 2).padStart(decimals + 1, '0');
+      const whole = steps.slice(0, steps.length - decimals);
+      shares.push({ a, b, text: decimals ? `${whole}.${steps.slice(-decimals)}%` : `${whole}%` });
+    }
+  }
+  return shares;
+}
+
+describe('a percentage that ends on a half rounds up, as every other number does (objectstack#45678)', () => {
+  it.each([
+    { pattern: '0%', decimals: 0, count: 5200 },
+    { pattern: '0.0%', decimals: 1, count: 6800 },
+    { pattern: '0.00%', decimals: 2, count: 6800 },
+  ])('every share of two whole numbers up to 4,000, at `$pattern`', ({ pattern, decimals, count }) => {
+    const shares = sharesEndingOnAHalf(decimals);
+    expect(shares).toHaveLength(count);
+    const wrong = shares
+      .map(({ a, b, text }) => ({ a, b, text, shown: formatMeasure(a / b, pattern) }))
+      .filter(({ text, shown }) => shown !== text);
+    expect(wrong).toEqual([]);
+  });
+
+  it('23 of 80 reads 28.8 %, on either side of zero', () => {
+    expect(formatMeasure(23 / 80, '0.0%', undefined, 'fraction')).toBe('28.8%');
+    expect(formatMeasure(-23 / 80, '0.0%', undefined, 'fraction')).toBe('-28.8%');
+  });
+
+  it('a value below the half still rounds down', () => {
+    expect(formatMeasure(0.287499, '0.0%')).toBe('28.7%');
+    expect(formatMeasure(0.28749999999, '0.0%')).toBe('28.7%');
+  });
+
+  it('the scaling keeps the digits the fraction is written with', () => {
+    expect(percentDisplayValue(0.07, 'fraction')).toBe(7);
+    expect(percentDisplayValue(0.29, 'fraction')).toBe(29);
+    expect(percentDisplayValue(1.5e-7, 'fraction')).toBe(1.5e-5);
+    expect(percentDisplayValue(1.5e21, 'fraction')).toBe(1.5e23);
+    expect(percentDisplayValue(Infinity, 'fraction')).toBe(Infinity);
+    expect(percentDisplayValue(NaN, 'fraction')).toBeNaN();
+  });
+});

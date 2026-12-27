@@ -39,6 +39,7 @@ export const REMOTE_UNIT_ANSWERS = {
   updateMany: 'in',
   deleteMany: 'in',
   issueAutonumbers: 'in',
+  databaseMakesKey: 'in',
   listPhysicalColumns: 'in',
   // Statements on rows. Schema work and transaction control are refused (`runsInUnit`).
   execute: 'in',
@@ -99,4 +100,6 @@ export const REMOTE_UNIT_ANSWERS = {
   temporalFilterColumnSql: 'sends-nothing',
   dateBucketSql: 'sends-nothing',
   jsonColumnFieldClass: 'sends-nothing',
+  // [#44795] Answers `undefined`: a face without row locks holds no row.
+  rowHoldFor: 'sends-nothing',
 } as const satisfies Record<keyof SqlDriver | 'syncSchemasBatch', RemoteUnitAnswer>;

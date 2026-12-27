@@ -8,8 +8,8 @@
  * ## Why the store needs it
  *
  * A create (`createOnly`) asks "no row of this name in the target package, in
- * ANY lifecycle", and asks it again inside the put's transaction
- * (`createOnlyGuardedPut` in `protocol-save-conflict.ts`). Under a store that
+ * ANY lifecycle", and asks it again inside the put's transaction (`refusalAt`,
+ * answered by `createOnlyTaken` in `protocol-save-conflict.ts`). Under a store that
  * is not serializable (PostgreSQL's default, READ COMMITTED) that re-read sees
  * only rows committed before it ran: a writer of the OTHER lifecycle that
  * commits between the re-read and the insert is not seen, and the create
@@ -26,8 +26,8 @@
  *
  * A transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock`),
  * taken on the transaction's own connection, keyed by the name. Every put
- * takes it first ({@link SysMetadataRepository.put}), and so does a create's
- * check before it reads (`createOnlyTaken`). A second writer of the name waits
+ * takes it first ({@link SysMetadataRepository.put}), before it reads the rows
+ * that it and a create's check judge. A second writer of the name waits
  * for the first to commit or roll back, and its reads then see what the first
  * stored: a create is refused with the existing 409 `METADATA_CONFLICT` and
  * its audit row (`createOnlyConflict`); a plain save lands after it, as it

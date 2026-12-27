@@ -19,11 +19,15 @@
  *     dialogs, and the banner and the row line that lead to it
  *     (`views/setup/upgradeNotices/`);
  *   - `setupAccess.directory.*` — what `views/setup/AccessDirectoryPage.tsx`
- *     says itself.
- *
- * The access overview and the permission-set pages still read two-language
- * tables of their own. Each moves in here as a sub-group beside these
- * (`overview`, `permissionSets`).
+ *     says itself;
+ *   - `setupAccess.accessOverview.*` — the access overview, its dialogs, and
+ *     the list of who a save really affects (`views/setup/accessOverview/`);
+ *   - `setupAccess.permissionSets.*` — the permission sets list, one set's
+ *     page with its editor and its adjustments, and their dialogs
+ *     (`views/setup/permission-sets/`);
+ *   - `setupAccess.datasources.*` — the Datasources page and its dialogs
+ *     (`views/metadata-admin/datasource/`), and whose rows an imported table
+ *     holds (`external/OrganizationScopeChoice.tsx`), which Studio asks too.
  *
  * The pages ask for a word as `c('list.title')`, through the readers in
  * `views/setup/positions/`, which put the sub-group in front of the key.
@@ -54,10 +58,10 @@
  *
  * ## `en` and `zh-Hans` have a subpath of their own
  *
- * A few of these dialogs also open on surfaces that speak two languages only:
- * Studio (objectstack#25922), and the Setup access pages that have not moved
- * yet. There they read `./en.ts` and `./zh-Hans.ts` directly, through app-shell's
- * `views/setup/positions/setupAccessWords.tsx`, so the words are written once.
+ * A few of these dialogs also open in Studio, which speaks two languages only
+ * (objectstack#25922). There they read `./en.ts` and `./zh-Hans.ts` directly,
+ * through app-shell's `views/setup/positions/setupAccessWords.tsx`, so
+ * the words are written once.
  *
  * ## Residency
  *

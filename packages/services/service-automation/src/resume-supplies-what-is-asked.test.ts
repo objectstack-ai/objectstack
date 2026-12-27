@@ -192,13 +192,14 @@ describe('the door is asked whether its caller may supply the values', () => {
         expect(made.seen).toEqual([expect.objectContaining({ account_id: 'acc_1' })]);
     });
 
-    it('not for values the step refuses, nor for a resume that supplies none', async () => {
+    it('not for values the step refuses, and also for a resume that supplies none', async () => {
         made.engine.registerFlow('asks', flowPausingAt(OBJECT_FORM) as never);
         const paused = await made.engine.execute('asks');
         const refused = await made.engine.resume(paused.runId!, { variables: { other: 'x' }, [RESUME_SUPPLIED_ADMISSION]: admits });
         expect(refused.code).toBe('INVALID_SCREEN_INPUT');
-        expect((await made.engine.resume(paused.runId!, { variables: {}, [RESUME_SUPPLIED_ADMISSION]: admits })).success).toBe(true);
         expect(asked).toEqual([]);
+        expect((await made.engine.resume(paused.runId!, { variables: {}, [RESUME_SUPPLIED_ADMISSION]: admits })).success).toBe(true);
+        expect(asked).toEqual([expect.objectContaining({ nodeId: 'ask', variables: {}, output: {} })]);
     });
 
     it('for `output` as for a variable, at the called run’s own step, and before the pause is consumed', async () => {

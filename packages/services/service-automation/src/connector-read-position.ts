@@ -14,7 +14,16 @@
 import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
 import type { ConnectorPullProtocol } from './connector-pull.js';
 import { fieldOf } from './datasource-pull.js';
+import { canonOf, rereadFrom, spellCanon, type RereadStretch } from './datasource-window-read.js';
 import type { SyncRunPosition } from './sync-run-ledger.js';
+
+/** Where an incremental pull starts, and the committed position it resumed from. */
+export interface ConnectorReadStart {
+    /** The value sent as `watermark.param`. */
+    from: string | number;
+    /** The committed position: `from`, or a re-read stretch above it. No position is committed at or below it. */
+    resumed: string | number;
+}
 
 /**
  * Where the pull starts: the position the latest committed run of this mapping
@@ -24,17 +33,28 @@ import type { SyncRunPosition } from './sync-run-ledger.js';
  * The ledger stores text, and the parameter is sent the value the target field
  * holds, so a numeric field's position goes back to the number it was: an
  * action that declares the parameter an integer refuses text.
+ *
+ * [ADR-0153 D2, amendment 2026-12-24] With a re-read stretch the read starts
+ * that much below the position, spelled as the position is. The caller has
+ * judged the stretch against the target field's type (`rereadStretchRefusal`).
  */
 export function startingPosition(
     previous: SyncRunPosition | undefined,
     read: { connector: string; targetObject: string; target: string },
     targetSchema: unknown,
-): string | number | undefined {
+    stretch: RereadStretch = {},
+): ConnectorReadStart | undefined {
     if (!previous || previous.source !== read.connector || previous.watermarkField !== read.target
         || previous.targetObject !== read.targetObject) return undefined;
-    if (!NUMERIC_VALUE_TYPES.has(String(fieldOf(targetSchema, read.target)?.type))) return previous.position;
-    const number = Number(previous.position);
-    return Number.isFinite(number) ? number : undefined;
+    const type = fieldOf(targetSchema, read.target)?.type;
+    if (NUMERIC_VALUE_TYPES.has(String(type))) {
+        const number = Number(previous.position);
+        return Number.isFinite(number) ? { from: number - (stretch.amount ?? 0), resumed: number } : undefined;
+    }
+    const resumed = previous.position;
+    if (stretch.seconds === undefined || (type !== 'datetime' && type !== 'date')) return { from: resumed, resumed };
+    const reading = canonOf(type, resumed);
+    return reading.ok ? { from: spellCanon(type, rereadFrom(type, reading.canon, stretch)), resumed } : undefined;
 }
 
 /**
@@ -48,8 +68,9 @@ function ceilingOf(type: unknown, readBegan: string): string | undefined {
 }
 
 /**
- * The position the run commits, or `undefined` when there is none above `from`
- * (a position never moves back): the highest value it wrote to `target`, but
+ * The position the run commits, or `undefined` when there is none above
+ * `resumed`, the position it resumed from (a position never moves back, however
+ * far below it the read started): the highest value it wrote to `target`, but
  * for a `datetime` or `date` target never past the instant the read began.
  *
  * The ceiling is D2 invariant 9 (b) for a connector source. A record already
@@ -63,7 +84,8 @@ function ceilingOf(type: unknown, readBegan: string): string | undefined {
  * It compares the source's timestamps with this server's clock, so a source
  * whose clock runs behind can still lose a change inside that difference. A
  * number or text watermark has no clock to compare with and is committed as
- * written: the `watermark` describe states that limit.
+ * written: the `watermark` describe states that limit, and `rereadSeconds` and
+ * `rereadAmount` narrow it.
  *
  * Read back, not folded from the pulled records, so it is the stored form of
  * the value, ordered as the store orders it. A `synced` target's rows name the
@@ -78,7 +100,7 @@ export async function positionToCommit(q: {
     targetObject: string;
     targetSchema: unknown;
     target: string;
-    from: string | number | undefined;
+    resumed: string | number | undefined;
     writtenBy: string | undefined;
     /** ISO instant taken before the read's first call. */
     readBegan: string;
@@ -89,7 +111,7 @@ export async function positionToCommit(q: {
             object: q.targetObject,
             where: {
                 ...(q.writtenBy ? { _sync_run_id: q.writtenBy } : {}),
-                [q.target]: q.from === undefined ? { $ne: null } : { $gt: q.from },
+                [q.target]: q.resumed === undefined ? { $ne: null } : { $gt: q.resumed },
             },
             orderBy: [{ field: q.target, order: 'desc' }],
             limit: 1,
@@ -104,5 +126,5 @@ export async function positionToCommit(q: {
     if (typeof highest !== 'string' && typeof highest !== 'number') return undefined;
     const ceiling = ceilingOf(fieldOf(q.targetSchema, q.target)?.type, q.readBegan);
     if (ceiling === undefined || !(new Date(highest).getTime() > Date.parse(ceiling))) return highest;
-    return q.from !== undefined && Date.parse(ceiling) <= new Date(q.from).getTime() ? undefined : ceiling;
+    return q.resumed !== undefined && Date.parse(ceiling) <= new Date(q.resumed).getTime() ? undefined : ceiling;
 }

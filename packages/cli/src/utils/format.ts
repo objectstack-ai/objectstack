@@ -635,8 +635,9 @@ export interface MetadataStats {
  * duplicate-id case cannot double-count either.
  *
  * A stack whose top level carries its collections — every stack the platform
- * emits today — is returned by IDENTITY from the seam, so this function's
- * answer for it is byte-identical to the pre-#17527 one.
+ * emits today — is folded nowhere by the seam, so this function's answer for
+ * it is byte-identical to the pre-#17527 one: the one thing the seam still
+ * does there is state a view container's `object`, which moves no count.
  */
 export function collectMetadataStats(config: any): MetadataStats {
   // The stack as DECLARED, whichever shape it arrived in. ⛔ Never re-read

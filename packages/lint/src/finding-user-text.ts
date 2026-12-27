@@ -72,6 +72,7 @@ import { OBJECT_REFERENCES_USER_TEXT } from './validate-object-references.user-t
 import { FORM_LAYOUT_USER_TEXT } from './validate-form-layout.user-text.js';
 import { VISIBILITY_PREDICATES_USER_TEXT } from './validate-visibility-predicates.user-text.js';
 import { COMPONENT_TYPES_USER_TEXT } from './validate-component-types.user-text.js';
+import { NESTED_COMPONENT_NODES_USER_TEXT } from './validate-nested-component-nodes.user-text.js';
 import { PAGE_FIELD_BINDINGS_USER_TEXT } from './validate-page-field-bindings.user-text.js';
 import { RECORD_PAGE_HEADER_USER_TEXT } from './validate-record-page-header.user-text.js';
 import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-credential-literals.user-text.js';
@@ -209,6 +210,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   PAGE_FIELD_BINDINGS_USER_TEXT,
   // The page writes: the near miss of a known block name.
   COMPONENT_TYPES_USER_TEXT,
+  NESTED_COMPONENT_NODES_USER_TEXT,
   RECORD_PAGE_HEADER_USER_TEXT,
   // The connector, permission and form-view writes: the connector credential,
   // retired permission key and form predicate advisories.

@@ -85,6 +85,11 @@ switch is on in every bucket. It hides the entry and is not a permission: who
 may export is the permission set's `allowExport`. A Gantt view's PNG and PDF
 export of the chart it draws is not covered by the switch.
 
+A host may pass `exportGrantLink={{ href, onClick }}` for a reader who can give
+the export right. Where only that right is missing, the list draws Export
+disabled, with the reason and the link. The console passes Setup's permission
+sets to a user who may edit them; anyone else without the right gets no entry.
+
 ## Beside the chat
 
 When the assistant's turn is over, the list on screen reads its rows once more and shows what the assistant changed, with no reload; an open cell edit stays, and saving it over such a change asks first.

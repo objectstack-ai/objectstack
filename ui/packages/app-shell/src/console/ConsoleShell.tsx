@@ -13,6 +13,7 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthGuard, useAuth, createAuthenticatedFetch } from '@object-ui/auth';
+import { closeStandingRefusals } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { SchemaRendererProvider, ActionProvider, NotificationProvider, HostMapStyleProvider } from '@object-ui/react';
 import { NotificationAlerts, NotificationSnackbar } from '@object-ui/components';
@@ -53,6 +54,7 @@ import {
 } from '../context/RecordPreferencesProvider.js';
 import { ThemeProvider } from '../chrome/ThemeProvider.js';
 import { NewPackageDialogHost } from '../hooks/NewPackageDialogHost.js';
+import { PageErrorBoundary } from '../chrome/PageErrorBoundary.js';
 import { RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
 import { ConsoleBootFallback } from './ConsoleBootShell.js';
 import { RemediationOverlay } from './RemediationOverlay.js';
@@ -193,6 +195,11 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
 /** The provider stack itself — see {@link ConsoleShell}, which wraps it. */
 function ConsoleShellProviders({ children }: { children: ReactNode }) {
+  // objectstack#46050 — a refused action's toast stays until it is closed, and
+  // it names records: it leaves with the person who was signed in.
+  const userId = useAuth().user?.id;
+  useEffect(() => (userId ? closeStandingRefusals : undefined), [userId]);
+
   return (
     <ThemeProvider defaultTheme="system" storageKey="object-ui-theme">
       {/* `defaultDuration` matches ConsoleToaster's 4s toast default and
@@ -250,7 +257,12 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                           doors with that label (Home, 「Add app」, `/ai`): a
                           name, Create, and the new app opens. */}
                       <NewPackageDialogHost>
-                        <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
+                        {/* objectstack#45816 — pages outside an app (Home, docs,
+                            sign-in) have no boundary of their own: without this
+                            one, a chunk that fails to load empties the page. */}
+                        <PageErrorBoundary loading={<LoadingFallback />}>
+                          <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
+                        </PageErrorBoundary>
                       </NewPackageDialogHost>
                       {/* ADR-0069 — full-screen gate (expired password / required MFA) above all routes */}
                       <RemediationOverlay />

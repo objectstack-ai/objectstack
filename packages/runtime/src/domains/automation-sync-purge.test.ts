@@ -65,11 +65,12 @@ describe('POST /automation/_sync-purge', () => {
         expect(message).toContain('4 older row(s) stay');
         expect(message).toContain('{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }');
         expect(message).toContain('com.acme.erp/nightly');
-        expect(message).toContain('The next pull of this mapping reads from the start.');
+        expect(message).toContain('The next pull of every mapping into the object reads from the start.');
+        expect(message).toContain("links that pointed at the removed record stay empty, and records deleted along with it (`deleteBehavior: 'cascade'`) are gone");
         expect(message).not.toContain('other job(s)');
     });
 
-    it('says which other jobs write the same records, and how to bring theirs back', async () => {
+    it('says which other jobs write the same records, and that their next pull brings theirs back', async () => {
         const sharedWith = [
             { name: 'hourly', packageId: 'com.acme.erp_copy', mapping: 'orders_pull', mappingPackage: 'com.acme.erp_copy' },
             { name: 'own', mapping: 'orders_own' },
@@ -80,8 +81,7 @@ describe('POST /automation/_sync-purge', () => {
         expect(data.sharedWith).toEqual(sharedWith);
         expect(data.message).toContain(
             "2 other job(s) write the same records of 'erp_order_copy' through another mapping: com.acme.erp_copy/hourly, own. "
-            + 'Records they also write can be among the removed rows, and a pull of theirs that reads only what changed does not bring those back. '
-            + 'To bring them back, purge the rows of \'orders_pull\' (package "com.acme.erp_copy") and \'orders_own\' (package "_env") as well, then run them.',
+            + 'Records they also write can be among the removed rows, and their next pull writes again those its source still sends. Disable them too if the rows must stay gone.',
         );
     });
 
@@ -129,7 +129,6 @@ describe('POST /automation/_sync-purge', () => {
         const { response } = await dispatcher.handleAutomation(PATH, 'POST', { ...ROWS, withoutPackage: true }, caller());
         expect(response?.status).toBe(202);
         expect((response?.body as { data: { message: string } }).data.message).toContain("mapping 'orders_pull' with no package");
-        expect((response?.body as { data: { message: string } }).data.message).toContain('The next pull of every mapping of this name into the object reads from the start.');
         expect(purgeSyncedRows).toHaveBeenCalledWith({ ...ROWS, withoutPackage: true, organizationId: 'org_a', userId: 'u_admin' });
         expect(recordSyncPurge).toHaveBeenCalledWith(expect.objectContaining({ mapping: 'orders_pull', package: null }));
     });

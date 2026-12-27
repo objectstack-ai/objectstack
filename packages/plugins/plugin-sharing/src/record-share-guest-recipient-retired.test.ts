@@ -27,8 +27,8 @@ import { SysRecordShare } from './objects/sys-record-share.object.js';
 // D1), and this lean engine registers no organization object to derive one from.
 const SYS = { context: { isSystem: true, tenantId: 'org_os_qa' } } as never;
 
-/** The four values a row may carry, in the select's declared order. */
-const ROW_RECIPIENTS = ['user', 'group', 'position', 'unit_and_subordinates'];
+/** The five values a row may carry, in the select's declared order. */
+const ROW_RECIPIENTS = ['user', 'group', 'position', 'unit_and_subordinates', 'business_unit'];
 
 const row = (id: string, recipientType: string) => ({
   id,
@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 describe('[ADR-0138 D8] the row door refuses a guest recipient_type', () => {
-  it('the declared select offers exactly the four row recipients, guest not among them', () => {
+  it('the declared select offers exactly the five row recipients, guest not among them', () => {
     const options = (SysRecordShare.fields.recipient_type as { options?: unknown[] }).options ?? [];
     const values = options.map((o) => (typeof o === 'object' && o !== null ? (o as { value: unknown }).value : o));
     expect(values).toEqual(ROW_RECIPIENTS);
@@ -88,5 +88,11 @@ describe('[ADR-0138 D8] the row door refuses a guest recipient_type', () => {
     await engine.insert('sys_record_share', [row('shr_user', 'user')], SYS);
     const stored = await engine.findOne('sys_record_share', { where: { id: 'shr_user' }, context: { isSystem: true } } as never) as { recipient_type?: string } | null;
     expect(stored?.recipient_type).toBe('user');
+  });
+
+  it('[ADR-0170 D1] a system-context insert that names a business unit alone lands as it was written', async () => {
+    await engine.insert('sys_record_share', [{ ...row('shr_unit', 'business_unit'), recipient_id: 'bu_east', source: 'rule' }], SYS);
+    const stored = await engine.findOne('sys_record_share', { where: { id: 'shr_unit' }, context: { isSystem: true } } as never);
+    expect(stored).toMatchObject({ recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule' });
   });
 });

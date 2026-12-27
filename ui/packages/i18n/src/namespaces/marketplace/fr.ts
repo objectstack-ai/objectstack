@@ -59,7 +59,7 @@ const fr = {
       dismissedToast: "Suggestion pour « {{set}} » ignorée.",
       guestUnsupported: "Impossible de l'accorder ici : les ensembles de la position Guest ne sont pas dérivés des suggestions acceptées.",
       acceptedState: "« {{set}} » a été accepté pour tous les utilisateurs connectés (position Everyone).",
-      notInForceState: "« {{set}} » a été accepté, mais n'est pas encore en vigueur : la position Everyone n'a pas changé lors de cette requête. Le journal du serveur indique pourquoi.",
+      notInForceState: "« {{set}} » a été accepté, mais n'est pas en vigueur et n'accorde rien aux membres.",
       dismissedState: "« {{set}} » n'est pas accordé : la suggestion a été ignorée ou révoquée.",
       revoke: "Révoquer",
       revoking: "Révocation…",

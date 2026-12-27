@@ -174,9 +174,12 @@ describe('record:details sections ↔ spec section-entry coverage (#3819)', () =
     // ahead of its renderer upstream (EXPERIMENTAL). The renderer half is held on
     // objectui#12192; its control waits with it, as the eight above do.
     'count',
+    // objectstack#45681 — a tenth, `imageSize`, honoured by `DetailSection`. Its
+    // control waits with the presentation keys above.
+    'imageSize',
   ];
 
-  it('exposes an editor for every key the spec declares on a section, bar the deferred nine', () => {
+  it('exposes an editor for every key the spec declares on a section, bar the deferred ten', () => {
     expect(sectionsField?.kind).toBe('array');
     const authored = (sectionsField?.itemFields ?? []).map((f) => f.name);
     const missing = specSectionKeys.filter(

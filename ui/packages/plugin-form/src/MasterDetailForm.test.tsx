@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import React from 'react';
+import { ComponentRegistry } from '@object-ui/core';
 import { registerAllFields } from '@object-ui/fields';
 import { MePermissionsProvider } from '@object-ui/permissions';
 import { MasterDetailForm } from './MasterDetailForm';
@@ -851,6 +852,46 @@ describe('MasterDetailForm — an amount the line table does not draw is still a
     fireEvent.submit(editor.querySelector('form')!);
     await waitFor(() => expect(screen.queryByTestId('md-row-form')).toBeNull());
     expect(total()).toBe('70');
+  });
+
+  it('a field of a line\'s full form still loading hides the line form only, never the form around it', async () => {
+    const hidden = vi.fn();
+    const Around = () => { hidden(); return null; };
+    let load!: (widget: { default: React.ComponentType }) => void;
+    const Slow = React.lazy(() => new Promise<{ default: React.ComponentType }>((done) => { load = done; }));
+    ComponentRegistry.register('slow-note', Slow as never, { namespace: 'field' });
+    await open('edit', {
+      line: lineObject({ note: { type: 'text', label: 'Note', widget: 'slow-note' } }),
+      detail: { inlineMode: 'form' },
+      wrap: (form) => <React.Suspense fallback={<Around />}>{form}</React.Suspense>,
+    });
+    hidden.mockClear();
+    const table = screen.getByTestId('line-items-remove-1');
+    fireEvent.click(screen.getByTestId('line-items-expand-0'));
+    const editor = await screen.findByTestId('md-row-form');
+    await waitFor(() => expect(load).toBeTypeOf('function'));
+    expect(hidden).not.toHaveBeenCalled();
+    expect(table.isConnected).toBe(true);
+    await act(async () => load({ default: () => <i data-testid="slow-note" /> }));
+    expect(within(editor).getByTestId('slow-note')).toBeTruthy();
+  });
+
+  it('the full form of a line never asks for the link to the parent, and the save writes it', async () => {
+    // Authored columns: such an entry carries no form fields of its own.
+    const { view, save } = await open('create', { detail: { inlineMode: 'form', columns: [{ name: 'quantity' }] } });
+    fireEvent.click([...view.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add')!);
+    const editor = await screen.findByTestId('md-row-form');
+    const quantity = await waitFor(() => {
+      const el = editor.querySelector('[data-field="quantity"] input') as HTMLInputElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(editor.querySelector('[data-field="purchase"]')).toBeNull();
+    fireEvent.change(quantity, { target: { value: '3' } });
+    fireEvent.submit(editor.querySelector('form')!);
+    await waitFor(() => expect(screen.queryByTestId('md-row-form')).toBeNull());
+    const line = (await save()).find((op) => op.object === 'purchase_line')!;
+    expect(line.data).toMatchObject({ purchase: { $ref: 0 } });
   });
 
   it('works out an amount over another formula that is not drawn either', async () => {

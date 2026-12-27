@@ -126,7 +126,7 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
 
     it('leaves the rest of the Dockerfile intact', () => {
       const dockerfile = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
-      expect(dockerfile).toContain('FROM node:22-slim AS build');
+      expect(dockerfile).toContain('FROM node:24-slim AS build');
       expect(dockerfile).toContain(
         'COPY --from=build --chown=node:node /app/dist/objectstack.json /srv/app/objectstack.json',
       );

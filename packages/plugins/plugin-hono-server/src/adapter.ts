@@ -12,6 +12,7 @@ import {
     openRequestSessionRead,
     withRequestSessionRead,
     withoutRequestSessionRead,
+    withRequestGrantRows,
     type RequestSessionReadHandle,
 } from '@objectstack/core';
 import type {
@@ -924,9 +925,13 @@ export class HonoHttpServer implements IHttpServer {
      * object: the seam and the route each get a request object of their own,
      * built from the same request, so nothing held on either could carry the
      * limiter's read to the route.
+     *
+     * The request's grant rows (`withRequestGrantRows`) are opened here for the
+     * whole request, every route included: who reads them, and behind which
+     * door, does not change them.
      */
     private installSessionReadIsolationSeam(): void {
-        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => next()));
+        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => withRequestGrantRows(() => next())));
     }
 
     /**
@@ -1280,7 +1285,10 @@ export class HonoHttpServer implements IHttpServer {
             }
         }
 
-        if (outcome.failed) this.reportHandlerFailure(c, outcome.thrown, rendered);
+        if (outcome.failed) {
+            this.reportHandlerFailure(c, outcome.thrown, rendered,
+                rendered === undefined ? (response as Response | null)?.status : undefined);
+        }
 
         return { response, failed: outcome.failed };
     }
@@ -1345,6 +1353,12 @@ export class HonoHttpServer implements IHttpServer {
          * debugging the seam instead of the outage.
          */
         rendered?: { status: number; code: unknown },
+        /**
+         * [#45725] The status of the answer the handler had captured before it
+         * threw. An export whose read fails after rows were written ends so on
+         * purpose: its envelope is the answer, and the rows are dropped.
+         */
+        captured?: number,
     ): void {
         try {
             const method = typeof c?.req?.method === 'string' ? c.req.method : undefined;
@@ -1357,11 +1371,13 @@ export class HonoHttpServer implements IHttpServer {
             this.logger.error(
                 rendered
                     ? '[hono] route handler threw — request answered with the throw\'s declared ADR-0112 envelope'
-                    : '[hono] route handler threw — request answered 500 with no cause in the body',
+                    : captured !== undefined
+                        ? '[hono] route handler threw — request answered with what the handler had set'
+                        : '[hono] route handler threw — request answered 500 with no cause in the body',
                 toLoggableError(thrown),
                 rendered
                     ? { method, path, status: rendered.status, code: rendered.code }
-                    : { method, path },
+                    : { method, path, ...(captured !== undefined ? { status: captured } : {}) },
             );
         } catch {
             // Reporting the failure must never become a second failure: a

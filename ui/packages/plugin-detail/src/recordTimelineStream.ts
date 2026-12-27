@@ -206,7 +206,7 @@ const timeOf = (item: FeedItem): number => {
 /**
  * How far apart an activity row and an audit entry may be stamped and still
  * be one action (objectstack#30122). plugin-audit writes both in one call,
- * the audit row first, so they land milliseconds apart; the window allows a
+ * in either order, so they land milliseconds apart; the window allows a
  * driver that keeps whole seconds.
  */
 export const TIMELINE_PAIR_WINDOW_MS = 5000;

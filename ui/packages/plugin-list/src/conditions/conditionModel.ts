@@ -26,7 +26,7 @@ import {
 } from '@object-ui/types';
 import { jsonColumnFilterOperators } from '@object-ui/components';
 import { relatedConditionRow } from '@object-ui/core';
-import { isPlainRecord } from '@objectstack/spec/browser-safe';
+import { VIEW_FILTER_FIELD_COMPARISON_OPERATORS, isPlainRecord, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { FilterBuilderRow, FilterBuilderRowGroup, SortItem } from '@object-ui/components';
 
 /** One field the condition controls can name: the shape the list's field lists already carry. */
@@ -120,6 +120,23 @@ export function quickFilterOperators(
   return jsonColumnFilterOperators(field) ?? QUICK_FILTER_OPERATORS[quickFilterFamily(field)];
 }
 
+const FIELD_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_FIELD_COMPARISON_OPERATORS);
+
+/**
+ * The operators the quick filter shows for one held row, its own always among
+ * them: a row whose operator the field no longer offers (a saved `equals` on a
+ * multi-value field) still reads and can be changed. A row that compares with
+ * another field (objectstack#45477) takes only the operators that do.
+ */
+export function quickOperatorsForRow(
+  field: ConditionField | undefined,
+  row: Pick<FilterBuilderRow, 'operator' | 'value'>,
+): readonly FilterBuilderRow['operator'][] {
+  const all = quickFilterOperators(field);
+  const offered = isViewFilterFieldReference(row.value) ? all.filter((op) => FIELD_COMPARISON_OPERATORS.has(op)) : all;
+  return offered.includes(row.operator) ? offered : [row.operator, ...offered];
+}
+
 export function defaultQuickOperator(field: ConditionField | undefined): FilterBuilderRow['operator'] {
   return quickFilterOperators(field)[0];
 }
@@ -133,6 +150,8 @@ export function isValuelessOperator(operator: string): boolean {
 /** The value a row on `operator` starts from when the operator changes. */
 export function seedValueFor(operator: string, previous: FilterBuilderRow['value']): FilterBuilderRow['value'] {
   if (isValuelessOperator(operator)) return undefined;
+  // Another field is no value of a list or a range (objectstack#45477).
+  if (isViewFilterFieldReference(previous) && !FIELD_COMPARISON_OPERATORS.has(operator)) return seedValueFor(operator, undefined);
   const list = operator === 'in' || operator === 'not_in';
   const pair = operator === 'between';
   if (list) return Array.isArray(previous) ? previous : previous === undefined || previous === null || previous === '' ? [] : [previous as string];
@@ -162,6 +181,30 @@ export function newConditionId(): string {
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${rowCounter}`;
   return `quick-${random}`;
+}
+
+/** Every field the rows read: the one each is on, and the second one it compares with, if any. */
+export function fieldNamesOf(rows: ReadonlyArray<FilterBuilderRow> | undefined): Set<string> {
+  return new Set((rows ?? []).flatMap((c) => (isViewFilterFieldReference(c.value) ? [c.field, c.value.$field] : [c.field])));
+}
+
+/**
+ * The row a pick of `field` opens for its value, if the group holds one. A row
+ * that compares the field with another one is not it: it holds no value to pick.
+ */
+export function valueRowOn(rows: ReadonlyArray<FilterBuilderRow>, field: string): FilterBuilderRow | undefined {
+  return rows.find((c) => c.field === field && !isViewFilterFieldReference(c.value));
+}
+
+/**
+ * The label of the field a condition on `field` compares with, or its raw name
+ * when none of `fields` is it. On a related record's field the second one is a
+ * field of that record too.
+ */
+export function comparedFieldLabel(field: ConditionField | undefined, name: string, fields: ReadonlyArray<ConditionField>): string {
+  const path = field?.related ? `${field.related.lookup}.${name}` : name;
+  const hit = fields.find((f) => f.value === path);
+  return hit?.related?.shortLabel ?? hit?.label ?? name;
 }
 
 /** The group with one row replaced (by id), or appended when no row has that id. */
@@ -294,6 +337,9 @@ function isTriple(value: unknown): value is [string, string, unknown] {
 }
 
 function tripleChip(triple: [string, string, unknown], key: string): ViewConditionChip {
+  // Another field of the record in the value slot is the value itself (objectstack#45477).
+  // One moved by `addDays` is not named: its label alone would say another condition.
+  if (isViewFilterFieldReference(triple[2]) && Object.keys(triple[2]).length === 1) return { key, field: triple[0], operator: triple[1], value: triple[2] };
   // A record in the value slot is a condition on the related record, never a
   // value to print: the nested-relation equality, or a field-less chip.
   if (isPlainRecord(triple[2])) {

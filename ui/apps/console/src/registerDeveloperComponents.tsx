@@ -38,6 +38,7 @@
 
 import { lazy, Suspense } from 'react';
 import { Navigate } from 'react-router-dom';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { SETUP_PACKAGES_PATH, registerAppComponent, setupMetadataStudioPath } from '@object-ui/app-shell';
 
 const ApiConsolePage = lazy(() =>
@@ -50,8 +51,13 @@ const IntegrationsPage = lazy(() =>
   import('./pages/developer/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })),
 );
 
-function DeveloperFallback({ label }: { label: string }) {
-  return <div className="p-6 text-sm text-muted-foreground">Loading {label}…</div>;
+function DeveloperFallback() {
+  const { t } = useObjectTranslation();
+  return (
+    <div className="p-6 text-sm text-muted-foreground">
+      {t('common.loading', { defaultValue: 'Loading…' })}
+    </div>
+  );
 }
 
 registerAppComponent({
@@ -59,7 +65,7 @@ registerAppComponent({
   label: 'API Console',
   source: '@object-ui/console',
   component: (props: any) => (
-    <Suspense fallback={<DeveloperFallback label="API console" />}>
+    <Suspense fallback={<DeveloperFallback />}>
       <ApiConsolePage {...props} />
     </Suspense>
   ),
@@ -70,7 +76,7 @@ registerAppComponent({
   label: 'Flow Runs',
   source: '@object-ui/console',
   component: (props: any) => (
-    <Suspense fallback={<DeveloperFallback label="flow runs" />}>
+    <Suspense fallback={<DeveloperFallback />}>
       <FlowRunsPage {...props} />
     </Suspense>
   ),
@@ -92,7 +98,7 @@ registerAppComponent({
   label: 'Integrations & APIs',
   source: '@object-ui/console',
   component: (props: any) => (
-    <Suspense fallback={<DeveloperFallback label="integrations" />}>
+    <Suspense fallback={<DeveloperFallback />}>
       <IntegrationsPage {...props} />
     </Suspense>
   ),

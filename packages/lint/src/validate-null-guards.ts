@@ -99,7 +99,8 @@
  * Which columns a covered site judges is a second question, answered per site
  * in `validate-expressions.ts`. Every covered row above judges the injected
  * system columns a write can hold `null` in (`owner_id`, `created_by`,
- * `updated_by`, `owning_business_unit_id`, `queue`, `organization_id`) besides
+ * `updated_by`, `owning_business_unit_id`, `owning_company_id`, `queue`,
+ * `organization_id`) besides
  * the declared fields: the flow and hook rows since #33435, the validation-rule
  * and `requiredWhen` rows since #34196, which measured `organization_id` null
  * when the rules run on every create (the driver fills it afterwards) and

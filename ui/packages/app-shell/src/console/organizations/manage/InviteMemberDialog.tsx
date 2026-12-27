@@ -6,7 +6,7 @@
  * mailer is configured server-side.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -27,12 +27,14 @@ import { useAuth, invitableOrgRoles, ORG_ROLE_MEMBER } from '@object-ui/auth';
 import type { AuthInvitation, DelegableScope, OrgRole } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Copy, Check } from 'lucide-react';
-import { notifyDataChanged } from '@object-ui/react';
+import { notifyDataChanged, useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
 import { assignablePositionsOf, canPlaceFrom } from '../../../views/delegablePlacement.js';
+import { readPositionLabels, usePlacementFetch } from '../../../views/actionParamPlacement.js';
+import { readUnitNames } from '../../../views/setup/positions/members/membersReads.js';
 
 /** The unit picker's "No placement" row: a Select item cannot carry an empty value. */
 const NO_PLACEMENT = '__none__';
@@ -52,6 +54,8 @@ export function InviteMemberDialog({
 }: InviteMemberDialogProps) {
   const { t } = useObjectTranslation();
   const { inviteMember, describeDelegableScope, activeMember } = useAuth();
+  const adapter = useAdapter();
+  const doFetch = usePlacementFetch();
 
   // [objectstack-ai/objectstack#3697] The roles this issuer may actually confer. Mirrors the
   // server's invitation role cap — a below-admin issuer (e.g. a
@@ -76,6 +80,9 @@ export function InviteMemberDialog({
   // No delegable authority (or no runtime exposing it) ⇒ the whole section is
   // hidden rather than offering a form the server would refuse.
   const [delegable, setDelegable] = useState<DelegableScope | null>(null);
+  // What the units and positions are called: the scope names both by key only.
+  const [unitNames, setUnitNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [positionLabels, setPositionLabels] = useState<Readonly<Record<string, string>>>({});
   const [businessUnitId, setBusinessUnitId] = useState<string>('');
   const [positions, setPositions] = useState<string[]>([]);
 
@@ -95,8 +102,20 @@ export function InviteMemberDialog({
     if (!open) return;
     let cancelled = false;
     describeDelegableScope?.()
-      .then((scope) => {
-        if (!cancelled) setDelegable(scope);
+      .then(async (scope) => {
+        // The names are read before the section is drawn, so no key shows
+        // first. A name that cannot be read leaves its key (both reads answer
+        // empty on a refusal, and never reject).
+        const [units, labels] = canPlaceFrom(scope)
+          ? await Promise.all([
+              adapter ? readUnitNames(adapter, scope.placeableBusinessUnitIds) : new Map<string, string>(),
+              readPositionLabels(doFetch),
+            ])
+          : [new Map<string, string>(), {}];
+        if (cancelled) return;
+        setUnitNames(units);
+        setPositionLabels(labels);
+        setDelegable(scope);
       })
       .catch(() => {
         /* absent surface — placement stays hidden */
@@ -104,11 +123,20 @@ export function InviteMemberDialog({
     return () => {
       cancelled = true;
     };
+    // Read once per opening, not on the adapter's or the fetch's identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, describeDelegableScope]);
 
   // One reading with Setup's Invite User dialog (`delegablePlacement.ts`).
   const canPlace = canPlaceFrom(delegable);
   const assignablePositions = canPlace ? assignablePositionsOf(delegable) : [];
+  const units = useMemo(
+    () =>
+      (canPlaceFrom(delegable) ? delegable.placeableBusinessUnitIds : [])
+        .map((id) => ({ id, name: unitNames.get(id) || id }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [delegable, unitNames],
+  );
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -169,7 +197,9 @@ export function InviteMemberDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]" data-testid="invite-member-dialog">
+      {/* At most 90vh tall. Only the fields of the form scroll, so its title
+          and its buttons stay on screen however many positions are listed. */}
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-[480px]" data-testid="invite-member-dialog">
         {createdInvitation ? (
           <>
             <DialogHeader>
@@ -222,7 +252,7 @@ export function InviteMemberDialog({
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
             <DialogHeader>
               <DialogTitle>
                 {t('organization.invitations.inviteTitle', { defaultValue: 'Invite a member' })}
@@ -233,7 +263,7 @@ export function InviteMemberDialog({
                 })}
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-4 py-4">
+            <div className="-mx-6 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4" data-testid="invite-fields">
               <div className="grid gap-2">
                 <Label htmlFor="invite-email">
                   {t('organization.invitations.emailLabel', { defaultValue: 'Email' })}
@@ -315,9 +345,9 @@ export function InviteMemberDialog({
                             defaultValue: 'No placement',
                           })}
                         </SelectItem>
-                        {delegable!.placeableBusinessUnitIds.map((id) => (
+                        {units.map(({ id, name }) => (
                           <SelectItem key={id} value={id}>
-                            {id}
+                            {name}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -346,7 +376,7 @@ export function InviteMemberDialog({
                                 )
                               }
                             >
-                              {name}
+                              {positionLabels[name] || name}
                             </Button>
                           );
                         })}

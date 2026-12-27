@@ -8,9 +8,7 @@
 
 ## Pages — Lightning-Style Page Layouts
 
-A **Page** is a layout of **regions** populated with **components**.
-
-Register under `defineStack({ pages: [...] })`.
+A **Page** lays out **components** in **regions**. Register: `defineStack({ pages: [...] })`.
 
 ### Page Types
 
@@ -45,8 +43,8 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 |:---------------------|:----|
 | `page:header` | `title` / `subtitle` templates + `actions` (ids of the bound object's actions, never action nodes) or `placedActions: true` (all placed, read live) |
 | `page:card` | Bordered/un-bordered card with `children: Component[]` (plus an optional `footer: Component[]` slot) |
-| `flex` | Generic styleable box (`properties.children`) — the workhorse for custom layout; style via `responsiveStyles` |
-| `element:text` | Text node — `properties.content`; style via `responsiveStyles` |
+| `flex` | Generic styleable box (`properties.children`) |
+| `element:text` | Text node — `properties.content` |
 | `element:button` | Button — `properties.label` + `variant`/`size` + optional `action`; an `api` / `script` / `flow` one may add `onSuccess: { navigate }` reading `${result.*}` ([Actions](./actions.md#examples)) |
 | `record:highlights` | Highlights strip of key fields (`properties.fields`) |
 | `record:path` | Stage progress bar — `statusField` + `stages: [{ value, label }]` |
@@ -85,11 +83,11 @@ dash; any other block is replaced whole.
 ### Print pages
 
 An invoice, delivery order, letter or report is an ordinary page with a
-**`print`** declaration — no template type; the page's own blocks are
-the document. Only a `kind: 'full'` page of `type: 'record'`, `'home'` or
-`'app'` with its blocks in `regions` may declare it: the parse refuses `print`
-on a `list` page (its switch is `interfaceConfig.allowPrinting`), a `utility`
-page and a `slotted` / `html` / `react` page.
+**`print`** declaration — no template type. Only a `kind: 'full'` page of
+`type: 'record'`, `'home'` or `'app'` with its blocks in `regions` may declare
+it: the parse refuses `print` on a `list` page (its switch is
+`interfaceConfig.allowPrinting`), a `utility` page and a `slotted` / `html` /
+`react` page.
 
 `print` keys, each mapped to print CSS: `paperSize` (`'A4'` default, `'A5'`,
 `'Letter'`, `'Legal'`) and `orientation` (`'portrait'` default, `'landscape'`);
@@ -100,6 +98,11 @@ number and count; the page-break hints `repeatTableHeaders` (default on)
 and `avoidBreakInside` (keep each block whole when it fits one sheet).
 Where sections may break between sheets, author one `record:details` block
 per section: a multi-section block moves to the next sheet whole.
+
+`imageSize: 'large'` on a `record:details` section prints every picture of its `image` and
+`signature` fields whole, two in a row; otherwise thumbnails, three at most.
+`hideEmpty: true` beside `readonly: true` on a `record:line_items` prints nothing, its title
+included, when there is no line; lines that could not be read still print the block.
 
 Every block, at any depth, must draw all it declares, the same at any
 width: the containers `page:section` / `page:card` /
@@ -150,7 +153,7 @@ the authoring tier:
 | `kind` | Author writes | JS runs? | Use when |
 |:--|:--|:--|:--|
 | `full` / `slotted` | structured `regions` / `slots` (no `source`) | — | record/detail/home layouts from the component catalogue |
-| `html` | constrained JSX = registered components + safe native HTML, **parsed, never executed** | no | free-form layout / landing / dashboard that *composes* blocks — no interactivity |
+| `html` | constrained JSX, **parsed, never executed** | no | free-form layout / landing / dashboard that *composes* blocks |
 | `react` | **real React** (hooks, `.map`, `onClick`, expressions) | yes (main React tree) | interactive business UIs — master/detail, wizards, state-driven filters |
 
 In both source tiers `source` is the truth; `regions` is ignored. A
@@ -165,7 +168,7 @@ Tags are the **registered components** (bare names: `<flex>`, `<grid>`, `<card>`
 `<object-grid>`, `<object-form>`, `<object-metric>`, …) **plus the safe native HTML
 set** (`<h1>`–`<h6>`, `<p>`, `<a>`, `<ul>/<ol>/<li>`, `<img>`, `<blockquote>`, `<strong>`,
 …). Props come from each component's registry `inputs` (e.g. `<text content=…>`,
-`<badge label=…>`). **No JavaScript**: no `onClick`, `{expr}` logic or `.map()`. `os build` parses the source and fails
+`<badge label=…>`). **No JavaScript**: no `onClick`, `{expr}` logic or `.map()`. `os build` fails
 on unknown tags / missing required props / forbidden constructs (event handlers,
 `dangerouslySetInnerHTML`).
 
@@ -185,14 +188,18 @@ export const ReleaseNotesPage = definePage({
 
 #### `kind:'react'` — real React, executed (trusted tier)
 
-The source runs at render; its injected scope is
-**closure variables (NOT props)**:
+Its injected scope is **closure variables (NOT props)**:
 
 - `React` — hooks (`React.useState`, `React.useEffect`, …)
 - `useAdapter()` — live data: `adapter.find('obj', {…})` / `.findOne` / `.create` / `.update`
 - `useDataInvalidation('obj')` — a change nonce (a number): name it in the
   deps of the effect that reads through `useAdapter`, so a page action elsewhere that writes
   `obj` re-runs that read in place
+- `recordContext` — on a page a `type: 'modal'` action opens, the record the action was
+  pressed on: `{ objectName, recordId }` (strings); read its fields with
+  `adapter.findOne(objectName, recordId)`. `null` when opened from no record (navigation,
+  dashboard, a list page's toolbar): render a notice. Never read the id from the address: in
+  the inbox it names a message instead
 - the public **data blocks as PascalCase components** — `<ObjectForm>`, `<ListView>`,
   `<ObjectMetric>`, `<ObjectChart>`, `<ObjectKanban>`, … — every non-container
   public block gets one, beyond the core set the contract below documents;
@@ -207,7 +214,7 @@ The source runs at render; its injected scope is
 - `data` / `variables` / `page`
 
 > **Do not guess props — read the contract.** Each injected block's full prop set
-> (name, type, `data`/`controlled`/`callback` kind, required, description) is the
+> (name, type, kind, required, description) is the
 > **[React-tier component contract](../references/react-blocks.md)**, generated from
 > the block→schema index in `@objectstack/spec`.
 > `data` props come from the spec schemas (FormView,
@@ -266,12 +273,10 @@ Rules:
   `var(--hairline)`, or `hsl(var(--primary))` etc. (theme tokens track light/dark).
 - **Font sizes are the scale** `var(--font-size-3xl|2xl|base|sm|xs|2xs)` (30/24/16/14/12/11px);
   a status colour is `hsl(var(--TONE-subtle))` / `-subtle-foreground`, never a hex.
-- **Responsive lives in the breakpoint maps** — `large` (base, desktop-first),
-  then `medium` / `small` / `xsmall` as `max-width` overrides. **Never** author
-  `md:`-style variant classes.
+- **Breakpoints** — `large` (base, desktop-first),
+  then `medium` / `small` / `xsmall` as `max-width` overrides.
 - **Compose from generic styleable blocks** — `flex`, `element:text`,
-  `element:button` — and style each block's root. (`page:card` etc. are fine for
-  structure but style what you control.)
+  `element:button` — and style each block's root.
 
 <!-- os:check -->
 ```typescript
@@ -309,36 +314,33 @@ Tailwind `className` — but the primitive differs:**
   object written as JSON**: `style={{"padding":"var(--space-6)"}}`.
   A JS-style object (`{{padding: 40}}`) is a deferred expression and will NOT apply.
 - **`kind:'react'`** — style with an ordinary inline
-  **`style={{}}`** object using `hsl(var(--token))` theme colors:
+  **`style={{}}`** object:
   `color: 'hsl(var(--foreground))'`, `background: 'hsl(var(--card))'`,
   `border: '1px solid hsl(var(--border))'`, `borderRadius: 'var(--radius)'`. Tokens
-  are HSL **triplets**, so always wrap them: `hsl(var(--card))`, never bare
+  are HSL **triplets**, so always wrap them, never bare
   `var(--card)`; a translucent scrim is `hsl(0 0% 0% / 0.5)`. For a **drawer/modal**,
   render `<ObjectForm formType="drawer"|"modal" open onOpenChange={…}>` — it ships a
   pre-styled Sheet/Dialog with backdrop + animation (`open`/`onOpenChange` are
   read by the component at runtime; they sit outside the contract's `data` prop
-  tables); never hand-roll a `fixed inset-0` overlay (its utility classes won't
-  compile: unstyled boxes, no backdrop).
+  tables); never hand-roll a `fixed inset-0` overlay.
 
 ---
 
 ## Docs — Package Documentation (ADR-0046)
 
 A **Doc** is a page of package documentation shipped *as metadata*. Author
-plain Markdown in a flat `src/docs/` directory; `os build`
-compiles each `*.md` into a `doc` item that travels inside the package
-artifact and renders in the console at `/docs/<name>`. Docs are also the
+Markdown in `src/docs/`; `os build`
+compiles each `*.md` into a `doc` item. Docs are also the
 grounding the AI assistant reads about a package.
 
 ### Authoring rules (each enforced by `os build`)
 
-1. **Flat directory.** Every `.md` lives directly in `src/docs/`;
+1. **Flat directory.** Every `.md` lives in `src/docs/`;
    subdirectories are a build error: a reference resolves by basename,
    never by path.
 2. **Namespace-prefixed filename.** The filename stem becomes the doc
    `name` (`^[a-z][a-z0-9_]*$`) and must start with the package namespace
-   (`crm_…`). `os build` refuses a bare `user_guide`
-   (`docs/namespace-prefix`).
+   (`crm_…`). A bare `user_guide` is refused (`docs/namespace-prefix`).
 3. **Title** resolves: frontmatter `title:` → first `#` heading → `name`.
    Optional frontmatter `description:` is a one-line summary the docs portal
    shows under the title — add it on index/overview docs.
@@ -388,7 +390,7 @@ const navigation: NavigationItem[] = [
 
 ### Inline metadata views — the `metadata` fence (ADR-0051)
 
-A `metadata` fenced block embeds a **live, read-only** view of one metadata
+A `metadata` fenced block embeds a **read-only** view of one metadata
 item, resolved from the *current* metadata at render time. The body is flat
 `key: value`
 **data, not code**, so it stays inside the §3.4 trust boundary.
@@ -408,7 +410,7 @@ name: crm_task_status_flow
 ````
 
 `os build` lints every fence: `type` must be one of the three (typo →
-did-you-mean), `name` is required, `state_machine` also needs `object`, and
+did-you-mean), its required keys present, and
 the referenced object-rule / flow / permission set **must exist in this
 package or in a package of the same artifact that it declares in
 `manifest.dependencies`** (direct only; one-way) — anything else fails the

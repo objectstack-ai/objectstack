@@ -361,12 +361,20 @@ describe('#17973 — the dataset executor APPLIES the window it reports', () => 
         expect([w.start, w.end, w.endExclusive])
             .toEqual(['2026-08-10T00:00:00.000Z', '2026-09-10T00:00:00.000Z', true]);
 
-        // 2026-08-10 through 2026-09-09 inclusive is 31 days; `previousPeriod` is
-        // the equal-length window ending the day before this one starts.
+        // 2026-08-10 through 2026-09-09 inclusive is 31 days and no whole month, so
+        // `previousPeriod` is the 31 days ending the day before this one starts.
         expect(await comparePasses('last_30_days', 'previousPeriod')).toEqual([
             ['last_30_days'],
             [['2026-07-10', '2026-08-09']],
         ]);
+    });
+
+    it('a CALENDAR preset is a window of whole months, so `previousPeriod` steps it back by months (#45811)', async () => {
+        // The preset ends at the next period's first instant, EXCLUSIVELY; read as
+        // inclusive it would end on the 1st and be no whole month at all.
+        expect((await comparePasses('this_month', 'previousPeriod'))[1]).toEqual([['2026-08-01', '2026-08-31']]);
+        expect((await comparePasses('this_quarter', 'previousPeriod'))[1]).toEqual([['2026-04-01', '2026-06-30']]);
+        expect((await comparePasses('this_year', 'previousPeriod'))[1]).toEqual([['2025-01-01', '2025-12-31']]);
     });
 
     it('⛔ distinct presets select DISTINCT comparison windows', async () => {

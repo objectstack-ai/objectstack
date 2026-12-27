@@ -10,7 +10,7 @@
  * on in driver-sql's `sql-driver-44854-caught-refusal.test.ts`.
  */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -228,6 +228,39 @@ for (const cell of CELLS) {
         const undone = cell.label === 'PostgreSQL';
         expect(await titles(other, NOTE)).toEqual(undone ? ['asked', 'taken'] : ['asked', 'code, after', 'code, before', 'taken']);
         expect(errors.filter((line) => line.includes('is NOT stored'))).toHaveLength(undone ? 3 : 0);
+      });
+
+      // [#45836] knex stops waiting for the answer to a ROLLBACK TO after 5 s.
+      it.skipIf(cell.label !== 'PostgreSQL')('when the undoing of a hook\'s part is not confirmed, nothing of the write is stored', async () => {
+        const engine = await newEngine();
+        await driver.create(NOTE, { id: 'taken', title: 'taken', slug: 'taken' });
+        ask(engine, 'afterInsert', async (ctx) => {
+          await note(ctx, 'the hook\'s part');
+          await note(ctx, 'refused', 'taken').catch(() => {});
+        });
+        let giveAnswer!: () => void;
+        const late = new Promise<void>((resolve) => { giveAnswer = resolve; });
+        const dialect = (driver as any).knex.client.constructor.prototype;
+        const send = dialect._query;
+        const answers = vi.spyOn(dialect, '_query').mockImplementation(async function (this: unknown, connection: unknown, query: any) {
+          const answer = await send.call(this, connection, query);
+          if (/^rollback to/i.test(query.sql)) await late;
+          return answer;
+        });
+        const wait = globalThis.setTimeout;
+        const timers = vi.spyOn(globalThis, 'setTimeout')
+          .mockImplementation(((run: () => void, ms?: number) => wait(run, ms === 5_000 ? 20 : ms)) as never);
+        try {
+          await expect(engine.insert(ITEM, { title: 'x' })).rejects.toThrow();
+        } finally {
+          giveAnswer();
+          timers.mockRestore();
+          answers.mockRestore();
+        }
+        expect([await titles(other, ITEM), await titles(other, NOTE)]).toEqual([[], ['taken']]);
+        expect(errors.filter((line) => line.includes('is NOT stored'))).toEqual([]);
+        await engine.insert(ITEM, { title: 'y' });
+        expect(await titles(other, ITEM)).toEqual(['y']);
       });
 
       // MySQL undoes the whole transaction of a deadlock's victim, savepoints

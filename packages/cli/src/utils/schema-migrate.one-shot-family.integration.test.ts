@@ -140,10 +140,21 @@ const CASE_TIMEOUT_MS = 120_000;
 /** Elevated so the fixture's writes bypass RLS on system objects. */
 const SYSTEM = { context: { isSystem: true } };
 
+/** A sealed object, holding one blank: what makes the `blank-*` commands boot the host as well. */
+const SEALED_OBJECT = {
+  name: 'osf_sealed',
+  systemFields: false,
+  fields: {
+    id: { type: 'text' }, created_at: { type: 'datetime' }, tenant_id: { type: 'text' },
+    channel: { type: 'select', options: [{ value: 'mail', label: 'Mail' }] },
+  },
+  lifecycle: { class: 'audit', retention: { maxAge: '30d' }, seal: { valueFields: ['channel'] } },
+};
+
 /** The app as the served boot ran it: one object and the inline seed it upserts on every start. */
 const SERVED_ARTIFACT = {
   manifest: { id: 'com.example.one-shot-family', name: 'One Shot Family', version: '0.0.0', type: 'app' },
-  objects: [{ name: 'osf_lead', fields: { name: { type: 'text' }, status: { type: 'text' } } }],
+  objects: [{ name: 'osf_lead', fields: { name: { type: 'text' }, status: { type: 'text' } } }, SEALED_OBJECT],
   data: [{ object: 'osf_lead', externalId: 'name', mode: 'upsert', records: [{ name: 'Acme', status: 'open' }] }],
 };
 
@@ -156,6 +167,7 @@ const NEXT_ARTIFACT = {
   objects: [
     { name: 'osf_lead', fields: { name: { type: 'text' }, status: { type: 'text' }, phone: { type: 'text' } } },
     { name: 'osf_note', fields: { body: { type: 'text' } } },
+    SEALED_OBJECT,
   ],
 };
 
@@ -549,6 +561,16 @@ const CALLERS: Record<string, Caller> = {
     write: [],
     note: 'it writes no database row in any mode: it only reads the trusted-key store, and an install lands under OS_HOME',
   },
+  // [#45206] The boot `blank-single-values` and `blank-multi-values` add for a
+  // sealed object that holds a blank: a utility, run through the first of them.
+  'utils/sealed-row-rewrite.ts': {
+    run: invoke(MigrateBlankSingleValues),
+    noWrite: [{ label: 'migrate blank-single-values (sealed object)', argv: ['--object', 'osf_sealed', '--database-url', '@DB@', '--json'] }],
+    write: [{
+      label: 'migrate blank-single-values --apply (sealed object)',
+      argv: ['--object', 'osf_sealed', '--apply', '--yes', '--sealer-stopped', '--database-url', '@DB@', '--json'],
+    }],
+  },
 };
 
 // ── The family, read off the source ──────────────────────────────────────────
@@ -667,6 +689,8 @@ async function bootServedStack(dbFile: string): Promise<void> {
     expect(acme?.status, 'the served boot did not write the artifact seed: nothing to protect').toBe('open');
     // The operator's edit a seed replay would put back.
     await ql.update('osf_lead', { id: acme.id, status: 'won' }, SYSTEM);
+    // Below the write door, which stores a blank as null.
+    await (ql as any).getDriverForObject('osf_sealed').knex('osf_sealed').insert({ id: 's1', created_at: new Date().toISOString(), tenant_id: 'org_a', channel: '' });
   } finally {
     await kernel.shutdown();
   }
@@ -829,6 +853,14 @@ describe('[#27123] the plugin install case reaches its boot, not an earlier refu
     // verified before the archive is read, so the archive no longer can.)
     expect(result.payload, JSON.stringify(result.payload).slice(0, 400)).toMatchObject({ error: 'signature_key_untrusted' });
     expect(result.exitCode).toBe(1);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('[#45206] the sealed object case reaches its boot', () => {
+  it('the fixture row is a blank in a sealed object, which the run decides on that boot', async () => {
+    const caller = CALLERS['utils/sealed-row-rewrite.ts'];
+    const result = await runJson(caller.run, prepareCase(caller.noWrite[0].argv).argv);
+    expect(result.payload.report, JSON.stringify(result.payload).slice(0, 400)).toMatchObject({ blankValues: 1, sealed: { refused: [] } });
   }, CASE_TIMEOUT_MS);
 });
 

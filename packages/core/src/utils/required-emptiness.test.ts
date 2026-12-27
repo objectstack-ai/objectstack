@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isEmptyForRequired, isMissing } from '../index.js';
+import { isEmptyForRequired, isMissing, missingRequiredParts } from '../index.js';
 
 const TEXT = { type: 'text' };
 const TAGS = { type: 'tags' };
@@ -89,5 +89,31 @@ describe('[#24131] isEmptyForRequired — isMissing, plus [] where the declared 
     ['a json document of blank values', JSON_FIELD, { street: '' }],
   ])('%s is not empty', (_label, def, value) => {
     expect(isEmptyForRequired(def, value)).toBe(false);
+  });
+});
+
+describe('missingRequiredParts: the listed parts an address leaves out', () => {
+  const PARTS = { type: 'address', requiredParts: ['street', 'city'] };
+
+  it.each<[string, unknown, string[]]>([
+    ['a listed part absent', { street: '1 Main St' }, ['city']],
+    ['a listed part blank', { street: '1 Main St', city: '  ' }, ['city']],
+    ['only an unlisted part filled', { country: 'NO' }, ['street', 'city']],
+    ['every listed part filled', { street: '1 Main St', city: 'Oslo' }, []],
+  ])('%s', (_label, value, missing) => {
+    expect(missingRequiredParts(PARTS, value)).toEqual(missing);
+  });
+
+  it.each([['null', null], ['{}', {}], ['blank parts', { street: '', city: ' ' }]])(
+    'an address with no filled part is left to isEmptyForRequired: %s', (_label, value) => {
+      expect(missingRequiredParts(PARTS, value)).toEqual([]);
+      expect(isEmptyForRequired(PARTS, value)).toBe(true);
+    });
+
+  it('answers nothing for a value that is no address, a field that lists no part, and another type', () => {
+    expect(missingRequiredParts(PARTS, 'Oslo')).toEqual([]);
+    expect(missingRequiredParts(PARTS, [{ street: '1 Main St' }])).toEqual([]);
+    expect(missingRequiredParts({ type: 'address' }, { country: 'NO' })).toEqual([]);
+    expect(missingRequiredParts({ type: 'json', requiredParts: ['city'] }, { country: 'NO' })).toEqual([]);
   });
 });

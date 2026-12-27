@@ -1292,7 +1292,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "类型",
-        help: "用于分类和报表。类型为“公司”的单元，表单上还可以填写公司资料：公司全称、税号、注册地址、银行账号和徽标。类型不会改变该单元在组织中的位置和覆盖范围。",
+        help: "新记录归属于类型为「公司」的业务单元，通常是负责人往上最近的一个；下面还有公司的顶层单元不会被使用。类型为「公司」的单元，表单上还可以填写公司资料：公司全称、税号、注册地址、银行账号和徽标。其他类型用于分类和报表。类型不会改变该单元在组织中的位置和覆盖范围。",
         options: {
           company: "公司",
           division: "事业部",
@@ -3872,11 +3872,30 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失败次数"
       },
+      failures_in_a_row: {
+        label: "连续失败次数",
+        help: "自上次成功以来失败的运行次数。带重试的运行只算一次。"
+      },
+      failing_since: {
+        label: "开始失败时间",
+        help: "上次成功之后第一次失败运行的开始时间。任务正常时为空。"
+      },
+      failure_notice_at: {
+        label: "最近失败通知时间",
+        help: "最近一次告诉管理员该任务一直失败的时间"
+      },
       created_at: {
         label: "创建时间"
       },
       updated_at: {
         label: "更新时间"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新运行",
+        confirmText: "现在重新运行 {{ record.name }} 吗？它最近一次执行（{{ record.last_run_at | datetime }}）没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
+        successMessage: "{{ result.job }} 已启动，新的执行就在此列表中。"
       }
     }
   },
@@ -3927,6 +3946,22 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "创建时间"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "暂无任务执行记录",
+          message: "还没有后台任务运行过。"
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新运行",
+        confirmText: "现在重新运行 {{ record.job_name }} 吗？它在 {{ record.started_at | datetime }} 的那次执行没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
+        successMessage: "{{ result.job }} 已启动，新的执行就在此列表中。"
       }
     }
   },
@@ -4053,6 +4088,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "错误数"
+      },
+      document_counts: {
+        label: "单据与明细",
+        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。中途中断的导入可能不填。上面的各项计数是文件的行数"
       },
       write_mode: {
         label: "写入模式",
@@ -5328,6 +5367,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "知识源",
         help: "调用方使用的知识源名称:包内知识源为 NAMESPACE-NAME,否则为裸名称。"
+      },
+      source_label: {
+        label: "知识源名称",
+        help: "知识源自身的标签,按作者所写保存。知识源以新标签注册时会重新写入。"
       },
       package_id: {
         label: "包",

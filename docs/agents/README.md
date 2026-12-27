@@ -6,7 +6,7 @@ rule, and `AGENTS.md` wins on any conflict (`CLAUDE.md`: one instruction set, ma
 
 | Page | Companion section in `AGENTS.md` |
 |:---|:---|
-| [`build-and-test.md`](build-and-test.md) | [Build & Test](../../AGENTS.md#build--test) |
+| [`build-and-test.md`](build-and-test.md) | [Build & Test](../../AGENTS.md#build--test), [Touched `packages/spec`?](../../AGENTS.md#touched-packagesspec-regenerate-its-artifacts-before-pushing), and [`ui/AGENTS.md` › Registry change](../../ui/AGENTS.md#registry-change-regenerate-the-committed-manifest) |
 | [`multi-agent-discipline.md`](multi-agent-discipline.md) | [Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline) |
 
 Pulling a paragraph back: edit `AGENTS.md` (a governed surface, Tier H) and delete it here in the same PR, so

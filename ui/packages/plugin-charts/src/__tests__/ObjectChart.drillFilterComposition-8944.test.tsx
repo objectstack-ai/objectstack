@@ -231,3 +231,28 @@ describe('objectui#8944 — the drawer sink drills by the SAME composed filter',
     expect(await selectedIds(composed)).toEqual(['a']);
   });
 });
+
+// objectstack-ai/objectstack#45832: a bare `null` is a condition the list's
+// converter drops, and an `$or` that holds one goes with it.
+describe('a chart filter that says "has no value" keeps its condition', () => {
+  const orNull = { $or: [{ region: null }, { region: 'emea' }] };
+  const stated = { $or: [{ region: { $null: true } }, { region: 'emea' }] };
+
+  it('in the filter the drill opens its list by', async () => {
+    expect(await drillViaNavigate(orNull)).toEqual({ $and: [stated, { stage: 'won' }] });
+  });
+
+  it.each([
+    ['said as the drill says it', orNull, stated],
+    ['as written, when the drill cannot say it', { $not: { region: null } }, { $not: { region: null } }],
+  ])('in the read of a chart that plots its own rows: %s', async (_label, filter, sent) => {
+    const find = vi.fn(async () => ({ data: ROWS }));
+    render(
+      <ObjectChart
+        schema={{ type: 'object-chart', chartType: 'bar', objectName: OBJECT, xAxisKey: 'stage', isAnimationActive: false, filter } as ObjectChartSchema}
+        dataSource={{ find }}
+      />,
+    );
+    await waitFor(() => expect(find).toHaveBeenCalledWith(OBJECT, { $filter: sent }));
+  });
+});

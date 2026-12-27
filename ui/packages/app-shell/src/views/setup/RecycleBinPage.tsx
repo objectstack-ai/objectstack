@@ -21,6 +21,8 @@
  *   under the original ids, never a create, and a refusal says why in the
  *   user's language, naming objects and fields by label.
  * - Empty asks first, says it is permanent, and reports how many it removed.
+ * - Restore and Empty are each offered only where the server serves the caller
+ *   that operation on the object (`apiOperations`).
  */
 
 import * as React from 'react';
@@ -53,6 +55,7 @@ import {
   countsByObject,
   entryRecord,
   managedRecycleBinObjects,
+  mayEmptyRecycleBin,
   recycleBinDoorsOf,
   type RecycleBinListEntry,
   type RecycleBinOverviewPage,
@@ -427,23 +430,26 @@ export function RecycleBinSection({
     );
   }
 
+  const mayEmpty = mayEmptyRecycleBin(effectiveObjects, objectName);
   const canEmpty = read.kind === 'ready' && (read.entries.length > 0 || read.hasMore);
 
   return (
     <div className="mt-4 rounded-md border" data-testid="recycle-bin-section">
-      <div className="flex items-center justify-end border-b px-4 py-2">
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 gap-1 text-xs text-destructive"
-          disabled={!canEmpty || emptying || restoring !== null}
-          onClick={() => setConfirmEmpty(true)}
-          data-testid="recycle-bin-empty-action"
-        >
-          {emptying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-          {t('recycleBin.page.emptyAction')}
-        </Button>
-      </div>
+      {mayEmpty && (
+        <div className="flex items-center justify-end border-b px-4 py-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1 text-xs text-destructive"
+            disabled={!canEmpty || emptying || restoring !== null}
+            onClick={() => setConfirmEmpty(true)}
+            data-testid="recycle-bin-empty-action"
+          >
+            {emptying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+            {t('recycleBin.page.emptyAction')}
+          </Button>
+        </div>
+      )}
       <div className="overflow-x-auto px-4 py-3">{body}</div>
 
       <AlertDialog open={confirmEmpty} onOpenChange={setConfirmEmpty}>

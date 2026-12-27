@@ -359,6 +359,9 @@ export function createOpenApiConnector(config: OpenApiConnectorConfig): OpenApiC
             description: op.description,
             inputSchema: buildInputSchema(op, auth, handle && !anonymous ? schemeFilledParameters(security, document) : new Set()),
             outputSchema: buildOutputSchema(op),
+            // GET and HEAD are safe methods (RFC 9110 §9.2.1). Nothing is said of the others:
+            // a POST may be a search, so its effect is the document's author's to know.
+            ...(op.method === 'get' || op.method === 'head' ? { effect: 'read' as const } : {}),
         });
 
         handlers[key] = async (input: Record<string, unknown>, ctx: unknown) => {

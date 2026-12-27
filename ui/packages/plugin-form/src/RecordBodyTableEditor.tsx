@@ -22,8 +22,8 @@
  * create / update / delete exactly as the edit form diffs it.
  *
  * The pieces are `MasterDetailForm`'s: the `LineItemsField` grid, the child
- * columns `deriveDetail` derives, the field-permission pass
- * (`applyColumnPermissions`) and the add / remove rows of the
+ * columns `deriveDetail` derives, the field rights of a line
+ * (`lineFieldAccess`) and the add / remove rows of the
  * affordance-to-grant map (`relatedNew` / `relatedRowDelete`), so the lines
  * edit here as they edit in the form.
  *
@@ -36,7 +36,7 @@
 
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BatchTransactionOperation, GridFieldMetadata } from '@object-ui/types';
-import { resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { relatedCreateVisible, resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
@@ -50,13 +50,14 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
-import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
+import { underLineHeader } from './lineHeader';
+import { currencyFieldDefsOf, followedColumnCurrencies, lineColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
 /**
@@ -302,6 +303,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         amountField,
         // objectstack#45096 — the total's column, worked out though the group leaves it out.
         offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
+        fieldAccess: lineFieldAccess(perms, objectName, childSchema),
       };
     } catch {
       return null;
@@ -358,6 +360,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   // the edit state saves a code change on the record and its new lines in one
   // batch, so a code staged in the inline draft is the code the lines are
   // saved under. A live value is `{ ...data, ...draft }` (InlineEditContext).
+  // The line pickers' filters read that same record (objectstack#45389).
   const inline = useInlineEdit();
   const savedRow = record?.data as Record<string, unknown> | undefined;
   const draftRow = inline?.draft;
@@ -365,7 +368,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     () => (draftRow && Object.keys(draftRow).length > 0 ? { ...(savedRow ?? {}), ...draftRow } : savedRow),
     [savedRow, draftRow],
   );
-  const lineColumnCurrencies = useMemo(
+  const followedCurrencies = useMemo(
     () => followedColumnCurrencies(
       parentCurrencyFieldsOf(childSchema?.fields as Record<string, unknown> | undefined, relationshipField),
       headerRow,
@@ -392,10 +395,10 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       facts: defaultsFacts,
       columns,
       canCreate: fieldWriteGate(perms, objectName, 'create'),
-      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies),
+      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies(row, followedCurrencies, lineCurrencyFields, homeCurrency), derived.fieldAccess),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
-  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
+  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, followedCurrencies, lineCurrencyFields]);
 
   // objectstack#38521 — the record's whole-record hand lock (its object's
   // `uiReadonlyWhen`, from the record context's served definition) covers
@@ -414,6 +417,18 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     () => parentHandLockHolds(parentSchema, headerRow, { previous: savedRow, scope: predicateScope, parentObjectName: parentObject }),
     [parentSchema, headerRow, savedRow, predicateScope, parentObject],
   );
+
+  // The two writes are the child's: a new line is a child created under this
+  // record, so its `create.visibleWhen` reads the record as New's does
+  // (objectstack#45599), with the changes of the open edit.
+  const lineAddAllowed = useMemo(() => {
+    const verdict = resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName, perms });
+    return verdict.allowed && relatedCreateVisible(verdict.predicates, {
+      record: headerRow,
+      fields: parentSchema?.fields,
+      scope: predicateScope,
+    });
+  }, [childSchema, objectName, perms, headerRow, parentSchema, predicateScope]);
 
   const snapshotRef = useRef<BodyTableSnapshot | null>(null);
   snapshotRef.current = rows && derived
@@ -434,7 +449,16 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   }, [register, id]);
 
   const reportDirty = session?.reportDirty;
+  // objectstack#45351 — a file still uploading when the edit is cancelled
+  // reaches the grid after this editor is gone: the closed edit has no change
+  // to report, or the next one would open as already changed.
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
   const onChange = useCallback((next: Record<string, any>[]) => {
+    if (!openRef.current) return;
     setRows(next);
     reportDirty?.(id, true);
   }, [reportDirty, id]);
@@ -466,20 +490,21 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           disabled={session.saving}
           contextRecord={record?.data as Record<string, unknown> | undefined}
           lookupAutofill={lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined)}
-          columnCurrencies={lineColumnCurrencies}
+          columnCurrencies={followedCurrencies}
           columnFields={lineCurrencyFields}
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}
           offGridColumns={derived.offGridColumns}
+          fieldAccess={derived.fieldAccess}
           newRowValues={newRowValues}
           // objectstack#35816 — a new line's empty required cell reads red
           // once a save was refused, not the moment the line appears; the
           // server stays the judge of what is missing.
           newRowRequiredShown={rowErrors !== null || tableErrors !== null}
           field={({
-            columns: applyColumnPermissions(
+            columns: underLineHeader(
               parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
-              { perms, objectName, mode: 'edit' },
+              headerRow && { field: relationshipField, record: headerRow },
             ),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
@@ -487,7 +512,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and
             // reorder (objectstack#38521).
-            allowAdd: !parentHandLocked && resolveAffordance('relatedNew', lineSource).allowed,
+            allowAdd: !parentHandLocked && lineAddAllowed,
             allowDelete: !parentHandLocked && resolveAffordance('relatedRowDelete', lineSource).allowed,
             ...(parentHandLocked ? { allowReorder: false } : {}),
           } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata}

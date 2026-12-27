@@ -6,9 +6,9 @@
  * ({@link DraftReviewPanel}), and the `?review=1` arrival that opens it.
  *
  * One presentation for every item page that honours a review link: the generic
- * item page (`ResourceEditPage`) and the permission set's matrix
- * (`PermissionMatrixEditPage`, Studio's page and the routed one,
- * objectstack#37269). Both producers of a review link write `?review=1` for any
+ * item page (`ResourceEditPage`), the permission set's matrix
+ * (`PermissionMatrixEditPage`, objectstack#37269) and Studio's Access pages
+ * (`useAccessDraftReview`). Both producers of a review link write `?review=1` for any
  * draft item: the Packages page's per-draft link and the chat's 「Review N
  * change(s)」.
  */

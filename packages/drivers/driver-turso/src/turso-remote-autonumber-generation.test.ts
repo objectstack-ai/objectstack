@@ -600,3 +600,28 @@ describe('[#21113] the layer the number is issued on, pinned', () => {
     expect((driver.supports as any).autonumber).toBe(true);
   });
 });
+
+describe('a driver that was disconnected gives back the storage its numbering uses', () => {
+  // On Node 22 a storage that ran once slows every promise of the process until
+  // it is given back, which `disconnect()` does. A kernel's teardown calls that
+  // for a pool the datasource service owns; for any other driver the host does.
+  it('takes it off the process-wide list', async () => {
+    const { driver } = await makeRemote();
+    const storage = (driver as any).rowsBeingNumbered as { enabled?: boolean };
+    await driver.bulkCreate('crm_case', [{ organization_id: 'org_a', title: 'one' }]);
+    // Node 24 keeps no such list, and its storages have no `enabled`.
+    const listed = 'enabled' in storage;
+    if (listed) expect(storage.enabled).toBe(true);
+    await driver.disconnect();
+    if (listed) expect(storage.enabled).toBe(false);
+  });
+
+  // Remote mode runs on Cloudflare Workers, whose `disable()` always throws.
+  it('still closes its connection where the runtime cannot disable a storage', async () => {
+    const { driver } = await makeRemote();
+    (driver as any).rowsBeingNumbered.disable = () => { throw new Error('asyncLocalStorage.disable() is not implemented'); };
+    await driver.bulkCreate('crm_case', [{ organization_id: 'org_a', title: 'one' }]);
+    await driver.disconnect();
+    expect((driver as any).libsqlClient).toBeNull();
+  });
+});

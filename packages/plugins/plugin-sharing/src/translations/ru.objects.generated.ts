@@ -38,12 +38,13 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           user: "Пользователь",
           group: "Группа",
           position: "Должность",
-          unit_and_subordinates: "Подразделение и подчинённые"
+          unit_and_subordinates: "Подразделение и подчинённые",
+          business_unit: "Бизнес-подразделение"
         }
       },
       recipient_id: {
         label: "Получатель",
-        help: "ID пользователя, группы или должности, получающих доступ"
+        help: "ID пользователя, группы, должности или бизнес-подразделения, получающих доступ"
       },
       access_level: {
         label: "Уровень доступа",

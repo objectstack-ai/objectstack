@@ -15,7 +15,7 @@
  * Before, both read `schema.readonly` and nothing else, so a caller who may not
  * create or delete the child object was offered both, and Save sent a batch the
  * server refused. Cell editing is not this card's: it already asks the field
- * question per column through `applyColumnPermissions`
+ * question per field through `lineFieldAccess`
  * (`LineItemsPanel.fieldWriteGate-10163.test.tsx`).
  *
  * The grid's add affordances are the Add button, the always-present entry row

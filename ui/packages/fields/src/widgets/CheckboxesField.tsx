@@ -1,6 +1,6 @@
 import React, { useId, useEffect } from 'react';
 import { Checkbox, Label, EmptyValue, Badge } from '@object-ui/components';
-import { optionDisplayLabel, type OptionLike } from '@object-ui/core';
+import { isValueStillOffered, optionDisplayLabel, removedChoices, type OptionLike } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -66,7 +66,8 @@ export function CheckboxesField({
     // reasoning, at length, in `MultiSelectField`.
     if (gated) return;
     if (selected.length === 0) return;
-    const stillOffered = selected.filter((v) => options.some((o) => o.value === v));
+    // An option an administrator removed is kept: see `isValueStillOffered`.
+    const stillOffered = selected.filter((v) => isValueStillOffered(v, options, rawOptions));
     if (stillOffered.length !== selected.length) onChange(stillOffered);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, gated]);
@@ -119,9 +120,13 @@ export function CheckboxesField({
     );
   }
 
+  // Values removed from the field since this record took them: shown checked
+  // while the choice stands. A save that sends one is refused, so changing the
+  // choice leaves them out.
+  const removed = removedChoices(selected, rawOptions);
   const toggle = (v: string, checked: boolean) => {
-    const next = checked ? [...selected.filter((x) => x !== v), v] : selected.filter((x) => x !== v);
-    onChange(next);
+    const kept = selected.filter((x) => x !== v && !removed.some((option) => option.value === x));
+    onChange(checked ? [...kept, v] : kept);
   };
 
   // Edited in place (the record page's field editor, the list cell): the
@@ -171,7 +176,7 @@ export function CheckboxesField({
       className={className}
       data-testid={fieldName ? `checkboxes-${fieldName}` : undefined}
     >
-      {options.map((opt) => {
+      {[...options, ...removed].map((opt) => {
         // Multi-value fields store string arrays — stringify the (possibly
         // numeric, #3090-widened) authored value at this boundary.
         const value = String(opt.value);

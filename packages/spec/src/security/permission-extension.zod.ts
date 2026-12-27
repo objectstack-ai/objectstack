@@ -53,6 +53,7 @@ import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
+import { checkOwnDeleteNotOnWildcard } from './object-permission-grants';
 import { ObjectAccessScopeSchema } from './permission.zod';
 
 const PERMISSION_EXTENSION_HISTORY =
@@ -77,6 +78,7 @@ export const PermissionExtensionObjectCellsSchema = lazySchema(() => strictObjec
   allowCreate: z.boolean().optional().describe('Create permission'),
   allowEdit: z.boolean().optional().describe('Edit permission (requires read on the composed entry)'),
   allowDelete: z.boolean().optional().describe('Delete permission (requires read on the composed entry)'),
+  allowDeleteOwn: z.boolean().optional().describe('Delete, by id, the records of this object the person owns (requires read on the composed entry; never on the `*` entry)'),
   allowExport: z.boolean().optional().describe('Export permission'),
   allowTransfer: z.boolean().optional().describe('Change record ownership'),
   allowRestoreOwnDeleted: z.boolean().optional().describe('Recycle bin: restore the entries the caller deleted'),
@@ -142,7 +144,7 @@ export const PermissionExtensionSchema = lazySchema(() => strictObject({
   basedOn: z.string().min(1).optional().describe(
     'The app\'s version when the adjustment was written — advice for the upgrade notice only',
   ),
-  objects: z.record(z.string().min(1), PermissionExtensionObjectCellsSchema).optional().describe(
+  objects: z.record(z.string().min(1), PermissionExtensionObjectCellsSchema).superRefine(checkOwnDeleteNotOnWildcard).optional().describe(
     'Per object, the operation bits and record scopes the customer changed',
   ),
   fields: z.record(
@@ -172,7 +174,7 @@ export type PermissionExtensionSystemPermissionsParsed = z.infer<typeof Permissi
 
 /** The cell names of one object entry an extension may carry, in `ObjectPermissionSchema`'s spelling. */
 export const PERMISSION_EXTENSION_OBJECT_CELLS = Object.freeze([
-  'allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer',
+  'allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowExport', 'allowTransfer',
   'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields',
   'readScope', 'writeScope',
 ] as const);

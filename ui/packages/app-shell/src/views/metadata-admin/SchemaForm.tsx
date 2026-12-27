@@ -57,6 +57,7 @@ import {
 } from '@object-ui/components';
 import { usePredicateScope } from '@object-ui/react';
 import { resolveSectionGroupReferences } from '@object-ui/plugin-form/core';
+import { ChoicePrompt } from './ChoicePrompt.js';
 import { evaluatePredicate, buildPredicateCtx, visibleOptions } from './predicate.js';
 import { isUnsetFieldValue } from './storedValue.js';
 import type { CelRefusalRow } from './celRefusalWords.js';
@@ -73,6 +74,7 @@ import {
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
 import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
+import { ActionLayoutArmNotice, actionLayoutAtRest, isActionLayoutArm } from './actionLayoutArm.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { expressionSource, writeExpressionSource } from './inspectors/expression-envelope.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
@@ -1106,7 +1108,10 @@ export function resolveFieldFace({
 
   // 2. A widget hint: the registry first, then the structural fallbacks, then
   // the announced JSON editor — the order of `FieldControl`'s `if (widget)` block.
-  if (widget) {
+  // A tag shows a name only, so a list holding an object (a book page's
+  // `{ doc, label }`) takes the face its value has without the hint.
+  const holdsObject = Array.isArray(value) && value.some((entry) => entry !== null && typeof entry === 'object');
+  if (widget && !(widget === 'string-tags' && holdsObject)) {
     if (WIDGETS[widget as RegisteredWidgetKey]) {
       return { kind: 'registered', widget: widget as RegisteredWidgetKey };
     }
@@ -1151,10 +1156,10 @@ export function resolveFieldFace({
   }
   if (effectiveType === 'array') {
     const itemsSchema = (effective?.items as JsonSchema | undefined) ?? {};
+    // A text box would write such a list's object back as `[object Object]`.
     if (
-      itemsSchema.type === 'string' ||
-      itemsSchema.type === 'number' ||
-      itemsSchema.type === 'integer'
+      !holdsObject &&
+      (itemsSchema.type === 'string' || itemsSchema.type === 'number' || itemsSchema.type === 'integer')
     ) {
       return { kind: 'scalar', effective };
     }
@@ -2497,8 +2502,11 @@ function FieldRow({
   ) : null;
 
   // Booleans render inline (label · description · switch) on one row to
-  // save vertical space and feel like a real settings panel.
-  if (isBoolean) {
+  // save vertical space and feel like a real settings panel. A boolean drawn by
+  // a registered widget (`field-history`, a list of three) is as wide as any
+  // other control: beside it the label shrank to one character per line, so it
+  // stands under its label (objectstack#45707).
+  if (isBoolean && face.kind !== 'registered') {
     return (
       <div className="flex items-start justify-between gap-3 py-1.5" onBlur={markTouched}>
         <div className="min-w-0 flex-1">
@@ -2904,7 +2912,7 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
@@ -2939,15 +2947,15 @@ function FieldControl({
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
           <SelectValue
             placeholder={defaultInEffect == null
-              ? t('engine.form.selectEllipsis', locale)
-              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
+              ? <ChoicePrompt locale={locale} />
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale, enumValues) })}
           />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
           {enumValues.map((opt) => (
             <SelectItem key={String(opt)} value={String(opt)}>
-              {translateEnumOption(fieldName ?? '', String(opt), locale)}
+              {translateEnumOption(fieldName ?? '', String(opt), locale, enumValues)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -3329,6 +3337,7 @@ function CompositeField({
     : {};
   const specs = fields.map(normaliseField);
   const valueSchema = compositeSchema(schema, obj);
+  const layoutArm = isActionLayoutArm(idPath);
 
   // A sub-row's `visibleWhen` reads THIS composite's value as `data`, as a
   // repeater row's reads its row (objectstack#41535: an agent's older
@@ -3353,7 +3362,12 @@ function CompositeField({
         widgetContext={widgetContext}
         formData={obj}
         inactiveRetained={gate === 'retained'}
-        onChange={(v) => onChange(compositeWith(obj, spec.field, v, valueSchema, specs))}
+        onChange={(v) => {
+          // An emptied list whose schema has a default goes back to it, as an
+          // emptied number box does (a connector's retried status codes).
+          const byDefault = Array.isArray(v) && v.length === 0 && !spec.required && Array.isArray(subSchema.default) && subSchema.default.length > 0;
+          onChange(actionLayoutAtRest(idPath, compositeWith(obj, spec.field, byDefault ? undefined : v, valueSchema, specs)));
+        }}
       />
     );
   });
@@ -3388,6 +3402,9 @@ function CompositeField({
 
   return (
     <div className="rounded-md border border-border/50 bg-muted/20 p-3 space-y-3" role="group" aria-labelledby={ariaLabelledBy}>
+      {layoutArm && (
+        <ActionLayoutArmNotice arm={obj} locale={locale} readOnly={readOnly} onReset={() => onChange(undefined)} />
+      )}
       {rows}
     </div>
   );
@@ -3536,6 +3553,13 @@ function RepeaterField({
     });
     onChange(next);
   };
+  /**
+   * What an edit of one card row writes. An optional name list the form declares
+   * leaves the row when it empties, as an emptied text box does: a book group's
+   * `pages: []` still replaces the group's name pattern, and lists nothing.
+   */
+  const written = (s: FormFieldSpec, sub: JsonSchema, v: unknown) =>
+    fieldsDeclared && !s.required && Array.isArray(v) && v.length === 0 && isNameListColumn(sub, v) ? undefined : v;
   const remove = (i: number) => onChange(rows.filter((_, idx) => idx !== i));
   const add = () => {
     const blank: Record<string, unknown> = {};
@@ -3775,7 +3799,7 @@ function RepeaterField({
                     widgetContext={widgetContext}
                     formData={row}
                     inactiveRetained={retained}
-                    onChange={(v) => update(idx, { [s.field]: v })}
+                    onChange={(v) => update(idx, { [s.field]: written(s, sub, v) })}
                   />
                 ))}
               </div>

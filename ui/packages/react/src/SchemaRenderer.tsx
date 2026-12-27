@@ -11,8 +11,6 @@ import type { BaseSchema, DeclaredNode } from '@object-ui/types';
 import {
   ComponentRegistry,
   ExpressionEvaluator,
-  isObjectUIError,
-  type ObjectUIError,
   debugLog,
   debugTime,
   debugTimeEnd,
@@ -24,6 +22,7 @@ import {
   compileScopedStyles,
   recordSourceDataArmForType,
 } from '@object-ui/core';
+import { FailedBlockPanel, LoadingBlockLine } from './schemaRendererNotices.js';
 import { SchemaRendererContext } from './context/SchemaRendererContext.js';
 import { useRecordContext } from './context/RecordContext.js';
 import { usePredicateScope, PredicateScopeProvider } from './hooks/useExpression.js';
@@ -43,7 +42,6 @@ import { isInlineLocaleMap, mapLocaleMapMembers } from './utils/localeMap.js';
 import { reportUnevaluatedExpressions } from './utils/unevaluatedExpression.js';
 import { reportDroppedPropsBag, reportRefusedPropsPredicate } from './utils/propsBagDiagnostic.js';
 import { reportRefusedDataPropSpread } from './utils/refusedDataPropDiagnostic.js';
-import { isChunkFetchError } from './chunkFetchError.js';
 import { UnknownComponentPanel } from './UnknownComponentPanel.js';
 import { expressionBindableTextKeysFor } from '@objectstack/spec/browser-safe';
 import {
@@ -1001,43 +999,12 @@ export class SchemaErrorBoundary extends Component<
 
   render() {
     if (this.state.hasError && this.state.error) {
-      const error = this.state.error;
-      const isDev = (globalThis as any).process?.env?.NODE_ENV !== 'production';
-      const objuiError = isObjectUIError(error) ? error as ObjectUIError : null;
-
       return (
-        <div className="p-4 border border-orange-400 rounded bg-orange-50 text-orange-700 my-2" role="alert">
-          <p className="font-medium">
-            Component{this.props.componentType ? ` "${this.props.componentType}"` : ''} failed to render
-          </p>
-          <p className="text-sm mt-1">{error.message}</p>
-          {isDev && objuiError?.code && (
-            <p className="text-xs mt-1 text-orange-500">
-              Error code: {objuiError.code}
-              {objuiError.details?.suggestion ? (
-                <span className="block mt-0.5">💡 {String(objuiError.details.suggestion)}</span>
-              ) : null}
-            </p>
-          )}
-          {/* A chunk that failed to load keeps its rejection for the page's
-              life, so Retry would throw the same error at once: offer a page
-              reload, on click only (objectstack#43262). */}
-          {isChunkFetchError(error) ? (
-            <button type="button"
-              onClick={() => window.location.reload()}
-              className="mt-2 text-sm underline hover:no-underline"
-            >
-              Refresh
-            </button>
-          ) : (
-            <button type="button"
-              onClick={this.handleRetry}
-              className="mt-2 text-sm underline hover:no-underline"
-            >
-              Retry
-            </button>
-          )}
-        </div>
+        <FailedBlockPanel
+          componentType={this.props.componentType}
+          error={this.state.error}
+          onRetry={this.handleRetry}
+        />
       );
     }
     return this.props.children;
@@ -2389,16 +2356,7 @@ export const SchemaRenderer: ForwardRefExoticComponent<
         pending.catch((err: unknown) => {
           setLazyError(err instanceof Error ? err : new Error(String(err)));
         });
-        return (
-          <div
-            className="p-2 text-sm text-muted-foreground animate-pulse"
-            role="status"
-            aria-live="polite"
-            data-lazy-loading={evaluatedSchema.type}
-          >
-            Loading <code>{evaluatedSchema.type}</code>…
-          </div>
-        );
+        return <LoadingBlockLine type={evaluatedSchema.type} />;
       }
     }
 

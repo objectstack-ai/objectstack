@@ -21,6 +21,12 @@
  * on its way, as it did when each row went alone, and a slow one can carry as
  * many again, while the next rows go on collecting.
  *
+ * [#45379] An unmanaged import is one batch too. It saves its items one after
+ * another, each with the inserts of its own audit rows, so the saves' rows are
+ * held here under the same two bounds, a refused import's rollback included.
+ * The metadata protocol does not import this package: it finds the batch in
+ * the engine's {@link AUDIT_BATCH_SLOT}.
+ *
  * A batch belongs to one engine. One process can run several (an environment
  * each), and a hook of one can write to another: that write is not held here,
  * and an insert of several rows there is a batch of its own.
@@ -54,6 +60,16 @@ export interface AuditBatch extends OpenUnit {
   readonly maxEntries: number;
 }
 
+/**
+ * The engine's slot for {@link runAsAuditBatch} on that engine, outside any
+ * transaction, assigned by `installAuditUnitHooks`. A wiring seam, as
+ * `CONTEXT_TIMEZONE_SLOT` (objectql) is: ⛔ not a member of `ObjectQL`, and ⛔
+ * not re-exported by `index.ts`. Its reader, `asOneAuditBatch`
+ * (`unmanaged-import-saves.ts`, metadata-protocol), declares the same key;
+ * `unmanaged-import-store-rounds-45379.dogfood.test.ts` fails when they differ.
+ */
+export const AUDIT_BATCH_SLOT: unique symbol = Symbol.for('objectstack.audit.batchScope');
+
 interface BatchScope {
   engine: unknown;
   batch: AuditBatch;
@@ -79,7 +95,7 @@ export function auditBatchOf(engine: unknown, transaction: unknown): AuditBatch 
 }
 
 /**
- * Run an insert of several rows into `engine`, `insert`, as an {@link AuditBatch}.
+ * Run `insert`, an insert of several rows into `engine` or an import's saves, as an {@link AuditBatch}.
  * Inside another one of that engine, or in a transaction, it runs as it is: what holds the rows there
  * goes on holding them.
  */

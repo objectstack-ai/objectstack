@@ -506,6 +506,7 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * own text, but restored whichever way it was sent: a suggestion chip the
    * host held comes back too, where the composer alone restores only typed
    * text. Absent = the text the composer last typed and submitted.
+   * Not read after a Retry, Regenerate or Continue, which sent no message.
    */
   unsentText?: string;
   showTimestamp?: boolean;
@@ -794,8 +795,19 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
  * pressed.
  */
 export type ToolDecisionState =
-  | { state: 'pending'; message?: string; decision?: 'approved' | 'rejected' }
-  | { state: 'success'; message?: string; decision?: 'approved' | 'rejected'; result?: unknown }
+  | {
+      state: 'pending';
+      message?: string;
+      decision?: 'approved' | 'rejected';
+      sentence?: ToolDecisionSentence;
+    }
+  | {
+      state: 'success';
+      message?: string;
+      decision?: 'approved' | 'rejected';
+      result?: unknown;
+      sentence?: ToolDecisionSentence;
+    }
   | { state: 'held'; message?: string; decision?: 'approved'; result?: unknown }
   | { state: 'expired'; message?: string; decision?: 'approved' | 'rejected' }
   | {
@@ -808,7 +820,32 @@ export type ToolDecisionState =
        * the reason draws its localized sentence in place of `message`.
        */
       reason?: string;
+      sentence?: ToolDecisionSentence;
     };
+
+/**
+ * Which of the card's own sentences a decision draws, in the reader's language,
+ * in place of `message` (objectstack#44828). `useHitlInChat` names one beside
+ * every English `message` it writes itself; a `message` with no `sentence` is
+ * somebody's own words (the server's, or a host's) and is drawn as it is.
+ *
+ * `reason` is what the person typed when they rejected; `status` the HTTP
+ * status of a refusal that said nothing, or the status word the card does not
+ * know.
+ */
+export type ToolDecisionSentence =
+  | {
+      say:
+        | 'submitting'
+        | 'approving'
+        | 'rejecting'
+        | 'executed'
+        | 'executionFailed'
+        | 'noPendingAction'
+        | 'failed';
+    }
+  | { say: 'rejected'; reason?: string }
+  | { say: 'approvalFailed' | 'rejectionFailed' | 'unexpectedStatus'; status: string };
 
 export interface ChatbotModelOption {
   id: string;

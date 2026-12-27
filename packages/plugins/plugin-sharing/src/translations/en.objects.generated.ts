@@ -38,12 +38,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           user: "User",
           group: "Group",
           position: "Position",
-          unit_and_subordinates: "Business unit and subordinates"
+          unit_and_subordinates: "Business unit and subordinates",
+          business_unit: "Business unit"
         }
       },
       recipient_id: {
         label: "Recipient",
-        help: "ID of the user/group/position that receives access"
+        help: "ID of the user, group, position or business unit that receives access"
       },
       access_level: {
         label: "Access Level",

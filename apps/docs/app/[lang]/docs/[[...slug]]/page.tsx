@@ -13,7 +13,7 @@ import { DocsVersionLine } from '@/components/docs-version-line';
 import { gitConfig } from '@/lib/layout.shared';
 import { footerNeighbours } from '@/lib/client-page-tree';
 import { absoluteUrl } from '@/lib/site';
-import { DOCS_VERSION, docsVersionSentence } from '@/lib/version';
+import { DOCS_VERSION, docsVersionSentence, SOURCE_REF } from '@/lib/version';
 import {
   breadcrumbList,
   compact,
@@ -185,7 +185,7 @@ export default async function Page(props: {
         <LLMCopyButton markdownUrl={`${page.url}.mdx`} />
         <ViewOptions
           markdownUrl={`${page.url}.mdx`}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${page.path}`}
+          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${SOURCE_REF}/content/docs/${page.path}`}
         />
       </div>
       <DocsBody>

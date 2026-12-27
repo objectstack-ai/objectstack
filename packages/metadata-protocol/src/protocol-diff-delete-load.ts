@@ -79,6 +79,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import { disabledDraftAddressRefusal, disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { disabledPackageRowRemovalRefusal } from './protocol-disabled-package-row-removal.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
@@ -917,9 +918,17 @@ export class ProtocolDiffDeleteLoadFacet {
                     }
                     // [#42826] …and, of every type, the discard of a draft
                     // that is still a disabled package's
-                    // ({@link disabledDraftAddressRefusal}).
+                    // ({@link disabledDraftAddressRefusal}), or [#43855] is
+                    // hidden with its disabled holders
+                    // ({@link hiddenWithDisabledHoldersRefusal}). A discard
+                    // that finds no draft keeps its receipt.
                     const disabledRefusal = draftAddress?.kind === 'draft'
                         ? disabledDraftAddressRefusal(host, 'delete', request.type, request.name, draftAddress.key)
+                            ?? hiddenWithDisabledHoldersRefusal(host, 'delete', request.type, singularTypeForRepo, request.name, {
+                                target: draftAddress.key,
+                                candidates: [...new Set([...rowsAtAddress.candidates, ...(active?.candidates ?? [])])],
+                                unbound: draftAddress.key === null,
+                            })
                         : undefined;
                     if (disabledRefusal) {
                         addressRefusal = disabledRefusal;
@@ -1169,6 +1178,19 @@ export class ProtocolDiffDeleteLoadFacet {
                     addressRefusal = disabledPackageRowRemovalRefusal(
                         host, singularTypeForRepo, request.name, packageId, rowsAtAddress.unbound,
                     );
+                    if (addressRefusal) throw addressRefusal;
+                }
+                // [#43855, #37499, ADR-0150 D3] …nor the row stored under no
+                // package that customizes a disabled package's item, of the
+                // types `packagelessHolderRefusal` above declines to judge
+                // ({@link hiddenWithDisabledHoldersRefusal}). FROM (`main`
+                // cce5f1d7): it removed that row, so the next enable served
+                // the item without it. A delete that finds no row keeps its
+                // receipt.
+                if (request.packageId == null && packageId === null && targetState === 'active' && rowsAtAddress.unbound) {
+                    addressRefusal = hiddenWithDisabledHoldersRefusal(host, 'delete', request.type, singularTypeForRepo, request.name, {
+                        target: null, candidates: rowsAtAddress.candidates, unbound: true,
+                    });
                     if (addressRefusal) throw addressRefusal;
                 }
 

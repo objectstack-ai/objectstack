@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { Button } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { Eraser } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -44,6 +45,7 @@ export function SignatureField({
   readonly,
   ...props
 }: FieldWidgetComponentProps<string>) {
+  const { t } = useObjectTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = React.useState(false);
   const [isEmpty, setIsEmpty] = React.useState(!value);
@@ -132,7 +134,12 @@ export function SignatureField({
   if (readonly && value) {
     return (
       <div {...hostGroupProps} className="border rounded p-2 bg-white">
-        <img src={value} alt="Signature" loading="lazy" className="max-w-full h-auto" />
+        <img
+          src={value}
+          alt={t('fields.signature.alt', { defaultValue: 'Signature' })}
+          loading="lazy"
+          className="max-w-full h-auto"
+        />
       </div>
     );
   }
@@ -140,7 +147,7 @@ export function SignatureField({
   if (readonly && !value) {
     return (
       <span {...hostGroupProps} className="text-sm text-muted-foreground">
-        No signature
+        {t('fields.signature.none', { defaultValue: 'No signature' })}
       </span>
     );
   }
@@ -164,7 +171,9 @@ export function SignatureField({
       </div>
       <div className="flex justify-between items-center">
         <p className="text-xs text-muted-foreground">
-          {isEmpty ? 'Sign above' : 'Signature captured'}
+          {isEmpty
+            ? t('fields.signature.hint', { defaultValue: 'Sign above' })
+            : t('fields.signature.captured', { defaultValue: 'Signature captured' })}
         </p>
         <Button
           type="button"
@@ -174,7 +183,7 @@ export function SignatureField({
           disabled={readonly || isEmpty}
         >
           <Eraser className="w-4 h-4 me-2" />
-          Clear
+          {t('fields.signature.clear', { defaultValue: 'Clear' })}
         </Button>
       </div>
     </div>

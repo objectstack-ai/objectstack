@@ -694,12 +694,9 @@ const ALLOW = {
   //
   // ⚠️ What the entry carried beyond the waiver is NOT lost, and must not be:
   // packages/auth/src/__tests__/auth-spec-parity.test.ts still fails if the
-  // spec's `AuthProvider` stops being an enum of provider ids, and
-  // `AuthProviderConfig` is still RENAMED to `AuthProviderOptions` rather than
-  // excused, because that one names the spec's OAuth registration shape and IS
-  // readable as canonical by the next session. A structural skip covers the
-  // component; it does not cover the config, and nothing here should be read as
-  // saying components are exempt in general.
+  // spec's `AuthProvider` stops being an enum of provider ids. A structural skip
+  // covers the component only, and nothing here should be read as saying
+  // components are exempt in general.
   "@object-ui/types:NavigationItem": {
     reason:
       "Precise upstream, still not bindable — guard header case 2c. objectstack#4171 landed and " +

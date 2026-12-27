@@ -28,7 +28,7 @@ import '@testing-library/jest-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LookupField } from './LookupField';
 import { lookupFiltersToRecord } from './RecordPickerDialog';
-import { RECORD_BEING_EDITED_KEY, resolveLookupFilters, withRecordBeingEdited } from './lookupRecordReference';
+import { RECORD_BEING_EDITED_KEY, headerFieldsRead, resolveLookupFilters, withLineHeader, withRecordBeingEdited } from './lookupRecordReference';
 
 const books = [{ id: 'b1', name: 'Standard 2026' }];
 
@@ -167,6 +167,36 @@ describe('LookupField — { $record } lookupFilters values (#34197)', () => {
       { valid_from: { $lte: '2026-11-01' } },
       { valid_from: { $lte: '2026-12-01' } },
     ]);
+  });
+
+  it('in a line grid cell the hop is read on the first open, said as loading, and an open picker asks again for another value (objectstack#44929)', async () => {
+    const answers = new Map<string, (row: unknown) => void>();
+    const ds = {
+      ...makeDataSource(),
+      findOne: vi.fn((_object: string, id: string) => new Promise((resolve) => { answers.set(id, resolve); })),
+    } as any;
+    const field = formField(
+      [{ field: 'cb_market', operator: 'eq', value: { $record: 'account.cb_market' } }],
+      { account: { type: 'lookup', reference: 'account' } },
+    );
+    const at = (account: string) => (
+      <LookupField compact field={field} value={undefined} onChange={vi.fn()} dataSource={ds} dependentValues={{ account }} />
+    );
+    const { rerender } = render(at('a1'));
+    await act(async () => { await Promise.resolve(); });
+    expect(ds.findOne).not.toHaveBeenCalled();
+
+    await openPopover();
+    expect(screen.getByTestId('lookup-loading')).toBeInTheDocument();
+    expect(candidateFilters(ds)).toEqual([]);
+    await act(async () => { answers.get('a1')!({ id: 'a1', cb_market: 'm1' }); });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    expect(screen.queryByTestId('lookup-loading')).toBeNull();
+
+    rerender(at('a2'));
+    expect(screen.getByTestId('lookup-loading')).toBeInTheDocument();
+    await act(async () => { answers.get('a2')!({ id: 'a2', cb_market: 'm2' }); });
+    await waitFor(() => expect(candidateFilters(ds)).toEqual([{ cb_market: 'm1' }, { cb_market: 'm2' }]));
   });
 
   it('sends orEmpty as an $or with a null match on the same column', async () => {
@@ -473,5 +503,35 @@ describe('LookupField — a { $record } path through or to a multi-valued field 
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('withLineHeader: the header a line is entered under (objectstack#45389)', () => {
+  const line = { order: { type: 'master_detail', reference: 'sales_order' }, product: { type: 'lookup', reference: 'product' } };
+  const lookup = (path: string) => ({ lookupFilters: [{ field: 'x', operator: 'eq', value: { $record: path } }] });
+  const header = (record: Record<string, unknown>) => ({ field: 'order', record });
+
+  it('keeps one stamp while the fields the filters read are the same, and issues a new one when one changes', () => {
+    const def = withRecordBeingEdited(lookup('order.customer'), line);
+    const stampOf = (record: Record<string, unknown>) =>
+      (withLineHeader(def, header(record)) as Record<string, unknown>)[RECORD_BEING_EDITED_KEY];
+    const first = stampOf({ id: 'o1', customer: 'c1', note: 'a' });
+    expect(first).toEqual({ hopObjects: { order: 'sales_order' }, hopRows: { order: { id: 'o1', customer: 'c1' } } });
+    expect(stampOf({ id: 'o1', customer: 'c1', note: 'b' })).toBe(first);
+    expect(stampOf({ id: 'o1', customer: 'c2' })).not.toBe(first);
+  });
+
+  it('CONTROL: leaves a lookup that reads no header, one with no stamp and one with no header as they are', () => {
+    const byProduct = withRecordBeingEdited(lookup('product.family'), line);
+    const unstamped = lookup('order.customer');
+    expect(withLineHeader(byProduct, header({ id: 'o1' }))).toBe(byProduct);
+    expect(withLineHeader(unstamped, header({ customer: 'c1' }))).toBe(unstamped);
+    const def = withRecordBeingEdited(unstamped, line);
+    expect(withLineHeader(def, undefined)).toBe(def);
+  });
+
+  it('names the header fields the filters read, `id` for the relationship itself', () => {
+    expect(headerFieldsRead([lookup('order.customer'), lookup('order'), lookup('orders.x'), lookup('product.family'), {}], 'order'))
+      .toEqual(['customer', 'id']);
   });
 });

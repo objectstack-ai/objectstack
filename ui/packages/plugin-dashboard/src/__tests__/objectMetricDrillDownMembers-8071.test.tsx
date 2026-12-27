@@ -163,7 +163,7 @@ const openPanel = async () => {
 const panelKind = (panel: HTMLElement): 'modal' | 'sheet' | 'unknown' => {
   const cls = panel.className;
   if (cls.includes('translate-x-[-50%]')) return 'modal';
-  if (cls.includes('inset-y-0') && cls.includes('right-0')) return 'sheet';
+  if (cls.includes('inset-y-0') && cls.includes('end-0')) return 'sheet';
   return 'unknown';
 };
 

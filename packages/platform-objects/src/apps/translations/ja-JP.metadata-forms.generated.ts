@@ -74,7 +74,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "ハイライト項目",
-        helpText: "このオブジェクトの項目名を重要な順に並べます。1 つしか表示できない場所では先頭の項目が使われます（ADR-0085）。既定の一覧列と関連リストの列、カード、子レコードのプレビュー、レコードのホバーカード、レコードの選択画面を決めます。このオブジェクトの項目でない名前は公開時に拒否されます。"
+        helpText: "このオブジェクトの項目名を重要な順に並べます。1 つしか表示できない場所では先頭の項目が使われます（ADR-0085）。既定の一覧列と関連リストの列、列を宣言していないリストと列を指定していない関連リストのスマートフォンでのカード、カードの項目も列も指定していないボードのカード、子レコードのプレビュー、レコードのホバーカード、レコードの選択画面を決めます。このオブジェクトの項目でない名前は公開時に拒否されます。"
       },
       relatedLists: {
         label: "レコードページのタブ",
@@ -82,7 +82,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "概要を固定",
-        helpText: "デスクトップの広いレコードページで、概要（レコード自身の項目）を左の列に固定し、他のタブをその横に並べるかどうか。未設定：ページが十分に広く他のタブがあれば、これまでどおり固定されます。触れていないスイッチは何も書き込まないため、オフと表示されていてもページは固定されたままです。一度オフに設定すると：デスクトップの全画面ページはどの幅でも固定されず、概要が最初のタブとして既定で開き、項目は幅に合わせて最大 3 列で並びます。概要に関連テーブルがある場合も同じです。サイドプレビューとスマートフォンはどちらでも同じ表示です。"
+        helpText: "デスクトップの広いレコードページで、概要（レコード自身の項目）を左の列に固定し、他のタブをその横に並べるかどうか。オン（未設定のときもオン）：ページが十分に広く他のタブがあれば固定されます。オフ：デスクトップの全画面ページはどの幅でも固定されず、概要が最初のタブとして既定で開き、項目は幅に合わせて最大 3 列で並びます。概要に関連テーブルがある場合も同じです。サイドプレビューとスマートフォンはどちらでも同じ表示です。"
       },
       fieldTabs: {
         label: "フィールドタブ",
@@ -453,29 +453,36 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "システム機能の有効/無効"
       },
       "enable.trackHistory": {
-        label: "履歴追跡"
+        label: "履歴追跡",
+        helpText: "レコードのフィールドの変更をタイムラインに表示します。"
       },
       "enable.fieldHistory": {
         label: "フィールド変更値",
         helpText: "変更されたフィールドの旧値 → 新値をレコードのアクティビティタイムラインに表示します。既定はオンです。オフにすると、フィールドの設定にかかわらずオブジェクト全体で値が表示されなくなります。"
       },
       "enable.searchable": {
-        label: "検索可能"
+        label: "検索可能",
+        helpText: "このオブジェクトのレコードを全体検索の対象にします。"
       },
       "enable.apiEnabled": {
-        label: "API 有効"
+        label: "API 有効",
+        helpText: "このオブジェクトのレコードを API で提供します。オフにすると、API で読み取るページも使えなくなります。"
       },
       "enable.files": {
-        label: "ファイル"
+        label: "ファイル",
+        helpText: "レコードに添付ファイルのパネルを表示します。オフにすると、ファイルを添付できません。"
       },
       "enable.feeds": {
-        label: "フィード"
+        label: "フィード",
+        helpText: "ユーザーがレコードにコメントできるようにします。オフにすると、新しいコメントは拒否されます。"
       },
       "enable.activities": {
-        label: "アクティビティ"
+        label: "アクティビティ",
+        helpText: "レコードがいつ作成、変更、削除されたかをタイムラインに残します。"
       },
       "enable.clone": {
-        label: "クローン"
+        label: "クローン",
+        helpText: "ユーザーがレコードをコピーできるようにします。"
       },
       "enable.approvalsVisibleToReaders": {
         label: "閲覧者に承認を表示",
@@ -546,6 +553,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           org: "組織",
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }
+      },
+      owningCompany: {
+        label: "所属会社の取得元",
+        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。レコードの作成時に一度だけ読み取られます。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "参照フィールド",
+        helpText: "このオブジェクトの参照フィールドの名前を、確認する順に並べます。入力済みでレコードに会社がある最初のものが、新しいレコードの会社になります。"
       },
       sharingModel: {
         label: "共有モデル",
@@ -634,7 +649,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "ユーザー操作",
-        helpText: "UI クライアントがこのオブジェクトのレコードで提供する汎用の入口（新規、インポート、編集、削除、エクスポート）を、managedBy の既定から 1 項目ずつ上書きします。未設定の項目は既定のままで、platform は 5 つすべて、config と system-data はインポート以外すべて、engine-owned、append-only、better-auth はエクスポートのみを提供します。一度も操作していないスイッチは何も書き込まないため、既定で提供される項目でもオフと表示されます。engine-owned または append-only のオブジェクトでは、項目をオンにすると、ユーザーはその書き込みをデータ API 経由でも行えるようになります。ユーザーには引き続き対応する権限が必要です。所有者の変更はこのマトリクスに含まれません。既定は共有モデルに従います（その項目を参照）。"
+        helpText: "UI クライアントがこのオブジェクトのレコードで提供する汎用の入口（新規、インポート、編集、削除、エクスポート）を、managedBy の既定から 1 項目ずつ上書きします。未設定の項目は既定のままで、platform は 5 つすべて、config と system-data はインポート以外すべて、engine-owned、append-only、synced、better-auth はエクスポートのみを提供します。一度も操作していないスイッチは何も書き込みません。エクスポートはどの既定でも提供されるためオンと表示され、その他は既定で提供される項目でもオフと表示されます。engine-owned または append-only のオブジェクトでは、項目をオンにすると、ユーザーはその書き込みをデータ API 経由でも行えるようになります。ユーザーには引き続き対応する権限が必要です。所有者の変更はこのマトリクスに含まれません。既定は共有モデルに従います（その項目を参照）。"
       },
       "userActions.create": {
         label: "作成",
@@ -662,19 +677,43 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       actionLayout: {
         label: "アクションの配置",
-        helpText: "このオブジェクトのアクションの順序と、どれをボタンにするかをスコープごとに指定します：pinned（ボタン最大 3 個、表示順）と more（「その他」メニューの順序。どちらにも書かれていないアクションは既定の順序で後ろに続きます）。未設定の場合、各画面は従来どおりアクションの order でボタンを選びます。"
+        helpText: "このオブジェクトのどのアクションをボタンとして表示するか、および全アクションの並び順。空欄の場合、各場所はアクションの通常の順序に従ってボタンを選びます。"
       },
       "actionLayout.list": {
         label: "リスト",
-        helpText: "リストページのツールバー。{\"pinned\": [...], \"more\": [...]} の形で書きます：リストのツールバーに配置されたアクション名。$import / $export は pinned にのみ書けます。固定は最大 3 個。固定しない場合も、ページは独自のインポート / エクスポートメニューを表示します。os validate は、このオブジェクトのアクションでない名前やリストのツールバーに配置されていない名前を拒否します。そのような名前は何も表示しません。"
+        helpText: "リストページのツールバー。ここに配置されているアクションの API 名を指定します。それ以外の名前は何も表示しません。$import と $export はインポートとエクスポートを表し、ボタンにのみ指定できます。この 2 つがない場合、ページは独自のメニューを表示します。"
+      },
+      "actionLayout.list.pinned": {
+        label: "ボタン",
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
+      },
+      "actionLayout.list.more": {
+        label: "「その他」メニュー",
+        helpText: "「その他」メニューの先頭に並べるアクションの名前です。この順に並び、残りはいつもの順で続きます。"
       },
       "actionLayout.record": {
         label: "レコード",
-        helpText: "レコードヘッダー（レコードページ、サイドプレビュー、スマートフォンの下部バー）。{\"pinned\": [...], \"more\": [...]} の形で書きます：レコードヘッダーまたはその「その他」メニューに配置されたアクション名。固定は最大 3 個。os validate は、このオブジェクトのアクションでない名前やレコードページに配置されていない名前を拒否します。そのような名前は何も表示しません。"
+        helpText: "レコードの上部。レコードページ、サイドプレビュー、スマートフォンのバーが対象です。レコードページに配置されているアクションの API 名を指定します。それ以外の名前は何も表示しません。"
+      },
+      "actionLayout.record.pinned": {
+        label: "ボタン",
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
+      },
+      "actionLayout.record.more": {
+        label: "「その他」メニュー",
+        helpText: "「その他」メニューの先頭に並べるアクションの名前です。この順に並び、残りはいつもの順で続きます。"
       },
       "actionLayout.selection": {
         label: "選択",
-        helpText: "グリッドで 2 行以上を選択したときに表示される選択バー（このオブジェクトのすべてのグリッドビューに表示）。{\"pinned\": [...], \"more\": [...]} の形で、selection に配置したアクション名を書きます。固定は最大 3 件。[] は何も固定せず、削除を含むすべてのアクションがバーの「その他」に入ります。設定すると、ビュー独自の一括アクション定義は「その他」の先頭に、未設定ならバーの先頭に並びます。os validate は、このオブジェクトのアクションでない名前や selection に配置されていない名前を拒否します。そのような名前は表示されません。"
+        helpText: "表で 2 行以上を選択すると現れるバー。ここに配置されているアクションの API 名を指定します。それ以外の名前は何も表示しません。設定すると、ビューの一括アクションは「その他」の先頭に並びます。"
+      },
+      "actionLayout.selection.pinned": {
+        label: "ボタン",
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
+      },
+      "actionLayout.selection.more": {
+        label: "「その他」メニュー",
+        helpText: "「その他」メニューの先頭に並べるアクションの名前です。この順に並び、残りはいつもの順で続きます。"
       },
       editMode: {
         label: "編集の開き方",
@@ -882,6 +921,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           plain: "プレーン"
         }
       },
+      nullLabel: {
+        label: "空の値の表示文字",
+        helpText: "値が空のときにダッシュの代わりに表示する言葉（例：無制限）。表示のみ：フィルター、レポート、エクスポートでは値は空のままです。計算できない数式も空になり、この言葉が表示されます。"
+      },
       currencyConfig: {
         label: "通貨設定",
         helpText: "このフィールドの通貨（通貨フィールド、または戻り値型が「通貨」の数式フィールド）。未設定の場合は dynamic モードです。どのモードでも、値は単なる数値です。"
@@ -910,6 +953,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       maxSize: {
         label: "最大ファイルサイズ",
         helpText: "許可する最大ファイルサイズ（バイト単位の正の整数）。書き込み時にサーバー側で保存済みのファイルサイズと照合します。サイズが記録されていないファイルは判定対象になりません。"
+      },
+      requiredParts: {
+        label: "必須の住所項目",
+        helpText: "住所のうち入力が必要な項目: 番地、市区町村、都道府県、郵便番号、国。フィールド自体が必須でなければ、住所全体を空のままにできます。いずれかの項目を入力した場合、またはフィールドが必須の場合は、ここで選んだ項目をすべて入力する必要があります。未設定: いずれか 1 項目の入力で足ります。"
       },
       accept: {
         label: "許可するファイル形式",
@@ -1189,10 +1236,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case 識別子（作成後は変更不可）"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "ユーザーに表示されるこのフックの名前です。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "フックが何をするか、なぜ必要かを、保守する人のために書きます。"
       },
       object: {
         label: "オブジェクト",
@@ -1274,12 +1323,17 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ハンドラー",
         helpText: "ハンドラー関数名（非推奨 — `body` を推奨）"
       },
+      batch: {
+        label: "一括",
+        helpText: "1 回の新規登録のすべてのレコードに対して 1 回だけ実行します。コードは ctx.records から読み取ります。新規登録イベントのみ"
+      },
       async: {
         label: "非同期",
         helpText: "バックグラウンドで実行し、トランザクションをブロックしない"
       },
       onError: {
         label: "エラー時",
+        helpText: "フックが失敗したときの動作です。「中止」は操作を拒否してエラーを表示し、「ログに記録」はエラーを記録して続行します。",
         options: {
           abort: "中止",
           log: "ログに記録"
@@ -1429,10 +1483,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case、environment ごとに一意"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "このビューの表示名。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このビューが何を表示するかを伝える一文。"
       },
       type: {
         label: "型",
@@ -1440,7 +1496,23 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       data: {
         label: "データ",
-        helpText: "データソース — 例: {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "ビューの行の取得元。"
+      },
+      "data.provider": {
+        label: "取得元",
+        helpText: "オブジェクトのレコードを読み取るか、固定の行リストを表示します。",
+        options: {
+          object: "オブジェクト",
+          value: "固定リスト"
+        }
+      },
+      "data.object": {
+        label: "オブジェクト",
+        helpText: "ビューがレコードを表示するオブジェクト。"
+      },
+      "data.items": {
+        label: "行",
+        helpText: "固定リストの行。"
       },
       columns: {
         label: "列",
@@ -1584,22 +1656,363 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "選択できるページサイズ"
       },
       kanban: {
-        label: "カンバン"
+        label: "カンバン",
+        helpText: "ボードとカードの表示方法。"
+      },
+      "kanban.groupByField": {
+        label: "列の分け方",
+        helpText: "ボードはこの項目の選択肢ごとに 1 列を表示します。通常はステータスの項目です。"
+      },
+      "kanban.lanes": {
+        label: "表示する列",
+        helpText: "表示する列を、この順に並べます。選択肢の名前ではなく、保存される値を書きます。空欄の場合、すべての選択肢に列があります。それ以外の値を持つレコードは「未分類」に入ります。"
+      },
+      "kanban.columns": {
+        label: "カードの項目",
+        helpText: "各カードのタイトルの下に表示する項目。"
+      },
+      "kanban.titleField": {
+        label: "タイトルフィールド",
+        helpText: "各カードの見出しになる項目。空欄の場合はレコード名です。"
+      },
+      "kanban.summarizeField": {
+        label: "列の合計",
+        helpText: "数値の項目。各列の上部にその合計を表示します。下の「列の集計」を設定すると表示されません。"
+      },
+      "kanban.summary": {
+        label: "列の集計",
+        helpText: "各列の下部に表示する数値。件数や平均など。"
+      },
+      "kanban.summary.type": {
+        label: "集計方法",
+        helpText: "どの数値を表示するか。",
+        options: {
+          none: "なし",
+          count: "件数",
+          sum: "合計",
+          avg: "平均",
+          min: "最小",
+          max: "最大"
+        }
+      },
+      "kanban.summary.field": {
+        label: "項目",
+        helpText: "数値の計算に使う項目。合計、平均、最小、最大には必要です。"
+      },
+      "kanban.showFieldLabels": {
+        label: "項目名を表示",
+        helpText: "各項目の値の横に項目名を表示します。オフにしない限りオンです。"
+      },
+      "kanban.hideEmptyFields": {
+        label: "空の項目を隠す",
+        helpText: "値のない項目を表示しません。オフにしない限りオンです。"
+      },
+      "kanban.cardFooter": {
+        label: "カードの件数表示",
+        helpText: "各カードの下部に表示する件数。0 より大きいときに表示します。"
+      },
+      "kanban.cardFooter.comments": {
+        label: "未解決のコメント",
+        helpText: "レコードのコメントスレッドのうち、まだ解決していない数。"
+      },
+      "kanban.cardFooter.attachments": {
+        label: "添付ファイル",
+        helpText: "レコードに添付されたファイルの数。オブジェクトで添付ファイルを許可している必要があります。"
       },
       calendar: {
-        label: "カレンダー"
+        label: "カレンダー",
+        helpText: "レコードをカレンダー上のどこに置くかを決める項目と、その見え方。"
+      },
+      "calendar.startDateField": {
+        label: "開始日フィールド",
+        helpText: "カレンダーは各レコードをこの日付に置きます。"
+      },
+      "calendar.endDateField": {
+        label: "終了日フィールド",
+        helpText: "複数日にわたるレコードの最終日。空欄の場合、レコードは 1 日分になります。"
+      },
+      "calendar.titleField": {
+        label: "タイトルフィールド",
+        helpText: "予定に表示する文字。空欄の場合はレコード名です。"
+      },
+      "calendar.colorField": {
+        label: "色のフィールド",
+        helpText: "各予定は、この項目で選ばれた選択肢の色になります。"
+      },
+      "calendar.allDayField": {
+        label: "終日フィールド",
+        helpText: "はい/いいえの項目。「はい」の予定は、時刻なしでその日の一番上に表示されます。"
+      },
+      "calendar.initialDate": {
+        label: "最初に開く日付",
+        helpText: "空欄の場合、カレンダーは今日を開きます。最も古いレコードは first_record、今日以降の次のレコードは next_record と書きます。{next_month_start} のような日付の語も使えます。"
       },
       gantt: {
-        label: "ガント"
+        label: "ガント",
+        helpText: "バーを構成する項目と、チャート上でできる操作。"
+      },
+      "gantt.startDateField": {
+        label: "開始日フィールド",
+        helpText: "各バーはこの日付から始まります。"
+      },
+      "gantt.endDateField": {
+        label: "終了日フィールド",
+        helpText: "各バーはこの日付で終わります。"
+      },
+      "gantt.titleField": {
+        label: "タイトルフィールド",
+        helpText: "タスク一覧とバーに表示するタスクの名前。"
+      },
+      "gantt.progressField": {
+        label: "進捗フィールド",
+        helpText: "0 から 100 までのパーセント。バーはその分だけ塗られます。"
+      },
+      "gantt.dependenciesField": {
+        label: "先行タスクフィールド",
+        helpText: "このタスクが待つタスクを示す項目。チャートはその間に線を引きます。"
+      },
+      "gantt.colorField": {
+        label: "色のフィールド",
+        helpText: "各バーは、この項目で選ばれた選択肢の色になります。"
+      },
+      "gantt.parentField": {
+        label: "親フィールド",
+        helpText: "親タスクを示す項目。タスク一覧がツリー表示になります。"
+      },
+      "gantt.typeField": {
+        label: "行の種類フィールド",
+        helpText: "値が task、summary、milestone、group のいずれかの項目。行の描き方を決めます。"
+      },
+      "gantt.baselineStartField": {
+        label: "計画開始日フィールド",
+        helpText: "タスクの開始予定日。計画の日付が両方あると、バーの横に計画を描きます。"
+      },
+      "gantt.baselineEndField": {
+        label: "計画終了日フィールド",
+        helpText: "タスクの終了予定日。"
+      },
+      "gantt.groupByField": {
+        label: "グループ化フィールド",
+        helpText: "この項目の値が同じタスクを、1 つの見出しの下にまとめます。"
+      },
+      "gantt.resourceView": {
+        label: "作業負荷を表示",
+        helpText: "タスクのバーの代わりに、人やリソースごとの作業量を表示します。リソースフィールドが必要です。"
+      },
+      "gantt.assigneeField": {
+        label: "リソースフィールド",
+        helpText: "作業負荷でタスクを数える対象の人またはリソース。"
+      },
+      "gantt.effortField": {
+        label: "工数フィールド",
+        helpText: "数値の項目。作業負荷でタスクをどれだけ数えるかを決めます。空欄の場合、各タスクは 1 です。"
+      },
+      "gantt.capacity": {
+        label: "上限",
+        helpText: "1 人または 1 つのリソースが受け持てる作業負荷。超えた分には印が付きます。空欄の場合は 1 です。"
+      },
+      "gantt.tooltipFields": {
+        label: "ツールチップの項目",
+        helpText: "バーにポインターを合わせたときに表示する項目。この順に並びます。項目名を [\"status\", \"owner\"] のようなリストで入力します。"
+      },
+      "gantt.quickFilters": {
+        label: "クイックフィルター",
+        helpText: "チャートの上に表示するフィルターメニュー。1 行につき 1 つです。選択肢を空のままにすると、項目自身の選択肢が出ます。"
+      },
+      "gantt.quickFilters.field": {
+        label: "項目"
+      },
+      "gantt.quickFilters.label": {
+        label: "表示名"
+      },
+      "gantt.quickFilters.options": {
+        label: "選択肢"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "絞り込んだタスクに合わせる",
+        helpText: "絞り込んだ後、残ったタスクに日付の範囲を合わせます。オフにしない限りオンです。"
+      },
+      "gantt.viewMode": {
+        label: "時間の単位",
+        helpText: "チャートを開いたとき、1 列が表す期間。",
+        options: {
+          day: "日",
+          week: "週",
+          month: "月",
+          quarter: "四半期",
+          year: "年"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "枠線の色フィールド",
+        helpText: "red や #ff0000 のような色を持つ項目。バーにその色の枠線が付きます。たとえば期限切れのタスクに使います。"
+      },
+      "gantt.lockField": {
+        label: "ロックフィールド",
+        helpText: "はい/いいえの項目。「はい」のバーは開けますが、移動、長さの変更、リンクはできません。"
+      },
+      "gantt.objectField": {
+        label: "行のオブジェクトフィールド",
+        helpText: "複数のオブジェクトのレコードを混ぜたチャート用。行が属するオブジェクトの API 名を持つ項目です。行を開くと、そのレコードが開きます。"
+      },
+      "gantt.summaryExtent": {
+        label: "親バーの長さ",
+        helpText: "親タスクのバーの日付をどこから取るか。空欄の場合はサブタスクから取ります。自分の日付がない親タスクは、常にサブタスクから取ります。",
+        options: {
+          children: "サブタスクから",
+          self: "自分の日付から"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "折りたたみを始める階層",
+        helpText: "この階層以下のタスクは、最初は折りたたまれています。一番上の階層は 0 です。空欄の場合はすべて開いています。"
+      },
+      "gantt.dependencyTypes": {
+        label: "リンクの種類",
+        helpText: "「開始から開始」など、リンクの種類を選べるようにします。既定でオンです。先行タスクフィールドが順序だけを保存する場合はオフにします。"
+      },
+      "gantt.timeZone": {
+        label: "タイムゾーン",
+        helpText: "チャートのタイムゾーン。例: Asia/Shanghai。空欄の場合は他のページと同じです。"
+      },
+      "gantt.exportFileName": {
+        label: "エクスポートのファイル名",
+        helpText: "エクスポートした PNG または PDF のファイル名の先頭部分。その後に時刻が付きます。"
+      },
+      "gantt.interactions": {
+        label: "変更できる内容",
+        helpText: "レコードを編集できる人がチャート上でできる操作。どれもオフにしない限りオンです。"
+      },
+      "gantt.interactions.move": {
+        label: "バーの移動",
+        helpText: "バーを別の日付へドラッグします。"
+      },
+      "gantt.interactions.resize": {
+        label: "長さの変更",
+        helpText: "バーの始まりまたは終わりをドラッグします。"
+      },
+      "gantt.interactions.progress": {
+        label: "進捗の設定",
+        helpText: "バーの進捗をドラッグします。"
+      },
+      "gantt.interactions.link": {
+        label: "タスクのリンク",
+        helpText: "タスク間の線を追加、削除します。"
+      },
+      "gantt.timeSegments": {
+        label: "シフト",
+        helpText: "1 日をシフトに分けます。時間の単位が「日」のときに使われます。"
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "1 日の始まり",
+        helpText: "最初のシフトが始まる時刻。例: 08:00。空欄の場合、1 日は午前 0 時に始まります。"
+      },
+      "gantt.timeSegments.bands": {
+        label: "1 日のシフト",
+        helpText: "1 日の始まりから順に並べたシフト。時刻は 08:00 のように書きます。"
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "キー"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "表示名"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "開始"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "終了"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "色"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "午前 0 時の印",
+        helpText: "午前 0 時をまたぐシフトに、その位置の破線を引きます。オフにしない限りオンです。"
       },
       gallery: {
-        label: "ギャラリー"
+        label: "ギャラリー",
+        helpText: "各カードに表示する内容と、カードの大きさ。"
+      },
+      "gallery.coverField": {
+        label: "画像フィールド",
+        helpText: "各カードのカバーに使う画像または添付ファイルの項目。"
+      },
+      "gallery.coverFit": {
+        label: "画像の合わせ方",
+        helpText: "カバー全体に広げると画像は切り取られます。画像全体を表示すると、タイトルの横に小さく描かれ、ロゴやアイコンに向いています。",
+        options: {
+          cover: "カバー全体に広げる",
+          contain: "画像全体"
+        }
+      },
+      "gallery.cardSize": {
+        label: "カードの大きさ",
+        helpText: "最初のカードの大きさ。各自がツールバーで変更できます。",
+        options: {
+          small: "小",
+          medium: "中",
+          large: "大"
+        }
+      },
+      "gallery.titleField": {
+        label: "タイトルフィールド",
+        helpText: "各カードの見出しになる項目。空欄の場合はレコード名です。"
+      },
+      "gallery.visibleFields": {
+        label: "カードの項目",
+        helpText: "各カードのタイトルの下に表示する項目。"
       },
       timeline: {
-        label: "タイムライン"
+        label: "タイムライン",
+        helpText: "レコードをタイムライン上のどこに置くかを決める項目と、エントリのまとめ方。"
+      },
+      "timeline.startDateField": {
+        label: "開始日フィールド",
+        helpText: "各レコードはこの日付でタイムラインに並びます。"
+      },
+      "timeline.endDateField": {
+        label: "終了日フィールド",
+        helpText: "開始日と異なる場合、エントリに両方の日付を表示します。"
+      },
+      "timeline.titleField": {
+        label: "タイトルフィールド",
+        helpText: "エントリに表示する文字。"
+      },
+      "timeline.groupByField": {
+        label: "グループ化フィールド",
+        helpText: "値が同じエントリをまとめます。空欄の場合は「今日」「今週」のように日付でまとめます。"
+      },
+      "timeline.colorField": {
+        label: "色のフィールド",
+        helpText: "各エントリは、この項目で選ばれた選択肢の色になります。"
       },
       chart: {
-        label: "チャート"
+        label: "チャート",
+        helpText: "グラフに描く内容。データセットと、1 つ以上のメジャーが必要です。"
+      },
+      "chart.chartType": {
+        label: "グラフの種類",
+        helpText: "数値の描き方。空欄の場合は棒グラフです。",
+        options: {
+          bar: "棒グラフ",
+          line: "折れ線グラフ",
+          pie: "円グラフ",
+          area: "面積グラフ",
+          scatter: "散布図"
+        }
+      },
+      "chart.dataset": {
+        label: "データセット",
+        helpText: "グラフが数値を読み取るデータセット。"
+      },
+      "chart.dimensions": {
+        label: "ディメンション",
+        helpText: "数値をまとめる単位。データセット内の名前で指定します。"
+      },
+      "chart.values": {
+        label: "メジャー",
+        helpText: "描く数値。データセット内の名前で指定します。"
       },
       userFilters: {
         label: "ユーザーフィルター",
@@ -1688,10 +2101,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "行の色",
         helpText: "ツールバーから行の色分けを設定することをユーザーに許可します。ブール値の切り替えです——色分けのルール自体はビュー単位の `rowColor` ブロックにあります。既定でオフ：行の色分けはオプトインです。"
       },
-      "userActions.buttons": {
-        label: "ボタン",
-        helpText: "ツールバーに表示するカスタムアクションボタンの ID"
-      },
       addRecord: {
         label: "レコードを追加",
         helpText: "レコード追加の入口の設定"
@@ -1702,7 +2111,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "addRecord.position": {
         label: "位置",
-        helpText: "レコード追加ボタンの位置：`top`（ツールバー、既定）、`bottom`（一覧の下）、または `both`"
+        helpText: "レコード追加ボタンの位置：`top`（ツールバー、既定）、`bottom`（一覧の下）、または `both`",
+        options: {
+          top: "ツールバー",
+          bottom: "リストの下",
+          both: "両方"
+        }
       },
       showRecordCount: {
         label: "レコード数を表示",
@@ -1888,6 +2302,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "外観",
         helpText: "使用可能な可視化（Grid / Kanban / Calendar / …）と説明の表示可否"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "説明を表示",
+        helpText: "リストの上に説明を表示します。"
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "許可する表示形式",
+        helpText: "このリストの見方として選べる形式です。1 つだけ選ぶと、ページはその形式に固定されます。"
+      },
       "interfaceConfig.userFilters": {
         label: "ユーザーフィルター",
         helpText: "エンドユーザー用フィルターバー：None（バーなし）/ Tabs（名前付きプリセット）/ Dropdown（フィールド単位）。None は設定を削除します。"
@@ -1896,19 +2318,82 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ユーザーアクション",
         helpText: "ツールバーの切り替え（検索、並べ替え、フィルター、行の高さ）"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "並び替え",
+        helpText: "ユーザーにレコードの並び替えを許可します"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "検索",
+        helpText: "ユーザーにレコードの検索を許可します"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "フィルター",
+        helpText: "ユーザーにレコードの絞り込みを許可します"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "行の高さ",
+        helpText: "ユーザーが行の高さを変えられるようにします。"
+      },
+      "interfaceConfig.userActions.group": {
+        label: "グループ化",
+        helpText: "ユーザーがリストのグループ化を変えられるようにします。"
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "インライン編集",
+        helpText: "レコードを編集できるユーザーが、リスト上で直接変更できるようにします。"
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "フィールドを非表示",
+        helpText: "ユーザーが自分用に列を非表示にしたり表示したりできるようにします。"
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "行の色",
+        helpText: "ユーザーがツールバーから行に色を付けられるようにします。"
+      },
       "interfaceConfig.addRecord": {
         label: "レコードを追加",
         helpText: "レコード追加の入口"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "有効"
+        label: "有効",
+        helpText: "レコードを追加するボタンを表示します。"
       },
       "interfaceConfig.addRecord.position": {
-        label: "位置"
+        label: "位置",
+        helpText: "レコードを追加するボタンの場所です。",
+        options: {
+          top: "ツールバー",
+          bottom: "リストの下",
+          both: "両方"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "空の状態",
         helpText: "リストにレコードがないときにページに表示する内容：見出し、メッセージ、アイコン、リンク 1 つ。ここで設定すると、ソースビューの空の状態を置き換えます。"
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "見出し",
+        helpText: "リストにレコードがないときに表示する見出しです。"
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "メッセージ",
+        helpText: "見出しの下に表示する 1 行の文です。たとえば次にすることを書きます。"
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "アイコン",
+        helpText: "見出しの上のアイコンです。空の場合は標準のアイコンを表示します。"
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "リンク",
+        helpText: "メッセージの下に置くリンク 1 つです。たとえば使い方のページへのリンクです。"
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "リンクの文字",
+        helpText: "クリックする文字です。"
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "リンク先",
+        helpText: "リンクで開くページまたは URL です。"
       },
       "interfaceConfig.buttons": {
         label: "ボタン",
@@ -1942,6 +2427,18 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       aria: {
         label: "アクセシビリティ",
         helpText: "アクセシビリティ属性（ARIA ラベル、ロール）"
+      },
+      "aria.ariaLabel": {
+        label: "スクリーンリーダー用の名前",
+        helpText: "スクリーンリーダーが読み上げるこのページの名前です。"
+      },
+      "aria.ariaDescribedBy": {
+        label: "説明する要素",
+        helpText: "このページを詳しく説明する文がある、ページ上の要素の ID です。"
+      },
+      "aria.role": {
+        label: "役割",
+        helpText: "スクリーンリーダーがこのページを何として扱うかです。main や region などを指定します。わからない場合は空のままにします。"
       }
     }
   },
@@ -1983,7 +2480,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "利用者に表示されるダッシュボードのタイトル。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このダッシュボードで何がわかるかを一文で。タイトルの下に表示されます。"
       },
       columns: {
         label: "列",
@@ -2563,6 +3061,22 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ブランド",
         helpText: "プライマリ/セカンダリカラー、ロゴ、テーマ"
       },
+      "branding.primaryColor": {
+        label: "メインカラー",
+        helpText: "このアプリを開いている間のページの主な色です。#1D4ED8 のような 16 進コードで指定します。"
+      },
+      "branding.accentColor": {
+        label: "アクセントカラー",
+        helpText: "このアプリを開いている間、強調された項目の背景に使う色です。16 進コードで指定します。"
+      },
+      "branding.logo": {
+        label: "ロゴ",
+        helpText: "ロゴ画像の URL です。64 ピクセル以上の正方形の画像を使ってください。できれば SVG にします。"
+      },
+      "branding.favicon": {
+        label: "ブラウザーのタブのアイコン",
+        helpText: "このアプリを開いている間、ブラウザーのタブに表示するアイコンの URL です。"
+      },
       requiredPermissions: {
         label: "必要な権限",
         helpText: "このアプリへのアクセスに必要な権限"
@@ -2933,7 +3447,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case の一意識別子"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "ユーザーに表示されるこのレポートの名前です。"
       },
       description: {
         label: "説明",
@@ -3027,6 +3542,144 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       chart: {
         label: "チャート",
         helpText: "チャートの種類と設定。"
+      },
+      "chart.type": {
+        label: "グラフの種類",
+        helpText: "グラフの描き方です。グラフにはこの項目と横軸、縦軸が必要です。"
+      },
+      "chart.title": {
+        label: "タイトル",
+        helpText: "グラフの上に表示する見出しです。"
+      },
+      "chart.subtitle": {
+        label: "サブタイトル",
+        helpText: "見出しの下に小さく表示する文です。"
+      },
+      "chart.description": {
+        label: "スクリーンリーダー用の説明",
+        helpText: "グラフが何を示すかを書きます。スクリーンリーダーが読み上げます。"
+      },
+      "chart.xAxis": {
+        label: "横軸（グループ）",
+        helpText: "グラフをまとめる、データソースのディメンションの名前です。"
+      },
+      "chart.yAxis": {
+        label: "縦軸（指標）",
+        helpText: "グラフに表示する、データソースのメジャーの名前です。"
+      },
+      "chart.series": {
+        label: "系列",
+        helpText: "特定の系列の見た目を変えます。各行には、変更するメジャーの名前、または下の「分割」の値を 1 つ書きます。"
+      },
+      "chart.series.name": {
+        label: "名前"
+      },
+      "chart.series.label": {
+        label: "ラベル"
+      },
+      "chart.series.type": {
+        label: "グラフの種類",
+        helpText: "この系列を棒、折れ線、面積のいずれかで描きます。ほかの種類を選んでも変わりません。"
+      },
+      "chart.series.color": {
+        label: "色"
+      },
+      "chart.series.stack": {
+        label: "積み上げグループ"
+      },
+      "chart.series.yAxis": {
+        label: "軸の側",
+        options: {
+          left: "左",
+          right: "右"
+        }
+      },
+      "chart.series.variant": {
+        label: "役割",
+        options: {
+          primary: "メイン",
+          comparison: "比較"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "破線のパターン"
+      },
+      "chart.series.opacity": {
+        label: "不透明度"
+      },
+      "chart.colors": {
+        label: "色",
+        helpText: "グラフで使う色です。使う順に並べます。"
+      },
+      "chart.height": {
+        label: "高さ（px）",
+        helpText: "固定の高さをピクセルで指定します。空の場合は 280 です。"
+      },
+      "chart.showLegend": {
+        label: "凡例を表示",
+        helpText: "どの色が何を表すかを表示します。"
+      },
+      "chart.showDataLabels": {
+        label: "値を表示",
+        helpText: "グラフに数値を書き込みます。"
+      },
+      "chart.annotations": {
+        label: "基準線と帯",
+        helpText: "グラフに重ねて描く線や帯です。たとえば目標値を示します。"
+      },
+      "chart.annotations.type": {
+        label: "種類",
+        options: {
+          line: "線",
+          region: "帯"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "軸",
+        options: {
+          x: "横軸",
+          y: "縦軸"
+        }
+      },
+      "chart.annotations.value": {
+        label: "値"
+      },
+      "chart.annotations.endValue": {
+        label: "終了値"
+      },
+      "chart.annotations.color": {
+        label: "色"
+      },
+      "chart.annotations.label": {
+        label: "ラベル"
+      },
+      "chart.annotations.style": {
+        label: "線のスタイル",
+        options: {
+          solid: "実線",
+          dashed: "破線",
+          dotted: "点線"
+        }
+      },
+      "chart.interaction": {
+        label: "操作",
+        helpText: "ユーザーがグラフ上でできることです。"
+      },
+      "chart.interaction.tooltips": {
+        label: "ポイント時に詳細を表示",
+        helpText: "ポインターの位置の数値を表示します。"
+      },
+      "chart.interaction.brush": {
+        label: "範囲の選択",
+        helpText: "グラフの一部を拡大するスライダーを下に表示します。"
+      },
+      "chart.seriesBy": {
+        label: "分割",
+        helpText: "2 つ目のディメンションの名前です。その値ごとに系列を 1 つ描きます。横軸と同じものは使えません。円、ドーナツ、ファネル、ツリーマップ、サンキーでは使えません。"
+      },
+      "chart.showEmptyGroups": {
+        label: "空のグループを表示",
+        helpText: "横軸の選択肢のうち、レコードがないものも表示します。棒、縦棒、横棒、折れ線、面積、レーダー、複合グラフで有効です。"
       },
       dateRange: {
         label: "日付範囲",
@@ -3213,7 +3866,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基本",
-        description: "フロー ID と開始方法。"
+        description: "フローの名前と用途。"
       },
       canvas: {
         label: "キャンバス",
@@ -3350,7 +4003,36 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "エラー処理",
-        helpText: "ノード失敗時の処理（fail, retry, continue）"
+        helpText: "ノード失敗時の処理（fail, retry, continue_on_error）"
+      },
+      "errorHandling.strategy": {
+        label: "ステップが失敗したとき",
+        helpText: "「停止」はエラーで実行を終えます。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。「続行」はそのステップを失敗として記録し、次のステップに進みます。ただし、判断、承認、画面、待機のステップが失敗した場合は実行を終えます。",
+        options: {
+          fail: "停止",
+          retry: "再試行",
+          continue_on_error: "続行"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "再試行回数",
+        helpText: "もう一度試す回数です（1～10）。フローを再試行する場合に入力してください。"
+      },
+      "errorHandling.backoffMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。1 にすると毎回同じです。"
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "再試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "errorHandling.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "各待ち時間をランダムに短くし、同時に失敗した実行が一斉に再試行しないようにします。"
       },
       successMessage: {
         label: "成功メッセージ",
@@ -3403,6 +4085,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "有効",
         helpText: "オフにすると、ジョブは残りますが実行されません。"
       },
+      organization: {
+        label: "組織",
+        helpText: "ジョブを実行する組織の ID。複数の組織が使う環境では、取り込みに必須です。それ以外は空欄にします。"
+      },
       schedule: {
         label: "スケジュール",
         helpText: "繰り返し方を選び、表示された項目を入力します。"
@@ -3439,10 +4125,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "pull.mapping": {
         label: "インポートマッピング",
         helpText: "インポートマッピングの名前（snake_case）。コネクタまたはデータソースから読み取るものを指定します。書き込み先のオブジェクトと書き込み方は、マッピングが決めます。"
-      },
-      organization: {
-        label: "組織",
-        helpText: "ジョブを実行する組織の ID。複数の組織が使う環境では、取り込みに必須です。それ以外は空欄にします。"
       },
       timeoutMs: {
         label: "制限時間（ms）",
@@ -3497,7 +4179,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "ハンドラー",
-        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。"
+        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。空にするとジョブはデータのインポートに変わります。コードを持つジョブはここでは保存できません。"
       }
     }
   },
@@ -3533,15 +4215,24 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "翻訳",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "この翻訳の名前と言語です。翻訳するテキストは保存した後に追加します。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "一覧に表示する名前です。例：営業アプリ（日本語）。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子です。例：sales_ja_jp。作成後は変更できません。"
       },
       locale: {
-        label: "ロケール"
+        label: "ロケール",
+        helpText: "翻訳先の言語のコードです。例：zh-CN、ja-JP。"
       }
     }
   },
@@ -3566,7 +4257,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "変数",
-        description: "宣言済み変数。App Studio ではヒントとして表示され、必須時は sendTemplate() で検証されます。"
+        description: "このテンプレートに必要な値です。必須の値が足りないと、メールは送信されません。"
       },
       delivery_overrides: {
         label: "配信オーバーライド",
@@ -3582,31 +4273,69 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "ドット区切りの snake_case（例: auth.password_reset, crm.welcome）"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "一覧に表示する名前です。"
       },
       locale: {
         label: "ロケール",
         helpText: "BCP-47 タグ（例: en-US, zh-CN）"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このメールの用途です。受信者には表示されません。"
       },
       subject: {
-        label: "件名"
+        label: "件名",
+        helpText: "1 行で入力します。値を入れる場所に {{user.name}} と書きます。書式を付けるときは {{amount | currency:EUR}} と書きます。"
       },
       bodyHtml: {
-        label: "HTML 本文"
+        label: "HTML 本文",
+        helpText: "値を入れる場所に {{user.name}} と書きます。書式を付けるときは {{amount | currency:EUR}} と書きます。"
       },
       bodyText: {
-        label: "テキスト本文"
+        label: "テキスト本文",
+        helpText: "HTML を表示しないメールソフト用です。空欄なら HTML 本文から作成します。"
       },
       variables: {
         label: "変数",
-        helpText: "例: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "{{user.name}} のように波かっこで書いた値ごとに 1 行追加します。"
+      },
+      "variables.name": {
+        label: "名前",
+        helpText: "波かっこの中と同じ書き方です。例：user.name。"
+      },
+      "variables.type": {
+        label: "種類",
+        helpText: "値の種類です。空欄ならテキストです。",
+        options: {
+          string: "テキスト",
+          number: "数値",
+          boolean: "はい／いいえ",
+          date: "日付",
+          url: "Web アドレス",
+          user: "ユーザー",
+          record: "レコード"
+        }
+      },
+      "variables.required": {
+        label: "必須",
+        helpText: "この値がないと、メールを送信しません。"
+      },
+      "variables.description": {
+        label: "説明",
+        helpText: "このテンプレートを編集する人へのメモです。"
       },
       fromOverride: {
         label: "送信者オーバーライド",
-        helpText: "例: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "このメールを別のアドレスから送信します。空欄なら通常の送信者を使います。"
+      },
+      "fromOverride.name": {
+        label: "差出人名",
+        helpText: "アドレスの横に表示する名前です。"
+      },
+      "fromOverride.address": {
+        label: "メールアドレス",
+        helpText: "このメールの送信元アドレスです。"
       },
       replyTo: {
         label: "返信先",
@@ -3614,49 +4343,143 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "有効",
-        helpText: "未チェックの場合、sendTemplate() は TEMPLATE_INACTIVE を返します。"
+        helpText: "オフにすると、このテンプレートでの送信は拒否されます。"
       }
     }
   },
   doc: {
     label: "ドキュメント",
     description: "Markdown で書かれたヘルプページ。パッケージに同梱されるほか、自分で作成することもできます",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ドキュメントの名前と、読者が見つける手がかり。"
+      },
+      page: {
+        label: "ドキュメント",
+        description: "ドキュメントの本文、翻訳、ブック内の位置。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "読者に表示するタイトル。空欄の場合はドキュメントの名前。"
       },
-      group: {
-        label: "グループ"
-      },
-      tags: {
-        label: "タグ"
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ドキュメントのアドレスにも使います。ドキュメントの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "ドキュメントの内容を 1 行で説明します。ドキュメントの一覧に表示されます。"
+      },
+      order: {
+        label: "順序",
+        helpText: "グループ内での位置。数字の小さい順に並び、同じ場合はタイトル順です。"
+      },
+      tags: {
+        label: "タグ",
+        helpText: "ブックのグループはタグでドキュメントを集められます。そのタグを持つドキュメントがすべて並びます。"
+      },
+      group: {
+        label: "グループ",
+        helpText: "このドキュメントが属するブックのグループのキー。グループが名前やタグですでにこのドキュメントを集めている場合は、空欄にします。"
+      },
+      content: {
+        label: "本文",
+        helpText: "ドキュメントの本文（Markdown）。"
+      },
+      translations: {
+        label: "翻訳",
+        helpText: "他の言語のドキュメント。言語ごとに 1 件追加します（例: zh-CN）。読者の言語がない場合は、上の本文を表示します。"
+      },
+      "translations.label": {
+        label: "表示名",
+        helpText: "この言語でのタイトル。"
+      },
+      "translations.description": {
+        label: "説明",
+        helpText: "この言語での 1 行の説明。"
+      },
+      "translations.content": {
+        label: "本文",
+        helpText: "この言語でのドキュメントの本文（Markdown）。"
       }
     }
   },
   book: {
     label: "ドキュメントブック",
     description: "ヘルプページを順序付きのセクションにまとめた目次",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ブックの名前と、読める人。"
+      },
+      contents: {
+        label: "目次",
+        description: "読者に表示するグループ。各グループは、名前やタグでドキュメントを集めるか、指定した一覧を使います。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "読者に表示するタイトル。空欄の場合はブックの名前。"
       },
-      audience: {
-        label: "対象者"
-      },
-      groups: {
-        label: "グループ"
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ブックの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "ブックで扱う内容。"
+      },
+      audience: {
+        label: "対象者",
+        helpText: "ブックを読める人。空欄の場合は、サインインしている全員。特定の権限セットやケイパビリティに限定するには、ブックのソースで設定します。",
+        options: {
+          org: "サインインしている全員",
+          public: "誰でも（サインイン不要）"
+        }
+      },
+      slug: {
+        label: "アドレス",
+        helpText: "ブックの Web アドレスの末尾。空欄の場合は名前から作られます。"
+      },
+      icon: {
+        label: "アイコン",
+        helpText: "タイトルの横に表示されます。"
+      },
+      order: {
+        label: "順序",
+        helpText: "ブック一覧での位置。数字の小さい順に並びます。"
+      },
+      groups: {
+        label: "グループ",
+        helpText: "グループごとに 1 件、読む順に並べます。"
+      },
+      "groups.label": {
+        label: "表示名",
+        helpText: "グループのタイトル。"
+      },
+      "groups.key": {
+        label: "キー",
+        helpText: "snake_case の短い識別子。このブック内で一意にします。ドキュメントでこのキーを指定すると、グループに入ります。"
+      },
+      "groups.include": {
+        label: "集めるドキュメント",
+        helpText: "集めるドキュメントの名前。* は任意の文字列を表します。例: crm_guide_* は、名前が crm_guide_ で始まるドキュメントをすべて集めます。タグで集める場合は、ブックのソースで設定します。"
+      },
+      "groups.pages": {
+        label: "この順に並べるドキュメント",
+        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。空にすると、上の名前による指定に戻ります。"
+      },
+      "groups.order": {
+        label: "順序",
+        helpText: "ブック内での位置。数字の小さい順に並びます。空欄の場合は、ここでの並び順です。"
+      },
+      "groups.package": {
+        label: "パッケージ",
+        helpText: "ドキュメントを集めるパッケージの ID。空欄の場合は、ブックと同じパッケージ。"
       }
     }
   },
@@ -3738,21 +4561,23 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "名前",
-        helpText: "snake_case 形式"
+        helpText: "snake_case の一意の識別子です。例：sales_manager。"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "利用者に表示する名前です。例：営業マネージャー。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このポジションの用途です。"
       },
       permissionSets: {
         label: "権限セット",
-        helpText: "この役職が配布する権限セット（名前で指定、snake_case）。"
+        helpText: "このポジションが配布する権限セット（名前で指定、snake_case）。"
       },
       delegatable: {
         label: "セルフ委任を許可",
-        helpText: "保有者が自分でこのポジションを委任できるようにします。期間を区切り、理由の記入が必要です。既定は false で、委任は管理者のみです。"
+        helpText: "保有者が自分でこのポジションを委任できるようにします。期間を区切り、理由の記入が必要です。オフのときは管理者だけが委任できます。"
       }
     }
   },
@@ -3848,7 +4673,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       write_back: {
         label: "書き戻し",
-        description: "実行結果を、実行対象のレコードのどこに書き込むか。"
+        description: "実行結果を、実行対象のレコードのどこに書き込むか。オブジェクト 1 つと、その項目を 5 つまで指定します。"
       },
       trigger: {
         label: "バックグラウンドトリガー",
@@ -3893,17 +4718,94 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "モデル",
         helpText: "AI モデル設定（model name, temperature など）"
       },
+      "model.model": {
+        label: "モデル",
+        helpText: "この AI エージェントが使う AI モデルです。空の場合はこの環境の既定のモデルを使います。"
+      },
+      "model.temperature": {
+        label: "温度",
+        helpText: "回答のばらつきの大きさです（0～2）。低いほど安定し、高いほど自由になります。空の場合は 0.7 です。"
+      },
+      "model.maxTokens": {
+        label: "回答の上限（トークン）",
+        helpText: "モデルが書ける最も長い回答を、トークン数で指定します。"
+      },
+      "model.topP": {
+        label: "Top P 値",
+        helpText: "回答のばらつきを決めるもう 1 つの方法です（0 より大きく 1 以下）。温度とどちらか一方だけを設定してください。どちらも受け付けないモデルもあります。"
+      },
       planning: {
         label: "計画",
         helpText: "自律推論設定: 暴走ループを止めるヒューズで、モデル呼び出し回数（1 回のモデル呼び出しとそれが要求するツール呼び出しの一括）で数え、達するとエージェントは停止します（1〜1000、既定値 10）。"
+      },
+      "planning.maxIterations": {
+        label: "ステップの上限",
+        helpText: "1 回の実行でモデルを呼び出せる回数です（1～1000）。達すると停止します。空の場合は 10 です。"
       },
       memory: {
         label: "メモリ",
         helpText: "長期メモリ: ユーザーごとに保持される要約ノート。各会話の前に呼び出され、配信済みのやり取り reflectionInterval 回ごとに 1 回のリフレクションで書き込まれます。長期メモリを有効にする場合、maxEntries と reflectionInterval は必須です。クラウド AI ランタイムが適用します。"
       },
+      "memory.longTerm": {
+        label: "長期メモリ",
+        helpText: "ユーザーごとに保存し、会話の始めに呼び出すノートです。"
+      },
+      "memory.longTerm.enabled": {
+        label: "有効",
+        helpText: "ノートを次の会話まで残します。有効にしたら、下の 2 つの数も入力してください。"
+      },
+      "memory.longTerm.maxEntries": {
+        label: "残すノートの数",
+        helpText: "ユーザーごとに残すノートの数です。古いものから削除されます。"
+      },
+      "memory.reflectionInterval": {
+        label: "ノートを書く間隔（返信数）",
+        helpText: "エージェントがこの回数だけ返信するたびに、新しいノートを書きます。長期メモリを使わない場合は空のままにします。"
+      },
       structuredOutput: {
         label: "構造化出力",
         helpText: "エージェントの最終回答に対する出力契約: JSON 形式、回答の検証に使う JSON Schema、リトライ、フォールバック形式、変換ステップ。クラウド AI ランタイムが適用します。"
+      },
+      "structuredOutput.format": {
+        label: "形式",
+        helpText: "最終的な回答の形です。ここでほかの項目を設定する場合は必ず入力してください。",
+        options: {
+          json_object: "JSON オブジェクト",
+          json_schema: "スキーマに従う JSON"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON スキーマ",
+        helpText: "回答が持つべき構造を JSON Schema で書きます。"
+      },
+      "structuredOutput.strict": {
+        label: "厳密に一致",
+        helpText: "回答はスキーマと完全に一致する必要があります。"
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "確認に通らないときに再試行",
+        helpText: "回答が確認に通らないとき、モデルにもう一度尋ねます。"
+      },
+      "structuredOutput.maxRetries": {
+        label: "再試行回数",
+        helpText: "モデルにもう一度尋ねる回数です。空の場合は 3 です。"
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "代わりの形式",
+        helpText: "再試行を使い切ると、最後の回答をこの形式で確認します。",
+        options: {
+          json_object: "JSON オブジェクト",
+          json_schema: "スキーマに従う JSON"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "回答への処理",
+        helpText: "回答を使う前に行う処理です。",
+        options: {
+          trim: "前後の空白を削除",
+          parse_json: "JSON として読み取る",
+          validate: "スキーマで確認"
+        }
       },
       skills: {
         label: "スキル",
@@ -3915,11 +4817,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       writeBack: {
         label: "書き戻し先",
-        helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
+        helpText: "実行結果を書き込むオブジェクトと、その項目（1～5 個）。項目ごとに値を 1 つ書き込みます。使える項目の型は、テキスト・テキストエリア・Markdown・数値・ブール値・単一選択です。存在しないオブジェクトや項目、他の型の項目、重複した項目、複数選択、独自の選択肢がない選択項目、最小値と最大値の両方がそろっていない数値項目があると、公開は拒否されます。"
       },
       "writeBack.object": {
         label: "オブジェクト",
-        helpText: "実行結果をレコードに書き込むオブジェクト。"
+        helpText: "実行でレコードに書き込むオブジェクト。"
       },
       "writeBack.fields": {
         label: "項目",
@@ -3934,8 +4836,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "選択項目のみ：実行で書き込める選択肢の値（保存値）。空欄ならすべての選択肢を許可します。"
       },
       "writeBack.field": {
-        label: "項目",
-        helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"
+        label: "項目（以前の単一項目形式）",
+        helpText: "このエージェントは、書き戻す項目を以前の形式で 1 つだけ指定しています。この形式も引き続き動作します。さらに項目を書き込むには、ここを空にして、「項目」にすべての項目を列挙します。両方の形式を同時に使うことはできません。"
       },
       trigger: {
         label: "トリガー",
@@ -3952,14 +4854,23 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "条件",
-        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。空欄にすると、該当する変更のたびに実行します。"
+        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。新しいレコードには previous がありません。previous の項目を読み取る条件では、新規レコードの実行は開始されません。空欄にすると、該当する変更のたびに実行します。"
       },
       guardrails: {
         label: "ガードレール",
         helpText: "安全ルールとコンテンツポリシー"
       },
-      "model.model": {
-        label: "モデル"
+      "guardrails.maxTokensPerInvocation": {
+        label: "トークンの上限",
+        helpText: "1 回のやり取りで使えるトークンの最大数です。達すると停止します。"
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "時間の上限（秒）",
+        helpText: "1 回のやり取りにかけられる最長の時間です（秒）。"
+      },
+      "guardrails.blockedTopics": {
+        label: "禁止するツールとアクション",
+        helpText: "エージェントが使えないものです。ツールの正確な名前、ツールのカテゴリ、または action_ に続けてアクションの種類を入力します。"
       }
     }
   },
@@ -4261,6 +5172,237 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "refresh.onRecordChange": {
         label: "レコード変更時に同期",
         helpText: "レコードの作成・変更・削除に合わせてインデックスを同期します（既定ではオン）。オフ：外部のインデクサーがインデックスを管理し、プラットフォームは同期も構築もしません。"
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基本",
+        description: "コネクタの名前と、使用中かどうか。"
+      },
+      connection: {
+        label: "接続",
+        description: "コネクタが相手のシステムにつながり、サインインする方法。"
+      },
+      actions: {
+        label: "操作",
+        description: "フローがコネクタに頼める操作。"
+      },
+      limits: {
+        label: "制限時間と再試行",
+        description: "相手のシステムを待つ時間と、やり直す条件。"
+      },
+      notes: {
+        label: "メモ"
+      }
+    },
+    fields: {
+      label: {
+        label: "表示名",
+        helpText: "画面に表示する名前。例: 請求 API。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。フローはこの名前でコネクタを呼び出します。コネクタの作成後は変更できません。"
+      },
+      type: {
+        label: "システムの種類",
+        helpText: "コネクタの接続先。",
+        options: {
+          saas: "業務アプリ",
+          database: "データベース",
+          file_storage: "ファイルストレージ",
+          message_queue: "メッセージキュー",
+          api: "Web サービス（API）",
+          custom: "その他"
+        }
+      },
+      icon: {
+        label: "アイコン",
+        helpText: "名前の横に表示します。"
+      },
+      description: {
+        label: "説明",
+        helpText: "コネクタの用途。"
+      },
+      enabled: {
+        label: "有効",
+        helpText: "オフにすると、コネクタは残りますが使われません。"
+      },
+      provider: {
+        label: "プロバイダー",
+        helpText: "呼び出しを行うもの。rest、openapi、mcp、またはプラグインが追加したプロバイダー。空欄の場合、システムを記録するだけで、呼び出せません。"
+      },
+      providerConfig: {
+        label: "プロバイダーの設定",
+        helpText: "プロバイダーの設定を JSON で入力します。rest はベース URL: {\"baseUrl\": \"https://api.example.com\"}。openapi はさらに \"spec\" に API 定義の URL。mcp は \"transport\"。ここにパスワードやキーを入力しないでください。"
+      },
+      auth: {
+        label: "サインイン",
+        helpText: "コネクタがサインインする方法。相手のシステムがサインインを求めない場合は、none を選ぶか、すべて空欄にします。"
+      },
+      "auth.type": {
+        label: "方法",
+        helpText: "none: サインインなし。bearer: トークン。api-key: ヘッダーまたは URL に付けるキー。basic: ユーザー名とパスワード。oauth2: OAuth 2.0。app-credential: Feishu、DingTalk、WeCom のアプリ。signed: リクエストごとにキーで署名。"
+      },
+      "auth.grant": {
+        label: "OAuth の流れ",
+        helpText: "管理者が 1 回サインインするか、コネクタ自身がサインインするか。",
+        options: {
+          authorization_code: "管理者がサインイン",
+          client_credentials: "コネクタ自身がサインイン"
+        }
+      },
+      "auth.vendor": {
+        label: "プラットフォーム",
+        helpText: "アプリが属するプラットフォーム。",
+        options: {
+          feishu: "Feishu アプリ",
+          dingtalk: "DingTalk アプリ",
+          wecom: "WeCom アプリ"
+        }
+      },
+      "auth.scheme": {
+        label: "署名方式",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud。tencentcloud-tc3-hmac-sha256: Tencent Cloud。alipay-v3: Alipay。"
+      },
+      "auth.username": {
+        label: "ユーザー名",
+        helpText: "サインインに使うユーザー名。"
+      },
+      "auth.appId": {
+        label: "アプリ ID",
+        helpText: "Feishu は App ID、DingTalk は AppKey、WeCom は企業 ID。"
+      },
+      "auth.keyId": {
+        label: "キー ID",
+        helpText: "Alibaba Cloud は AccessKey ID、Tencent Cloud は SecretId、Alipay はアプリ ID。"
+      },
+      "auth.clientSource": {
+        label: "クライアントの提供元",
+        helpText: "環境ごとに管理者が OAuth クライアントを登録し、接続に入力する場合に選びます。選ぶと、ここではクライアント ID とシークレット名の入力が不要になります。",
+        options: {
+          installer: "接続する管理者"
+        }
+      },
+      "auth.clientId": {
+        label: "クライアント ID",
+        helpText: "相手のシステムに登録した OAuth クライアントの ID。"
+      },
+      "auth.credentialRef": {
+        label: "シークレット名",
+        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Alipay 公開鍵の名前",
+        helpText: "Alipay の公開鍵を保存したときの名前。Alipay の応答の検証に使います。"
+      },
+      "auth.headerName": {
+        label: "ヘッダー",
+        helpText: "キーを送る HTTP ヘッダー。空欄の場合は X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "URL パラメーター",
+        helpText: "相手のシステムがキーをヘッダーではなくクエリパラメーターで受け取る場合に入力します。"
+      },
+      "auth.authorizationUrl": {
+        label: "認可 URL",
+        helpText: "管理者がサインインするページ。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
+      },
+      "auth.tokenUrl": {
+        label: "トークン URL",
+        helpText: "トークンを発行する URL。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
+      },
+      "auth.scopes": {
+        label: "スコープ",
+        helpText: "求める権限を、相手のシステムの表記で入力します。"
+      },
+      "auth.resource": {
+        label: "リソース",
+        helpText: "トークンの対象となる API の URL。相手のシステムが resource または audience を求める場合だけ入力します。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "操作ごとに 1 件。プロバイダーがある場合、操作はプロバイダーが用意するため、ここには表示されません。"
+      },
+      "actions.label": {
+        label: "表示名",
+        helpText: "画面に表示する名前。"
+      },
+      "actions.key": {
+        label: "キー",
+        helpText: "操作の識別子。このコネクタの中で一意です。"
+      },
+      "actions.description": {
+        label: "説明",
+        helpText: "操作の内容。"
+      },
+      "actions.effect": {
+        label: "影響",
+        helpText: "操作が相手のシステムを変更するかどうか。空欄の場合は不明。",
+        options: {
+          read: "読み取りのみ",
+          write: "変更する"
+        }
+      },
+      "actions.inputSchema": {
+        label: "入力",
+        helpText: "操作が受け取るもの（JSON Schema）。"
+      },
+      "actions.outputSchema": {
+        label: "出力",
+        helpText: "操作が返すもの（JSON Schema）。"
+      },
+      requestTimeoutMs: {
+        label: "制限時間（ms）",
+        helpText: "応答を待つ時間（ミリ秒）。1000～300000。"
+      },
+      retryConfig: {
+        label: "再試行",
+        helpText: "失敗したリクエストをやり直す条件。"
+      },
+      "retryConfig.strategy": {
+        label: "方式",
+        helpText: "待ち時間が試行ごとにどう変わるか。一定: 毎回、最初の待ち時間と同じだけ待ちます。",
+        options: {
+          exponential_backoff: "倍率で長くする",
+          linear_backoff: "同じ幅ずつ長くする",
+          fixed_delay: "一定",
+          no_retry: "再試行しない"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "試行回数",
+        helpText: "最初の 1 回を含め、リクエストを送る合計回数。最大 10。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。倍率で長くする方式だけで使います。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "再試行するステータスコード",
+        helpText: "やり直す HTTP ステータスコード。空欄の場合は 408、429、500、502、503、504。再試行の欄がすべて空のときは、429 と 500 以上のすべて。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "ネットワークエラーで再試行",
+        helpText: "相手のシステムに接続できないときもやり直します。"
+      },
+      "retryConfig.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "待ち時間にランダムな時間を少し加え、多数のリクエストが一斉に再試行するのを防ぎます。"
+      },
+      metadata: {
+        label: "追加情報",
+        helpText: "自由に書けるメモ（JSON）。コネクタの動作は変わりません。"
       }
     }
   }

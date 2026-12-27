@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DelegatedAdminGate } from './delegated-admin-gate';
-import { bindCatalogFromTables } from './__tests__/security-catalog.testkit.js';
+import { bindCatalogFromTables, bindTestSecurityCatalog, catalogFromTables } from './__tests__/security-catalog.testkit.js';
 
 const NOW = Date.parse('2026-07-15T12:00:00.000Z');
 const ORG = 'org_a';
@@ -484,4 +484,101 @@ describe('[ADR-0090 D12] an administrator above the scopes places in a unit that
       expect(report.assignablePositions).toContain('sales_rep');
     });
   }
+});
+
+describe('[ADR-0090 D12] the report says where a removal is admitted, as the write gate judges it', () => {
+  const WEST_SCOPE = { ...SCOPE, businessUnit: 'west', assignablePermissionSets: ['service_user'] };
+  const scoped = (name: string, adminScope: unknown) => ({ name, objects: {}, adminScope });
+  const ORGANIZATION_ADMIN = { name: 'organization_admin', objects: { '*': { modifyAllRecords: true } } };
+  const CALLERS: Record<string, any[]> = {
+    'one scope': [scoped('east_admin', SCOPE)],
+    'two scopes that allowlist different sets': [
+      scoped('east_admin', { ...SCOPE, assignablePermissionSets: ['sales_user'] }), scoped('west_admin', WEST_SCOPE),
+    ],
+    'a scope over the set another of its scopes contains': [
+      scoped('east_admin', SCOPE), scoped('west_admin', { ...SCOPE, businessUnit: 'west', assignablePermissionSets: ['east_deputy'] }),
+    ],
+    'a scope over one unit alone': [scoped('east_admin', { ...SCOPE, includeSubtree: false })],
+    'a scope that does not manage assignments': [scoped('east_admin', { ...SCOPE, manageAssignments: false })],
+    'an organization administrator': [ORGANIZATION_ADMIN],
+    'an organization administrator who also holds a scope': [ORGANIZATION_ADMIN, scoped('east_admin', { ...SCOPE, assignablePermissionSets: ['east_deputy', 'sales_user'] })],
+    'a tenant-level administrator': [{ name: 'admin_full_access', objects: { '*': { modifyAllRecords: true } } }],
+    'nobody who administers': [{ name: 'member_default', objects: {} }],
+  };
+  const SWITCHES: Record<string, Record<string, unknown>> = {
+    'every unit on': {},
+    'a unit inside off': { bu_es: false },
+    "a scope's own unit off": { bu_east: 0 },
+    'every unit off': Object.fromEntries(TREE.map(([id]) => [id, false])),
+  };
+  const UNITS = [...TREE.map(([id]) => id), null];
+  const POSITION_NAMES = ['sales_rep', 'service_rep', 'deputy', 'approver'];
+
+  /** Every row's answer, `unit/position` for each one whose removal is admitted: the report's, and the gate's. */
+  const answers = async (options: Options) => {
+    const h = harness(options);
+    // `approver` distributes no permission set, so no scope covers it; an organization's administrator removes its holders.
+    const { positions = [], ...catalog } = catalogFromTables(h.tables);
+    bindTestSecurityCatalog(h.ql, { ...catalog, positions: [...positions, { name: 'approver', permissionSets: [] }] });
+    const rows = UNITS.flatMap((unit) => POSITION_NAMES.map((position) => ({
+      id: `r_${unit}_${position}`, user_id: 'u_target', position, business_unit_id: unit, organization_id: ORG,
+    })));
+    h.tables.sys_user_position.push(...rows);
+    const entries = (await h.gate.describeDelegableScope(h.held, h.context)).removableAssignments;
+    const reported: string[] = [];
+    const admitted: string[] = [];
+    for (const row of rows) {
+      const name = `${row.business_unit_id}/${row.position}`;
+      if (entries.some((e) => e.positions.includes(row.position)
+        && (e.businessUnitIds === null || (row.business_unit_id !== null && e.businessUnitIds.includes(row.business_unit_id))))) reported.push(name);
+      const refusal = await h.write('sys_user_position', 'delete', { options: { where: { id: row.id } } }).then(() => null, (e: any) => e);
+      if (refusal === null) admitted.push(name);
+      else expect(refusal, name).toMatchObject({ status: 403 });
+    }
+    return { reported, admitted };
+  };
+
+  for (const [who, sets] of Object.entries(CALLERS)) {
+    for (const [where, active] of Object.entries(SWITCHES)) {
+      it(`${who}, ${where}: the same rows`, async () => {
+        const { reported, admitted } = await answers({ sets, active });
+        expect(reported).toEqual(admitted);
+      });
+    }
+  }
+
+  it('names the rows of a unit that is off, and of the units below it', async () => {
+    const all = EAST.flatMap((unit) => ['sales_rep', 'service_rep'].map((position) => `${unit}/${position}`)).sort();
+    for (const active of Object.values(SWITCHES)) {
+      expect([...(await answers({ sets: CALLERS['one scope'], active })).reported].sort()).toEqual(all);
+    }
+  });
+
+  it('a position that distributes no permission set is the organization administrator’s to clear, not a delegate’s', async () => {
+    expect((await answers({ sets: CALLERS['an organization administrator'] })).reported).toContain('bu_es/approver');
+    expect((await answers({ sets: CALLERS['one scope'] })).reported).not.toContain('bu_es/approver');
+  });
+
+  it('keeps each scope to its own positions', async () => {
+    const { reported } = await answers({ sets: CALLERS['two scopes that allowlist different sets'], active: { bu_es: false } });
+    expect(reported).toContain('bu_es/sales_rep');
+    expect(reported).toContain('bu_west/service_rep');
+    expect(reported).not.toContain('bu_es/service_rep');
+    expect(reported).not.toContain('bu_west/sales_rep');
+  });
+
+  it('an administrator of the organization takes away a row that names no unit; a delegate does not', async () => {
+    for (const who of ['an organization administrator', 'a tenant-level administrator']) {
+      expect((await answers({ sets: CALLERS[who] })).reported, who).toContain('null/sales_rep');
+    }
+    expect((await answers({ sets: CALLERS['one scope'] })).reported).not.toContain('null/sales_rep');
+  });
+
+  it('a context that names no organization is told of none', async () => {
+    for (const [who, sets] of Object.entries(CALLERS)) {
+      const h = harness({ sets });
+      const report = await h.gate.describeDelegableScope(h.held, { userId: 'u_delegate', positions: [] });
+      expect(report.removableAssignments, who).toEqual([]);
+    }
+  });
 });

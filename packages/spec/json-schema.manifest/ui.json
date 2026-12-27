@@ -179,6 +179,7 @@
     "ui/View",
     "ui/ViewData",
     "ui/ViewFilterElement",
+    "ui/ViewFilterFieldReference",
     "ui/ViewFilterOrGroup",
     "ui/ViewFilterRule",
     "ui/ViewItem",

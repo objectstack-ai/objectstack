@@ -30,7 +30,7 @@ import {
 } from '../conditionModel';
 import { LIST_CONDITION_DEFAULT_TRANSLATIONS } from '../conditionTranslations';
 
-import { defaultQuickOperator, quickFilterOperators } from '../conditionModel';
+import { defaultQuickOperator, quickFilterOperators, quickOperatorsForRow } from '../conditionModel';
 import type { FilterBuilderRow } from '@object-ui/components';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -509,6 +509,15 @@ describe('multi-value fields — the quick filter and the advanced panel offer o
   it('offers a structured-JSON field the empty pair only: it has no members to name', () => {
     expect(quickFilterOperators(STRUCTURED)).toEqual(['is_empty', 'is_not_empty']);
     expect(operatorsForField(STRUCTURED).map((op) => op.value)).toEqual(['is_empty', 'is_not_empty']);
+  });
+
+  it('offers a password or secret field the empty pair only, first of all, and a held row keeps its own (objectstack#45129)', () => {
+    for (const type of ['password', 'secret']) {
+      const field = { value: 'token', label: 'Token', type };
+      expect(quickFilterOperators(field), type).toEqual(['is_empty', 'is_not_empty']);
+      expect(defaultQuickOperator(field), type).toBe('is_empty');
+      expect(quickOperatorsForRow(field, { operator: 'contains', value: 'x' }), type).toEqual(['contains', 'is_empty', 'is_not_empty']);
+    }
   });
 
   it('no offered operator reaches the server as one its JSON-column refusal names', () => {

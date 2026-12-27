@@ -23,7 +23,7 @@
  * every item says so, and the list is read again either way.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, Undo2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDateTimeStamp } from '@object-ui/core';
@@ -52,6 +52,7 @@ import {
   type CommitEntry,
   type RevertChoice,
 } from './commitHistory.js';
+import { subscribeMetadataRefresh } from '../assistant/assistantBus.js';
 import { useHistoryActorNames } from '../views/item-tools/historyActors.js';
 
 export interface CommitTimelineProps {
@@ -178,12 +179,20 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
   const [reverting, setReverting] = useState<string | null>(null);
   const [asking, setAsking] = useState<PendingRevert | null>(null);
 
+  // The one read this panel waits for, up to a minute while the system starts.
+  // A later read, another package and closing the panel end it.
+  const readRef = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    readRef.current?.abort();
+    const { signal } = (readRef.current = new AbortController());
     setCommits(null);
     setError(null);
     try {
-      setCommits(await fetchCommits(packageId));
+      const listed = await fetchCommits(packageId, signal);
+      if (!signal.aborted) setCommits(listed);
     } catch (e) {
+      if (signal.aborted) return;
       // Still fail-loud: `commits` stays null, so the empty-history copy below
       // is unreachable on an error path (ADR-0110 D3 / objectstack#5980).
       setError({ message: (e as Error).message, unreachable: isCommitStoreUnreachable(e) });
@@ -191,8 +200,17 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
   }, [packageId]);
 
   useEffect(() => {
-    if (open) void load();
+    if (!open) return;
+    void load();
+    return () => readRef.current?.abort();
   }, [open, load]);
+
+  // A failed read is read again on the pulse the connection notice's Retry sends.
+  const failed = error !== null;
+  useEffect(
+    () => (open && failed ? subscribeMetadataRefresh(() => void load()) : undefined),
+    [open, failed, load],
+  );
 
   const onRevert = async (commit: CommitEntry, choice?: RevertChoice) => {
     setReverting(commit.id);

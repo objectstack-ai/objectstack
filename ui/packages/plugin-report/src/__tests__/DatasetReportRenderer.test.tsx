@@ -1013,7 +1013,7 @@ describe('DatasetReportRenderer', () => {
       />,
     );
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
-    expect(screen.getByText(/does not support dataset queries/i)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('This data source does not support reports.');
   });
 });
 
@@ -2047,5 +2047,83 @@ describe('DatasetReportRenderer — on a phone (objectstack#44687)', () => {
     await screen.findByRole('table');
     expect(screen.queryByTestId('report-phone-lines')).toBeNull();
     expect(screen.queryByTestId('report-print-table')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#42555: what a report says when it has nothing to draw. A Chinese
+ * console read "The dataset returned no rows for this report’s scope." and its
+ * users took the English sentence for a failure.
+ */
+describe('a report with nothing to draw speaks the reader’s language (objectstack#42555)', () => {
+  const summary = { name: 'r', type: 'summary', dataset: 'task_metrics', rows: ['status'], values: ['task_count'] };
+  const matrix = { name: 'm', type: 'matrix', dataset: 'task_metrics', rows: ['status'], columns: ['priority'], values: ['task_count'] };
+  const joined = {
+    name: 'j',
+    type: 'joined',
+    blocks: [
+      { ...summary, name: 'open_tasks', label: '未完成任务' },
+      { ...matrix, name: 'late_tasks', label: '逾期任务' },
+    ],
+  };
+
+  function draw(report: unknown, dataSource: unknown = makeSource({ task_metrics: [] }), language = 'zh') {
+    return render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <DatasetReportRenderer report={report as never} dataSource={dataSource as never} />
+      </I18nProvider>,
+    );
+  }
+
+  it.each([
+    ['summary', summary, 1],
+    ['matrix', matrix, 1],
+    ['joined, once under each block', joined, 2],
+  ] as const)('no rows: %s', async (_name, report, times) => {
+    const { container } = draw(report);
+    await waitFor(() => expect(screen.getAllByText('暂无数据')).toHaveLength(times));
+    expect(container.textContent).not.toMatch(/[A-Za-z]{2,}/);
+  });
+
+  it('no rows, in English: plain words, no "dataset" and no "scope"', async () => {
+    const { container } = draw(summary, undefined, 'en');
+    await screen.findByText('No data');
+    expect(container.textContent?.trim()).toBe('No data');
+  });
+
+  it.each([
+    ['summary', summary],
+    ['matrix', matrix],
+  ] as const)('while the rows are read: %s', (_name, report) => {
+    const { container } = draw(report, { queryDataset: () => new Promise(() => {}) });
+    expect(container.textContent?.trim()).toBe('加载中…');
+  });
+
+  it('while the chart is read, and when its type cannot be drawn', async () => {
+    const pending = { queryDataset: () => new Promise(() => {}) };
+    const first = draw({ ...summary, chart: { type: 'bar', xAxis: 'status', yAxis: 'task_count' } }, pending);
+    expect(first.container.textContent).toContain('图表加载中…');
+    expect(first.container.textContent).not.toMatch(/[A-Za-z]{2,}/);
+    cleanup();
+
+    draw({ ...summary, chart: { type: 'sunburst', xAxis: 'status', yAxis: 'task_count' } });
+    await waitFor(() =>
+      expect(screen.getByTestId('dataset-report-chart-unsupported').textContent).toBe(
+        '无法绘制“sunburst”类型的图表，数据请看报表里的表格。',
+      ),
+    );
+  });
+
+  it.each([
+    ['summary', summary],
+    ['matrix', matrix],
+  ] as const)('no measure chosen: %s', (_name, report) => {
+    const { container } = draw({ ...report, values: [] });
+    expect(container.textContent).toBe('这张报表还没有指标，请至少选择一个指标。');
+  });
+
+  it('a data source that cannot run reports', async () => {
+    draw(summary, {});
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('这个数据来源不支持报表。'));
   });
 });

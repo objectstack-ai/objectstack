@@ -4,7 +4,9 @@
  * The refusal of a write that is stored, held back until the write is complete.
  *
  * A hook body's change to `ctx.result` that cannot be carried back fails the
- * hook's operation (`packages/runtime/src/sandbox/body-runner.ts`). Where
+ * hook's operation (`packages/runtime/src/sandbox/body-runner.ts`), and so does
+ * an answer of the wrong shape that the `after*` hooks of an update or a delete
+ * left (`verb-hook-result-shape.ts`, {@link refuseUnanswerableWrite}). Where
  * nothing rolls the write back, its rows are stored, and a stored write owes
  * what follows it: the later hooks on the event, the other rows of the batch,
  * the roll-up recompute, the realtime event, the release of secret handles, and
@@ -17,11 +19,11 @@
  *
  * ## Which refusal
  *
- * The one the sandbox marked: it says "stored" in the error exactly when no
- * transaction is open (`hook-result-stored.ts`), and puts the mark on it then.
- * One reading, so what the caller is told and what the engine does cannot
- * disagree. Every other error, and the refusal of a write that can still roll
- * back, leaves the hook chain at once.
+ * The one that carries the mark: `sayStoredWrite` says "stored" in the error
+ * exactly when no transaction is open, and the raiser marks it then
+ * (`stored-write-said.ts`). One reading for both raisers, so what the caller is
+ * told and what the engine does cannot disagree. Every other error, and the
+ * refusal of a write that can still roll back, leaves the hook chain at once.
  *
  * ## Which error wins
  *
@@ -44,13 +46,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { HookContext } from '@objectstack/spec/data';
 import type { Logger } from '@objectstack/spec/contracts';
+import { messagesFor, objectLabelOf } from './closed-state-lock.js';
 import type { OperationContext } from './engine-top-level.js';
+import { sayStoredWrite } from './stored-write-said.js';
 
 /**
- * The mark on such a refusal, holding the hook context it was raised on. Set by
- * `packages/runtime/src/sandbox/stored-write-mark.ts` and read again by the
- * actions door (`actions-door-answer.ts`, `@objectstack/types`), which spell the
- * same registered symbol.
+ * The mark on such a refusal, holding the hook context it was raised on. Set
+ * here for the engine's own and by `packages/runtime/src/sandbox/stored-write-mark.ts`
+ * for the sandbox's, and read again by `storedWriteOf` (`@objectstack/types`)
+ * for the actions door and the import. Each spells the same registered symbol.
  */
 const STORED_WRITE_REFUSAL = Symbol.for('objectstack.storedWriteRefusal');
 
@@ -93,6 +97,39 @@ export function putDownStoredWriteRefusal(err: unknown, event: string, context: 
   if (!write || markedContext(err) !== context || write.event !== event || write.object !== context.object) return false;
   write.refusal ??= err;
   return true;
+}
+
+/** The engine members {@link refuseUnanswerableWrite} reads: the engine itself, and what an end user's sentence is worded from. */
+type AnsweringHost = Parameters<typeof objectLabelOf>[0] & Parameters<typeof messagesFor>[0] & { readonly facade: unknown };
+
+/**
+ * Refuse, with `err`, the answer that the `after*` hooks left on `context`,
+ * because the operation cannot give it.
+ *
+ * A write that can still roll back is refused here and now, and its rows go with
+ * it. One that is stored is told so and is finished first, like every refusal of
+ * a stored write: this returns, with `answer.engine` (what the engine had put on
+ * `context.result` before the hooks) back in its place for whatever still reads
+ * it, and the error leaves at the outermost exit.
+ *
+ * `answer.stored` is the caller's word that the write happened: `false` where
+ * the driver's own answer was already off its contract or says that no row was
+ * written, of which nobody can say that it is stored.
+ */
+export function refuseUnanswerableWrite(
+  host: AnsweringHost,
+  err: Error,
+  context: HookContext,
+  answer: { readonly engine: unknown; readonly stored: boolean },
+  caller: Parameters<typeof messagesFor>[2],
+): void {
+  const said = answer.stored && sayStoredWrite(err, host.facade, context as { transaction?: unknown }, () => {
+    const messages = messagesFor(host, context.object, caller);
+    return { locale: messages?.locale, translate: messages?.translate, label: objectLabelOf(host, context.object, messages) };
+  });
+  if (said) Object.defineProperty(err, STORED_WRITE_REFUSAL, { value: context, configurable: true });
+  if (!putDownStoredWriteRefusal(err, context.event, context)) throw err;
+  context.result = answer.engine;
 }
 
 /** Run `operation` to its end, then throw what a hook of it had put down. */

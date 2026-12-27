@@ -15,6 +15,10 @@ import {
   isOptionGroupGated,
   resolveVisibleOptions,
   isValueStillOffered,
+  isOptionWithdrawn,
+  removedChoices,
+  withdrawnOptionCondition,
+  offeredOptionCondition,
   resolveCascadingOptions,
   optionDisplayLabel,
   type OptionLike,
@@ -127,6 +131,46 @@ describe('isValueStillOffered — cascade clear decision', () => {
   it('handles multi-select arrays element-wise', () => {
     expect(isValueStillOffered(['zj', 'gd'], cnOptions)).toBe(true);
     expect(isValueStillOffered(['zj', 'ca'], cnOptions)).toBe(false);
+  });
+});
+
+describe('an option an administrator removed (objectstack#45521)', () => {
+  const authored: OptionLike[] = [...provinces, { label: 'Old', value: 'old', visibleWhen: withdrawnOptionCondition(null) }];
+  const offered = resolveVisibleOptions(authored, { country: 'cn' });
+
+  it('is told by its constant condition, in either spelling, and offered to nobody', () => {
+    expect(authored.filter(isOptionWithdrawn).map((o) => o.value)).toEqual(['old']);
+    expect(isOptionWithdrawn({ visibleWhen: 'false' })).toBe(true);
+    expect(isOptionWithdrawn({ visibleWhen: "record.a == 'false'" })).toBe(false);
+    expect(isOptionWithdrawn(undefined)).toBe(false);
+    expect(isOptionWithdrawn({ visibleWhen: 'false || record.a' })).toBe(false);
+    expect(offered.map((o) => o.value)).toEqual(['zj', 'gd', 'other']);
+  });
+
+  it('keeps the condition it had, never met until it is offered again', () => {
+    const own = "record.country == 'cn' && (record.a || record.b)";
+    const kept = withdrawnOptionCondition(own);
+    expect(isOptionWithdrawn({ visibleWhen: kept })).toBe(true);
+    expect(withdrawnOptionCondition(kept)).toEqual(kept);
+    expect(resolveVisibleOptions([{ label: 'Z', value: 'z', visibleWhen: kept }], { country: 'cn', a: true })).toEqual([]);
+    expect(offeredOptionCondition(kept)).toEqual({ dialect: 'cel', source: own });
+    expect(offeredOptionCondition(withdrawnOptionCondition(undefined))).toBeNull();
+    // One that ends in a comment, with what else was authored of it.
+    const noted = { dialect: 'cel', source: "record.country == 'cn' // home", meta: { rationale: 'Home market' } };
+    expect(resolveVisibleOptions([{ label: 'Z', value: 'z', visibleWhen: withdrawnOptionCondition(noted) }], { country: 'cn' })).toEqual([]);
+    expect(offeredOptionCondition(withdrawnOptionCondition(noted))).toEqual(noted);
+  });
+
+  it('stays the value of a record that holds it, listed or not; one its condition hides does not', () => {
+    expect(isValueStillOffered('old', offered, authored)).toBe(true);
+    expect(isValueStillOffered('gone', offered, authored)).toBe(true);
+    expect(isValueStillOffered('ca', offered, authored)).toBe(false);
+    expect(isValueStillOffered(['zj', 'old'], offered, authored)).toBe(true);
+    expect(isValueStillOffered(['ca', 'old'], offered, authored)).toBe(false);
+  });
+
+  it('is drawn under the name the field keeps, else by its value', () => {
+    expect(removedChoices(['zj', 'old', 'gone'], authored)).toEqual([{ value: 'old', label: 'Old' }, { value: 'gone', label: 'gone' }]);
   });
 });
 

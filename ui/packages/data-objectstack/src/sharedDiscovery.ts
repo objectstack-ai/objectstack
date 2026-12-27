@@ -34,3 +34,8 @@ export async function getSharedDiscovery(
 export function clearSharedDiscoveryCache(): void {
   discoveryCache.clear();
 }
+
+/** Forget what one server declared, so that the next read asks it again. */
+export function dropSharedDiscovery(baseUrl: string): void {
+  discoveryCache.delete(baseUrl || '<default>');
+}

@@ -633,7 +633,7 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
                 <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
                   <div className="truncate text-sm font-medium">{label}</div>
                   <div className="truncate text-xs text-muted-foreground" data-testid="phone-filter-item-condition">
-                    {describeConditionValue(field, row.operator, row.value, t, nameOf, locale)}
+                    {describeConditionValue(field, row.operator, row.value, t, nameOf, locale, fields)}
                   </div>
                 </button>
                 <DropdownMenu>

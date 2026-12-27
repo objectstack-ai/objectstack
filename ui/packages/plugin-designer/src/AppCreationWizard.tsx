@@ -49,6 +49,7 @@ import { resolveNavItemLabel, type NavTargetLabelResolver } from '@object-ui/lay
 import { servedObjectPluralLabel } from '@object-ui/core';
 import { useObjectLabel } from '@object-ui/i18n';
 import { useDesignerTranslation } from './hooks/useDesignerTranslation';
+import { useAppPageTranslation } from './appPageWords';
 import { useConfirmDialog } from './hooks/useConfirmDialog';
 
 function cn(...inputs: (string | undefined | false)[]) {
@@ -347,6 +348,7 @@ interface BasicInfoStepProps {
 }
 
 function BasicInfoStep({ draft, templates, readOnly, onChange, t }: BasicInfoStepProps) {
+  const { t: tt } = useAppPageTranslation();
   const nameError = draft.name.length > 0 && !isValidAppName(draft.name);
 
   return (
@@ -399,7 +401,7 @@ function BasicInfoStep({ draft, templates, readOnly, onChange, t }: BasicInfoSte
           type="text"
           value={draft.title}
           onChange={(e) => onChange({ title: e.target.value })}
-          placeholder="My Application"
+          placeholder={tt('appPages.titlePlaceholder')}
           disabled={readOnly}
           className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
         />
@@ -689,7 +691,7 @@ function NavigationBuilderStep({
                   onClick={() => onReorder(item.id, 'up')}
                   disabled={readOnly || idx === 0}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-30"
-                  aria-label="Move up"
+                  aria-label={t('appDesigner.navMoveUp')}
                 >
                   <ChevronUp className="h-3.5 w-3.5" />
                 </button>
@@ -698,7 +700,7 @@ function NavigationBuilderStep({
                   onClick={() => onReorder(item.id, 'down')}
                   disabled={readOnly || idx === items.length - 1}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-30"
-                  aria-label="Move down"
+                  aria-label={t('appDesigner.navMoveDown')}
                 >
                   <ChevronDown className="h-3.5 w-3.5" />
                 </button>
@@ -707,7 +709,7 @@ function NavigationBuilderStep({
                   onClick={() => onRemove(item.id)}
                   disabled={readOnly}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-red-500 disabled:opacity-30"
-                  aria-label="Remove"
+                  aria-label={t('appDesigner.navRemove')}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -733,6 +735,7 @@ interface BrandingStepProps {
 }
 
 function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepProps) {
+  const { t: tt } = useAppPageTranslation();
   return (
     <div data-testid="wizard-step-branding-content" className="mx-auto max-w-lg space-y-5">
       {/* Logo URL */}
@@ -803,7 +806,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             {branding.logo ? (
               <img
                 src={branding.logo}
-                alt="App logo"
+                alt={tt('appPages.logoAlt')}
                 className="h-8 w-8 rounded object-contain"
               />
             ) : (
@@ -1113,7 +1116,7 @@ export function AppCreationWizard({
       </div>
 
       {/* Navigation Buttons */}
-      <div className="flex items-center justify-between border-t border-gray-100 px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-y-3 border-t border-gray-100 px-6 py-4">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -1136,7 +1139,7 @@ export function AppCreationWizard({
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           {!isFirstStep && (
             <button
               type="button"

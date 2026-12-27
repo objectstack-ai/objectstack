@@ -157,9 +157,18 @@ export const STUDIO_ITEM_HEADER = 'shrink-0 border-b px-6 pt-[18px]';
  * left (`basis-0 grow`): it never puts the row short, so the title never
  * gives a pixel to it. (A heavy `shrink` weight is not enough: the title's
  * fraction-of-a-pixel share still draws its ellipsis.)
+ *
+ * objectstack#42846 — except for one item a pillar marks
+ * `data-studio-meta-keep` (a flow's run status): the slot is then never
+ * narrower than its content's min-content, which the pillar holds to that item,
+ * and `StudioItemHeader`'s fold counts its width before the title's.
+ *
+ * objectstack#45504 — and such a slot is not folded below 640 px: it shows
+ * that item at every row width, beside the title or, once the actions have a
+ * line of their own (`STUDIO_ITEM_ROW_LINES`), at the start of that line.
  */
 export const STUDIO_ITEM_ROW = 'flex min-w-0 items-center gap-3 @container';
-export const STUDIO_ITEM_META_FOLD = 'hidden basis-0 grow @min-[640px]:block';
+export const STUDIO_ITEM_META_FOLD = 'hidden basis-0 grow @min-[640px]:block has-[[data-studio-meta-keep]]:block has-[[data-studio-meta-keep]]:min-w-min';
 export const STUDIO_STATUS_TEXT_FOLD = 'sr-only @min-[480px]:not-sr-only';
 /**
  * objectui#12791 — the title and the api-name chip share the room the row has
@@ -216,6 +225,8 @@ export const STUDIO_TAB_ROW =
   '-mb-px mt-3 flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ' +
   'data-[fade=end]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] ' +
   'data-[fade=start]:[mask-image:linear-gradient(to_left,#000_calc(100%_-_24px),transparent)] ' +
+  'rtl:data-[fade=end]:[mask-image:linear-gradient(to_left,#000_calc(100%_-_24px),transparent)] ' +
+  'rtl:data-[fade=start]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] ' +
   'data-[fade=both]:[mask-image:linear-gradient(to_right,transparent,#000_24px,#000_calc(100%_-_24px),transparent)]';
 export const STUDIO_TAB = 'inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-[13px] transition-colors';
 export const STUDIO_TAB_ACTIVE = 'border-primary font-medium text-foreground';

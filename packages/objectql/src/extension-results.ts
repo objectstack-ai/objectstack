@@ -58,7 +58,7 @@ const DECLARATIONS: readonly ResultDeclaration[] = [
     what: 'an amount',
     of: (field) => (recordCurrencyFieldOf(field) !== undefined ? pointersOf(field?.currencyConfig, 'homeAmount') : undefined),
     results: ['field', 'rateField'],
-    reads: ['rateDate'],
+    reads: ['rateDate', 'rateFrom'],
   },
 ];
 

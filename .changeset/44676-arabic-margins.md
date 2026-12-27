@@ -15,7 +15,6 @@
 '@object-ui/plugin-list': patch
 '@object-ui/plugin-report': patch
 '@object-ui/plugin-view': patch
-'@object-ui/runner': patch
 ---
 
 In a right-to-left language such as Arabic, more of the console keeps its spacing on the side it is read from: icons stand clear of their labels, counts and buttons move to the end of their row, a search box keeps its room under the magnifier, and the dots of an approval's history sit on their line. Pages in left-to-right languages look the same as before.

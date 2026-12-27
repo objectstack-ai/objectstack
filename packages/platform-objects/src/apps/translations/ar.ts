@@ -135,6 +135,8 @@ export const ar: TranslationData = {
         nav_search_terms: { label: 'مصطلحات البحث' },
         nav_settings_lifecycle: { label: 'الاحتفاظ بالبيانات', keywords: ['دورة حياة البيانات'] },
         nav_recycle_bin: { label: 'سلة المحذوفات' },
+        nav_job_runs: { label: 'عمليات تشغيل المهام' },
+        nav_settings_failing_jobs: { label: 'المهام المتعثرة' },
         nav_public_forms: { label: 'النماذج العامة' },
         nav_notification_preferences: { label: 'تفضيلات الإشعارات' },
         nav_notification_templates: { label: 'قوالب الإشعارات' },

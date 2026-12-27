@@ -18,6 +18,6 @@ A rollback of an `object`, `view`, `action`, `position`, `translation`, `form`, 
 
 Where one enabled package has a stored row of the name too, the rollback now always restores that package's row. Before, it wrote whichever of the two rows the store returned first, the disabled package's among them.
 
-Unchanged: a rollback refused for another reason (a sealed item, two holders, no such version, a body its own check refuses) keeps that answer; a rollback that names its package; the restore of a deleted item; `package` items, which a disable never hides; the environment's own item with no disabled package's row beside it; and the revert of a commit or a package.
+Unchanged: a rollback refused for another reason (a sealed item, two holders, no such version, a body its own check refuses) keeps that answer; a rollback that names its package; the restore of a deleted item, except where every package holding the name is disabled and the version records no enabled package; `package` items, which a disable never hides; the environment's own item, of a name no disabled package holds; and the revert of a commit or a package.
 
 To roll the item back, enable the package (`PATCH /api/v1/packages/:id/enable`) and send the same request, or name the package where the type's rollback takes it (`?package=` on the REST door, `packageId` in process).

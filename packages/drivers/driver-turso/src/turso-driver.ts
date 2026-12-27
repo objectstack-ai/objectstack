@@ -32,6 +32,7 @@ import {
   assignInsertKeys,
   assertExactKeyText,
   assertExactKeys,
+  databaseMakesKey,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -60,7 +61,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverIncrementChange, DriverQuery, SaveReceipt } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
@@ -73,11 +74,12 @@ import { planRelaxedColumnDefinition } from './remote-relax-not-null.js';
 import { probeRemoteBooleanColumns, type RemoteBooleanProbeColumn } from './remote-boolean-text-probe.js';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
 // shared with the local face this class inherits, `driver-memory` and `driver-mongodb`.
-import { AGGREGATE_ANSWER_KIND, findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
+import { AGGREGATE_ANSWER_KIND, ReleasableAsyncLocalStorage, findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
 import {
   backfillRemoteCanonicalColumns,
   type RemoteBackfillClient,
   type RemoteBackfillColumn,
+  type RemoteBackfillLogger,
   type RemoteCanonicalBackfillOptions,
   type RemoteCanonicalBackfillReport,
 } from './remote-canonical-backfill.js';
@@ -86,6 +88,14 @@ import {
   type RemoteCodecResidueColumn,
   type RemoteCodecResidueReport,
 } from './remote-codec-residue-backfill.js';
+
+/** [#46071] One run of the storage checks after a schema sync: `ended` by a disconnect, `again` when a sync came while it ran. */
+interface LaterStorageChecks {
+  ended: boolean;
+  again: boolean;
+  /** Set while the run waits for its time. */
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 // ── Transport Mode ───────────────────────────────────────────────────────────
 
@@ -304,6 +314,19 @@ export interface TursoDriverConfig {
    * Nothing waits for it. An error it throws is logged and goes nowhere else.
    */
   onShortTransaction?: (reading: ShortTransactionReading) => void;
+
+  /**
+   * [#46071] Run the checks of how stored dates, times, json and booleans are
+   * spelled this many milliseconds after a remote schema sync, instead of
+   * before it answers. They read each table whole, so a host whose first
+   * visitor waits for the sync sets it. Until they have run, a filter on such a
+   * column reads each cell through its repair expression: the same answers,
+   * without the index. Default: the sync waits for them.
+   *
+   * It has no effect in local and replica mode. The host that builds the driver
+   * sets it; the `config` of a datasource does not take the key.
+   */
+  storageChecksDelayMs?: number;
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -1155,6 +1178,8 @@ export const REMOTE_FACE_ANSWERS = {
   // face's own `getNextSequenceValue`, `autoNumberValueExists` and
   // `resyncSequenceToDataMax` (see "Autonumber on the remote face" above).
   issueAutonumbers: 'inherited',
+  // [#44981] Who makes a new row's key, read from the remote catalog.
+  databaseMakesKey: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -1261,6 +1286,10 @@ export const REMOTE_FACE_ANSWERS = {
   // reads `'single-value-media'` here on every deployment, as it does locally
   // inside the ADR-0104 window.
   jsonColumnFieldClass: 'inherited',
+  // [#44795] `undefined`: this face has no row locks (`supports.lockRows` is
+  // off), and the inherited body reads that bit before anything else could
+  // reach a connection. The engine then saves and deletes without a hold.
+  rowHoldFor: 'inherited',
 } as const satisfies Record<keyof SqlDriver, RemoteFaceAnswer>;
 
 // ── Remote operation timeout ─────────────────────────────────────────────────
@@ -2052,6 +2081,12 @@ export class TursoDriver extends SqlDriver {
       // `incrementById()` needs no lock (one statement), so its bit stays on.
       ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
 
+      // `skipLockedRows` rests on the SQLite file's own write lock, taken before
+      // the read. Local mode holds that file alone with the other connections to
+      // it. An embedded replica's file also takes the primary's changes from the
+      // sync, and what the lock means to that is not measured, so it is off there.
+      ...(this.transportMode === 'local' ? {} : { skipLockedRows: false }),
+
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
       // embedded-replica modes run SqlDriver's compile, and remote mode's
       // transport compiles the leaf with its own (`fixedInnerReadSQL`).
@@ -2531,6 +2566,21 @@ export class TursoDriver extends SqlDriver {
     return true;
   }
 
+  /**
+   * [#44981] Whether the database makes the key of a new row of `object`. The
+   * remote arm reads the remote catalog, as {@link assignRemoteKeys} does for
+   * the write itself: the inherited read goes through Knex.
+   */
+  override async databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    if (!this.isRemote) return super.databaseMakesKey(object, options);
+    const transport = this.transportFor(options, 'databaseMakesKey');
+    try {
+      return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+  }
+
   /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
   private async primeRemoteKeys(transport: RemoteTransport, object: string, where: unknown): Promise<void> {
     try {
@@ -2628,6 +2678,9 @@ export class TursoDriver extends SqlDriver {
    * Disconnect the driver, clean up sync intervals, and close libSQL client.
    */
   override async disconnect(): Promise<void> {
+    // A bulk insert still being numbered keeps reading its rows; the driver may
+    // connect again afterwards.
+    this.rowsBeingNumbered.release();
     if (this.syncIntervalId) {
       clearInterval(this.syncIntervalId);
       this.syncIntervalId = null;
@@ -2635,6 +2688,11 @@ export class TursoDriver extends SqlDriver {
 
     if (this.isRemote) {
       clearTimeout(this.writeReceiptsReport);
+      if (this.laterStorageChecks) {
+        this.laterStorageChecks.ended = true;
+        clearTimeout(this.laterStorageChecks.timer);
+        this.laterStorageChecks = undefined;
+      }
       // [#44244] Nothing of an open short transaction may be stored after this.
       await Promise.all([...this.openShortTransactions].map((unit) => unit.disconnect()));
       // Remote mode: only clean up remoteTransport / libsqlClient
@@ -3248,7 +3306,7 @@ export class TursoDriver extends SqlDriver {
    * numbers count it here: for the row at `index` while numbers are issued, the
    * rows before it; after a refusal, all of them.
    */
-  private readonly rowsBeingNumbered = new AsyncLocalStorage<{ rows: readonly Record<string, any>[]; index: number }>();
+  private readonly rowsBeingNumbered = new ReleasableAsyncLocalStorage<{ rows: readonly Record<string, any>[]; index: number }>();
 
   /** {@link rowsBeingNumbered}, those of one counter's organization. */
   private ownRows(tenantField: string | null | undefined, tenantId: string | null): readonly Record<string, any>[] {
@@ -4059,14 +4117,65 @@ export class TursoDriver extends SqlDriver {
       this.writeReceipts = 'there';
       clearTimeout(this.writeReceiptsReport);
     }
+    const delayMs = this.tursoConfig.storageChecksDelayMs;
+    if (delayMs === undefined) return this.checkRemoteStorage();
+    this.checkRemoteStorageLater(delayMs);
+  }
+
+  /**
+   * The three checks of what a remote table's cells hold, in order. None is
+   * needed for a correct answer: a column that is not proved keeps its slower
+   * read. `run` is given only when they run after the sync
+   * ({@link TursoDriverConfig.storageChecksDelayMs}), and ends them early.
+   */
+  private async checkRemoteStorage(run?: { ended: boolean }): Promise<void> {
     await this.backfillRemoteCanonicalTemporalQuietly();
+    if (run?.ended) return;
     // [#19868] Then the `date` / `json` cells the pre-#19844 batch door stored
     // without the write codec. Same registration, one probe round-trip of its own.
     await this.backfillRemoteCodecResidueQuietly();
+    if (run?.ended) return;
     // The remote face rewrites no stored boolean cell: a read proves which
     // boolean columns hold no legacy text, so their filters drop the
     // per-cell boolean read and use the bare column (`remote-boolean-text-probe.ts`).
     await this.proveRemoteBooleanColumnsClean();
+  }
+
+  /** [#46071] The checks waiting for their time, or running after a sync. One at a time. */
+  private laterStorageChecks: LaterStorageChecks | undefined;
+
+  /**
+   * [#46071] {@link checkRemoteStorage} in `delayMs`. A sync that comes while
+   * they wait is covered by the same run, which reads the tables synced by then.
+   * One that comes while they run gets a run of its own after it.
+   */
+  private checkRemoteStorageLater(delayMs: number): void {
+    if (this.laterStorageChecks) {
+      this.laterStorageChecks.again = this.laterStorageChecks.timer === undefined;
+      return;
+    }
+    const run: LaterStorageChecks = { ended: false, again: false };
+    this.laterStorageChecks = run;
+    run.timer = setTimeout(() => {
+      run.timer = undefined;
+      void this.checkRemoteStorage(run).finally(() => {
+        if (run.ended) return;
+        this.laterStorageChecks = undefined;
+        if (run.again) this.checkRemoteStorageLater(delayMs);
+      });
+    }, delayMs);
+    // Checks nothing waits for must not hold the process open.
+    run.timer.unref?.();
+  }
+
+  /** [#46071] Where the storage checks report. Quiet once a disconnect ended them: their statement then fails for that reason. */
+  private storageCheckLogger(): RemoteBackfillLogger {
+    const run = this.laterStorageChecks;
+    if (!run) return this.logger;
+    return {
+      warn: (msg, meta) => { if (!run.ended) this.logger.warn(msg, meta); },
+      info: (msg, meta) => { if (!run.ended) this.logger.info?.(msg, meta); },
+    };
   }
 
   /**
@@ -4085,7 +4194,7 @@ export class TursoDriver extends SqlDriver {
         if (!json.has(field) && !this.canonicalBooleanFields[table]?.has(field)) columns.push({ table, field });
       }
     }
-    const clean = await probeRemoteBooleanColumns(client, columns, (c) => this.sqliteLegacyBooleanTextSql(c), this.logger);
+    const clean = await probeRemoteBooleanColumns(client, columns, (c) => this.sqliteLegacyBooleanTextSql(c), this.storageCheckLogger());
     for (const { table, field } of clean) (this.canonicalBooleanFields[table] ??= new Set<string>()).add(field);
   }
 
@@ -4130,7 +4239,7 @@ export class TursoDriver extends SqlDriver {
       // copied, so what the backfill writes is what `formatInput` writes.
       { toDateOnly: (value) => this.toDateOnly(value) },
       options,
-      this.logger,
+      this.storageCheckLogger(),
     );
     for (const column of report.columns) {
       if (column.done) (this.remoteCodecResidueConverged[column.table] ??= new Set<string>()).add(column.field);
@@ -4146,10 +4255,11 @@ export class TursoDriver extends SqlDriver {
    * catch covers a client lost between the sync and here.
    */
   private async backfillRemoteCodecResidueQuietly(): Promise<void> {
+    const logger = this.storageCheckLogger();
     try {
       await this.backfillRemoteCodecResidue();
     } catch (err) {
-      this.logger.warn(
+      logger.warn(
         `[driver-turso] remote date/json storage backfill failed; the cells stay as they were`,
         { error: err instanceof Error ? err.message : String(err) },
       );
@@ -4230,7 +4340,7 @@ export class TursoDriver extends SqlDriver {
         nonTemporalText: (columnSql) => this.sqliteNonTemporalTextSql(columnSql),
       },
       options,
-      this.logger,
+      this.storageCheckLogger(),
     );
 
     for (const column of report.columns) {
@@ -4257,10 +4367,11 @@ export class TursoDriver extends SqlDriver {
    * the sync and here).
    */
   private async backfillRemoteCanonicalTemporalQuietly(): Promise<void> {
+    const logger = this.storageCheckLogger();
     try {
       await this.backfillRemoteCanonicalTemporal();
     } catch (err) {
-      this.logger.warn(
+      logger.warn(
         `[driver-turso] remote canonical temporal backfill failed; ` +
         `queries stay correct via the read-side repair`,
         { error: err instanceof Error ? err.message : String(err) },
@@ -4451,14 +4562,14 @@ export class TursoDriver extends SqlDriver {
   // reason `turso-driver-doors-declared-types.test.ts` structurally types its
   // knex slice). Deriving it from the base is also the stronger pin — it cannot
   // drift from whatever `SqlDriver` publishes.
-  override async beginTransaction(): ReturnType<SqlDriver['beginTransaction']> {
+  override async beginTransaction(options?: { isolationLevel?: IsolationLevel }): ReturnType<SqlDriver['beginTransaction']> {
     if (this.isRemote) {
       refuseRemoteTransaction(
         '`beginTransaction()`',
         'The handle this used to return was decorative: no remote data method could receive it.',
       );
     }
-    return super.beginTransaction();
+    return super.beginTransaction(options);
   }
 
   // ⭐ [#18616] `commit`/`rollback` refuse on the remote arm too, and that is

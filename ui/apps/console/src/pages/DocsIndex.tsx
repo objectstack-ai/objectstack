@@ -39,7 +39,7 @@ const SEARCH_PARAM = 'q';
  */
 export default function DocsIndex() {
   const { t } = useObjectTranslation();
-  const { books, docs, state, error } = useBookData();
+  const { books, docs, state, error, booksFailure } = useBookData();
   const { apps } = useMetadata();
   const { appLabel } = useServedAppLabel();
   const [params, setParams] = useSearchParams();
@@ -121,6 +121,8 @@ export default function DocsIndex() {
 
         {searching ? (
           <SearchResults state={contents.state} error={contents.error} hits={hits} />
+        ) : groups.length === 0 && booksFailure ? (
+          <DocsLoadFailure message={booksFailure.message} />
         ) : groups.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
             <BookOpen className="h-10 w-10" />

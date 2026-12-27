@@ -261,12 +261,24 @@ const resolved = resolveActionParams(params, {
 
 - `resolveActionParam(param, ctx)` / `resolveActionParams(params, ctx)` — a
   field-backed param inherits the field's type, label, options, placeholder,
-  help text, default and picker config. Inline keys on the param override the
-  field. A param whose field is not in `ctx.objects` comes back with
+  help text, default, picker config and control settings (see
+  `borrowedFieldSettings`). Inline keys on the param override the field. A param whose field is not in `ctx.objects` comes back with
   `unresolvedField: '<object>.<field>'`, and both dialogs refuse it rather than
   drawing an input.
 - `withKnownObjects(supplied, stored)` — unions two object lists by `name`,
   the caller's first.
+- `missingParamOwners(params, objectName, held)` — the names of the objects the
+  params borrow fields from that are not in `held`: what a dialog asks for by
+  name before it resolves, so a param works in an app that does not list the
+  object.
+- `borrowedFieldSettings(source)` — the field settings a param keeps because
+  they change what its control stores, accepts or shows: `min`, `max`, `scale`,
+  `step`, `minLength`, `maxLength`, `rows`, `language`, `currencyConfig`,
+  `unitConfig`, `valueDomain`. A dialog that maps a resolved param onto a widget
+  field copies them with this function. A param that names a `type` of its own,
+  different from the field's, takes none of them, except that one number type
+  drawn as another keeps `min`, `max`, `scale` and `step`. A percent field with `max: 100` stores a
+  typed 13 as 13; without its `max` the widget would store 0.13.
 - `resolveParamWidgetType(type)` — the param-type fold (`checkbox`,
   `reference`, `datetime-local` aliases) onto `resolveFormWidgetType`.
 - `RESOLVED_ONLY_PARAM_KEYS` — keys of the resolved shape an author may not
@@ -455,6 +467,13 @@ opens it under the cell, over the table, and the row keeps its height:
   into as before, and the calendar opens under the cell when the cell is
   entered, with Today, Tomorrow, Next week and Clear. A day writes the value (a
   date-time keeps its time of day) and the cell keeps the focus.
+- **Address** — the cell shows the address on one line, and the panel holds the
+  record form's own address inputs. A click, Enter, Space, F2 or Alt+ArrowDown
+  opens it. Tab moves from input to input and leaves for the next cell after the
+  last; Enter or a click outside writes the address as one object; Esc writes
+  nothing. A part the child field lists in `requiredParts` carries the mark, and
+  Enter with one left blank keeps the panel open and says which. A cell whose
+  address lacks one is marked, and its message names the missing parts.
 - **Text** — while the cell has the focus and its text is longer than the
   column, the input floats right over the neighbouring cells instead of
   scrolling its text out of sight.

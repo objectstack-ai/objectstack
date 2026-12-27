@@ -36,7 +36,7 @@ import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
 } from '@objectstack/core';
 import {
-    CoreServiceName, SERVER_RESOLVED_TRANSLATION_GROUPS, readsOwnLanguageOnly, registeredItemOwnerPackageId,
+    CoreServiceName, SERVER_RESOLVED_TRANSLATION_GROUPS, itemTranslateOptions, readsOwnLanguageOnly, registeredItemOwnerPackageId,
     resolveObjectFieldLabels, toLocaleDescriptors,
 } from '@objectstack/spec/system';
 import { isServiceServeable } from '../service-serveable.js';
@@ -56,13 +56,18 @@ import { decodePathSegment } from '../path-segment.js';
  * ({@link readsOwnLanguageOnly}), so a flow label and an object label of one
  * package read the same languages. `undefined` when the i18n service cannot
  * say what a package declared, or there is no registry to ask for the owner.
+ *
+ * [#44225] `sources`: the language each of them is written in, where it is not
+ * `sourceLocale`, the deployment's. It is the `defaultLocale` the server's own
+ * readers hand the resolvers for an item of that package.
  */
 async function flowsReadingFallback(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     i18nService: any,
     fallbackChain: readonly string[],
-): Promise<string[] | undefined> {
+    sourceLocale: string | undefined,
+): Promise<{ names: string[]; sources: Record<string, string> } | undefined> {
     if (typeof i18nService.getPackageSourceLocale !== 'function') return undefined;
     const registry = ((await deps.getObjectQL(context)) as { registry?: { getItem?: unknown } } | null | undefined)?.registry;
     if (typeof registry?.getItem !== 'function') return undefined;
@@ -70,7 +75,16 @@ async function flowsReadingFallback(
         const flows = (i18nService.getTranslations(code) as TranslationData | undefined)?.flows;
         return flows && typeof flows === 'object' ? Object.keys(flows) : [];
     }));
-    return [...names].filter((name) => !readsOwnLanguageOnly(i18nService, registeredItemOwnerPackageId(registry, 'flow', name)));
+    const reading: string[] = [];
+    const sources: Record<string, string> = {};
+    for (const name of names) {
+        const owner = registeredItemOwnerPackageId(registry, 'flow', name);
+        if (readsOwnLanguageOnly(i18nService, owner)) continue;
+        reading.push(name);
+        const source = itemTranslateOptions(i18nService, fallbackChain[0], owner).defaultLocale;
+        if (source !== undefined && source !== sourceLocale) sources[name] = source;
+    }
+    return { names: reading, sources };
 }
 
 /**
@@ -285,14 +299,16 @@ export async function handleI18nRequest(
         // declaration, it never invents one.
         const declaredFallback = typeof i18nService.getFallbackLocale === 'function' ? i18nService.getFallbackLocale() : undefined;
         const fallbackChain = typeof declaredFallback === 'string' && declaredFallback.length > 0 ? [declaredFallback] : undefined;
-        const fallbackFlows = fallbackChain ? await flowsReadingFallback(deps, context, i18nService, fallbackChain) : undefined;
+        const fallbackFlows = fallbackChain ? await flowsReadingFallback(deps, context, i18nService, fallbackChain, sourceLocale) : undefined;
         return {
             handled: true,
             response: deps.success({
                 locales,
                 ...(sourceLocale ? { sourceLocale } : {}),
                 ...(fallbackChain ? { fallbackChain } : {}),
-                ...(fallbackFlows ? { fallbackFlows } : {}),
+                ...(fallbackFlows ? { fallbackFlows: fallbackFlows.names } : {}),
+                ...(fallbackFlows && Object.keys(fallbackFlows.sources).length > 0
+                    ? { flowSourceLocales: fallbackFlows.sources } : {}),
             }),
         };
     }

@@ -16,6 +16,8 @@
  * among them: they were written here, and they fill the cache
  * `readActiveOverlayRows` and `readItemActiveRows` read. [#44842] Those two also
  * wait for the same read when one is in flight (`shareOverlayRead`).
+ * `servedVersionToken` (#44842) was written here too: it states an item's
+ * `version` from the rows `readItemActiveRows` answered.
  *
  * ## How the moved bodies reach the class
  *
@@ -43,6 +45,7 @@
 
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { StoredOverlayRow } from './item-lock.js';
+import { OVERLAY_MEMBER_COLUMN, overlayMemberValue } from './migrations/overlay-index.js';
 import {
     hasMetaOverlayCacheEntry,
     metaOverlayCacheTtlMs,
@@ -53,9 +56,11 @@ import {
     type MetaOverlayCacheKey,
 } from './meta-overlay-cache.js';
 import type { ObjectStackProtocolImplementation, StoredOverlayEntry } from './protocol.js';
-import { addressPackages, withRowBinding } from './protocol.js';
+import { addressPackages, rowMatchesOverlayWhere, withRowBinding } from './protocol.js';
+import type { ProtocolHost } from './protocol-host.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { isPairAdjustmentType, markUnreadablePairRowItem, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
+import { pluralToSingular } from '@objectstack/spec/shared';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -376,4 +381,54 @@ export async function primeItemActiveRows(
     } catch {
         return;
     }
+}
+
+/**
+ * [#44842] The `version` of an item served from `rows`, the active rows the read
+ * already holds ({@link readItemActiveRows}): the token
+ * {@link ObjectStackProtocolImplementation.readVersionToken} answers for
+ * `request` at `active` with the package-less `binding`, without its statement.
+ * An app bundle sent that statement once for each member with a stored row.
+ *
+ * That statement asks for one row, by the save address (type, name, package,
+ * bundle member), and reads its `checksum`. `rows` hold every active row of the
+ * item, so the row is among them, and the stamp is the stored head as it is.
+ *
+ * It asks the store as before
+ *   - when `rows` is absent: an authoring read passes none, and its version is
+ *     the store's;
+ *   - when the overlay cache is off or cannot be licensed for this engine;
+ *   - when the address is not known (no package named and no `binding`), or two
+ *     rows stand at it, where the store picks one;
+ *   - when the row carries no `checksum`: its version is a hash the repository
+ *     alone derives (`SysMetadataRepository.servedVersion`). Every save stamps
+ *     one.
+ *
+ * The token is made of the row the read holds, at the save's address, so it is
+ * never newer than the rows the body was chosen from. Read on its own, it could
+ * be, and a save sending it back would overwrite a change its author never saw.
+ * It is still the stored row's where that row is declined and another body is
+ * served (an object or a page its package ships), and where the store is asked
+ * (above) it can be newer than the body, as before.
+ */
+export async function servedVersionToken(
+    host: Pick<ProtocolHost, 'engine' | 'readVersionToken' | 'receiptVersion'>,
+    request: { type: string; name: string; packageId?: string; member?: string },
+    binding: string | null | undefined,
+    rows: readonly StoredOverlayRow[] | undefined,
+): Promise<string | null> {
+    const fromStore = () => host.readVersionToken(request, 'active', binding);
+    const packageId = request.packageId ?? binding;
+    if (rows === undefined || packageId === undefined) return fromStore();
+    if (metaOverlayCacheTtlMs() <= 0 || readOverlayCacheGeneration(host.engine) === undefined) return fromStore();
+    const type = pluralToSingular(request.type);
+    const member = overlayMemberValue(type, request.member);
+    const where = {
+        type, name: request.name, state: 'active', package_id: packageId,
+        ...(member === undefined ? {} : { [OVERLAY_MEMBER_COLUMN]: member }),
+    };
+    const [row, ...others] = rows.filter((candidate) => rowMatchesOverlayWhere(candidate, where));
+    if (row === undefined) return null;
+    const { checksum } = row as { checksum?: unknown };
+    return others.length > 0 || typeof checksum !== 'string' ? fromStore() : host.receiptVersion(checksum);
 }

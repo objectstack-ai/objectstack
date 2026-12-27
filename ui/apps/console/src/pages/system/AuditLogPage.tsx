@@ -321,7 +321,7 @@ type ActorFace =
       kind: 'user';
       /** The user's display name, when the expanded record carries one. */
       name: string | null;
-      /** The user id, resolved or not. Shown on hover and in the drawer. */
+      /** The user id, resolved or not. In the drawer; in the column only without a name. */
       id: string | null;
     }
   | {
@@ -355,7 +355,7 @@ function actorOf(row: AuditRow): ActorFace {
   return { kind: 'system', principal };
 }
 
-/** The actor column's face: the name with the id on hover, else the id, else "System". */
+/** The actor column's face: the name, else the id (whole on hover), else "System". */
 function ActorCell({ face }: { face: ActorFace }) {
   const { t } = useObjectTranslation();
   if (face.kind === 'system') {
@@ -365,7 +365,7 @@ function ActorCell({ face }: { face: ActorFace }) {
       </span>
     );
   }
-  if (face.name) return <span title={face.id ?? undefined}>{face.name}</span>;
+  if (face.name) return <span>{face.name}</span>;
   return <span className="font-mono text-xs" title={face.id ?? undefined}>{truncate(face.id, 18)}</span>;
 }
 
@@ -818,8 +818,8 @@ export function AuditLogPage() {
                         {r.id && subjectWords.has(r.id) ? (
                           // The words the owner saw on the screen where the
                           // change was made (objectstack#40300); the raw id is
-                          // the tooltip.
-                          <span title={r.record_id ?? undefined}>{subjectWords.get(r.id)}</span>
+                          // in the drawer.
+                          <span>{subjectWords.get(r.id)}</span>
                         ) : r.object_name && r.record_id ? (
                           <RecordPointerCell
                             pointer={{ objectName: r.object_name, recordId: r.record_id }}

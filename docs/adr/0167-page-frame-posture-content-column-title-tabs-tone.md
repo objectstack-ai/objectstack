@@ -312,3 +312,34 @@ A source page owns everything under the bar, its heading included, as ADR-0081 D
   - **The floating menu.** While the sidebar is collapsed, its menu floats over the page as a panel set 8px in from the window's top, bottom and side, with a 1px border (`ui/packages/app-shell/src/layout/consoleSidebarRail.ts#RAIL_OVERLAY_PANEL`). Its first row has the same height and the same line, and sits 9px lower than the page's bar. Card #43758 asks that this slide-out sidebar follow the line. This amendment does not decide whether that row moves up onto the line or the panel keeps its 8px. The collapsed sidebar's expand button, the other half of that ask, is drawn in the bar's own row wherever a page has a bar.
   - **A banner above the page.** A standing banner (impersonation, the read-rate report, storage capacity) is drawn at the top of the content area and never spans the sidebar's column (`ui/packages/app-shell/src/layout/chromeBannerHost.tsx#ChromeBannerHost`). While one shows, the page's bar is lower by the banner's height and the sidebar's row is not, so the two lines part. Card #43758 does not name this case.
   - **Dashboards, reports and the approvals inbox.** Dashboards and reports draw the same component in its row posture. That posture does not read the declaration, and nothing in the approvals inbox does. Their height does not change here: card #43758 leaves it to "the next card of this pair".
+
+> **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by PR
+> [#44276](https://github.com/objectstack-ai/objectstack/pull/44276) for
+> [#43766](https://github.com/objectstack-ai/objectstack/issues/43766), merge `b8a60f341`) — dashboards, reports and
+> the approvals inbox draw the list page's bar from 768px up.** Card #43766 is "the next card of this pair" that the
+> last bullet above names. It gives as its source the maintainer's word of 2026-12-23 that this amendment records, 「改成
+> 48，立卡」, answering a proposal whose second item was one bar height on every page. Four texts of this record no longer
+> describe `main`. None of them is rewritten, and no decision changes. Read each with the point below it.
+>
+> - **The header's "Leaves unchanged": dashboards, reports and the report index "keep the bar's heading as it is".**
+>   From 768px up, a page that passes no posture to the console's page header draws the list page's bar: 48px
+>   (`ui/packages/components/src/custom/page-bar-height.ts#PAGE_BAR_HEIGHT`), a 16px icon, the title at 14px as the
+>   page's one `h1`, no accent line, and every action of the page 28px high. The description is read behind an info
+>   icon beside the title (`ui/packages/app-shell/src/layout/PageHeaderDescription.tsx`). That these pages are not
+>   page types still stands.
+>
+> - **The table under [What exists](#what-exists): the row posture's title, "16px, 18px from 640px up".** Those sizes
+>   are drawn below 768px only. From 768px up the title is 14px. The table is a reading of the tree at its date and no
+>   decision.
+>
+> - **"The height": "In code that is the list posture and the column posture".** A page that passes no posture has the
+>   48px bar too (`ui/packages/app-shell/src/layout/PageHeader.tsx#PageHeader`). Setup's posture, the title with its
+>   description under it, is unchanged.
+>
+> - **"Left open", its last bullet: "That posture does not read the declaration, and nothing in the approvals inbox
+>   does. Their height does not change here".** It reads the declaration now, and the approvals inbox draws the same
+>   bar. That bullet is closed.
+>
+> Below 768px the row is as it was, one taller row with the accent line, and since card
+> [#44686](https://github.com/objectstack-ai/objectstack/issues/44686) a crumb and the description are drawn on a line
+> of their own under it (`ui/packages/app-shell/src/layout/PageHeaderPhoneDescription.tsx`).

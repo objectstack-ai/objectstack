@@ -166,6 +166,8 @@ import type {
   // [#35928] The record-update preview's request and its payload.
   RecordUpdateStartsRequest,
   RecordUpdateStartsResponse,
+  ConnectorSourceTrialRequest,
+  ConnectorSourceTrialResponse,
   PurgeSyncedRowsRequest,
   PurgeSyncedRowsResponse,
   RunPullJobRequest,
@@ -6852,6 +6854,23 @@ export class ObjectStackClient {
       },
 
       /**
+       * Test one read of a connector source before a mapping is saved, in your
+       * current organization — `POST /automation/_source-trial`. Needs
+       * `manage_metadata` and `setup.write`. The source is sent reads only, at
+       * most three, and nothing is written. Resolves whenever the source was
+       * asked: `outcome` says how it answered, and `paging.state` whether a
+       * sync could read every page. Throws only when it was not asked.
+       */
+      trialConnectorSource: async (request: ConnectorSourceTrialRequest): Promise<ConnectorSourceTrialResponse['data']> => {
+          const route = this.getRoute('automation');
+          const res = await this.fetch(`${this.baseUrl}${route}/_source-trial`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse(res);
+      },
+
+      /**
        * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced`
        * object, in your current organization — `POST /automation/_sync-purge`.
        * Needs `setup.write`. The rows are removed for good: nothing undoes a
@@ -7074,6 +7093,14 @@ export class ObjectStackClient {
        * terminal `AutomationResult`. Without this method a paused run can only
        * be finished by hand-rolling the HTTP call (#3528).
        *
+       * **Name the screen you answer:** `{ inputs, screenNodeId: screen.nodeId }`.
+       * An answer sent twice (a repeated click, a retry after a lost response)
+       * is then refused **409** `RESUME_IN_PROGRESS` once the run has moved on.
+       * Without it the second one is taken as the answer to the next screen.
+       * This client keeps no screen between calls, so it cannot add the id
+       * itself. A server older than this member refuses it as an unknown key
+       * (**400** `VALIDATION_FAILED`) and leaves the run paused.
+       *
        * **Not the door for an approval (#3801).** A run parked on an
        * `approval` node — directly, or as the child of a `subflow` pause — is
        * resumable only through the approvals API
@@ -7090,7 +7117,7 @@ export class ObjectStackClient {
        * layer before any unwrapping — so this promise now **rejects**:
        *
        * ```ts
-       * try { await client.automation.resume(flow, runId, { inputs }); }
+       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId }); }
        * catch (err: any) {
        *   err.code;                    // 'FLOW_FAILED'
        *   err.httpStatus;              // 400
@@ -7102,6 +7129,9 @@ export class ObjectStackClient {
        *   err.details?.repairable;     // true exactly when `status` is 'stranded'
        * }
        * ```
+       *
+       * A resume that succeeds without using what was sent (a restored run goes
+       * on with the answers it already had) names it in `unusedAnswer`.
        *
        * **Since #15221 the 400 tells a stranded run from a plain failure.**
        * A resume that consumed the pause and then failed downstream leaves
@@ -7122,7 +7152,8 @@ export class ObjectStackClient {
        * under a live pause) rejects with **404** rather than 400: nothing ran,
        * and the pause is gone for good. The refusals that leave the suspension
        * intact keep their own codes and stay retryable — `INVALID_SIGNAL` /
-       * `INVALID_SCREEN_INPUT` (400), `RESUME_IN_PROGRESS` (409),
+       * `INVALID_SCREEN_INPUT` (400), `RESUME_IN_PROGRESS` (409: another
+       * resume has the run, or it shows another screen than `screenNodeId`),
        * `RESUME_CHILD_PENDING` (409: the run waits on a `map` item run that is
        * still suspended; the message names that run, resume it instead — or
        * whose suspension is gone without a `cancelled` history entry; the
@@ -7139,6 +7170,8 @@ export class ObjectStackClient {
               output?: Record<string, unknown>;
               /** Out-edge to follow, where no out-edge of the step carries a condition. */
               branchLabel?: string;
+              /** The screen `inputs` answer (`screen.nodeId`): refused, changing nothing, when the run shows another. */
+              screenNodeId?: string;
           },
           address?: QualifiedAddressOptions,
       ): Promise<T> => {
@@ -7154,6 +7187,9 @@ export class ObjectStackClient {
        * Fetch the screen a paused run is waiting on — lets a client that did
        * not launch the run (a reload, a different tab, an inbox) render the
        * pending step before calling {@link resume}.
+       *
+       * Rejects with **404** when the run shows no screen. `err.details.readyToContinue`
+       * is `true` when it has every answer it needs: call {@link resume} with no signal.
        */
       getScreen: async <T extends { runId: string; screen: ScreenSpec } = { runId: string; screen: ScreenSpec }>(flowName: string, runId: string, address?: QualifiedAddressOptions): Promise<T> => {
           const route = this.getRoute('automation');
@@ -7395,8 +7431,9 @@ export class ObjectStackClient {
       /**
        * ADR-0090 D12 / ADR-0105 D8 — what the CALLER may delegate: the
        * business units they may place people into (`placeableBusinessUnitIds`)
-       * and the positions they may assign (`assignablePositions`), plus the
-       * `adminScope`s those derive from.
+       * and the positions they may assign (`assignablePositions`), which
+       * assignments they may take away (`removableAssignments`, absent from a
+       * server that does not serve it), plus the `adminScope`s those derive from.
        *
        * Shaped for a picker: a scoped-invitation form narrows its options with
        * this rather than offering the whole tree and letting the user find the
@@ -8889,6 +8926,10 @@ export class ObjectStackClient {
      * restore the fields it updated to their pre-import values. Only jobs that
      * captured an undo log (small, non-dry-run, not yet reverted) are undoable —
      * others return 422. See {@link ImportJobProgress.undoable}.
+     *
+     * An undo that takes longer than about three seconds answers
+     * `success: false, running: true` and goes on in the background: poll
+     * `getImportJobProgress` until `undo.state` is not `running`.
      */
     undoImportJob: async (jobId: string): Promise<UndoImportJobResponse> => {
         const route = this.getRoute('data');
@@ -10124,6 +10165,8 @@ export class ScopedEnvironmentClient {
         inputs?: Record<string, unknown>;
         output?: Record<string, unknown>;
         branchLabel?: string;
+        /** The screen `inputs` answer (`screen.nodeId`), as on the unscoped method. */
+        screenNodeId?: string;
       },
       address?: QualifiedAddressOptions,
     ): Promise<T> => {

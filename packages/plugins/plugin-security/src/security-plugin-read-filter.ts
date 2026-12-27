@@ -87,15 +87,16 @@ export interface ReadFilterHost {
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
   computeDelegatedReadFilter: SecurityPlugin['computeDelegatedReadFilter'];
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
+  controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
-  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
   resolveSharingReadFilter: SecurityPlugin['resolveSharingReadFilter'];
 }
 
 /** The body of `SecurityPlugin#getReadFilter`; the method's docblock there is its contract. */
 export async function getReadFilter(
-  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
   object: string,
   context?: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -162,7 +163,10 @@ export async function getReadFilter(
     // sentinel for an unresolvable relation, `$in: []` for a chain the
     // registry walk refuses); a THROW propagates to the catch below, which
     // denies — the same posture as the surrounding layers.
-    const cbpFilter = this.computeControlledByParentFilter(object, 'find', context, permissionSets);
+    //
+    // [#44501] With the records a pending approval step waits on the caller
+    // for, whatever master they stand under: the middleware's own answer.
+    const cbpFilter = await this.controlledByParentReadFilter(object, 'find', context, permissionSets, null);
     // [ADR-0090 D12, ruling of record 6663849489] The THIRD thing the
     // middleware ANDs in for a read: where no set grants it, the delegated
     // business-unit read it admits beside the grant (step 2) is confined to
@@ -174,7 +178,8 @@ export async function getReadFilter(
     //
     // [#39485 · ruling 7402324742] The same for the second admission of that
     // shape: where no set grants the read, the pending approver's is confined
-    // to `id IN <the ids the approvals service vouches for>`. ⛔ Without this
+    // to `id IN <the ids the approvals service vouches for>`, and [#44501] to
+    // the details directly under those records. ⛔ Without this
     // AND, `canReadObject` admitting that read would hand every bypassing
     // door (the attachment and comment list gates, analytics) the object's
     // ordinary sharing answer, which on a `public_read` object is every row.
@@ -184,7 +189,7 @@ export async function getReadFilter(
       if (this.delegatedAdminGate) {
         unitScope = await delegatedUnitReadAdmission(this.delegatedAdminGate, object, 'find', context, permissionSets, null);
       }
-      unitScope ??= (await this.pendingApproverReadAdmission(object, 'find', context, null))?.scope ?? null;
+      unitScope ??= (await this.pendingApproverUngrantedRead(object, 'find', context, null))?.scope ?? null;
     }
     // [#4467] RLS AND controlled-by-parent AND sharing — the same
     // AND-composition the middlewares achieve by all writing into `ast.where`.

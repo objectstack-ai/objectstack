@@ -296,6 +296,7 @@ async function objectAccessEntryOf(
   const allowCreate = grants('allowCreate');
   const allowEdit = grants('allowEdit');
   const allowDelete = grants('allowDelete');
+  const allowDeleteOwn = grants('allowDeleteOwn');
   const allowExport = grants('allowExport');
   const allowTransfer = grants('allowTransfer');
   if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) return undefined;
@@ -317,6 +318,7 @@ async function objectAccessEntryOf(
     allowCreate,
     allowEdit,
     allowDelete,
+    allowDeleteOwn,
     allowExport,
     allowTransfer,
     readScope: allowRead ? declaredDepth('read') : null,
@@ -544,7 +546,7 @@ export async function describeAccessOverview(
       .filter((name) => typeof name === 'string' && name !== '' && name !== GUEST_POSITION && name !== PLATFORM_ADMIN_POSITION),
   )].sort();
 
-  const holders = tenantId && await this.canReadObject('sys_user_position', context)
+  const holders = tenantId && await this.canReadObject('sys_user_position', context, { byGrant: true })
     ? await timed('holders', () => countPositionHolders(this.ql, tenantId, positionNames))
     : new Map<string, number>();
   const positions: AccessOverviewPosition[] = positionNames.map((position) => ({
@@ -575,7 +577,7 @@ export async function describeAccessOverview(
     }
   });
 
-  const exceptions = tenantId && await this.canReadObject('sys_user_permission_set', context)
+  const exceptions = tenantId && await this.canReadObject('sys_user_permission_set', context, { byGrant: true })
     ? await timed('exceptions', () => countExceptionHolders.call(this, tenantId, chips, context))
     : undefined;
 
@@ -606,6 +608,7 @@ function verbsOf(entry: PositionObjectAccessEntry): ObjectAccessVerbs {
     allowCreate: entry.allowCreate,
     allowEdit: entry.allowEdit,
     allowDelete: entry.allowDelete,
+    allowDeleteOwn: entry.allowDeleteOwn,
     allowExport: entry.allowExport,
     allowTransfer: entry.allowTransfer,
     readScope: entry.readScope,
@@ -656,8 +659,8 @@ export async function describeObjectAccess(
     .filter((entry) => typeof entry?.name === 'string' && entry.name !== '');
   const disabled = await readDisabledCatalogNames(this.ql, [], [...new Set(setEntries.map((entry) => entry.name))]);
   const maySetCount = tenantId !== undefined
-    && await this.canReadObject('sys_user_position', context)
-    && await this.canReadObject('sys_user_permission_set', context);
+    && await this.canReadObject('sys_user_position', context, { byGrant: true })
+    && await this.canReadObject('sys_user_permission_set', context, { byGrant: true });
   const reach = await describePermissionSetReach(this.ql, maySetCount ? tenantId : undefined);
   const permissionSets: ObjectAccessPermissionSet[] = [];
   for (const entry of setEntries) {
@@ -690,7 +693,7 @@ export async function describeObjectAccess(
     if (!positionEntries.has(position)) positionEntries.set(position, entry);
   }
   const positionNames = [...positionEntries.keys()].sort();
-  const holders = tenantId && await this.canReadObject('sys_user_position', context)
+  const holders = tenantId && await this.canReadObject('sys_user_position', context, { byGrant: true })
     ? await countPositionHolders(this.ql, tenantId, positionNames)
     : undefined;
   const inForce = await resolvePositionSetsInForce.call(this, positionNames, context);

@@ -246,6 +246,8 @@
     "ModelSelectionCriteria": "src/ai/model-registry.zod.ts#ModelSelectionCriteria (type)",
     "ModelSelectionCriteriaParsed": "src/ai/model-registry.zod.ts#ModelSelectionCriteriaParsed (type)",
     "ModelSelectionCriteriaSchema": "src/ai/model-registry.zod.ts#ModelSelectionCriteriaSchema (const)",
+    "NotAnOption": "src/ai/dataset-tools.zod.ts#NotAnOption (type)",
+    "NotAnOptionSchema": "src/ai/dataset-tools.zod.ts#NotAnOptionSchema (const)",
     "OBJECT_QUERY_SOURCE_TOOL_NAMES": "src/ai/object-query-source.zod.ts#OBJECT_QUERY_SOURCE_TOOL_NAMES (const)",
     "ObjectKnowledgeSource": "src/ai/knowledge-source.zod.ts#ObjectKnowledgeSource (type)",
     "ObjectKnowledgeSourceSchema": "src/ai/knowledge-source.zod.ts#ObjectKnowledgeSourceSchema (const)",

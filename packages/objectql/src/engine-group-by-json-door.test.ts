@@ -142,11 +142,14 @@ describe('[#20783] a groupBy on a structured-JSON field, at the engine\'s aggreg
     expect(reads).toHaveLength(0);
   });
 
-  it('CONTROL a text, number, single-value select, file or undeclared groupBy reaches the driver, never this refusal', async () => {
+  it('CONTROL a text, number, single-value select or file groupBy reaches the driver, never this refusal', async () => {
     // [#20808] The multi-value select this control named is refused now (the
     // second class, `engine-json-stored-group-distinct-door.test.ts`); a
     // single-value select is the scalar control in its place.
-    for (const field of ['title', 'amount', 'status', 'photo', 'not_declared']) {
+    // A name the object does not declare no longer reaches this door: the
+    // engine refuses an unresolvable field before any field-class door, so the
+    // scalar controls here are all declared fields.
+    for (const field of ['title', 'amount', 'status', 'photo']) {
       const before = reads.length;
       const out = await engine.aggregate(OBJECT, { groupBy: [field], aggregations: COUNT }).then(
         () => null,

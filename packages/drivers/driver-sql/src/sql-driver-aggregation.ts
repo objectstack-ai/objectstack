@@ -41,6 +41,8 @@ import {
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
+import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
@@ -190,7 +192,6 @@ export class AggregationFacet {
     if (query.where) {
       this.applyFilters(builder, query.where, options);
     }
-
     // The same coercion key `applyFilters` just used, so every part of this
     // statement agrees on how each column is stored — the WHERE window, the
     // GROUP BY bucket expression (#3773) and the result presentation (#3797).
@@ -425,9 +426,16 @@ export class AggregationFacet {
         // SQL text around it, so the column stays a knex identifier binding.
         const aggregandClass = fieldExpr === '*' ? undefined : this.aggregandColumnClassOf(table, fieldExpr);
         const dialect = this.dialectName;
+        // [#45794] MySQL answers `min` / `max` over a `BIT` column as bytes, and
+        // `avg` over its text is 0. An external object's boolean may be one, so
+        // it is read as a number there, as `sum` reads it by itself. A
+        // `tinyint(1)` answers the same, but its index no longer serves `min`
+        // and `max`. A managed object (`objectOf` names none) has no such column.
+        const readsBitAsNumber = dialect === 'mysql' && aggregandClass === 'boolean'
+          && (funcName === 'min' || funcName === 'max' || funcName === 'avg') && objectOf(builder) !== undefined;
         const argExpr = dialect === 'mssql'
           ? mssqlAggregandOperandSql(funcName, aggregandClass, '??')
-          : aggregandOperandSql(funcName, aggregandClass, coreSqlDialectOf(dialect), '??');
+          : aggregandOperandSql(funcName, aggregandClass, coreSqlDialectOf(dialect), readsBitAsNumber ? '(?? + 0)' : '??');
         // The operand, conditional when a measure filter compiled: the
         // predicate's bindings precede the column's `??` in the text, so they
         // precede it in the bindings too.
@@ -588,6 +596,10 @@ export class AggregationFacet {
       presentedOutput.set(orderCut.totalGroupsColumn, 'number');
       statement = outer;
     }
+    // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf in any condition this
+    // statement compiles (the where, a measure's filter, a joined object's
+    // scope), stated on the top SELECT: the derived table's own takes no hint.
+    hintFixedReadLeafPlan(statement, primedWhere, (relationJoins ?? []).map((join) => join.parent?.scope));
     let rows: unknown[];
     try {
       rows = await statement;

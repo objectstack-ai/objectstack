@@ -190,6 +190,8 @@ export interface BuTreeRecomputeRuleService {
   listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number>;
   oweWholePass?(ruleIds: readonly string[]): Promise<void>;
+  /** Does `rule` store rows that name its unit? Absent, none does. */
+  storesUnitRows?(rule: SharingRuleRow): boolean;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
 
@@ -334,7 +336,8 @@ export function bindBusinessUnitTreeRecompute(
 
   const recompute = async (objectName: string, event: string, halves: Halves): Promise<void> => {
     const rules = await service.listEveryRule({ activeOnly: true }, SYSTEM_CTX as any);
-    const affected = (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type));
+    // [ADR-0170 D5] A row that names the unit is right wherever the unit is and whoever is in it.
+    const affected = (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type) && !service.storesUnitRows?.(r));
     // [ADR-0142 D2] A queue recipient reads the BU tree exactly when its
     // queue has a business-unit member; asked per queue rule, never assumed.
     if (queueReadsBusinessUnits) {

@@ -102,7 +102,7 @@ on:
     # `UI Coverage` (ui-coverage-nightly.yml, #25924) is the nightly one: the
     # ui coverage thresholds are enforced there and nowhere else, so a red
     # night files `nightly full run: red on main (UI Coverage)`.
-    workflows: ['CI', 'Lint & Type Check', 'UI Coverage']
+    workflows: ['CI', 'Lint & Type Check', 'UI Coverage', 'Node 22 Floor']
     types: [completed]
     # Trigger-level narrowing (#31521): GitHub matches `branches` against the
     # branch the triggering run ran on, so pull_request and merge_group runs

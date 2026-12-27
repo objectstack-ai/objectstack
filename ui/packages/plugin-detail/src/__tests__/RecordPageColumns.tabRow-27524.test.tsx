@@ -19,9 +19,9 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { RelatedCountStore } from '@object-ui/components';
-import { DiscussionContextProvider, RecordContextProvider } from '@object-ui/react';
+import { createRelatedReaders, DiscussionContextProvider, RecordContextProvider, RelatedReadersContext } from '@object-ui/react';
 import { RecordTimelineCountContext, RecordTimelinePanelContext } from '../recordTimelineStream';
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -138,6 +138,36 @@ describe('the record page tab row (objectstack#27524, Target 8)', () => {
     expect(counted.map((call) => call[0]).sort()).toEqual(['call', 'note', 'task']);
     // One count set feeds the tabs: no relationship is counted twice.
     expect(counted).toHaveLength(3);
+  });
+
+  it.each([
+    ['the details open', undefined, ['call', 'note', 'task']],
+    ['a list\'s tab open, which compares its own total', 'task.lead_id', ['call', 'note']],
+  ])('after the assistant\'s turn counts again the lists the page request did not answer, once each: %s (objectstack#45464)', async (_, open, expected) => {
+    let extra = 0;
+    const find = vi.fn(async (_object: string, _query?: Record<string, unknown>) => ({ data: [{ id: 'x' }], total: 2 + extra }));
+    const dataSource = { find, getObjectSchema: vi.fn(async () => ({ fields: {} })), getRecordPage: vi.fn() };
+    const readers = createRelatedReaders();
+    render(
+      <RelatedReadersContext.Provider value={readers}>
+        <RecordContextProvider objectName="lead" recordId="lead-1" dataSource={dataSource as any}>
+          <RecordPageColumns
+            tier="wide"
+            columns={columnsOf()}
+            enlargedRelated={open}
+            onEnlargeRelated={vi.fn()}
+            onCloseEnlargedRelated={vi.fn()}
+            relatedFieldsOf={() => ({})}
+          />
+        </RecordContextProvider>
+      </RelatedReadersContext.Provider>,
+    );
+    await waitFor(() => expect(tabCount('note.parent_id')).toBe('2'));
+    find.mockClear();
+    extra = 1;
+    await act(async () => { await readers.readAgain(); });
+    expect(find.mock.calls.map(([object]) => object).sort()).toEqual(expected);
+    expect(tabCount('note.parent_id')).toBe('3');
   });
 
   it('a tab opens its panel\'s face; 概览 closes it', () => {

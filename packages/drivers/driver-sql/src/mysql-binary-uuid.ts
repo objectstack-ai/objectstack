@@ -71,6 +71,54 @@ export function binaryUuidProjection(knex: Knex, column: string): Knex.Raw {
   );
 }
 
+/**
+ * [#44884] A column that is compared with a `BINARY(16)` uuid column of another
+ * table: its uuid text as the 16 bytes, in every spelling
+ * {@link binaryUuidBytes} reads.
+ *
+ * Unlike {@link binaryUuidProjection}, a text that is no uuid does not fail the
+ * statement. It is a stored lookup that names no record, so it is in no list of
+ * records, as it is over a text key. It becomes one byte, which equals no
+ * 16-byte key, and ⛔ never NULL: under a `NOT` the row would then be left out.
+ * An empty lookup stays NULL.
+ *
+ * A column that is not text (`CHARSET()` answers `binary` for bytes and for
+ * numbers) is compared as it is, so a `VARBINARY(16)` lookup keeps its answer.
+ * That arm is also why the text is converted before `REGEXP`: MySQL refuses the
+ * operator over bytes when it prepares the statement, whichever arm applies.
+ */
+export function binaryUuidOperand(knex: Knex, column: string): Knex.Raw {
+  const text = 'CONVERT(?? USING utf8mb4)';
+  return knex.raw(
+    `CASE WHEN CHARSET(??) = 'binary' THEN ?? ` +
+      `WHEN CHAR_LENGTH(${text}) IN (32, 36) AND LOWER(${text}) REGEXP '${ORACLE_UUID_TEXT_PATTERN}' ` +
+      `THEN UNHEX(REPLACE(${text}, '-', '')) WHEN ?? IS NOT NULL THEN X'00' END`,
+    Array<string>(6).fill(column),
+  );
+}
+
+/**
+ * [#44884] The left side of `lookup IN (SELECT key FROM parent …)`, where at
+ * most one of the two columns is a `BINARY(16)` uuid. MySQL compares text with
+ * bytes one by one, so an unlike pair matched no row.
+ *
+ * The text side is the one converted ({@link binaryUuidOperand}), so the
+ * parent's key or the lookup that holds bytes keeps its index. For a text key
+ * that means `subquery`'s projection, which is replaced here. A pair of one
+ * kind is left as it is.
+ */
+export function binaryUuidLookup(
+  knex: Knex,
+  lookup: { readonly column: string; readonly bytes: boolean },
+  key: { readonly column: string; readonly bytes: boolean },
+  subquery: Knex.QueryBuilder,
+): string | Knex.Raw {
+  if (lookup.bytes === key.bytes) return lookup.column;
+  if (key.bytes) return binaryUuidOperand(knex, lookup.column);
+  subquery.clearSelect().select(binaryUuidOperand(knex, key.column));
+  return lookup.column;
+}
+
 /** Per knex client: whether {@link refuseUnreadMysqlKey} was logged. */
 const unreadLogByClient = new WeakMap<object, { logged: boolean }>();
 

@@ -347,7 +347,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "Solo para flujos programados. «Completado»: el flujo se ejecutó y el período solo se repite si se fuerza. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Vacío significa no completado: no llegó ningún resultado, la entrada es anterior a este campo o el flujo depende de la fecha de un registro y nunca tiene resultado.",
+        help: "En qué terminó el inicio. «Completado»: está hecho y una repetición normal no lo vuelve a hacer. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Un flujo que depende de la fecha de los registros tiene filas propias para cada registro. Vacío significa que no hay ningún resultado anotado: la ejecución sigue en curso, se cortó, no se pudo guardar su resultado o la fila la escribió una versión anterior. En ese caso, una repetición normal ejecuta de nuevo un flujo programado, pero un registro de un flujo por fecha solo si se fuerza.",
         options: {
           succeeded: "Completado",
           failed: "Falló"
@@ -512,11 +512,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Leído desde",
-        help: "Dónde empezó la lectura: en la posición que guardó la última ejecución que guardó una. Si no hay ninguna, una fuente de datos empieza en `watermark.start` (siempre, con `full: true`) y un conector lee desde el principio de la fuente y deja este campo vacío. Una fecha y hora ISO, una fecha ISO, un número o el texto del campo de destino de un conector."
+        help: "Dónde empezó la lectura: en la posición que guardó la última ejecución que guardó una, menos el tramo que el mapeo declara para volver a leer (`rereadSeconds` o `rereadAmount`), si lo hay. Si no hay ninguna, una fuente de datos empieza en `watermark.start` (siempre, con `full: true`) y un conector lee desde el principio de la fuente y deja este campo vacío. Una fecha y hora ISO, una fecha ISO, un número o el texto del campo de destino de un conector."
       },
       watermark_committed: {
         label: "Posición de lectura guardada",
-        help: "La posición de lectura que guardó esta ejecución: al terminar el último tramo leído o, en un conector, después de la última página (allí, si el destino es una fecha, nunca posterior al inicio de la lectura). La siguiente sincronización del mismo mapeo en esta organización empieza aquí si coinciden la fuente, el campo y el destino. Vacío si no se guardó ninguna: no se escribió ninguna fila, fue una sincronización completa de un conector, el conector se detuvo antes de la última página, o su primera respuesta no traía la marca de página siguiente."
+        help: "La posición de lectura que guardó esta ejecución: al terminar el último tramo leído o, en un conector, después de la última página (allí, si el destino es una fecha, nunca posterior al inicio de la lectura). La siguiente sincronización del mismo mapeo en esta organización empieza aquí, menos el tramo que el mapeo declara para volver a leer, si coinciden la fuente, el campo y el destino. Vacío si no se guardó ninguna: no se escribió ninguna fila o solo filas anteriores a la posición desde la que se reanudó, fue una sincronización completa de un conector, el conector se detuvo antes de la última página, o su primera respuesta no traía la marca de página siguiente."
       },
       committed_at: {
         label: "Posición guardada el",

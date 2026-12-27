@@ -55,7 +55,7 @@ const ko = {
       dismissedToast: "\"{{set}}\" 제안을 닫았습니다.",
       guestUnsupported: "여기서는 부여할 수 없습니다. Guest 위치의 세트는 승인된 제안에서 파생되지 않습니다.",
       acceptedState: "\"{{set}}\"이(가) 로그인한 모든 사용자(Everyone 위치)에 대해 승인되었습니다.",
-      notInForceState: "\"{{set}}\"이(가) 승인되었지만 아직 적용되지 않았습니다. 이 요청으로 Everyone 위치가 변경되지 않았습니다. 이유는 서버 로그에 기록되어 있습니다.",
+      notInForceState: "\"{{set}}\"이(가) 승인되었지만 적용되지 않아 구성원에게 아무 권한도 주지 않습니다.",
       dismissedState: "\"{{set}}\"은(는) 부여되지 않았습니다. 제안이 닫혔거나 취소되었습니다.",
       revoke: "취소",
       revoking: "취소하는 중…",

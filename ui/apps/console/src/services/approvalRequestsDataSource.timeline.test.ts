@@ -74,6 +74,13 @@ describe("one request's timeline reads the actions route (objectui#12045)", () =
     expect(result.total).toBe(3);
   });
 
+  it('takes a list that asks for part of each related record', async () => {
+    const result = await source().find(APPROVAL_ACTION_OBJECT, {
+      $filter: { request_id: 'req_1' }, $expand: ['actor_id'], $expandFields: { actor_id: { object: 'sys_user', fields: ['id', 'name'] } },
+    });
+    expect(ids(result)).toEqual(['act_1', 'act_2', 'act_3']);
+  });
+
   it('the request id is path-encoded', async () => {
     await source().find(APPROVAL_ACTION_OBJECT, { $filter: { request_id: 'req/1 x' } });
     expect(wire).toEqual(['/api/v1/approvals/requests/req%2F1%20x/actions']);

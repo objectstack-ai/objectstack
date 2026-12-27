@@ -120,6 +120,7 @@ import { validateReportDateRange } from './validate-report-date-range.js';
 import { validateReportRuntimeFilters } from './validate-report-runtime-filter.js';
 import { validateDatasetReferences } from './validate-dataset-references.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
+import { validateMappingUpsertKeys } from './validate-mapping-upsert-key.js';
 import { validateMappingConnectorSources } from './validate-mapping-connector-source.js';
 import { validateNavAccess } from './validate-nav-access.js';
 import { validateCallerWriteUngranted } from './validate-caller-write-ungranted.js';
@@ -752,6 +753,10 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // write at the runtime publish gate would be its own crossing, with its own
   // measurement; at runtime the import door already refuses the mapping.
   { name: 'validateMappingTargetFields', run: validateMappingTargetFields },
+  // [#45166] The same mapping's `upsertKey`, against the same fields and the
+  // targets it writes. It gates, and judges no runtime write, for the reasons
+  // above: the import door refuses such a key before any row.
+  { name: 'validateMappingUpsertKeys', run: validateMappingUpsertKeys },
   // The mapping's other name: `connectorSource.connector`, resolved against the
   // `connectors[]` entries (this stack's and its sibling packages') whose
   // provider a pull reads through, rest or openapi. It advises: the connector

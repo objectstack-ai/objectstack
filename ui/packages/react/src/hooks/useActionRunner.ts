@@ -102,7 +102,7 @@ export function useActionRunner(
         setResult(actionResult);
 
         if (!actionResult.success) {
-          setError(actionResult.error || 'Action failed');
+          setError(actionResult.error || translate('actions.failed', { defaultValue: 'Action failed' }));
         }
 
         return actionResult;
@@ -116,7 +116,7 @@ export function useActionRunner(
         setLoading(false);
       }
     },
-    [runner]
+    [runner, translate]
   );
 
   const updateContext = useCallback(

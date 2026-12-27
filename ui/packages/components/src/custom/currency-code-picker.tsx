@@ -157,8 +157,8 @@ export function CurrencyCodePicker({
 
   // The trigger is the picker's one element in the form (its list is portaled
   // out), and a form host that reads its header off the DOM finds the field by
-  // the trigger's `name`: the master-detail form's line grid reads the
-  // header's currency that way (objectstack#36321). So the trigger carries the
+  // the trigger's `name`, as the line grid of the master-detail form
+  // found the header's currency (objectstack#36321). So the trigger carries the
   // code as its `value`, and a changed code bubbles a `change` event from it,
   // as a native select does when its value changes (Radix Select's hidden
   // select does the same). Without them the host read the button's empty

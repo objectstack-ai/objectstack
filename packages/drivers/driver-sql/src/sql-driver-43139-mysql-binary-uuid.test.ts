@@ -109,6 +109,7 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
     const OTHER_CASE = 'os43139_other_case';
     const SHARES = 'sys_record_share';
     const OTHERS = 'os43139_others';
+    const STOCK = 'os43139_stock';
     let driver: SqlDriver;
     let knex: Knex;
     const hex = (uuid: string): Knex.Raw => knex.raw('UNHEX(?)', [undashed(uuid)]);
@@ -121,6 +122,7 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
       await knex.raw(`create table ${ROWS} (id binary(16) primary key, sku varchar(50) unique, title varchar(50), n int)`);
       await knex.raw(`create table ${CHILDREN} (id int primary key, parent binary(16), title varchar(50))`);
       await knex.raw(`create table ${MAPPED} (Row_Key BINARY(16) primary key, Boss_Key BINARY(16), title varchar(50))`);
+      await knex.raw(`create table ${STOCK} (Row_Key BINARY(16) primary key, n int)`);
       await knex.raw(`create table ${OTHERS} (id varbinary(16) primary key, digest binary(20), title varchar(50))`);
       await knex.raw(`create table ${SHARES} (id varchar(50) primary key, object_name varchar(50), record_id varchar(255), recipient_type varchar(50), recipient_id varchar(50), access_level varchar(50))`);
       const title = { title: { type: 'text' } };
@@ -131,17 +133,18 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
       object(MAPPED, { columnMap: { Row_Key: 'id', Boss_Key: 'boss' } }, mapped);
       // A map may spell a column in another case than the table, as MySQL lets it.
       object(OTHER_CASE, { remoteName: MAPPED, columnMap: { row_key: 'id', BOSS_KEY: 'boss' } }, mapped);
+      object(STOCK, { columnMap: { Row_Key: 'id' } }, { id: { type: 'text' }, n: { type: 'number' } });
       object(OTHERS, {}, { id: { type: 'text' }, digest: { type: 'text' }, ...title });
       object(SHARES, {}, {});
     });
     beforeEach(async () => {
-      for (const table of [ROWS, CHILDREN, MAPPED, OTHERS, SHARES]) await knex(table).del();
+      for (const table of [ROWS, CHILDREN, MAPPED, OTHERS, STOCK, SHARES]) await knex(table).del();
       await knex(ROWS).insert([{ id: hex(A), sku: 'a', title: 'a', n: 1 }, { id: hex(B), sku: 'b', title: 'b', n: 2 }, { id: hex(C), sku: 'c', title: 'c', n: 3 }]);
       await knex(CHILDREN).insert([{ id: 1, parent: hex(A), title: 'one' }, { id: 2, parent: hex(A), title: 'two' }, { id: 3, parent: hex(B), title: 'three' }, { id: 4, parent: null, title: 'four' }]);
       await knex(MAPPED).insert([{ Row_Key: hex(A), Boss_Key: null, title: 'a' }, { Row_Key: hex(B), Boss_Key: hex(A), title: 'b' }]);
     });
     const drop = async (): Promise<void> => {
-      for (const table of [ROWS, CHILDREN, MAPPED, OTHERS, SHARES]) await knex.raw(`drop table if exists ${table}`);
+      for (const table of [ROWS, CHILDREN, MAPPED, OTHERS, STOCK, SHARES]) await knex.raw(`drop table if exists ${table}`);
     };
     afterAll(async () => {
       if (!driver) return;
@@ -170,6 +173,28 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
       expect(await driver.delete(ROWS, NEW, BYPASS)).toBe(false);
       expect(await driver.delete(ROWS, A.toUpperCase(), BYPASS)).toBe(true);
       expect(Object.keys(await stored())).toEqual([undashed(B), undashed(C)]);
+    });
+
+    it('[#44846] changes a number by an amount by every spelling of the uuid, and only within its bound', async () => {
+      const take = (object: string, id: unknown, by: number) =>
+        driver.incrementById(object, id as string, { increment: { n: { by, min: 0 } } }, BYPASS);
+      for (const [i, id] of spellings(C).entries()) expect(await take(ROWS, id, i % 2 ? 1 : -1), id).toMatchObject({ id: C, n: i % 2 ? 3 : 2 });
+      expect(await take(ROWS, C, -4)).toBeNull();
+      expect(await take(ROWS, NEW, -1)).toBeNull();
+      for (const value of NOT_UUIDS) await expect(take(ROWS, value, -1), String(value)).rejects.toMatchObject(refusedKey);
+      expect((await driver.find(ROWS, { orderBy: [{ field: 'id', order: 'asc' }] } as never, BYPASS)).map((row) => row.n)).toEqual([1, 2, 3]);
+      // A key under another name in the remote table.
+      await knex(STOCK).insert([{ Row_Key: hex(A), n: 5 }, { Row_Key: hex(B), n: 5 }]);
+      expect(await take(STOCK, B, -1)).toEqual({ id: B, n: 4 });
+      expect(await driver.findOne(STOCK, { where: { id: A } } as never, BYPASS)).toEqual({ id: A, n: 5 });
+    });
+
+    it('[#43516] reports a BINARY column with its width, so an import can tell a uuid', async () => {
+      const { tables } = await driver.introspectSchema();
+      const types = (table: string) => Object.fromEntries(tables[table]!.columns.map((column) => [column.name, column.type]));
+      expect(types(ROWS)).toMatchObject({ id: 'binary(16)', sku: 'varchar', n: 'int' });
+      expect(types(CHILDREN)).toMatchObject({ id: 'int', parent: 'binary(16)' });
+      expect(types(OTHERS)).toMatchObject({ id: 'varbinary', digest: 'binary(20)' });
     });
 
     it('changes and deletes in bulk by uuid', async () => {

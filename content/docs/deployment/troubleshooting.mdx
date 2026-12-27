@@ -18,7 +18,7 @@ Solutions to the most common issues encountered when working with ObjectStack.
 
 **Fix**, if you still hit it (either one):
 
-1. **Use npm 11** (it needs Node 22.9+): run `npm install -g npm@11`, then repeat the install. This is the only fix for `npm install -g`, because a global install reads no `overrides`. In a Dockerfile, install under a pinned npm 11, as the [self-built runtime recipe](/docs/deployment/self-hosting#docker-official-image--the-standard-path) does.
+1. **Use npm 11** (it needs Node 22.9+): run `npm install -g npm@11`, then repeat the install. This is the only fix for `npm install -g`, because a global install reads no `overrides`. In a Dockerfile, start from `node:24-slim`, which ships npm 11, as the [self-built runtime recipe](/docs/deployment/self-hosting#docker-official-image--the-standard-path) does.
 2. **Stay on npm 10 and pin vitest** in your project's root `package.json`. The override puts every `vitest` in the tree, optional peers included, on one range, and npm 10 installs it. Then run `npm install` again and commit the lockfile:
 
    ```json title="package.json"
@@ -381,7 +381,7 @@ Available subpaths (the `./*` entries of the package's `exports` map, in its ord
 
 ### What Node.js version is required?
 
-Node.js 22.0.0 or later. The `engines` field in `package.json` enforces this.
+Node.js 22.0.0 or later. The `engines` field in `package.json` enforces this. Use Node 24 for a new host: the official image and a new project's Dockerfile and CI run on it, and Node 22 gets no security fixes after 2027-04-30.
 
 ### What TypeScript version is recommended?
 

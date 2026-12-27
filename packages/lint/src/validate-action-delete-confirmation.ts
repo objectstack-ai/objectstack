@@ -20,6 +20,24 @@
  * ({@link hasHeadlessInvocationPath}). A `url`, `modal` or `form` action, and
  * an `api` action on another origin, is never run for an agent.
  *
+ * A tool record opens the action it binds too (ADR-0109 amendment A1): the
+ * tool-record door runs that target with no `ai.exposed` of its own, and holds
+ * the call for a person only when the action declares
+ * `ai.requiresConfirmation: true` or the record its own
+ * `requiresConfirmation: true`. So a record that binds a deleting action where
+ * neither is declared is reported, at the record, unless the action declares
+ * `ai.exposed` itself: then the action's own finding stands, and its fix covers
+ * the record. Not reported, because the door runs none of them unconfirmed:
+ *
+ *   - a record in an app's pair on an action its base app does not expose (every
+ *     call is confirmed, A9 G-b), a record on another package's action, and a
+ *     platform package's record (both open nothing, A1 and G-g). A record is
+ *     judged against its own package's actions alone, so the union pass of an
+ *     artifact leaves a carried package's record to that package's pass
+ *     ({@link recordsHeldByCarriedPackages});
+ *   - a record on an action of a `sys_*` object, which runs for an agent on its
+ *     own `ai.exposed` only, whoever's record binds it (A10).
+ *
  * ## What counts as deleting
  *
  * What the action's own declaration says, one of:
@@ -46,7 +64,13 @@
  */
 
 import { bodyApiWriteCalls } from './validate-action-body-capabilities.js';
-import { hasHeadlessInvocationPath } from './validate-ai-tool-records.js';
+import {
+  actionsNamed,
+  hasHeadlessInvocationPath,
+  isPlatformPackageManifest,
+  recordsHeldByCarriedPackages,
+  targetsOf,
+} from './validate-ai-tool-records.js';
 import { recordsOf } from './object-graph.js';
 import { subjectCollection } from './subject-reads.js';
 
@@ -57,9 +81,9 @@ export interface ActionDeleteConfirmationFinding {
   severity: 'warning' | 'info';
   /** Diagnostic rule id. */
   rule: string;
-  /** Human-readable location, e.g. `action "delete_line" on object "invoice"`. */
+  /** Human-readable location, e.g. `action "delete_line" on object "invoice"` or `tool "remove_line" · binding`. */
   where: string;
-  /** Config path of the action's AI block, e.g. `objects[0].actions[1].ai`. */
+  /** Config path of the action's AI block, e.g. `objects[0].actions[1].ai`, or of the record's binding, `tools[0].binding`. */
   path: string;
   /** What is wrong. */
   message: string;
@@ -94,10 +118,11 @@ function deletesBy(action: AnyRec): string | undefined {
 }
 
 /**
- * Flag each action that deletes and is open to AI without
- * `ai.requiresConfirmation: true`. Pure `(stack) => Finding[]`; reads nothing
- * but the actions, so the runtime `action` and `object` doors run it as the
- * CLI does. Returns findings (empty = clean).
+ * Flag each action that deletes and is open to AI, by its own `ai.exposed` or
+ * through a tool record that binds it, where nothing declares a confirmation.
+ * Pure `(stack) => Finding[]`. The runtime `action` and `object` doors run it
+ * as the CLI does; a write there carries no `tools`, so a binding is judged by
+ * the CLI commands alone. Returns findings (empty = clean).
  */
 export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteConfirmationFinding[] {
   const findings: ActionDeleteConfirmationFinding[] = [];
@@ -143,5 +168,63 @@ export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteCon
     const owner = strName(obj.name);
     recordsOf(obj.actions).forEach((action, i) => check(action, `objects[${oi}].actions[${i}]`, i, owner));
   });
+  return [...findings, ...boundDeletes(stack)];
+}
+
+/** An action on a system table: no tool record opens one (`systemObjectActionExposureError`, `@objectstack/runtime`). */
+const isOnSystemObject = (objectName: string | undefined): boolean => /^sys_/i.test(objectName ?? '');
+
+/**
+ * The tool-record half: each record of the stack's own package that binds a
+ * deleting action nothing confirms. The record is the subject, so `tools` is
+ * read as a walked collection and the actions are resolved only once a record
+ * needs them: `os lint --item` still judges a lone action by the half above.
+ */
+function boundDeletes(stack: AnyRec): ActionDeleteConfirmationFinding[] {
+  const findings: ActionDeleteConfirmationFinding[] = [];
+  const candidates = recordsOf(subjectCollection(stack, 'tools')).flatMap((tool, index) => {
+    const binding = tool.binding;
+    if (!isRec(binding) || binding.type !== 'action') return [];
+    // The platform's own records stand outside the authored-record rules (A4).
+    if (tool.requiresConfirmation === true || tool._provenance === 'platform') return [];
+    const name = strName(binding.name);
+    return name ? [{ tool, index, name, objectName: strName(binding.objectName) }] : [];
+  });
+  if (candidates.length === 0 || isPlatformPackageManifest(stack.manifest)) return findings;
+
+  const heldElsewhere = recordsHeldByCarriedPackages(stack);
+  const own = targetsOf(stack);
+  for (const { tool, index, name, objectName } of candidates) {
+    const toolName = strName(tool.name) ?? `#${index}`;
+    if (heldElsewhere?.has(toolName)) continue;
+    // A bound top-level action is met twice (see `reported` above): the first is the authored one.
+    const target = actionsNamed(own, name, objectName)[0];
+    if (!target || isOnSystemObject(target.objectName)) continue;
+    const { action } = target;
+    const ai = isRec(action.ai) ? action.ai : {};
+    if (ai.exposed === true || ai.requiresConfirmation === true || !hasHeadlessInvocationPath(action)) continue;
+    const how = deletesBy(action);
+    if (!how) continue;
+
+    const declaredSafe = ai.requiresConfirmation === false;
+    findings.push({
+      severity: declaredSafe ? 'info' : 'warning',
+      rule: ACTION_DELETE_UNCONFIRMED,
+      where: `tool "${toolName}" · binding`,
+      path: `tools[${index}].binding`,
+      message:
+        `Tool record "${toolName}" opens action "${name}"${objectName ? ` on object "${objectName}"` : ''} to AI, ` +
+        `and the action deletes (${how}). ` +
+        (declaredSafe
+          ? 'The action declares `ai.requiresConfirmation: false`, and the record does not declare `requiresConfirmation: true`'
+          : 'Neither the record declares `requiresConfirmation: true` nor the action `ai.requiresConfirmation: true`') +
+        ': the tool-record door runs the call without holding it for a person to confirm.',
+      hint: declaredSafe
+        ? 'If a person should confirm it, write `requiresConfirmation: true` on the tool record; ' +
+          'if it is safe without one, nothing needs to change.'
+        : 'Add `requiresConfirmation: true` to the tool record, or to the action\'s `ai` block, where it covers ' +
+          'every route an agent has to the action; `confirmText` asks in the console only.',
+    });
+  }
   return findings;
 }

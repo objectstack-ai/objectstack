@@ -647,11 +647,9 @@ export function NodeCard({
           </div>
           <div className="mt-1 flex items-baseline gap-1.5 leading-tight">
             {/* objectui#12488 — the kind by its display name (the palette's,
-                in the designer locale), not the raw type id; the raw id stays
-                on the tooltip. */}
+                in the designer locale), not the raw type id. */}
             <span
               data-testid="flow-node-kind"
-              title={type}
               className={cn('shrink-0 text-[10px] font-semibold uppercase tracking-[0.05em]', tone.label)}
             >
               {defaultNodeLabel(type, locale)}

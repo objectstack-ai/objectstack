@@ -4,10 +4,12 @@ import { Command, Flags } from '@oclif/core';
 import { createInterface } from 'node:readline';
 import chalk from 'chalk';
 import { printHeader, printSuccess, printWarning, printError, printInfo, emitJson, errorCodeFields, isExitSignal } from '../../../utils/format.js';
-import { bootSchemaStack } from '../../../utils/schema-migrate.js';
+import { bootSchemaStack, compositionBeforeWriting } from '../../../utils/schema-migrate.js';
 import {
+  INSTALLED_PACKAGES_NOT_READ,
   installedPackagesOf,
   printInstalledPackages,
+  refusalWhileUnread,
 } from '../../../utils/installed-packages-reading.js';
 import { describeUnloadableHostConfig } from '../../../utils/schema-migration-plugins.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../../utils/migrate-occupancy-gate.js';
@@ -103,7 +105,7 @@ export default class MigrateStoredReferencesBind extends Command {
     let stack;
     try {
       const { AuditPlugin } = await import('@objectstack/plugin-audit');
-      stack = await bootSchemaStack({
+      const composed = {
         jsonOutput: json,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         composeHostStack: true,
@@ -111,12 +113,24 @@ export default class MigrateStoredReferencesBind extends Command {
         composeAuthGatedSecurity: true,
         // [#44990] An INSTALLED package is a candidate too.
         composeInstalledPackages: true,
+        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
+      };
+      // [#44990] The reference may be an unread package's, and a bound row is never asked about again.
+      const composition = await compositionBeforeWriting(composed);
+      const refused = refusalWhileUnread(composition, 'not every candidate for this reference is known.');
+      // An unread host config is refused below, which names what to repair.
+      if (refused !== null && describeUnloadableHostConfig(composition) === null) {
+        if (!json) printInstalledPackages(composition, 'It is no candidate for this reference here.');
+        return await fail({ error: INSTALLED_PACKAGES_NOT_READ, message: refused, installedPackages: installedPackagesOf(composition) }, refused);
+      }
+      stack = await bootSchemaStack({
+        ...composed,
         // Composed in full, so the bind's write leaves its `sys_audit_log` row;
         // its sealer is not armed, as on every one-shot boot [ADR-0154 D3].
         extraPlugins: [new AuditPlugin({ armSealer: false })],
-        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
       });
     } catch (error: any) {
+      if (isExitSignal(error)) throw error;
       return fail({ error: error.message, ...errorCodeFields(error) }, error.message || String(error));
     }
     let exitCode = 1;

@@ -53,8 +53,9 @@ import type { AdjustmentChange } from '../permission-sets/permissionSetAdjustmen
 import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
 import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { everyoneSuggestions } from '../positions/positionsModel.js';
-import { SetupAccessFrame } from '../positions/setupAccessWords.js';
+import { SetupAccessFrame, joinNames } from '../positions/setupAccessWords.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
+import { useAdjustmentAdvisories } from '../useAdjustmentAdvisories.js';
 import { SuggestedForEveryone, SuggestionsRefused } from './SuggestedForEveryone.js';
 import { useUpgradeNoticesCopy, type UpgradeNoticesC } from './upgradeNoticesCopy.js';
 import {
@@ -134,6 +135,7 @@ function UpgradeNotices(): React.ReactElement {
   const client = useMetadataClient();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<Pending | null>(null);
+  const announceAdvisories = useAdjustmentAdvisories();
 
   const answer: UpgradeFindingsAnswer | null = read.state === 'ready' ? read.answer : null;
 
@@ -150,6 +152,7 @@ function UpgradeNotices(): React.ReactElement {
   };
 
   const io: NoticeWriteIo = {
+    announceAdvisories,
     sets: setsData.sets,
     pairOf: (pkg) => answer?.apps.find((a) => a.package === pkg)?.customizationPackage ?? `${pkg}.custom`,
     readPositionRow: async (position, pair) =>
@@ -341,7 +344,7 @@ function UpgradeNotices(): React.ReactElement {
         })}
         {read.answer.planOnlyVendorAddedSets.length > 0 ? (
           <p className="text-xs text-muted-foreground" data-testid="upgrade-notices-plan-only">
-            {c('planOnly', { apps: read.answer.planOnlyVendorAddedSets.map(appName).join(say('list.sep')) })}
+            {c('planOnly', { apps: joinNames(read.answer.planOnlyVendorAddedSets.map(appName), say('list.sep')) })}
           </p>
         ) : null}
       </div>

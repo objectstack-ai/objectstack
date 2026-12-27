@@ -75,7 +75,9 @@ export * from './fate-supplement.zod';
 // Security & Compliance
 export * from './auth-config.zod';
 export * from './doc.zod';
+export * from './doc.metadata-form';
 export * from './book.zod';
+export * from './book.metadata-form';
 export * from './email-config.zod';
 export * from './email-template.zod';
 export * from './email-template.metadata-form';
@@ -131,6 +133,7 @@ export type { JobContext } from './job-context';
 export * from './worker.zod';
 export * from './notification.zod';
 export * from './translation.zod';
+export * from './translation.metadata-form';
 export * from './i18n-resolver';
 export * from './item-translate-options';
 // The platform locale table (ruling F of #29349): the one list of languages

@@ -79,6 +79,7 @@ const zhHant = {
         runFlow: '執行流程',
         failed: '失敗',
         waitingForInput: '等待輸入',
+        completedWithFailures: '已完成，有 {{failed}} 步失敗',
         result: '結果',
         pausedAtScreen: '此執行已在介面 {{node}} 處暫停。',
         continueRun: '繼續執行',

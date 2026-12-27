@@ -38,12 +38,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           user: "사용자",
           group: "그룹",
           position: "직위",
-          unit_and_subordinates: "사업부 및 하위 사업부"
+          unit_and_subordinates: "사업부 및 하위 사업부",
+          business_unit: "사업부"
         }
       },
       recipient_id: {
         label: "수신자",
-        help: "접근 권한을 받는 사용자/그룹/직위의 ID"
+        help: "접근 권한을 받는 사용자/그룹/직위/사업부의 ID"
       },
       access_level: {
         label: "접근 수준",

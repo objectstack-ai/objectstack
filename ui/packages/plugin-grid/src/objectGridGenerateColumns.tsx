@@ -115,7 +115,7 @@ export function useObjectGridGenerateColumns({
 
   // A related column's draft with no record link and no view-authored key.
   const relatedDraft = useCallback((name: string, face: RelatedColumnFace): ObjectGridColumnDraft => ({
-    header: face.label,
+    header: face.header(),
     accessorKey: name,
     ...(face.def.type && { type: face.def.type as string }),
     ...(alignsAsNumber(resolveGridCellRendering(face.def).rendererType, face.def, () => holdsNumber(name, face)) && { align: 'right' as const }),
@@ -404,8 +404,9 @@ export function useObjectGridGenerateColumns({
             const rawHeader = related?.label
               || resolveColumnLabel(objectFields?.[col.field]?.label, uiLanguage)
               || col.field.charAt(0).toUpperCase() + col.field.slice(1).replace(/_/g, ' ');
-            const header = authoredHeader
+            const fieldHeader = authoredHeader
               || (schema.objectName ? resolveFieldLabel(schema.objectName, col.field, rawHeader) : rawHeader);
+            const header = related ? related.header(fieldHeader) : fieldHeader;
 
             // Build custom cell renderer based on column configuration
             let cellRenderer: ((value: any, row: any) => React.ReactNode) | undefined;
@@ -492,6 +493,9 @@ export function useObjectGridGenerateColumns({
               // here, an authored `percentDisplay: 'plain'` probability still
               // draws its progress bar in this cell.
               if ((objectDefField as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (objectDefField as any).percentDisplay;
+              // objectstack#45528 — the word an empty value reads ("Unlimited"):
+              // dropped here, the cell draws the dash.
+              if ((objectDefField as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (objectDefField as { nullLabel?: string }).nullLabel;
               // objectui#11475 — a percent field's declared `max` is its STORAGE
               // statement (`percentScaleOf`: a fraction unless `max` is above
               // 1), which the percent cell now reads instead of guessing from
@@ -735,7 +739,8 @@ export function useObjectGridGenerateColumns({
           const withheld = !related && isWithheldGridColumn(undefined, objectTypesPending);
           const rawFieldLabel = fieldDef?.label;
           const rawHeader = rawFieldLabel || fieldName.charAt(0).toUpperCase() + fieldName.slice(1).replace(/_/g, ' ');
-          const header = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
+          const fieldHeader = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
+          const header = related ? related.header(fieldHeader) : fieldHeader;
 
           // TWO resolves, two names (objectui#8920). "Resolve type" here means
           // objectDef type > heuristic inference — WHICH TYPE THE FIELD HAS,
@@ -777,6 +782,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.useGrouping !== undefined) fieldMeta.useGrouping = fieldDef.useGrouping;
             // The percent face, as path A copies it (objectstack#28255).
             if ((fieldDef as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (fieldDef as any).percentDisplay;
+            // The word an empty value reads, as path A copies it (objectstack#45528).
+            if ((fieldDef as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (fieldDef as { nullLabel?: string }).nullLabel;
             // The percent storage statement, as path A copies it (objectui#11475).
             if (fieldDef.max !== undefined) fieldMeta.max = fieldDef.max;
             if (fieldDef.format) fieldMeta.format = fieldDef.format;
@@ -981,6 +988,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.useGrouping !== undefined) fieldMeta.useGrouping = fieldDef.useGrouping;
             // The percent face, as path A copies it (objectstack#28255).
             if ((fieldDef as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (fieldDef as any).percentDisplay;
+            // The word an empty value reads, as path A copies it (objectstack#45528).
+            if ((fieldDef as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (fieldDef as { nullLabel?: string }).nullLabel;
             // The percent storage statement, as path A copies it (objectui#11475).
             if (fieldDef.max !== undefined) fieldMeta.max = fieldDef.max;
             if (fieldDef.format) fieldMeta.format = fieldDef.format;

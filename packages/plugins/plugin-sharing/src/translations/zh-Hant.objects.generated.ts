@@ -38,12 +38,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           user: "使用者",
           group: "群組",
           position: "職位",
-          unit_and_subordinates: "業務單位及下級"
+          unit_and_subordinates: "業務單位及下級",
+          business_unit: "業務單位"
         }
       },
       recipient_id: {
         label: "接收方",
-        help: "取得存取權的使用者／群組／職位 ID"
+        help: "取得存取權的使用者／群組／職位／業務單位 ID"
       },
       access_level: {
         label: "存取層級",

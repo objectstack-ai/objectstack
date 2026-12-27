@@ -1799,7 +1799,7 @@ export default class Init extends Command {
             scaffoldRejected = true;
           } else {
             printSuccess(
-              `Scaffold validated (namespace: ${report.namespace}; ${report.ruleCount} author-time rules passed)`,
+              `Scaffold validated (namespace: ${report.namespace}; author-time rules passed)`,
             );
           }
         } catch (err: any) {

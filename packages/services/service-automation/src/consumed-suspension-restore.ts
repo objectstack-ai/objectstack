@@ -44,6 +44,7 @@ import {
     type SuspendedRunStore,
     type SuspensionRestoreResult,
 } from './engine.js';
+import { wentPastRun } from './child-run-failure.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
@@ -243,6 +244,9 @@ export async function resolveRestoreChain(this: Pick<ConsumedSuspensionRestoreHo
         if (parentRunId === runId || above.includes(parentRunId)) break;
         const parent = await this.peekConsumedSuspension(parentRunId, runId);
         if (!parent) break;
+        // It went on past the failure of the run below (./child-run-failure.ts)
+        // and failed at a later pause: a chain of its own.
+        if (wentPastRun(parent.run, cursor.run.runId, cursor.run.context)) break;
         above.push(parentRunId);
         cursor = parent;
     }

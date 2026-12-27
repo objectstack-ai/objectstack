@@ -42,8 +42,15 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import '@testing-library/jest-dom';
 import React from 'react';
 
+import { I18nProvider } from '@object-ui/i18n';
+// Statically, so the wizard's own lazy load of its catalogue is already paid for.
+import { builtInLocales } from '@object-ui/i18n/locales';
+import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
+import zhHans from '@object-ui/i18n/locales/zh-Hans';
 import { ImportWizard, IMPORT_DEFAULT_TRANSLATIONS } from './ImportWizard';
-import type { ImportJobProgressInfo, ImportRecordsResult } from '@object-ui/types';
+import type { ImportJobProgressInfo, ImportJobResultsInfo, ImportRecordsResult } from '@object-ui/types';
+
+registerBuiltInLocale('zh-Hans', zhHans);
 
 const FIELDS = [{ name: 'name', label: 'Name', type: 'text' }];
 const WAIT = { timeout: 6000 };
@@ -92,8 +99,12 @@ async function runSync(ds: object) {
 }
 
 /** Run a background import (the opt-in toggle) and wait for the result screen. */
-async function runBackground(ds: object, cancel = false) {
-  render(<ImportWizard objectName="task" fields={FIELDS} dataSource={ds} open onOpenChange={() => {}} />);
+async function runBackground(ds: object, cancel = false, language?: string) {
+  const wizard = <ImportWizard objectName="task" fields={FIELDS} dataSource={ds} open onOpenChange={() => {}} />;
+  render(language
+    ? <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>{wizard}</I18nProvider>
+    : wizard);
+  if (language) await screen.findByTestId('import-history-toggle', undefined, WAIT);
   await driveToPreview();
   const background = await screen.findByTestId('import-opt-background');
   fireEvent.click(within(background).getByRole('checkbox'));
@@ -223,5 +234,73 @@ describe('ImportWizard: the result screen says what happened (objectui#13230)', 
     expect(screen.getByTestId('import-result-headline')).toHaveAttribute('data-outcome', 'cancelled');
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
     expect(screen.queryByText(PARTIAL)).not.toBeInTheDocument();
+  }, 20000);
+});
+
+/**
+ * A background job whose worker went away in mid-run ends `failed` with
+ * `code: 'IMPORT_JOB_INTERRUPTED'` and an English `error`. The dialog words that
+ * code itself, and says the import can be undone only while its History list
+ * offers Undo. Any other failed job shows its `error`, as (e) above does.
+ */
+describe('ImportWizard: a background import that was interrupted (objectstack#45115)', () => {
+  const SERVER_SENTENCE = 'The import was interrupted before it finished, for example by a server restart.';
+  const interrupted: ImportJobProgressInfo = {
+    ...runningJob, status: 'failed', total: 1000, processed: 400, created: 400, percentComplete: 40, undoable: true,
+    error: SERVER_SENTENCE, code: 'IMPORT_JOB_INTERRUPTED',
+  };
+  const jobSource = (
+    job: ImportJobProgressInfo, report: Pick<ImportJobResultsInfo, 'results' | 'resultsTruncated'> = { results: [], resultsTruncated: false },
+  ) => ({
+    createImportJob: vi.fn(async () => ({ jobId: JOB_ID, object: 'task', status: 'pending' as const, total: job.total })),
+    getImportJobProgress: vi.fn(async () => job),
+    getImportJobResults: vi.fn(async () => ({ ...job, ...report })),
+    listImportJobs: vi.fn(async () => [job]),
+    undoImportJob: vi.fn(),
+  });
+  const sentence = (text: string) => text.replace('{{processed}}', '400').replace('{{total}}', '1000');
+
+  it('says so in the language of the dialog, not in the English of the server', async () => {
+    const words = builtInLocales['zh-Hans'].grid.import;
+    await runBackground(jobSource(interrupted), false, 'zh-Hans');
+    expect(screen.getByTestId('import-result-headline')).toHaveTextContent(words.importFailed);
+    expect(screen.getByTestId('import-interrupted')).toHaveTextContent(sentence(words.importInterrupted));
+    expect(screen.getByTestId('import-interrupted-undo')).toHaveTextContent(words.importInterruptedUndo);
+    expect(screen.queryByText(SERVER_SENTENCE)).not.toBeInTheDocument();
+  }, 20000);
+
+  it('still says so beside failed rows, first and without counting as one of them', async () => {
+    const results: ImportJobResultsInfo['results'] = [
+      { row: 1, ok: false, action: 'failed', error: 'Name is invalid' },
+      { row: 2, ok: false, action: 'failed', error: 'Name is taken' },
+    ];
+    await runBackground(jobSource({ ...interrupted, errors: 600 }, { results, resultsTruncated: true }));
+    const notice = screen.getByTestId('import-interrupted');
+    expect(notice).toHaveTextContent(sentence(copy('grid.import.importInterrupted')));
+    expect(notice.compareDocumentPosition(screen.getByText(/Name is invalid/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Name is taken/)).toBeInTheDocument();
+    expect(screen.getByText('Showing the first 2 row results (of 600).')).toBeInTheDocument();
+  }, 20000);
+
+  it.each([
+    ['the job kept no undo log', { ...jobSource({ ...interrupted, undoable: false }) }],
+    ['the data source cannot undo', { ...jobSource(interrupted), undoImportJob: undefined }],
+    ['there is no History list to undo it from', { ...jobSource(interrupted), listImportJobs: undefined }],
+  ])('does not say the import can be undone when %s', async (_why, ds) => {
+    await runBackground(ds);
+    expect(screen.getByTestId('import-interrupted')).toHaveTextContent(sentence(copy('grid.import.importInterrupted')));
+    expect(screen.queryByTestId('import-interrupted-undo')).not.toBeInTheDocument();
+  }, 20000);
+
+  it.each([
+    ['no code', undefined],
+    ['a code the dialog does not know', 'SOME_OTHER_REASON'],
+    // Known on a row, where the dialog words it; never on a job.
+    ['a code that belongs to a row', 'required'],
+  ])('a failed job with %s shows its `error`', async (_what, code) => {
+    await runBackground(jobSource({ ...interrupted, error: 'Worker crashed', code }));
+    expect(screen.getByText('Worker crashed')).toBeInTheDocument();
+    expect(screen.queryByTestId('import-interrupted')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('import-interrupted-undo')).not.toBeInTheDocument();
   }, 20000);
 });

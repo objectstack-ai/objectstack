@@ -1,0 +1,42 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index cb8aea9..17575da 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -41,6 +41,19 @@ async function getDivergedCommit(cwd, ref) {
+ 	if (cmd.exitCode !== 0) throw new Error(`Failed to find where HEAD diverged from "${ref}". Does "${ref}" exist and it's synced with remote?`);
+ 	return cmd.stdout.toString().trim();
+ }
++const MAX_CONCURRENT_GIT_LOGS = 6;
++async function mapLimited(items, limit, fn) {
++	const results = new Array(items.length);
++	let next = 0;
++	const worker = async () => {
++		while (next < items.length) {
++			const index = next++;
++			results[index] = await fn(items[index]);
++		}
++	};
++	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
++	return results;
++}
+ /**
+ * Get the SHAs for the commits that added files, including automatically
+ * extending a shallow clone if necessary to determine any commits.
+@@ -51,7 +64,7 @@ async function getCommitsThatAddFiles(gitPaths, { cwd, short = false }) {
+ 	const map = /* @__PURE__ */ new Map();
+ 	let remaining = gitPaths;
+ 	do {
+-		const commitInfos = await Promise.all(remaining.map(async (gitPath) => {
++		const commitInfos = await mapLimited(remaining, MAX_CONCURRENT_GIT_LOGS, async (gitPath) => {
+ 			const [commitSha, parentSha] = (await exec("git", [
+ 				"log",
+ 				"--diff-filter=AC",
+@@ -65,7 +78,7 @@ async function getCommitsThatAddFiles(gitPaths, { cwd, short = false }) {
+ 				commitSha,
+ 				parentSha
+ 			};
+-		}));
++		});
+ 		const commitsWithMissingParents = [];
+ 		for (const info of commitInfos) if (info.commitSha) if (info.parentSha) map.set(info.path, info.commitSha);
+ 		else commitsWithMissingParents.push(info);

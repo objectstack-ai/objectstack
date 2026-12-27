@@ -128,6 +128,44 @@ The card, scope item 2, second clause: 「运行入口是 Studio agent 编辑页
 
 - **One entry in this slice.** The agent's page in Studio gains a test panel. The administrator picks one record and runs the agent on it. The panel shows the reply and whether it was written. A list of the agent's past runs sits beside it (card [#40905](https://github.com/objectstack-ai/objectstack/issues/40905), which models both on the flow's simulator and runs list).
 - **Synchronous.** The call returns when the run has ended. Nothing is queued, and nothing runs after the person has gone. A background executor is slice 2's.
+  > **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built for card
+  > [#42990](https://github.com/objectstack-ai/objectstack/issues/42990) by PR
+  > [#43311](https://github.com/objectstack-ai/objectstack/pull/43311), merge `ac4e11f7e`, and PR
+  > [#43525](https://github.com/objectstack-ai/objectstack/pull/43525), merge `6d8238ad6`) — the agent's page has a
+  > second entry: an administrator runs the published agent over records that already exist, in the background.** The
+  > two bullets above describe slice 1 and are left as written. The entry is "Run on existing records", at the foot of
+  > the Background tab of the agent's page in Studio
+  > (`ui/packages/app-shell/src/views/metadata-admin/previews/AgentBatchPanel.tsx`). This note describes it and cites no
+  > ruling, because none was given on these points: they are card #42990's, and the contract's on `main`,
+  > `packages/spec/src/api/ai-agent-batch.zod.ts`. The contract names cloud's AI service as the producer of its routes
+  > (objectstack-ai/cloud#6049, not read for this note). The open-source framework runs no agent in the background and
+  > serves none of the routes.
+  >
+  > - **Who may start it.** An administrator of the agent's organization. The host judges that on every call of the five
+  >   routes under `/api/v1/ai/agents/:agentName/batches` (preview, start, list, read, stop), and refuses anyone else
+  >   `403 PERMISSION_DENIED`. Studio draws no section for a caller the list refuses, nor on a deployment that serves no
+  >   batches (501, or `404 ROUTE_NOT_FOUND`). This is "Administrators only" below, unchanged.
+  >
+  > - **As whom each record's run acts.** Each picked record gets one background run of the published definition, as the
+  >   AI service account bound to the agent, never as the administrator who started the batch. That is [D5](#d5)'s rule
+  >   for a run no signed-in person's session carries, as [ADR-0165
+  >   D4](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md#d4)
+  >   wires it. The batch keeps who started it (`startedBy`). The agent needs no `trigger` for it.
+  >
+  > - **Its limits.** A batch takes 1 to 500 picked records of the `writeBack` object, an id sent twice counted once. A
+  >   preview starts nothing, and nothing runs until the administrator confirms it. One batch of a package's agent runs
+  >   at a time (`batch_running`). Records run one at a time for each agent, and runs started by a record save go first.
+  >   A record not started before the batch's time runs out is skipped (`expiresAt`). A stop keeps the records not yet
+  >   started from being run and is no undo: what was written stays written, and the record running at that moment may
+  >   still be written. An agent with no published definition, with no `writeBack`, or whose `writeBack` names another
+  >   object than the request is refused `409 RESOURCE_CONFLICT` (`not_published`, `no_write_back`, `object_mismatch`).
+  >
+  > - **How the two bullets above read now.** The test panel is as they say: one record, synchronous, as the signed-in
+  >   person. "Nothing is queued, and nothing runs after the person has gone" holds of the test panel and not of a
+  >   batch, which is queued and goes on after the administrator has left the page. "One entry in this slice" holds of
+  >   slice 1. "No page AI button" below is untouched: the entry is on the agent's own page in Studio and is for
+  >   administrators. The customer's words are in `content/docs/ai/agents.mdx`, "Running an agent on records that
+  >   already exist".
 - **No page AI button.** The ruling of 2026-11-27 is untouched. ADR-0160 D7 records it verbatim, 「"页面里加按钮"的需求 作废」, and ADR-0160 D6 states its effect: the shell's 「问 AI」 button is the one entry to the assistant, and no page declares an AI button of its own. This record adds no button to a record page, no action type that runs an agent, and no second entry to the assistant. The test panel is an authoring tool on the agent's own page. It is not a way for the people who work the records to reach the agent.
   > **Note (2026-12-21, card [#42616](https://github.com/objectstack-ai/objectstack/issues/42616)) — which ruling each part of this bullet rests on.** The bullet names three things this record does not add, and it names them under the ruling of 2026-11-27. That ruling is about the entry to the assistant (ADR-0160 D6 and D7). It covers a page button that opens the assistant and a second entry to the assistant, and for those the bullet stands as written. It does not cover a button or an action type that runs an agent on a record. That this record adds neither is the scope of this slice and not the effect of that ruling: the ruling of 2026-12-11 on topic objectstack-ai/cloud#5023 deferred such an action until after slice 2, as card #42616 records it, and did not rule it out. The Note of this date under [Not decided here](#not-decided-here) gives both rulings and the source of each. No decision of this section changes, and the bullet above is left as written.
 - **Administrators only.** The panel and the routes behind it are for the people [D3](#d3) lets author the agent (card #40905). In this slice nobody else runs a customer agent.

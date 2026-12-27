@@ -38,12 +38,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           user: "ユーザー",
           group: "グループ",
           position: "ポジション",
-          unit_and_subordinates: "ビジネスユニットと下位階層"
+          unit_and_subordinates: "ビジネスユニットと下位階層",
+          business_unit: "ビジネスユニット"
         }
       },
       recipient_id: {
         label: "受信者",
-        help: "アクセスを受け取るユーザー/グループ/ポジションの ID"
+        help: "アクセスを受け取るユーザー/グループ/ポジション/ビジネスユニットの ID"
       },
       access_level: {
         label: "アクセスレベル",

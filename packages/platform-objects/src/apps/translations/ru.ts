@@ -136,6 +136,8 @@ export const ru: TranslationData = {
         nav_search_terms: { label: 'Поисковые термины' },
         nav_settings_lifecycle: { label: 'Хранение данных', keywords: ['Жизненный цикл данных'] },
         nav_recycle_bin: { label: 'Корзина' },
+        nav_job_runs: { label: 'Запуски заданий' },
+        nav_settings_failing_jobs: { label: 'Сбои заданий' },
         nav_public_forms: { label: 'Публичные формы' },
         nav_notification_preferences: { label: 'Настройки уведомлений' },
         nav_notification_templates: { label: 'Шаблоны уведомлений' },

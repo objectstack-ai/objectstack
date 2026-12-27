@@ -48,8 +48,8 @@ slot for each and fixes no wording (the amendment note under M1).
 ## TypeScript Usage
 
 ```typescript
-import { DatasetNextStepSchema, DatasetNextStepDecision, DatasetProvenanceSchema, DatasetTermCandidateSchema, DatasetTermMatchSchema, DatasetTermMatchedOn, DatasetToolCatalogDimensionSchema, DatasetToolCatalogEntrySchema, DatasetToolCatalogMeasureSchema, ListDatasetsInputSchema, ListDatasetsOutputSchema, QueryDatasetInputSchema, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
-import type { DatasetNextStep, DatasetNextStepDecision, DatasetProvenance, DatasetTermCandidate, DatasetTermMatch, DatasetTermMatchedOn, DatasetToolCatalogDimension, DatasetToolCatalogEntry, DatasetToolCatalogMeasure, ListDatasetsInput, ListDatasetsOutput, QueryDatasetInput, QueryDatasetOutput } from '@objectstack/spec/ai';
+import { DatasetNextStepSchema, DatasetNextStepDecision, DatasetProvenanceSchema, DatasetTermCandidateSchema, DatasetTermMatchSchema, DatasetTermMatchedOn, DatasetToolCatalogDimensionSchema, DatasetToolCatalogEntrySchema, DatasetToolCatalogMeasureSchema, ListDatasetsInputSchema, ListDatasetsOutputSchema, NotAnOptionSchema, QueryDatasetInputSchema, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
+import type { DatasetNextStep, DatasetNextStepDecision, DatasetProvenance, DatasetTermCandidate, DatasetTermMatch, DatasetTermMatchedOn, DatasetToolCatalogDimension, DatasetToolCatalogEntry, DatasetToolCatalogMeasure, ListDatasetsInput, ListDatasetsOutput, NotAnOption, QueryDatasetInput, QueryDatasetOutput } from '@objectstack/spec/ai';
 
 // Validate data
 const result = DatasetNextStepSchema.parse(data);
@@ -93,7 +93,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **measures** | `{ name: string; label: string; description?: string }[]` | ✅ | The selected measures, in selection order |
 | **dimensions** | `{ name: string; label: string }[]` | ✅ | The dimensions the figures are grouped by, in selection order. A dimension that only bounds the figures by a date window is listed in `dateRanges` and not here; one that does both is in both |
 | **runtimeFilter** | `any` | optional | The caller's `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset's own `filter` is never echoed |
-| **filterFields** | `{ name: string; label: string; options?: object[] }[]` | optional | The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first names them. A name is a condition's own key, at any depth of `$and` / `$or` / `$not`; a condition nested on a related record is listed by its outer key, and the keys inside it are not in the list. A field is listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, or two of its fields would read the same |
+| **filterFields** | `{ name: string; label: string; options?: object[] }[]` | optional | The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first names them. A name is a condition's own key, at any depth of `$and` / `$or` / `$not`; a condition nested on a related record is listed by its outer key, and the keys inside it are not in the list. A field is listed only when a dimension this caller may use labels it, or when no dimension of the dataset reads it and this caller may read it and filter on it: then by its own label, as the caller is served it (for a field of a related record, the labels of the path joined by a dot). One that is not listed is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, or two of its fields would read the same |
 | **dateRanges** | `{ name: string; label: string; dateRange: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …> \| [string, string] }[]` | optional | The date windows the figures are bounded by: one entry per `selection.timeDimensions[]` entry that carries a `dateRange`, in selection order. Absent when none does, never an empty list |
 | **scope** | `Enum<'visible_to_you' \| 'all_records'>` | optional | The row scope the figures cover, in the words an object query's `source` states it. `visible_to_you`: a row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the figures cover only the records the caller may see. `all_records`: stated only when the service answered that none applied. It says that a restriction applied or may have, never which one nor how many records it left out. Absent when the producer does not judge it, so absence claims neither |
 
@@ -125,7 +125,7 @@ const result = DatasetNextStepSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **name** | `string` | ✅ | Field name, as `runtimeFilter` spells the key |
 | **label** | `string` | ✅ | The label the field may be shown by, at the caller's locale |
-| **options** | `{ value: string; label: string }[]` | optional | The options of a select field that `runtimeFilter` compares it with, each with the label a reader shows the value by, in the order the filter first names them. Only a whole stored value is an option: one compared by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), never the text of a `$contains` or a bound. A value that is not listed is shown as sent: it is no option of the field, or its label would make two values read the same. Absent when none is listed, never an empty list |
+| **options** | `{ value: string; label: string }[]` | optional | The options of a select field that `runtimeFilter` compares it with, each with the label a reader shows the value by, in the order the filter first names them. Only a whole stored value is an option: one compared by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), or, on a field that stores several values, the member a `$contains` or `$notContains` names; never the text either looks for on any other field, nor a bound. A listed value reads by its label under each of these operators. A value that is not listed is shown as sent: it is no option of the field, or the filter also looks for it as text, or its label would make two values read the same. Absent when none is listed, never an empty list |
 
 ### Nested Shape: `DatasetProvenance.dateRanges[number]`
 
@@ -310,6 +310,34 @@ const result = DatasetNextStepSchema.parse(data);
 
 ---
 
+## NotAnOption
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | The field, as the filter spells the key |
+| **values** | `{ value: string \| number \| boolean; storedValue?: string }[]` | ✅ | The values that are none of the field's options, in the order the filter first names them |
+| **options** | `{ value: string; label: string }[]` | optional | The field's options in declared order, from the first, up to the tool's cap. Present exactly when one of `values` has no `storedValue` |
+| **truncated** | `true` | optional | Present, and `true`, when the field has more options than `options` lists |
+
+### Nested Shape: `NotAnOption.values[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **value** | `string \| number \| boolean` | ✅ | The value, as the filter sent it |
+| **storedValue** | `string` | optional | The stored value of the one option the value names: by its label at the caller's locale, or by its label or stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one |
+
+### Nested Shape: `NotAnOption.options[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **value** | `string` | ✅ | Stored value: what a filter compares |
+| **label** | `string` | ✅ | The option's label at the caller's locale |
+
+
+---
+
 ## QueryDatasetInput
 
 ### Properties
@@ -353,9 +381,12 @@ const result = DatasetNextStepSchema.parse(data);
 | **drillRawRows** | `Record<string, any>[]` | optional | Drill-through sidecar, aligned to `rows` by index: each `dimensionFields` dimension name to the stored value that row was grouped by (a select option's value, a lookup's record id), captured before label resolution rewrites the row to its display label. An exact-match drill filter is built from these, not from the labels in `rows`. Set exactly when `dimensionFields` is. |
 | **drillRawTotals** | `Record<string, any>[][]` | optional | Drill-through sidecar for `totals`: entry `[i][j]` aligns to `totals[i].rows[j]` and holds the stored value of the `dimensionFields` dimensions that grouping groups by, so the grand-total grouping yields an empty map per row. Set only when `dimensionFields` is and the answer carries at least one `totals` grouping. |
 | **drillRanges** | `Record<string, { field: string; gte: string; lt: string }>[]` | optional | Drill-through sidecar for date ranges, aligned to `rows` by index: date dimension name to the half-open range `[gte, lt)` that row's records fall in on that dimension's field. A time bucket gets the span it covers; a `timeDimensions[].dateRange` window gets the window the query filtered by on every row, or narrows the bucket entry on the same field to the part inside the window. Bounds are `YYYY-MM-DD` calendar days, or ISO-8601 instants when the source field is `datetime` (a bucket's at midnight in the reference timezone); a row whose bucket value is null gets no bucket entry, and a window whose end is an instant or the last supported day gets none. Set only on a dataset answer that has rows and groups by at least one `type: 'date'` dimension with a `field` and a granularity, or carries a `dateRange` on a dimension with a `field`; independent of `dimensionFields`. Absent on a cube query answer. |
-| **drillScopes** | `Record<string, any>` | optional | Drill-through sidecar per measure: each selected measure name to the list filter, on the answer's `object`, that selects the records that measure aggregates: the dataset's own `filter`, AND the measure's own `filter`, AND, for a measure over a `field`, that field holding a value (`{ "$null": false }`; both instants for a duration measure), with each `{token}` resolved as the query resolved it; `{}` when none of these applies. A drill lists the clicked bucket (`dimensionFields` / `drillRawRows` / `drillRawTotals`, `drillRanges`) AND the widget's own filter AND this scope. A measure is left out when no list filter on `object` selects its records (a derived measure; a scope that names a relationship path such as `account.region`, as a key or as a `$field` reference), and a measure left out offers no drill. Keyed by measure name: a `__compare` column has no entry. Set on every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube query answer and on a draft-preview answer. |
+| **compareDrillRanges** | `Record<string, { field: string; gte: string; lt: string }>[]` | optional | Drill-through sidecar for the `<measure>__compare` columns, aligned to `rows` by index and shaped as `drillRanges`: the ranges of the records that row's comparison counted, with the shifted window (and the bucket counted in it) on the dimension `compareTo` compares, and every other bucket and `dateRange` window as in `drillRanges`. A drill on a `__compare` number lists these ranges in place of `drillRanges` and of the date windows it sent as `timeDimensions`, AND the equality dimensions AND the base measure's `drillScopes` entry AND the request's `runtimeFilter`; `{}` on a row the comparison counted nothing for. Set only on a dataset answer that has rows and a `compareTo`, when every window the comparison ran in has an exact range and the compared dimension, when grouped, has a granularity. Absent on a cube query answer and on a draft-preview answer. |
+| **drillScopes** | `Record<string, any>` | optional | Drill-through sidecar per measure: each selected measure name to the list filter, on the answer's `object`, that selects the records that measure aggregates: the dataset's own `filter`, AND the measure's own `filter`, AND, for a measure over a `field`, that field holding a value (`{ "$null": false }`; both instants for a duration measure), with each `{token}` resolved as the query resolved it; `{}` when none of these applies. A drill lists the clicked bucket (`dimensionFields` / `drillRawRows` / `drillRawTotals`, `drillRanges`) AND the widget's own filter AND this scope. A measure is left out when no list filter on `object` selects its records (a derived measure; a scope that names a relationship path such as `account.region`, as a key or as a `$field` reference), and a measure left out offers no drill. Keyed by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube query answer and on a draft-preview answer. |
 | **provenance** | `{ kind: 'dataset'; dataset: object; measures: object[]; dimensions: object[]; … }` | ✅ | The dataset and members the answer was computed from |
 | **sourceLine** | `string` | optional | The answer's source as one finished line, in the caller's locale: composed by the tool after the query ran, never typed by the model. It states `provenance` in words: the `runtimeFilter`, with each field and select value `filterFields` labels shown by its label, each of `dateRanges` as sent, and, for a `scope` of `visible_to_you`, that the figures cover only the records the caller may see. The wording is the executor's; the schema declares the slot and fixes no text (ADR-0149 M1). Absent when the tool composed none, never an empty string |
+| **notAnOption** | `{ field: string; values: object[]; options?: object[]; truncated?: true }[]` | optional | The choice fields `selection.runtimeFilter` compares with a value that is none of their options, such as an option's label in place of its stored value. Read from a plain value, `$eq`, `$ne`, `$in` and `$nin`, and from `$contains` and `$notContains` on a field that stores a list, at any depth of `$and` / `$or` / `$not`. A condition nested on a related record is not read. The query ran on the filter as sent. Absent when there is none, never an empty list |
+| **ifNotAnOption** | `string` | optional | What to do about `notAnOption`, as one finished text in the caller's locale. The wording is the executor's; the schema declares the slot and fixes no text (ADR-0149 M1). Present exactly when `notAnOption` is |
 | **rowCount** | `integer` | ✅ | How many rows `rows` holds |
 | **truncated** | `boolean` | ✅ | `true` when more rows existed past the row cap the tool applied and were not returned |
 | **totalGroups** | `integer` | optional | How many groups the selection formed before `offset` and `limit` cut them: the rows the same selection answers with no window. With `hideZeroRowsBy` the groups it leaves out are not counted. The same name and meaning as `aggregate_records`' `totalGroups`. Never paid for with a read. Where the window is pushed into the one SQL statement that grouped the answer, the database counts the groups with a window count in that statement. Where the window is applied in memory, it is the length of the grid before the window: an order by a display label (the tool's own order when none is sent sorts every selected dimension, so any select or reference dimension brings it in; an order by measures alone does not), a grid assembled from several queries (a measure with its own filter, a derived measure, `compareTo`), a selection with `hideZeroRowsBy`, and a query the engine's aggregate serves, such as a date bucket, a field-to-field filter, an external object or a driver with no raw SQL. That grid is counted only when every read that built it came back whole: a grid that any cap or row guard cut before the window answers no count. Equals `rowCount` when the answer was not cut. Absent otherwise, which is when: the window was pushed down and the SQL dialect is not one the tool knows, or a selected member is itself named `__os_group_count`, or the page came back empty after an `offset`; a read was served by a strategy that does not vouch for its grid, such as one a host adds, or was cut by a cap under it; or the dataset's object is missing and the answer is the empty one served for it |
@@ -394,6 +425,14 @@ const result = DatasetNextStepSchema.parse(data);
 | **gte** | `string` | ✅ | Inclusive lower bound of the range |
 | **lt** | `string` | ✅ | Exclusive upper bound of the range |
 
+### Nested Shape: `QueryDatasetOutput.compareDrillRanges[number][string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | The date dimension's own `field` |
+| **gte** | `string` | ✅ | Inclusive lower bound of the range |
+| **lt** | `string` | ✅ | Exclusive upper bound of the range |
+
 ### Nested Shape: `QueryDatasetOutput.provenance`
 
 | Property | Type | Required | Description |
@@ -403,9 +442,18 @@ const result = DatasetNextStepSchema.parse(data);
 | **measures** | `{ name: string; label: string; description?: string }[]` | ✅ | The selected measures, in selection order |
 | **dimensions** | `{ name: string; label: string }[]` | ✅ | The dimensions the figures are grouped by, in selection order. A dimension that only bounds the figures by a date window is listed in `dateRanges` and not here; one that does both is in both |
 | **runtimeFilter** | `any` | optional | The caller's `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset's own `filter` is never echoed |
-| **filterFields** | `{ name: string; label: string; options?: object[] }[]` | optional | The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first names them. A name is a condition's own key, at any depth of `$and` / `$or` / `$not`; a condition nested on a related record is listed by its outer key, and the keys inside it are not in the list. A field is listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, or two of its fields would read the same |
+| **filterFields** | `{ name: string; label: string; options?: object[] }[]` | optional | The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first names them. A name is a condition's own key, at any depth of `$and` / `$or` / `$not`; a condition nested on a related record is listed by its outer key, and the keys inside it are not in the list. A field is listed only when a dimension this caller may use labels it, or when no dimension of the dataset reads it and this caller may read it and filter on it: then by its own label, as the caller is served it (for a field of a related record, the labels of the path joined by a dot). One that is not listed is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, or two of its fields would read the same |
 | **dateRanges** | `{ name: string; label: string; dateRange: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …> \| [string, string] }[]` | optional | The date windows the figures are bounded by: one entry per `selection.timeDimensions[]` entry that carries a `dateRange`, in selection order. Absent when none does, never an empty list |
 | **scope** | `Enum<'visible_to_you' \| 'all_records'>` | optional | The row scope the figures cover, in the words an object query's `source` states it. `visible_to_you`: a row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the figures cover only the records the caller may see. `all_records`: stated only when the service answered that none applied. It says that a restriction applied or may have, never which one nor how many records it left out. Absent when the producer does not judge it, so absence claims neither |
+
+### Nested Shape: `QueryDatasetOutput.notAnOption[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | The field, as the filter spells the key |
+| **values** | `{ value: string \| number \| boolean; storedValue?: string }[]` | ✅ | The values that are none of the field's options, in the order the filter first names them |
+| **options** | `{ value: string; label: string }[]` | optional | The field's options in declared order, from the first, up to the tool's cap. Present exactly when one of `values` has no `storedValue` |
+| **truncated** | `true` | optional | Present, and `true`, when the field has more options than `options` lists |
 
 
 ---

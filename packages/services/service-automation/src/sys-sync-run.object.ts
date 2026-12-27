@@ -24,7 +24,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * - **The read position.** A datasource pull commits the canon-step position it
  *   reached at each window's end (ADR-0153 D2, invariants 8 and 9) into
  *   `watermark_committed`, and the next pull of the same mapping in the same
- *   organization starts there (`full: true` excepted). A connector pull with a
+ *   organization starts there (`full: true` excepted), or `rereadSeconds` /
+ *   `rereadAmount` below it when the mapping declares one: `watermark_from` is
+ *   where the read began, and the stored position never moves back. A connector pull with a
  *   `watermark` commits once, after its last page: the highest value it wrote, on a date
  *   target never past the instant the read began. A mapping is addressed
  *   by `(package, name)` (ADR-0150 D3), so the position is kept per holder
@@ -75,8 +77,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   `./sync-purge.ts`) is the pull's opposite, and the two must never run at
  *   once, so both open their row here first and then look for the other's:
  *   `operation` says which a row is. A purge row commits no position; it takes
- *   the mapping's position away, and the open refused rows with it
- *   (`holds_position` false on its runs).
+ *   the position of every mapping on its target away, and the open refused
+ *   rows with it (`holds_position` false on their runs), and a pull it ran
+ *   beside commits a position that is recorded but not held.
  *
  * Writers: the automation plugin's pull (`./connector-pull.ts`,
  * `./datasource-pull.ts`), its purge and its boot close, under a system context.
@@ -395,7 +398,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Position',
-      description: 'Where the pull started reading: the position the last committed run stored. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source\'s start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source\'s target field holds.',
+      description: 'Where the pull started reading: the position the last committed run stored, less the stretch the mapping declares to read again (`rereadSeconds` or `rereadAmount`), if any. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source\'s start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source\'s target field holds.',
     }),
 
     watermark_committed: Field.text({
@@ -406,7 +409,7 @@ export const SysSyncRun = ObjectSchema.create({
       group: 'Position',
       // [ADR-0153 D2, invariants 8 and 9] Committed only at a window's end; on
       // a connector source once, after its last page.
-      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, a connector pull stopped before its last page, or its first answer held no next-page marker.",
+      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, less the stretch the mapping declares to read again, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, or only rows below the position it resumed from, it is a full pull of a connector source, a connector pull stopped before its last page, or its first answer held no next-page marker.",
     }),
 
     committed_at: Field.datetime({

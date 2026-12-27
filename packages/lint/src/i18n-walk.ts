@@ -70,6 +70,7 @@
  *   objects.<name>.fields.<field>.label
  *   objects.<name>.fields.<field>.help
  *   objects.<name>.fields.<field>.placeholder
+ *   objects.<name>.fields.<field>.nullLabel   (only where the field authors one)
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
  *       object, whether or not this stack defines it (#42420); and the texts
@@ -159,6 +160,7 @@
  *   flows.<flow>.notices.<node_id>.message                     (#28251)
  *   flows.<flow>.records.<node_id>.fields.<field>              (ruling 6913660232)
  *   flows.<flow>.approvals.<node_id>.label                     (#24916)
+ *   flows.<flow>.approvals.<node_id>.groups.<group>
  *   flows.<flow>.nodes.<node_id>.label                         (ruling 7076440876)
  *     ^ walked because the ledger's `flows` row is `live` and warns no
  *       author; a group the ledger does warn on is left out of the walk
@@ -172,6 +174,7 @@
  *   globalActions.<action>.texts.<key>.message)
  *   positions.<position>.label / .description
  *   permissions.<permission_set>.label / .description
+ *   queues.<queue>.label / .description
  *   books.<book>.label / .description
  *   books.<book>.groups.<group_key>.label   (a doc book's section title, #26690)
  *   mappings.<mapping>.label                (a named import mapping's label)
@@ -218,6 +221,7 @@ import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type Vi
 import { extensionFieldsOf } from './i18n-walk-field-patches.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
+import { approvalGroupsOf } from './approval-groups.js';
 import { childTableHeadings } from './i18n-walk-child-table-headings.js';
 
 // ─── Public types ──────────────────────────────────────────────────────
@@ -305,6 +309,7 @@ export interface ExpectedEntry {
     | 'hook'
     | 'position'
     | 'permission'
+    | 'queue'
     | 'book'
     | 'mapping'
     | 'package'
@@ -1049,7 +1054,7 @@ function pushRelatedListLabels(
 }
 
 /**
- * Emit `objects.<object>.fields.<field>.{label,help,placeholder}` and
+ * Emit `objects.<object>.fields.<field>.{label,help,placeholder,nullLabel}` and
  * `.options.<value>` for ONE field. The one emitter for a field's keys: an
  * object's own field and a field an `objectExtensions` entry adds to it (#42420)
  * are read by the same resolver at the same address, so they are extracted by
@@ -1093,6 +1098,11 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
     { objectName },
   );
   pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
+  // Only where the field authors one: `translateObject` gives no other field a
+  // word, so an entry filed under a field with none stays dangling.
+  if (field.nullLabel) {
+    pushOptional(out, ['objects', objectName, 'fields', fieldName, 'nullLabel'], field.nullLabel, 'field', { objectName });
+  }
   // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
   // 19.1: the titles are the parent's (`_sections.<group>.label`,
   // `_relatedLists.<list>.label`), so no field key is emitted for them.
@@ -2057,7 +2067,7 @@ export function collectExpectedEntries(
   // ── Shared option lists (`picklists.<name>.…`) ────────────────────
   walkPicklists(config, out);
 
-  // ── Security catalog (`positions.<name>.…`, `permissions.<name>.…`) ─
+  // ── Security catalog (`positions.<name>.…`, `permissions.<name>.…`, `queues.<name>.…`) ─
   walkSecurityCatalog(config, out);
 
   // ── Doc books (`books.<name>.…`) ──────────────────────────────────
@@ -2360,31 +2370,34 @@ function walkReports(config: any, out: ExpectedEntry[]): void {
   }
 }
 
-// ─── Security catalog (`positions.<name>.…`, `permissions.<name>.…`) ───
+// ─── Security catalog (`positions.<name>.…`, `permissions.<name>.…`, `queues.<name>.…`) ───
 
 /**
  * Emit the security-catalog copy surface:
  *
  *   positions.<name>.label / .description
  *   permissions.<name>.label / .description
+ *   queues.<name>.label / .description
  *
- * Read off the stack's `positions[]` and `permissions[]` (the permission-set
- * collection — the bundle group is spelled as the stack spells it). Both are
- * served through `translatePosition` / `translatePermissionSet`, registered in
+ * Read off the stack's `positions[]`, `permissions[]` (the permission-set
+ * collection — the bundle group is spelled as the stack spells it) and
+ * `queues[]`. All are served through `translatePosition` /
+ * `translatePermissionSet` / `translateQueue`, registered in
  * `METADATA_DOCUMENT_TRANSLATORS`, so the REST boundary localizes them; this
  * pass is the half that writes the skeleton and lets `os i18n check` see the
  * gap.
  *
- * `pushOptional` for every key: a permission set's `label` and both
+ * `pushOptional` for every key: a permission set's `label` and all three
  * `description`s are optional at the authoring site, and no renderer fallback
  * for an absent one is measured, so a string nobody wrote is recorded without
- * an `inline` and never demanded as a translation. A position's `label` is
- * required, so it is always authored text.
+ * an `inline` and never demanded as a translation. A position's and a queue's
+ * `label` are required, so each is always authored text.
  */
 function walkSecurityCatalog(config: any, out: ExpectedEntry[]): void {
   const groups = [
     { group: 'positions', items: config?.positions, source: 'position' },
     { group: 'permissions', items: config?.permissions, source: 'permission' },
+    { group: 'queues', items: config?.queues, source: 'queue' },
   ] as const;
   for (const { group, items, source } of groups) {
     if (!Array.isArray(items)) continue;
@@ -2912,6 +2925,13 @@ function walkScreenFlows(config: any, out: ExpectedEntry[]): void {
       // No id, no key: the request's `current_step` could not name the node.
       if (!nodeId) continue;
       pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'label'], node.label, 'flow', scope);
+      // `groups.<group>`: the approver groups the request names beside each
+      // approver and on each tally. Only `per_group` reads them, and the
+      // group's own text is what an untranslated request shows.
+      if (node.config?.behavior !== 'per_group') continue;
+      for (const group of approvalGroupsOf(node.config)) {
+        pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'groups', group], group, 'flow', scope);
+      }
     }
 
     // [ruling 7076440876] `flows.<flow>.nodes.<node_id>.label` — the label of

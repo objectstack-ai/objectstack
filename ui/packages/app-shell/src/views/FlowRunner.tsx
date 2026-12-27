@@ -124,6 +124,17 @@
  * (objectui#12274). This file adds only its own default, the catalog's
  * sentence.
  *
+ * ## A run that goes on into a wait is not called completed (objectstack#44726)
+ *
+ * A resume can pause the run again with no screen: the next step is a `wait`,
+ * an approval, or a call answered later. There is nothing more to answer here,
+ * so the dialog ends as on completion (`notifyDataChanged`, `onComplete`: the
+ * steps before the pause may have written). The toast is `flowWaitingCopy`
+ * (`utils/flowResponse`), as on a launch: the invoking action's
+ * `successMessage`, whose author knows what the click starts, else the sentence
+ * that the flow is waiting (`announceFlowWaiting`). The flow's own
+ * `successMessage` is not shown, because the run has not ended.
+ *
  * ## The AUTHOR's copy is localized; the chrome is not (objectui#5920, objectstack#28054)
  *
  * A screen's heading, its body text, each field's copy and each option's
@@ -386,9 +397,16 @@
  *   before. A genuine refusal of this screen's values keeps its sentence.
  *
  * The notices are the console's catalog words, so a stale submit never shows
- * the engine's sentence. The engine's refusal itself is unchanged. A loop that
- * pauses on the same screen node again is indistinguishable from a retry by
- * `nodeId`, and keeps today's answer.
+ * the engine's sentence. A loop that pauses on the same screen node again is
+ * indistinguishable from a retry by `nodeId`, and is answered as one.
+ *
+ * The read above only helps a dialog whose request failed. A second tab still
+ * on the old step has no failure to read, and its submit used to be taken by
+ * whatever step the run showed: a field of the same name was filled, and an
+ * empty answer confirmed a step with no fields unseen (objectstack#45278). So every resume names the step it answers
+ * (`screenNodeId`). Once the run has left that step the server refuses it with
+ * `409` and stores nothing, and the dialog re-reads the run as above: the tab
+ * shows the current step, empty, with the same notice.
  *
  * ## Following a record link ends the dialog (objectstack#36849)
  *
@@ -443,7 +461,6 @@ import {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   resolveBundleLocale,
   resolveFlowScreenFieldOptions,
-  translateFlow,
 } from '@objectstack/spec/browser-safe';
 import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import type { AutomationResult } from '@objectstack/spec/contracts';
@@ -462,8 +479,8 @@ import {
   type ScreenFieldSpec,
   type ScreenSpec,
 } from './ScreenView.js';
-import { flowSuccessCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
-import { announceFlowDroppedFields } from '../utils/flowLaunch.js';
+import { flowSuccessCopy, flowWaitingCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
+import { announceFlowDroppedFields, announceFlowWaiting, displayFlowLabel } from '../utils/flowLaunch.js';
 import { activeFlowsBundle, flowsLocaleChain, flowsResolveOptions, type FlowsTranslation } from '@object-ui/i18n';
 
 export type { ScreenSpec, ScreenFieldSpec } from './ScreenView.js';
@@ -557,22 +574,6 @@ function localizeScreen(
     ),
   );
   return { ...screen, fields };
-}
-
-/**
- * The name the user reads for the flow (objectui#11092 — see the header): the
- * active language's `flows.<flow>.label`, then the served `flowLabel`, then
- * `flowName`. `translateFlow` takes the first two steps: handed the served
- * label as the authored one, it answers the bundle's string where the bundle
- * has one and that label otherwise.
- */
-function displayFlowLabel(
-  flowName: string,
-  flowLabel: string | undefined,
-  bundle: TranslationBundle | undefined,
-  resolveOptions: ResolveOptions,
-): string {
-  return translateFlow({ name: flowName, label: flowLabel }, bundle, resolveOptions).label || flowName;
 }
 
 /**
@@ -742,7 +743,7 @@ export interface FlowRunnerProps {
    * so `onComplete` can follow (objectstack#36849 — see the header).
    */
   onClose: () => void;
-  /** The flow ran to completion — host should refresh. */
+  /** The flow ran to completion, or went on into a wait (objectstack#44726) — host should refresh. */
   onComplete: () => void;
   /**
    * Data source — required to render `object-form` wizard steps. ObjectForm
@@ -807,7 +808,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // With the server's declared fallback chain (objectstack#36809): a string
   // the active language lacks reads the fallback locale's, as on the server.
   const bundle = activeFlowsBundle(i18n, language, flowName);
-  const resolveOptions = flowsResolveOptions(i18n, language);
+  const resolveOptions = flowsResolveOptions(i18n, language, flowName);
   const shown = localizeScreen(screen, flowName, bundle, resolveOptions);
   // The flow's name as the user reads it (objectui#11092), from the same bundle.
   const shownFlowLabel = displayFlowLabel(flowName, flowLabel, bundle, resolveOptions);
@@ -828,7 +829,8 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     });
   };
 
-  // Resume the paused run with `inputs` (applied as bare flow variables) and
+  // Resume the paused run with `inputs` (applied as bare flow variables),
+  // naming the step they were typed on (objectstack#45278 — see the header), and
   // advance: render the next screen (multi-step wizard) or finish + refresh.
   // Shared by the flat-field submit and the object-form save callback;
   // `savedRecord` says whether this step persisted a record before resuming,
@@ -895,7 +897,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     try {
       res = await authFetch(
         `${baseUrl}/api/v1/automation/${encodeURIComponent(flowName)}/runs/${encodeURIComponent(runId)}/resume`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs }) },
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs, screenNodeId: screen.nodeId }) },
       );
     } catch (err) {
       // No answer at all: the server may have finished the resume anyway.
@@ -949,6 +951,13 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // goes on to show, through the launch's own reader. Not awaited — the
     // label lookup never holds the next screen or the close.
     void announceFlowDroppedFields(json, { t: t as TranslateFn, fieldLabel, dataSource });
+    // The run went on without what was typed here: an operator had restored it,
+    // and it holds the answers it was given before (objectstack#45784).
+    if (json?.data?.unusedAnswer) {
+      toast.info(t('flowRunner.answerNotUsed', {
+        defaultValue: 'The flow went on, but what you entered here was not used.',
+      }));
+    }
     // The run reached an `end` node declaring `outcome: 'refused'` — a
     // successful evaluation that said no (objectstack#14945, ruling of
     // 2026-09-05). Checked BEFORE the terminal-success tail below, which is
@@ -963,6 +972,15 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // dismisses it).
     if (outcome.kind === 'refused') {
       setRefused({ message: outcome.message });
+      return;
+    }
+    if (outcome.kind === 'waiting') {
+      // Paused with no screen: not completed (objectstack#44726 — see the header).
+      const copy = flowWaitingCopy(state.actionSuccessMessage);
+      if (copy !== undefined) toast.success(copy);
+      else announceFlowWaiting({ t: t as TranslateFn, resources: i18n, language, flowName, flowLabel: outcome.flowLabel });
+      notifyDataChanged({ objectName: '*' });
+      onComplete();
       return;
     }
     if (outcome.kind === 'paused') {

@@ -198,8 +198,8 @@ export function WritabilityBadge({
         }
         title={
           entry?.overrideSource === 'env'
-            ? 'Writable via the OS_METADATA_WRITABLE env var: it opens the items no package ships, never an item a package ships'
-            : 'Writable per ADR-0005 overlay opt-in'
+            ? t('engine.typeState.writableEnv', locale)
+            : t('engine.typeState.writableOverlay', locale)
         }
         data-state-word={word}
       >

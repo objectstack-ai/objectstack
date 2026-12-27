@@ -1935,8 +1935,8 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
   const objects: Record<string, unknown>[] = [];
   // [#22288] Read off the folded stack: a multi-package `preserve` config
   // carries its objects in its package bodies and none at its top level, so
-  // this emitted nothing for such an app. A stack with no `packages[]` comes
-  // back by identity.
+  // this emitted nothing for such an app. The `objects` of a stack with no
+  // `packages[]` are its own.
   const stack = authoringRuleUnionStack(config) as any;
   const rawObjects = stack.objects ?? stack.data?.objects ?? {};
 

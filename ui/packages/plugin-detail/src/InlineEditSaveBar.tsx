@@ -100,6 +100,7 @@ import {
   type RequiredWhenPromptField,
 } from '@object-ui/fields';
 import { isComputedDetailField } from './fieldEnrichment';
+import { draftToWrite } from './fieldPredicateVisibility';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useInlineEditUploadGate } from './inlineEditUploadGate';
@@ -638,11 +639,17 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     setEditBase((prev) => prev ?? { version: dataVersion });
   }, [editing, dataVersion]);
 
+  /** The draft less what the edit itself hid again (objectstack#45513). */
+  const writable = React.useCallback(
+    (draft: Record<string, unknown>) => draftToWrite(draft, { saved: data, objectSchema, scope: predicateScope }),
+    [data, objectSchema, predicateScope],
+  );
+
   const handleSave = React.useCallback<InlineEditSave>(async (handed) => {
     // Refused here, not only on the button, so the keyboard and the in-place
     // editor's save are refused too; the notice says why (objectstack#44729).
     if (!inline || uploading) return;
-    const draft = handed ?? inline.draft;
+    const draft = writable(handed ?? inline.draft);
     const entries = Object.entries(draft);
     // No edits staged → just leave edit mode (matches the old empty-save path).
     if (entries.length === 0) {
@@ -708,7 +715,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     } finally {
       inline.setSaving(false);
     }
-  }, [inline, uploading, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion]);
+  }, [inline, uploading, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion, writable]);
 
   const closeConflict = React.useCallback(() => {
     conflictWriteRef.current = null;
@@ -738,7 +745,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     try {
       // Re-key the write against the version the server reported in the 409 —
       // "I've seen the newer record, apply my whole draft on top of it."
-      const draft = conflictWriteRef.current ?? inline?.draft ?? {};
+      const draft = conflictWriteRef.current ?? writable(inline?.draft ?? {});
       const opts = conflict.currentVersion ? { ifMatch: conflict.currentVersion } : undefined;
       await updateVia(dataSource, objectName!, recordId!, draft, opts);
       written = true;
@@ -754,7 +761,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     } finally {
       closeConflict();
     }
-  }, [conflict, canAtomic, inline, dataSource, objectName, recordId, refresh, closeConflict, presentRefusal]);
+  }, [conflict, canAtomic, inline, dataSource, objectName, recordId, refresh, closeConflict, presentRefusal, writable]);
 
   // Record-level keyboard shortcuts for the shared edit session
   // (objectui#2572 item 5): Cmd/Ctrl+Enter commits the draft, Esc cancels.
@@ -955,7 +962,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           <div
             role="alert"
             className={cn(
-              'mr-auto max-w-md rounded-md border px-2 py-1 text-xs',
+              'me-auto max-w-md rounded-md border px-2 py-1 text-xs',
               inline.error === notExecutedNotice
                 ? 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground'
                 : 'border-destructive/20 bg-destructive/10 text-destructive',
@@ -987,13 +994,13 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           <div
             role="status"
             data-inline-record-changed=""
-            className="mr-auto max-w-md rounded-md border bg-muted px-2 py-1 text-xs text-muted-foreground"
+            className="me-auto max-w-md rounded-md border bg-muted px-2 py-1 text-xs text-muted-foreground"
           >
             {t('detail.inlineEditRecordChanged')}
           </div>
         )}
         {uploadGate?.uploading && (
-          <div className="mr-auto">
+          <div className="me-auto">
             <UploadInFlightNotice gate={uploadGate} />
           </div>
         )}

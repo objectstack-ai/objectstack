@@ -24,6 +24,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
+import { formsOfUnreadPackages, formsOfUnreadPackagesText } from '../../utils/unread-installed-forms.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_STOP_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -79,11 +80,49 @@ export function protocolBodyRefusalText(to: number, census: StoredFormCensus): s
     + `Take each action, then run \`os migrate protocol --to ${to}\` again. Nothing was written.`;
 }
 
-/** The refusal sentence when the deployment cannot switch, naming where each action is taken. */
-export function protocolRefusalText(to: number, holds: readonly StoredFormHold[]): string {
+/**
+ * The refusal sentence when the deployment cannot switch, naming where each action is taken.
+ *
+ * `switched`: the deployment has already recorded the switch (a verified
+ * switch marker). A run that switched while an installed app could not be read
+ * leaves the rows the switch could not place without it, and the run once the
+ * app loads can be refused for a cause the first run could not see. There is no
+ * release before the upgrade to go back to then: the deployment stays switched,
+ * and the actions are taken on the release it runs now.
+ */
+export function protocolRefusalText(to: number, holds: readonly StoredFormHold[], switched = false): string {
+  if (switched) {
+    return `The deployment has already switched to protocol ${to}: its switch is recorded, and it stays switched. `
+      + `This run cannot move the rest: ${holds.length} stored row(s) hold it, each listed with the action for its cause. `
+      + `Take each action on the release you are running now, which serves the deployment, then run \`os migrate protocol --to ${to} --apply --yes\` `
+      + 'again. Nothing was written.';
+  }
   return `The deployment cannot switch to protocol ${to}: ${holds.length} stored row(s) hold it, each listed with the `
     + `action for its cause. Take each action on ${BEFORE_SWITCH}, then run \`os migrate protocol --to ${to}\` again. `
     + 'Nothing was written.';
+}
+
+/**
+ * One installed app a run that switched could not read, as the `--json` member
+ * `runAgainOnceLoaded` names it: `package` and `version` by its install record,
+ * `null` where the record itself cannot be read.
+ */
+export interface OwedProtocolRun {
+  package: string | null;
+  version: string | null;
+  /** The install record, in the ledger directory. */
+  file: string;
+}
+
+/**
+ * The installed apps a run that switched owes another run for: each one it
+ * could not read. The switch places a stored form by the packages it knows, so
+ * what such an app ships is placed by the run after it loads (the text face
+ * says "Run this command again once it loads"). Empty when every installed app
+ * was read: the switch is then finished.
+ */
+export function owedProtocolRuns(installed: { notRead: readonly { id: string | null; version: string | null; file: string }[] } | null): OwedProtocolRun[] {
+  return (installed?.notRead ?? []).map((pkg) => ({ package: pkg.id, version: pkg.version, file: pkg.file }));
 }
 
 /** The `--apply` confirmation on a terminal; a non-interactive run requires `--yes` (#24949's family). */
@@ -146,7 +185,17 @@ async function confirm(question: string): Promise<boolean> {
  * A deployment that cannot switch exits 1, in the census's own words: each
  * holding row with its refusal and its action, and the release line the action
  * is taken on (the one running now). `--json` carries the same holds. No new
- * protocol error code: the refusal is the command's.
+ * protocol error code: the refusal is the command's. On a deployment that has
+ * already recorded the switch (a run that switched while an installed app
+ * could not be read, run again once it loads), the refusal says so: it stays
+ * switched, and the actions are taken on the release it runs now.
+ *
+ * ## A run that switched while an installed app could not be read
+ *
+ * It owes another run once the app loads: the forms the app ships are placed
+ * then. `--json` lists each such app under `runAgainOnceLoaded`, empty once
+ * every installed app was read, so a script can tell a finished switch from one
+ * that owes a run.
  *
  * A form body the protocol-19 `form` schema refuses refuses the switch too,
  * before anything is written (ADR-0159 D2): one the ceremony would write, or a
@@ -306,6 +355,16 @@ export default class MigrateProtocol extends Command {
       : listStoredFormsOf(protocol as Protocol);
 
     const before = await census();
+    // Whether the deployment has already recorded the switch: a refusal then
+    // names the step on the release it runs now, not one before the upgrade.
+    const switchRecorded = async (): Promise<boolean> => {
+      const { isDataMigrationVerified } = await import('@objectstack/platform-objects/system');
+      const { FORM_TYPE_SWITCH_MIGRATION_ID } = await import('@objectstack/spec/system');
+      return isDataMigrationVerified(stack.kernel.getService('objectql') as Parameters<typeof isDataMigrationVerified>[0], FORM_TYPE_SWITCH_MIGRATION_ID);
+    };
+    // [#44990] The forms of an installed app that could not be read. The switch waits
+    // for them: moved without the app they land, for good, where they do not belong.
+    const unreadForms = await formsOfUnreadPackages(stack, before);
     const header = { database: stack.dbLabel, hostConfig: stack.composition.hostConfigPath, installedPackages: installedPackagesOf(stack.composition), to, apply };
 
     // ── Preview ────────────────────────────────────────────────────────────
@@ -313,7 +372,7 @@ export default class MigrateProtocol extends Command {
       const holds = protocolHolds(before);
       const runRefused = storedFormRunRefusal(before, (protocol as { engine?: unknown }).engine);
       const bodyRefusals = storedFormBodyRefusals(before);
-      const canSwitch = before.precheck.canSwitch && runRefused === undefined && bodyRefusals.length === 0;
+      const canSwitch = before.precheck.canSwitch && runRefused === undefined && bodyRefusals.length === 0 && unreadForms.length === 0;
       if (json) {
         reads.notice(true);
         await emitJson({
@@ -323,6 +382,7 @@ export default class MigrateProtocol extends Command {
           counts: before.precheck.counts,
           holds,
           bodyRefusals,
+          formsOfUnreadPackages: unreadForms,
           forms: before.forms,
           drafts: before.drafts,
           sharedSlugs: before.sharedSlugs,
@@ -338,11 +398,15 @@ export default class MigrateProtocol extends Command {
       }
       if (!before.precheck.canSwitch) {
         this.printHolds(holds);
-        printWarning(protocolRefusalText(to, holds));
+        printWarning(protocolRefusalText(to, holds, await switchRecorded()));
         return 1;
       }
       if (bodyRefusals.length > 0) {
         printWarning(protocolBodyRefusalText(to, before));
+        return 1;
+      }
+      if (unreadForms.length > 0) {
+        printWarning(formsOfUnreadPackagesText(to, unreadForms));
         return 1;
       }
       const incomplete = incompleteAnswer(stack.composition, `Nothing that holds the switch to protocol ${to} was found`);
@@ -360,12 +424,14 @@ export default class MigrateProtocol extends Command {
     const engine = (protocol as { engine?: unknown }).engine;
     const runRefused = storedFormRunRefusal(before, engine);
     const bodyRefusals = storedFormBodyRefusals(before);
-    if (!before.precheck.canSwitch || runRefused !== undefined || bodyRefusals.length > 0) {
+    if (!before.precheck.canSwitch || runRefused !== undefined || bodyRefusals.length > 0 || unreadForms.length > 0) {
       const holds = protocolHolds(before);
-      const message = runRefused ?? (before.precheck.canSwitch ? protocolBodyRefusalText(to, before) : protocolRefusalText(to, holds));
+      const message = runRefused ?? (!before.precheck.canSwitch
+        ? protocolRefusalText(to, holds, await switchRecorded())
+        : bodyRefusals.length > 0 ? protocolBodyRefusalText(to, before) : formsOfUnreadPackagesText(to, unreadForms));
       if (json) {
         reads.notice(true);
-        await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: before.precheck.counts, holds, bodyRefusals, duration: timer.elapsed() });
+        await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: before.precheck.counts, holds, bodyRefusals, formsOfUnreadPackages: unreadForms, duration: timer.elapsed() });
         return 1;
       }
       this.printPreamble(stack, reads);
@@ -386,7 +452,7 @@ export default class MigrateProtocol extends Command {
       if (!result.applied) {
         // The ceremony's own precheck held it between the two reads: nothing was written.
         const holds = protocolHolds(result.census);
-        const message = protocolRefusalText(to, holds);
+        const message = protocolRefusalText(to, holds, await switchRecorded());
         if (json) {
           await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: result.census.precheck.counts, holds, duration: timer.elapsed() });
           return 1;
@@ -442,7 +508,8 @@ export default class MigrateProtocol extends Command {
 
     if (json) {
       reads.notice(true);
-      await emitJson({ ...header, switched: true, canSwitch: true, counts: after.precheck.counts, ceremony: ceremonyJson(result), flag, duration: timer.elapsed() });
+      // A script tells a finished switch (an empty list) from one that owes a run once these apps load.
+      await emitJson({ ...header, switched: true, canSwitch: true, counts: after.precheck.counts, ceremony: ceremonyJson(result), flag, runAgainOnceLoaded: owedProtocolRuns(header.installedPackages), duration: timer.elapsed() });
       return 0;
     }
     this.printTarget(stack, reads);
@@ -468,7 +535,7 @@ export default class MigrateProtocol extends Command {
   }
 
   private printInstalledPackagesRead(stack: Awaited<ReturnType<typeof bootSchemaStack>>): void {
-    printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form.');
+    printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form. Run this command again once it loads.');
   }
 
   private printCensus(census: StoredFormCensus): void {

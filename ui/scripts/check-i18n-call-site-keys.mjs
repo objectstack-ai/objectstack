@@ -1083,11 +1083,15 @@ export const DYNAMIC_KEY_FAMILIES = [
   },
   {
     head: 'dashboard.trend.',
-    vocabulary: { module: 'packages/plugin-dashboard/src/DatasetWidget.tsx', name: 'TREND_LABEL_DEFAULTS', kind: 'objectKeys' },
+    vocabulary: { module: 'packages/core/src/utils/compare-to.ts', name: 'COMPARE_PERIOD_LABELS', kind: 'objectKeys' },
   },
   {
     head: 'filterBuilder.operators.',
     vocabulary: { module: 'packages/components/src/custom/filter-builder.tsx', name: 'defaultOperators', kind: 'arrayField', field: 'value' },
+  },
+  {
+    head: 'form.saveOutcome.',
+    vocabulary: { module: 'packages/react/src/utils/saveOutcome.ts', name: 'EN', kind: 'objectKeys' },
   },
   {
     head: 'gantt.link.rejected.',
@@ -1132,6 +1136,15 @@ export const DYNAMIC_KEY_FAMILIES = [
     // `RecentItem` became a union of two entry shapes (objectui#11678); its
     // `type` members are the one literal union both shapes draw their arms from.
     vocabulary: { module: 'packages/app-shell/src/context/RecentItemsProvider.tsx', name: 'RecentItemType', kind: 'union' },
+  },
+  {
+    // objectstack#45521 — the colours of an option, and the types a field is created with on a list.
+    head: 'list.newField.colors.',
+    vocabulary: { module: 'packages/app-shell/src/views/FieldOptionsEditor.tsx', name: 'OPTION_COLORS', kind: 'objectKeys' },
+  },
+  {
+    head: 'list.newField.types.',
+    vocabulary: { module: 'packages/app-shell/src/views/ListNewFieldForm.tsx', name: 'LIST_FIELD_TYPES', kind: 'array' },
   },
   {
     head: 'managedByBadge.',
@@ -1448,17 +1461,35 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
   // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
   'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
-  // objectstack#43743: `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*`, each
-  // read by one page, which renders under app-shell's `I18nNamespaceGate`. In
-  // `views/setup/` those are `ConnectorConnectionsPage.tsx` and
-  // `PublicFormsSetupPage.tsx`; the other pages there are not framed.
+  // `grid.range.*`, with an English default at each call until the grid has fetched it.
+  'packages/i18n/src/namespaces/grid-range/': Object.freeze(['packages/plugin-grid/src/']),
+  // `list.newField.*`: the entry and form render once this namespace answered ready; the design-mode
+  // save passes an English default at each call.
+  'packages/i18n/src/namespaces/list-fields/': Object.freeze(['packages/app-shell/src/']),
+  // objectstack#43743, #46041: groups each read by one settings page, which
+  // renders under app-shell's `I18nNamespaceGate`. In `views/setup/` those are
+  // `ConnectorConnectionsPage.tsx`, `PublicFormsSetupPage.tsx` and
+  // `SlackSetupPage.tsx`; the other pages there are not framed.
   'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
     'packages/app-shell/src/console/linked-accounts/',
+    'packages/app-shell/src/console/mobile-app/',
+    'packages/app-shell/src/console/notification-settings/',
     'packages/app-shell/src/views/setup/',
   ]),
   // objectstack#44832: `setupAccess.*`, read by Setup's access pages through
   // the reader and the frame in `positions/setupAccessWords.tsx`.
   'packages/i18n/src/namespaces/setup-access/': Object.freeze(['packages/app-shell/src/views/setup/']),
+  // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
+  // all it was given, read under `ChartNote` (`chartNotes.tsx`).
+  'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
+  // objectstack#44828: `chatWords.*`, `appPages.*` and `embeddableForm.*`, each
+  // read by one package behind its own frame (`chatWords.tsx`,
+  // `appPageWords.tsx`, `embeddableFormWords.ts`).
+  'packages/i18n/src/namespaces/block-words/': Object.freeze([
+    'packages/plugin-chatbot/src/',
+    'packages/plugin-designer/src/',
+    'packages/plugin-form/src/',
+  ]),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

@@ -27,6 +27,10 @@
  *    ({@link ImportJobWriter.patch}), and the worker waits for it. So the stored
  *    row bounds what the import changed, whenever the process ends.
  *
+ * [#45260] The undo of a job runs in the background too (`import-undo-run.ts`),
+ * under the same four rules: it writes the same row, through the same writer,
+ * and a reader ends an undo whose server is gone.
+ *
  * No rule compares the clocks of two servers, but for {@link IMPORT_JOB_LOST_MS}.
  *
  * ⛔ Not at boot. Right after a restart the row of a dead job is as fresh as
@@ -85,8 +89,24 @@ export interface StoredImportUndoLog extends ImportUndoLog {
      * reader that ended it: what they changed may be missing from this log.
      */
     unrecorded?: ImportRowRange;
-    /** Set by an undo that did not revert every row: what refused each of them. */
+    /** What refused each row the last undo tried and did not revert. */
     failures?: unknown[];
+    /** The last undo of the job. Absent on a job nobody has undone. */
+    undo?: StoredImportUndo;
+}
+
+/** [#45260] How far the last undo of a job got. */
+export interface StoredImportUndo {
+    /** Names one undo, so that it never writes over a later one. */
+    runId: string;
+    /** `interrupted`: its server went away, and the rows it did not reach are still in the log. */
+    state: 'running' | 'interrupted' | 'finished';
+    startedAt: string;
+    /** The rows it set out to revert, and those it has tried. */
+    total: number;
+    processed: number;
+    deleted: number;
+    restored: number;
 }
 
 /** Rows of an import by number, counted from 1, both ends included. */
@@ -110,9 +130,24 @@ export function unrecordedRows(raw: unknown): ImportRowRange | undefined {
     return readUndoLog(raw)?.unrecorded;
 }
 
+/** The last undo of the job, if there was one. */
+export function lastUndo(row: ImportJobRow | null | undefined): StoredImportUndo | undefined {
+    return readUndoLog(row?.undo_log)?.undo;
+}
+
+/** The refusals the last undo of a job left. */
+export function undoFailures(raw: unknown): unknown[] {
+    return readUndoLog(raw)?.failures ?? [];
+}
+
 /** Whether an undo of the job has run: its log is no longer the import's to write. */
 export function isUndoStarted(row: ImportJobRow | null | undefined): boolean {
-    return !!row?.reverted_at || readUndoLog(row?.undo_log)?.failures !== undefined;
+    return !!row?.reverted_at || lastUndo(row) !== undefined || readUndoLog(row?.undo_log)?.failures !== undefined;
+}
+
+/** [#45260] Whether an undo of the job is under way, as far as the row says. */
+export function isUndoRunning(row: ImportJobRow | null | undefined): boolean {
+    return !row?.reverted_at && lastUndo(row)?.state === 'running';
 }
 
 /**
@@ -140,7 +175,8 @@ export class ImportJobWatch {
     private readonly seen = new Map<string, { written: number; since: number }>();
 
     /**
-     * Whether the worker of an unfinished job is gone: this server has seen its
+     * Whether the worker of an unfinished job, or of an undo that reads
+     * `running`, is gone: this server has seen its
      * row stand still for {@link IMPORT_JOB_STALE_MS}, or it was last written
      * {@link IMPORT_JOB_LOST_MS} ago. Each call counts as a sight of the row. A
      * row with no readable `updated_at` is never judged, because nothing then
@@ -149,7 +185,7 @@ export class ImportJobWatch {
     isAbandoned(row: ImportJobRow | null | undefined): boolean {
         const jobId = String(row?.id ?? '');
         const written = instantOf(row?.updated_at);
-        if (!isImportJobUnfinished(row) || Number.isNaN(written)) {
+        if (!(isImportJobUnfinished(row) || isUndoRunning(row)) || Number.isNaN(written)) {
             this.seen.delete(jobId);
             return false;
         }
@@ -176,9 +212,24 @@ function rowsLeftUnrecorded(row: ImportJobRow, log: Partial<StoredImportUndoLog>
     return { fromRow: processed + 1, toRow: Math.min(processed + IMPORT_JOB_PROGRESS_EVERY, total) };
 }
 
-/** What ending an interrupted job writes. A cancel the caller asked for keeps its status. */
+/** What ending an interrupted job, or its interrupted undo, writes. A cancel the caller asked for keeps its status. */
 export function interruptedJobPatch(row: ImportJobRow): ImportJobRow {
+    if (isUndoRunning(row)) return interruptedUndoPatch(row);
     return { ...interruptedEnding(row), ...withUnrecordedRows(row) };
+}
+
+/**
+ * [#45260] The log already holds exactly the rows the undo did not record as
+ * reverted, so only its state changes, and the job can be undone again for them.
+ */
+function interruptedUndoPatch(row: ImportJobRow): ImportJobRow {
+    const log = readUndoLog(row.undo_log)!;
+    // Cut off between its last row and its ending: nothing is left to undo again.
+    const done = !log.created?.length && !log.updated?.length && !log.pending?.length;
+    return {
+        undo_log: { ...log, undo: { ...log.undo, state: done ? 'finished' : 'interrupted' } },
+        ...(done && !log.unrecorded ? { reverted_at: new Date().toISOString() } : {}),
+    };
 }
 
 function withUnrecordedRows(row: ImportJobRow): ImportJobRow {
@@ -269,10 +320,13 @@ export class ImportJobWriter {
      *   reports its own failure and never throws. `again`: the same data was
      *   tried before, and somebody else may have written the row since
      * @param captureUndo whether this job keeps an undo log
+     * @param carried what each write carries besides its data, for a worker
+     *   other than the import's; without it, the undo log of the import
      */
     constructor(
         private readonly write: (data: ImportJobRow, again: boolean) => Promise<boolean>,
         private readonly captureUndo: boolean,
+        private readonly carried?: () => ImportJobRow,
     ) {}
 
     start(): void {
@@ -290,6 +344,11 @@ export class ImportJobWriter {
     get lost(): boolean {
         this.hasLost ||= performance.now() - this.storedAt >= IMPORT_JOB_LEASE_MS;
         return this.hasLost;
+    }
+
+    /** The row is somebody else's now: the worker stops as one whose lease ran out. */
+    giveUp(): void {
+        this.hasLost = true;
     }
 
     /**
@@ -324,7 +383,7 @@ export class ImportJobWriter {
     private async store(data: ImportJobRow, again = false): Promise<boolean> {
         // The lease runs from before the write, so a slow one never lengthens it.
         const from = performance.now();
-        const stored = await this.write({ ...data, ...this.storedUndoLog() }, again);
+        const stored = await this.write({ ...data, ...(this.carried?.() ?? this.storedUndoLog()) }, again);
         if (stored) this.storedAt = from;
         return stored;
     }

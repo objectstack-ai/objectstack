@@ -73,6 +73,19 @@ export type DatasetResultField = AnalyticsResult['fields'][number];
 export type { PercentScale } from '@objectstack/spec/data';
 
 /**
+ * A fraction in percentage points, by moving the decimal point of the number
+ * as it is written (objectstack#45678). `value * 100` is a binary product that
+ * can land just below the written one: 23 of 80 is `0.2875`, the product is
+ * `28.749999999999996`, and rounding after it shows 28.7 for 28.75.
+ */
+function fractionToPoints(value: number): number {
+  if (!Number.isFinite(value)) return value * 100;
+  // A small number is written with an exponent (`1e-7`), so 2 is added to it.
+  const [digits, exponent] = String(value).split('e');
+  return Number(`${digits}e${Number(exponent ?? 0) + 2}`);
+}
+
+/**
  * Scale a stored percentage to its DISPLAY magnitude (percentage points), at
  * the storage the caller STATES.
  *
@@ -84,6 +97,9 @@ export type { PercentScale } from '@objectstack/spec/data';
  * computed ratio, a server measure column) states the storage it knows: a
  * `derived: { op: 'ratio' }` measure is a fraction by definition, and the
  * server annotates a measure column with its `percentScale`.
+ *
+ * The scaling is exact, so a value that ends on a half is still that half when
+ * the caller rounds it. ⛔ No caller multiplies a fraction by 100 itself.
  *
  * ⛔ No storage is inferred from the VALUE any more (objectui#11475). This
  * function used to be `value > -1 && value < 1 ? value * 100 : value`, a guess
@@ -102,7 +118,7 @@ export type { PercentScale } from '@objectstack/spec/data';
  * `1.234,5 %` in a list cell and `1.234,5%` in a dashboard measure.
  */
 export function percentDisplayValue(value: number, percentScale: PercentScale): number {
-  if (percentScale === 'fraction') return value * 100;
+  if (percentScale === 'fraction') return fractionToPoints(value);
   if (percentScale === 'whole') return value;
   throw new TypeError(
     `percentDisplayValue: percentScale must be 'fraction' or 'whole' (the spec's PercentScale), got ${String(percentScale)}`,

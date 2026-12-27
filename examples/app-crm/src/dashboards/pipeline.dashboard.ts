@@ -14,9 +14,9 @@ import type { Dashboard } from '@objectstack/spec/ui';
  * refuses to guess, and says which candidates it found.
  *
  * - **Won This Quarter** — metric with `compareTo: { kind: 'previousPeriod' }`.
- *   The filter uses `{current_quarter_start}` / `{current_quarter_end}`, so
- *   the renderer issues a parallel aggregate for Q-1 and shows a delta
- *   labelled "vs last quarter".
+ *   The filter uses `{current_quarter_start}` / `{current_quarter_end}`: a
+ *   window of whole calendar months, so the executor steps it back by three
+ *   months and the tile shows the change against the whole quarter before.
  * - **Avg Deal Size YoY** — metric with `compareTo: { kind: 'previousYear' }`
  *   to compare against the same window one year prior.
  * - **Pipeline Trend (12 months)** — line chart with
@@ -24,7 +24,8 @@ import type { Dashboard } from '@objectstack/spec/ui';
  *   `compareTo: { kind: 'previousYear' }` overlay, rendered as a dashed muted
  *   series on top of the current 12-month trend.
  * - **Opportunities by Stage** — bar chart with
- *   `compareTo: { kind: 'previousPeriod' }` to overlay the prior quarter.
+ *   `compareTo: { kind: 'previousPeriod' }` to overlay the quarter before,
+ *   by the same rule.
  * - **Pipeline by Industry** — pie chart without `compareTo`
  *   (pie / donut / funnel ignore overlays even if set).
  */

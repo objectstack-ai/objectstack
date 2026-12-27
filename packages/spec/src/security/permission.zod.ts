@@ -97,6 +97,7 @@ export function findHierarchyScopeGrants(permissionSets: unknown): Array<{
 // zod-free `./object-permission-verbs` (#40029), so `@objectstack/formula`'s
 // `current_user.can()` reads them without this schema module; served from here
 // as before.
+import { checkOwnDeleteNotOnWildcard } from './object-permission-grants';
 import { OBJECT_PERMISSION_KEY_ALIASES } from './object-permission-verbs';
 export {
   OBJECT_PERMISSION_VERBS,
@@ -225,8 +226,8 @@ function checkScopeAgainstSuperUserBits(
 
 /**
  * An object permission that edits or deletes a record also reads it: an entry
- * granting `allowEdit` or `allowDelete` with no read on the same entry is
- * refused, one issue per bit, at that bit's own path.
+ * granting `allowEdit`, `allowDelete` or `allowDeleteOwn` with no read on the
+ * same entry is refused, one issue per bit, at that bit's own path.
  *
  * Read is any of the three bits {@link objectPermissionGrants} reads it from:
  * `allowRead`, `viewAllRecords` or `modifyAllRecords`. So
@@ -247,6 +248,7 @@ function checkWriteImpliesRead(
     allowRead?: boolean;
     allowEdit?: boolean;
     allowDelete?: boolean;
+    allowDeleteOwn?: boolean;
     viewAllRecords?: boolean;
     modifyAllRecords?: boolean;
   },
@@ -254,18 +256,18 @@ function checkWriteImpliesRead(
 ): void {
   const read = value.allowRead === true || value.viewAllRecords === true || value.modifyAllRecords === true;
   if (read) return;
-  for (const bit of ['allowEdit', 'allowDelete'] as const) {
+  for (const bit of ['allowEdit', 'allowDelete', 'allowDeleteOwn'] as const) {
     if (value[bit] !== true) continue;
     ctx.addIssue({ code: 'custom', path: [bit], message: writeWithoutReadMessage(bit) });
   }
 }
 
 /**
- * The refusal of `allowEdit` / `allowDelete` without read. It names both
+ * The refusal of `allowEdit` / `allowDelete` / `allowDeleteOwn` without read. It names both
  * routes, because only the author knows whether the set should read the
  * object or should not write it.
  */
-function writeWithoutReadMessage(bit: 'allowEdit' | 'allowDelete'): string {
+function writeWithoutReadMessage(bit: 'allowEdit' | 'allowDelete' | 'allowDeleteOwn'): string {
   const verb = bit === 'allowEdit' ? 'edit' : 'delete';
   return (
     `${bit}: true is refused without read on the same object (ADR-0049): an object permission that ` +
@@ -368,6 +370,41 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * entry: an object permission that deletes a record also reads it.
    */
   allowDelete: z.boolean().default(false).describe('Delete permission. Requires read on the same entry (allowRead, viewAllRecords or modifyAllRecords): an object permission that deletes a record also reads it.'),
+
+  /**
+   * [ADR-0090 D5, note of 2026-12-24] Delete one's OWN record: a by-id delete
+   * of a record whose owner (`owner_id`, read from the stored row) is the
+   * person, and nothing else. It is the delete grant a set bound to `everyone`
+   * may carry; `allowDelete` is refused there, because its reach follows the
+   * widest write depth the person holds in any set.
+   *
+   * - **One fixed reach.** No write depth, share, queue or row rule widens it.
+   *   A record without an owner is nobody's own, and an object with no
+   *   `owner_id` column, or a `controlled_by_parent` detail named directly,
+   *   gets nothing from it. A delete by filter (`multi`) is refused through it.
+   * - **The record's own `controlled_by_parent` lines go with it**, whoever
+   *   added them, without `allowDelete` on the line's object: only the lines
+   *   the engine's own cascade removes, and only through the one master the
+   *   line's access derives from. Any other cascaded record is judged by the
+   *   person's own right to delete it, before the first row is removed.
+   * - **It opens the grant and nothing past it.** The organization wall, row
+   *   rules, required permissions, a closed record, a locked line and a
+   *   `restrict` reference refuse as they refuse a holder of `allowDelete`.
+   * - **Never past the recycle bin**: no permanent delete, and nothing on an
+   *   object the bin does not take. Pair it with `allowRestoreOwnDeleted`. A
+   *   restore is still judged when it is asked for: deleting a record whose
+   *   approval is pending cancels the request, and that restore is refused.
+   * - Bounded by read, and implied by `allowDelete` and `modifyAllRecords`
+   *   ({@link objectPermissionGrants}); it never answers `allowDelete`, so
+   *   `can(object, 'delete')` and `/auth/me/permissions` keep saying what the
+   *   person may do to ANY record. Not on the `'*'` entry
+   *   (`checkOwnDeleteNotOnWildcard`); refused on a `guest` binding.
+   *
+   * Deliberately OPTIONAL (no Zod default), like `allowExport`: a default
+   * would materialize the key into every parsed entry, and a runtime built
+   * before the key existed refuses a key it does not know.
+   */
+  allowDeleteOwn: z.boolean().optional().describe('Delete, by id, a record the person owns (`owner_id`), with its own controlled_by_parent lines, into the recycle bin. No write depth, share or queue widens it; nothing without an owner column. Requires read on the same entry; implied by allowDelete and modifyAllRecords, and never implies allowDelete. A set bound to everyone may carry it. Refused on the \'*\' entry and on a guest binding.'),
 
   /**
    * Export (data portability) — the user-level export axis (#3391 / #3544).
@@ -1201,7 +1238,7 @@ export const PermissionSetSchema = lazySchema(() => strictObject(
   isDefault: z.boolean().default(false).describe('[ADR-0090 D5] App baseline for the everyone position: app-level sets are auto-bound at boot (guarded, idempotent); package-level sets become install-time suggestions an admin confirms'),
   
   /** Object Permissions Map: <entity_name> -> permissions */
-  objects: z.record(z.string(), ObjectPermissionSchema).describe('Entity permissions'),
+  objects: z.record(z.string(), ObjectPermissionSchema).superRefine(checkOwnDeleteNotOnWildcard).describe('Entity permissions'),
   
   /** Field Permissions Map: <entity_name>.<field_name> -> permissions */
   fields: z.record(z.string(), FieldPermissionSchema).optional().describe('Field level security'),

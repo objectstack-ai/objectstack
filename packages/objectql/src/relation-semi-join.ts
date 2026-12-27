@@ -276,10 +276,18 @@ export function isPlannedRelationLeaf(leaf: unknown): boolean {
 
 /**
  * Driver option keys that never change which rows a read returns: they are
- * not compared. Every other key — the tenant scope, the transaction, the
- * timezone, and any key added later — must be equal.
+ * not compared. Every other key — the tenant scope, the transaction, and any
+ * key added later — must be equal.
+ *
+ * The question for each key is whether a driver reads it from the options on a
+ * read. `timezone` it does not: a date bucket's zone comes from the query, and
+ * only the autonumber takes the zone from the options, on an insert. The
+ * engine has resolved a filter's days before the driver call. The two reads of
+ * one relation condition can differ in it: a system context without a zone is
+ * given the organization's only where the object or the filter names a day
+ * (`context-timezone.ts`).
  */
-const ROW_NEUTRAL_DRIVER_OPTIONS: ReadonlySet<string> = new Set(['bypassTenantAudit', 'traceContext', 'timeoutMs', 'skipCache']);
+const ROW_NEUTRAL_DRIVER_OPTIONS: ReadonlySet<string> = new Set(['bypassTenantAudit', 'traceContext', 'timeoutMs', 'skipCache', 'timezone']);
 
 const isBlank = (v: unknown): boolean => v === undefined || v === null || v === '';
 

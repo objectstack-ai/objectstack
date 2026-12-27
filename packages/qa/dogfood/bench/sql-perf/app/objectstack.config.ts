@@ -28,8 +28,8 @@
  *
  * With `OS_TEST_BENCH_UNIT_RULES` set (the unit-rule leg, `../unit-rules.mjs`)
  * the app also has `bench_policy`, a private object, and the sharing rules the
- * variable lists. Without it the app declares neither, so the baseline is
- * measured on the app it always had.
+ * variable lists, none when it lists none. Without it the app declares neither,
+ * so the baseline is measured on the app it always had.
  *
  * Rows are NOT seeded here: `../bench.mjs` bulk-loads them straight into the
  * tables after schema sync, because a million rows through the API would take
@@ -85,6 +85,7 @@ function rollupPair(n: 0 | 1 | 2): ServiceObject[] {
 }
 
 /** The rules the unit-rule leg asks for: each shares one segment of the policies with one business unit. */
+const unitRuleLeg = process.env.OS_TEST_BENCH_UNIT_RULES !== undefined;
 const unitRules: { name: string; segment: string; unit: string }[] = JSON.parse(process.env.OS_TEST_BENCH_UNIT_RULES ?? '[]');
 const policies: ServiceObject[] = [
   {
@@ -227,7 +228,7 @@ export default defineStack({
     ...rollupPair(0),
     ...rollupPair(1),
     ...rollupPair(2),
-    ...(unitRules.length ? policies : []),
+    ...(unitRuleLeg ? policies : []),
   ],
   ...(unitRules.length ? { sharingRules } : {}),
 
@@ -250,7 +251,7 @@ export default defineStack({
         bench_roll1_item: readWrite,
         bench_roll2: readWrite,
         bench_roll2_item: readWrite,
-        ...(unitRules.length ? { bench_policy: { ...readWrite, readScope: 'own' as const } } : {}),
+        ...(unitRuleLeg ? { bench_policy: { ...readWrite, readScope: 'own' as const } } : {}),
       },
     },
   ],

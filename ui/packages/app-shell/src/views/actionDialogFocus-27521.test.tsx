@@ -27,10 +27,16 @@ import { render, screen, waitFor, cleanup, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
 } from '@object-ui/components';
 import type { ActionParamDef } from '@object-ui/core';
 // Module scope, per AGENTS.md 测试纪律: the dialog's widgets sit behind
@@ -178,6 +184,58 @@ describe('row 23 — closing returns focus to the opener (objectstack#27521)', (
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it.each([
+    ['a popover that closes with the act: focus goes to its trigger', 'popover', true, 'Views'],
+    ['a popover that closes once the dialog takes focus: focus goes to its trigger', 'popover', false, 'Views'],
+    ['a dialog that closes with the act: focus goes to what opened it', 'dialog', true, 'Views'],
+    ['CONTROL: a dialog that stays: focus goes to the button', 'dialog', false, 'Rename'],
+  ] as const)('a button in %s (objectstack#44461)', async (_name, kind, closes, target) => {
+    const user = userEvent.setup();
+    function Picker() {
+      const [picker, setPicker] = React.useState(false);
+      const [confirm, setConfirm] = React.useState(false);
+      const rename = (
+        <button type="button" onClick={() => { if (closes) setPicker(false); setConfirm(true); }}>Rename</button>
+      );
+      return (
+        <>
+          {kind === 'popover' ? (
+            <Popover open={picker} onOpenChange={setPicker}>
+              <PopoverTrigger>Views</PopoverTrigger>
+              <PopoverContent>{rename}</PopoverContent>
+            </Popover>
+          ) : (
+            <>
+              {/* Opened by the host's state, as the phone's sheets are: no trigger for Radix to return to. */}
+              <button type="button" onClick={() => setPicker(true)}>Views</button>
+              <Dialog open={picker} onOpenChange={setPicker}>
+                <DialogContent aria-describedby={undefined}>
+                  <DialogTitle>Views of this list</DialogTitle>
+                  {rename}
+                </DialogContent>
+              </Dialog>
+            </>
+          )}
+          <button type="button">Next page</button>
+          <ActionConfirmDialog
+            state={{ open: confirm, message: 'Rename this view?', resolve: () => {} }}
+            onOpenChange={setConfirm}
+          />
+        </>
+      );
+    }
+    render(<Picker />);
+    act(() => screen.getByRole('button', { name: 'Views' }).focus());
+    await user.keyboard('{Enter}');
+    const rename = await screen.findByRole('button', { name: 'Rename' });
+    await waitFor(() => expect(rename).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: target })).toHaveFocus());
   });
 
   it('a param dialog that hands over to a result dialog: Done returns to the first opener', async () => {

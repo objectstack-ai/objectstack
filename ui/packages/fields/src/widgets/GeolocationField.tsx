@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { Input, Button, Label, EmptyValue, cn } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { MapPin, Crosshair } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -85,6 +86,7 @@ const hasCoordinates = (loc: GeolocationValue): loc is LocatedGeolocation =>
  * Supports manual entry and browser geolocation API
  */
 export function GeolocationField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<GeolocationValue>) {
+  const { t } = useObjectTranslation();
   const [isLoading, setIsLoading] = React.useState(false);
   /**
    * TWO independent readings, one per sub-input (objectui#6780). A composite
@@ -213,6 +215,8 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
     return `${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}`;
   };
 
+  const viewOnMapLabel = t('fields.geolocation.viewOnMap', { defaultValue: 'View on map' });
+
   const openInMaps = () => {
     if (!hasCoordinates(location)) return;
     const url = `https://www.google.com/maps?q=${location.latitude},${location.longitude}`;
@@ -238,7 +242,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             onClick={openInMaps}
             className="p-0 h-auto"
           >
-            View on map
+            {viewOnMapLabel}
           </Button>
         )}
       </div>
@@ -255,7 +259,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
     // `'above-the-inputs'` and gets no `aria-describedby`, because the
     // sub-inputs below already carry it (objectui#3318 / objectui#4005).
     <div className="space-y-3" {...hostGroupProps}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -264,7 +268,9 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
           disabled={readonly || isLoading}
         >
           <Crosshair className="w-4 h-4 me-2" />
-          {isLoading ? 'Getting location...' : 'Use Current Location'}
+          {isLoading
+            ? t('fields.geolocation.locating', { defaultValue: 'Getting location…' })
+            : t('fields.geolocation.useCurrent', { defaultValue: 'Use Current Location' })}
         </Button>
         {hasCoordinates(location) && (
           <Button
@@ -274,14 +280,16 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             onClick={openInMaps}
           >
             <MapPin className="w-4 h-4 me-2" />
-            View on map
+            {viewOnMapLabel}
           </Button>
         )}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label htmlFor={subId('latitude')} className="text-xs">Latitude</Label>
+          <Label htmlFor={subId('latitude')} className="text-xs">
+            {t('fields.geolocation.latitude', { defaultValue: 'Latitude' })}
+          </Label>
           <Input
             {...domProps}
             id={subId('latitude')}
@@ -304,7 +312,9 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
         </div>
         
         <div>
-          <Label htmlFor={subId('longitude')} className="text-xs">Longitude</Label>
+          <Label htmlFor={subId('longitude')} className="text-xs">
+            {t('fields.geolocation.longitude', { defaultValue: 'Longitude' })}
+          </Label>
           <Input
             id={subId('longitude')}
             type="number"
@@ -326,7 +336,10 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
 
       {isPresentNumber(location.accuracy) && (
         <p className="text-xs text-muted-foreground">
-          Accuracy: ±{location.accuracy.toFixed(0)}m
+          {t('fields.geolocation.accuracy', {
+            meters: location.accuracy.toFixed(0),
+            defaultValue: 'Accuracy: ±{{meters}}m',
+          })}
         </p>
       )}
     </div>

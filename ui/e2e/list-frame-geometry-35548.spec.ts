@@ -145,7 +145,7 @@ const ROW_ACTION = (() => {
   if (!cls) throw new Error(`${FILES.rowAction}: the row ⋮ trigger's class was not found`);
   return cls;
 })();
-const HEADER_LABEL = carrying(pick('dataTable', /<span className="([^"]+)" title=\{col\.header/, 'the column header label'), ['text-xs'], 'header label');
+const HEADER_LABEL = carrying(pick('dataTable', /<span className="([^"]+)" title=\{\[headerText\(col\)/, 'the column header label'), ['text-xs'], 'header label');
 const SUMMARY_CELL = carrying(pick('dataTable', /"(h-8 px-\S+ py-0 [^"]+)",\s*\n\s*col\.align === 'right'/, 'the summary cell'), ['h-8', 'tabular-nums'], 'summary cell');
 /** What the summary cell adds for a right-aligned column, read off its own arm. */
 const SUMMARY_RIGHT = pick('dataTable', /"h-8 px-\S+ py-0 [^"]+",\s*\n\s*col\.align === 'right' && '([^']+)'/, "the summary cell's right-aligned arm");

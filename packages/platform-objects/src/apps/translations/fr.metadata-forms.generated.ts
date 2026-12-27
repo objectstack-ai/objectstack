@@ -74,27 +74,27 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Champs mis en avant",
-        helpText: "Noms des champs de cet objet, du plus important au moins important — la première entrée l’emporte là où une seule peut figurer (ADR-0085). Détermine les colonnes par défaut des listes et des listes associées, les cartes, les aperçus d’enregistrements enfants, la carte de survol de l’enregistrement et le sélecteur d’enregistrements. Un nom qui n’est pas un champ de cet objet est refusé à la publication."
+        helpText: "Noms des champs de cet objet, du plus important au moins important — la première entrée l’emporte là où une seule peut figurer (ADR-0085). Détermine les colonnes par défaut des listes et des listes associées, les cartes sur téléphone d’une liste qui ne déclare aucune colonne et d’une liste associée qui n’en nomme aucune, les cartes d’un tableau kanban qui ne nomme ni champs de carte ni colonnes, les aperçus d’enregistrements enfants, la carte de survol de l’enregistrement et le sélecteur d’enregistrements. Un nom qui n’est pas un champ de cet objet est refusé à la publication."
       },
       relatedLists: {
         label: "Onglets de la page d’enregistrement",
         helpText: "Les onglets de la page d’enregistrement après la vue d’ensemble, dans l’ordre. Chaque entrée est un nom d’objet enfant (par ex. task), object.field lorsque cet enfant a plus d’une relation avec cet objet, un onglet intégré (sys_attachment, sys_approval_request, sys_activity) ou une entrée avec son propre titre et ses propres colonnes, définie dans les paramètres de l’objet d’App Studio. Dès qu’un élément est listé, une liste associée qu’aucune entrée ne nomme n’affiche aucun onglet, y compris une liste ajoutée par un autre paquet, jusqu’à ce que cet objet la nomme ; les pièces jointes ne s’affichent que si elles sont listées. Vide : toutes les listes s’affichent dans l’ordre par défaut. Un nom qui ne correspond à aucune relation pointant vers cet objet est refusé à l’enregistrement de l’objet."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Épingler la vue d’ensemble",
+        helpText: "Indique si la page d’enregistrement large, sur ordinateur, épingle la vue d’ensemble (les champs propres à l’enregistrement) dans une colonne de gauche à côté des autres onglets. Activé, y compris quand rien n’est défini : elle est épinglée dès que la page est assez large et a d’autres onglets. Désactivé : la pleine page sur ordinateur n’épingle à aucune largeur, et la vue d’ensemble est son premier onglet, ouvert par défaut, ses champs disposés selon la largeur sur trois colonnes au plus, même si elle contient une table associée. L’aperçu latéral et le téléphone s’affichent de la même façon dans les deux cas."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Onglets de champs",
+        helpText: "Groupes de champs affichés comme onglets de la page d’enregistrement standard, juste après la vue d’ensemble, dans cet ordre, avant les listes associées. Chaque onglet nomme les groupes qu’il affiche, dans l’ordre ; la vue d’ensemble garde les groupes qu’aucun onglet ne nomme et les champs sans groupe. L’onglet prend le titre et l’icône de son premier groupe. Le formulaire de saisie, les pages d’impression et les pages personnalisées ne changent pas. Un groupe qui place une liste associée affiche cette table dans l’onglet au lieu de la vue d’ensemble ; les formulaires l’affichent toujours au niveau du groupe. Un groupe nommé deux fois ou absent de Groupes de champs est refusé."
       },
       "fieldTabs.key": {
         label: "Clé",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Clé technique en snake_case, unique parmi les onglets de champs de cet objet ; c’est aussi l’adresse de l’onglet sur la page d’enregistrement (fields:clé)."
       },
       "fieldTabs.groups": {
         label: "Groupes",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "Les clés des groupes de champs que cet onglet affiche, dans l’ordre (au moins une). Un groupe rempli par une liste associée affiche cette table ici."
       },
       searchableFields: {
         label: "Champs de recherche",
@@ -453,29 +453,36 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Activer/désactiver les fonctionnalités système"
       },
       "enable.trackHistory": {
-        label: "Suivre l’historique"
+        label: "Suivre l’historique",
+        helpText: "Afficher les changements des champs d’un enregistrement dans sa chronologie."
       },
       "enable.fieldHistory": {
         label: "Valeurs des modifications de champ",
         helpText: "Valeurs ancienne → nouvelle des champs modifiés dans la chronologie d’activité de l’enregistrement. Par défaut, activé. Désactivé n’affiche plus de valeurs pour tout l’objet, quoi que dise un champ."
       },
       "enable.searchable": {
-        label: "Recherchable"
+        label: "Recherchable",
+        helpText: "Inclure les enregistrements de cet objet dans la recherche globale."
       },
       "enable.apiEnabled": {
-        label: "API activée"
+        label: "API activée",
+        helpText: "Fournir les enregistrements de cet objet par l’API. Si c’est désactivé, les pages qui les lisent par l’API ne fonctionnent plus non plus."
       },
       "enable.files": {
-        label: "Fichiers"
+        label: "Fichiers",
+        helpText: "Afficher un volet de pièces jointes sur les enregistrements. Si c’est désactivé, aucun fichier ne peut y être joint."
       },
       "enable.feeds": {
-        label: "Fils d’actualité"
+        label: "Fils d’actualité",
+        helpText: "Permettre aux utilisateurs de commenter les enregistrements. Si c’est désactivé, les nouveaux commentaires sont refusés."
       },
       "enable.activities": {
-        label: "Activités"
+        label: "Activités",
+        helpText: "Garder une chronologie indiquant quand un enregistrement a été créé, modifié ou supprimé."
       },
       "enable.clone": {
-        label: "Cloner"
+        label: "Cloner",
+        helpText: "Permettre aux utilisateurs de copier un enregistrement."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Approbations visibles par les lecteurs",
@@ -546,6 +553,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "Organisation",
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
+      },
+      owningCompany: {
+        label: "Origine de l’entreprise",
+        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Champs de recherche",
+        helpText: "Noms des champs de recherche de cet objet, dans l’ordre où ils sont consultés. Le premier qui est rempli et dont l’enregistrement a une entreprise la donne au nouvel enregistrement."
       },
       sharingModel: {
         label: "Modèle de partage",
@@ -634,7 +649,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "Actions utilisateur",
-        helpText: "Les entrées génériques (Nouveau, Importer, Modifier, Supprimer, Exporter) que les clients d’interface proposent sur les enregistrements de cet objet, en remplaçant la valeur par défaut de managedBy entrée par entrée. Une entrée non définie conserve cette valeur par défaut : platform propose les cinq ; config et system-data toutes sauf Importer ; engine-owned, append-only et better-auth uniquement Exporter. Un interrupteur non modifié n’écrit rien : il apparaît donc désactivé même là où la valeur par défaut propose l’entrée. Sur un objet engine-owned ou append-only, activer une entrée permet aussi aux utilisateurs d’effectuer cette écriture via l’API de données. Les utilisateurs ont toujours besoin de l’autorisation correspondante. Changer de propriétaire ne fait pas partie de cette matrice : sa valeur par défaut suit le modèle de partage (voir son entrée)."
+        helpText: "Les entrées génériques (Nouveau, Importer, Modifier, Supprimer, Exporter) que les clients d’interface proposent sur les enregistrements de cet objet, en remplaçant la valeur par défaut de managedBy entrée par entrée. Une entrée non définie conserve cette valeur par défaut : platform propose les cinq ; config et system-data toutes sauf Importer ; engine-owned, append-only, synced et better-auth uniquement Exporter. Un interrupteur non modifié n’écrit rien : Exporter apparaît activé, car toutes les valeurs par défaut le proposent ; les autres apparaissent désactivés même là où la valeur par défaut propose l’entrée. Sur un objet engine-owned ou append-only, activer une entrée permet aussi aux utilisateurs d’effectuer cette écriture via l’API de données. Les utilisateurs ont toujours besoin de l’autorisation correspondante. Changer de propriétaire ne fait pas partie de cette matrice : sa valeur par défaut suit le modèle de partage (voir son entrée)."
       },
       "userActions.create": {
         label: "Créer",
@@ -662,19 +677,43 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Disposition des actions",
-        helpText: "L’ordre des actions de cet objet et celles qui sont des boutons, par portée : pinned (au plus 3 boutons, dans l’ordre) et more (l’ordre du menu Plus ; une action nommée dans aucun des deux suit dans son ordre par défaut). Non défini : chaque surface choisit ses boutons selon l’ordre des actions, comme avant."
+        helpText: "Quelles actions de cet objet s’affichent en boutons, et l’ordre de toutes. Si ce champ est vide, chaque endroit choisit ses boutons selon l’ordre habituel des actions."
       },
       "actionLayout.list": {
         label: "Liste",
-        helpText: "La barre d’outils de la page de liste, sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans la barre de la liste ; $import / $export seulement dans pinned. Au plus 3 épinglées. Non épinglés, la page affiche toujours son propre menu Importer / Exporter. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé dans la barre de la liste ; un tel nom n’affiche rien."
+        helpText: "La barre d’outils de la page de liste. Indiquez les noms d’API des actions qui y sont placées ; les autres noms n’affichent rien. $import et $export désignent Importer et Exporter, et ne peuvent être que des boutons. Sans eux, la page affiche son propre menu pour les deux."
+      },
+      "actionLayout.list.pinned": {
+        label: "Boutons",
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
+      },
+      "actionLayout.list.more": {
+        label: "Menu Plus",
+        helpText: "Noms des actions placées en tête du menu Plus, dans cet ordre. Les autres suivent dans leur ordre habituel."
       },
       "actionLayout.record": {
         label: "Enregistrement",
-        helpText: "L’en-tête de l’enregistrement (page de l’enregistrement, aperçu latéral, barre du bas sur téléphone), sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans l’en-tête de l’enregistrement ou son menu Plus. Au plus 3 épinglées. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé sur la page de l’enregistrement ; un tel nom n’affiche rien."
+        helpText: "Le haut d’un enregistrement : sur sa page, dans l’aperçu latéral et dans la barre du téléphone. Indiquez les noms d’API des actions placées sur la page de l’enregistrement ; les autres noms n’affichent rien."
+      },
+      "actionLayout.record.pinned": {
+        label: "Boutons",
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
+      },
+      "actionLayout.record.more": {
+        label: "Menu Plus",
+        helpText: "Noms des actions placées en tête du menu Plus, dans cet ordre. Les autres suivent dans leur ordre habituel."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Sélection",
+        helpText: "La barre qui apparaît quand au moins deux lignes d’une grille sont sélectionnées. Indiquez les noms d’API des actions qui y sont placées ; les autres noms n’affichent rien. Une fois ce réglage défini, les actions groupées d’une vue viennent en premier sous « Plus »."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Boutons",
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
+      },
+      "actionLayout.selection.more": {
+        label: "Menu Plus",
+        helpText: "Noms des actions placées en tête du menu Plus, dans cet ordre. Les autres suivent dans leur ordre habituel."
       },
       editMode: {
         label: "Mode de modification",
@@ -882,6 +921,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           plain: "Simple"
         }
       },
+      nullLabel: {
+        label: "Texte de la valeur vide",
+        helpText: "Mot affiché à la place d'un tiret lorsque la valeur est vide, par ex. Illimité. Affichage uniquement : la valeur reste vide dans les filtres, les rapports et les exports. Une formule qui ne peut pas être calculée est vide aussi et affiche ce mot."
+      },
       currencyConfig: {
         label: "Configuration de la devise",
         helpText: "La devise de ce champ — un champ devise, ou une formule dont le type de retour est Currency. Non défini : mode dynamique. La valeur est un simple nombre dans tous les modes."
@@ -910,6 +953,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       maxSize: {
         label: "Taille maximale",
         helpText: "Taille de fichier maximale autorisée en OCTETS (entier positif). Appliquée côté serveur à l’écriture par rapport à la taille du fichier stocké — un fichier sans taille enregistrée ne peut pas la dépasser."
+      },
+      requiredParts: {
+        label: "Parties obligatoires",
+        helpText: "Parties de l'adresse à remplir : rue, ville, état ou province, code postal, pays. Une adresse entièrement vide reste acceptée sauf si le champ est obligatoire ; dès qu'une partie est remplie, ou si le champ est obligatoire, toutes les parties choisies ici doivent l'être. Non défini : une partie quelconque suffit."
       },
       accept: {
         label: "Types acceptés",
@@ -1189,10 +1236,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Identifiant snake_case (non modifiable après la création)"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel ce hook est affiché."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Ce que fait le hook et pourquoi, pour les personnes qui le maintiennent."
       },
       object: {
         label: "Objet",
@@ -1274,12 +1323,17 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Gestionnaire",
         helpText: "Nom de la fonction de gestion (obsolète — préférez `body`)"
       },
+      batch: {
+        label: "Par lot",
+        helpText: "S’exécute une seule fois pour tous les enregistrements d’une insertion, que le code lit dans ctx.records, au lieu d’une fois par enregistrement. Événements d’insertion uniquement"
+      },
       async: {
         label: "Asynchrone",
         helpText: "Exécuter en arrière-plan, sans bloquer la transaction"
       },
       onError: {
         label: "En cas d’erreur",
+        helpText: "Ce qui se passe quand le hook échoue. Interrompre refuse l’opération et affiche l’erreur ; Journaliser enregistre l’erreur et continue.",
         options: {
           abort: "Interrompre",
           log: "Journaliser"
@@ -1429,10 +1483,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique par environnement"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel cette vue s’affiche."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une phrase qui explique ce que montre cette vue."
       },
       type: {
         label: "Type",
@@ -1440,7 +1496,23 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Données",
-        helpText: "Source de données — par ex. {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "D’où la vue tire ses lignes."
+      },
+      "data.provider": {
+        label: "Origine",
+        helpText: "Lire les enregistrements d’un objet, ou afficher une liste fixe de lignes.",
+        options: {
+          object: "Un objet",
+          value: "Une liste fixe"
+        }
+      },
+      "data.object": {
+        label: "Objet",
+        helpText: "L’objet dont la vue affiche les enregistrements."
+      },
+      "data.items": {
+        label: "Lignes",
+        helpText: "Les lignes de la liste fixe."
       },
       columns: {
         label: "Colonnes",
@@ -1584,22 +1656,363 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Options de taille de page disponibles"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "Comment le tableau et ses cartes sont dessinés."
+      },
+      "kanban.groupByField": {
+        label: "Colonnes par",
+        helpText: "Le tableau a une colonne pour chaque option de ce champ, en général un statut."
+      },
+      "kanban.lanes": {
+        label: "Colonnes visibles",
+        helpText: "Les colonnes à dessiner, dans cet ordre. Écrivez la valeur enregistrée de chaque option, pas son nom. Si ce champ est vide, chaque option a une colonne. Les enregistrements ayant une autre valeur apparaissent dans « Non catégorisé »."
+      },
+      "kanban.columns": {
+        label: "Champs de la carte",
+        helpText: "Les champs que chaque carte affiche sous son titre."
+      },
+      "kanban.titleField": {
+        label: "Champ de titre",
+        helpText: "Le champ qui sert de titre à chaque carte. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "kanban.summarizeField": {
+        label: "Total de colonne",
+        helpText: "Un champ numérique. Le haut de chaque colonne en affiche le total. Absent si la synthèse de colonne ci-dessous est définie."
+      },
+      "kanban.summary": {
+        label: "Synthèse de colonne",
+        helpText: "Un chiffre au bas de chaque colonne, comme un nombre ou une moyenne."
+      },
+      "kanban.summary.type": {
+        label: "Chiffre",
+        helpText: "Ce que le chiffre indique.",
+        options: {
+          none: "Aucun",
+          count: "Nombre",
+          sum: "Somme",
+          avg: "Moyenne",
+          min: "Minimum",
+          max: "Maximum"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Champ",
+        helpText: "Le champ qui sert à calculer le chiffre. Une somme, une moyenne, un minimum ou un maximum en a besoin."
+      },
+      "kanban.showFieldLabels": {
+        label: "Afficher les noms des champs",
+        helpText: "Écrire le nom de chaque champ à côté de sa valeur. Activé, sauf si vous le désactivez."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Masquer les champs vides",
+        helpText: "Ne pas afficher un champ sans valeur. Activé, sauf si vous le désactivez."
+      },
+      "kanban.cardFooter": {
+        label: "Compteurs sur la carte",
+        helpText: "Compteurs au bas de chaque carte ; chacun s’affiche s’il est supérieur à zéro."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Commentaires ouverts",
+        helpText: "Combien de fils de commentaires de l’enregistrement ne sont pas encore résolus."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Pièces jointes",
+        helpText: "Combien de fichiers sont joints à l’enregistrement. L’objet doit autoriser les pièces jointes."
       },
       calendar: {
-        label: "Calendrier"
+        label: "Calendrier",
+        helpText: "Quels champs placent un enregistrement dans le calendrier, et son apparence."
+      },
+      "calendar.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Le calendrier place chaque enregistrement à cette date."
+      },
+      "calendar.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Le dernier jour d’un enregistrement qui dure plusieurs jours. S’il est vide, un enregistrement occupe un jour."
+      },
+      "calendar.titleField": {
+        label: "Champ de titre",
+        helpText: "Le texte d’une entrée. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "calendar.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque entrée prend la couleur de l’option choisie dans ce champ."
+      },
+      "calendar.allDayField": {
+        label: "Champ « journée entière »",
+        helpText: "Un champ oui/non. Une entrée à « Oui » se place en haut du jour, sans heure."
+      },
+      "calendar.initialDate": {
+        label: "S’ouvre sur",
+        helpText: "Si ce champ est vide, le calendrier s’ouvre sur aujourd’hui. Écrivez first_record pour l’enregistrement le plus ancien, next_record pour le prochain à partir d’aujourd’hui, ou un mot de date comme {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Quels champs forment une barre, et ce que l’on peut faire dans le diagramme."
+      },
+      "gantt.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Chaque barre commence à cette date."
+      },
+      "gantt.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Chaque barre se termine à cette date."
+      },
+      "gantt.titleField": {
+        label: "Champ de titre",
+        helpText: "Le nom d’une tâche dans la liste des tâches et sur sa barre."
+      },
+      "gantt.progressField": {
+        label: "Champ de progression",
+        helpText: "Un pourcentage de 0 à 100. La barre est remplie jusque-là."
+      },
+      "gantt.dependenciesField": {
+        label: "Champ des prédécesseurs",
+        helpText: "Le champ qui liste les tâches que celle-ci attend. Le diagramme trace une ligne entre elles."
+      },
+      "gantt.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque barre prend la couleur de l’option choisie dans ce champ."
+      },
+      "gantt.parentField": {
+        label: "Champ parent",
+        helpText: "Le champ qui désigne la tâche parente. La liste des tâches s’affiche alors en arborescence."
+      },
+      "gantt.typeField": {
+        label: "Champ de type de ligne",
+        helpText: "Un champ qui contient task, summary, milestone ou group. Il décide de la façon dont la ligne est dessinée."
+      },
+      "gantt.baselineStartField": {
+        label: "Champ de début prévu",
+        helpText: "Quand la tâche devait commencer. Avec les deux dates prévues, le plan est dessiné à côté de la barre."
+      },
+      "gantt.baselineEndField": {
+        label: "Champ de fin prévue",
+        helpText: "Quand la tâche devait se terminer."
+      },
+      "gantt.groupByField": {
+        label: "Champ de regroupement",
+        helpText: "Les tâches ayant la même valeur dans ce champ sont réunies sous un même titre."
+      },
+      "gantt.resourceView": {
+        label: "Afficher la charge de travail",
+        helpText: "Afficher la charge de chaque personne ou ressource, à la place des barres des tâches. Il faut un champ de ressource."
+      },
+      "gantt.assigneeField": {
+        label: "Champ de ressource",
+        helpText: "La personne ou la ressource pour laquelle une tâche compte dans la charge de travail."
+      },
+      "gantt.effortField": {
+        label: "Champ d’effort",
+        helpText: "Un champ numérique : combien une tâche compte dans la charge de travail. S’il est vide, chaque tâche compte pour 1."
+      },
+      "gantt.capacity": {
+        label: "Capacité",
+        helpText: "Ce qu’une personne ou une ressource peut prendre dans la charge de travail. Tout dépassement est signalé. Si ce champ est vide, c’est 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Champs de l’infobulle",
+        helpText: "Champs affichés quand le pointeur est sur une barre, dans cet ordre. Écrivez leurs noms sous forme de liste, par exemple [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Filtres rapides",
+        helpText: "Menus de filtre au-dessus du diagramme, un par ligne. Laissez les options vides pour proposer celles du champ lui-même."
+      },
+      "gantt.quickFilters.field": {
+        label: "Champ"
+      },
+      "gantt.quickFilters.label": {
+        label: "Libellé"
+      },
+      "gantt.quickFilters.options": {
+        label: "Choix proposés"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Zoomer sur les tâches filtrées",
+        helpText: "Après un filtrage, ajuster les dates aux tâches restantes. Activé, sauf si vous le désactivez."
+      },
+      "gantt.viewMode": {
+        label: "Unité de temps",
+        helpText: "Ce que représente une colonne à l’ouverture du diagramme.",
+        options: {
+          day: "Jour",
+          week: "Semaine",
+          month: "Mois",
+          quarter: "Trimestre",
+          year: "Année"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Champ de couleur du contour",
+        helpText: "Un champ qui contient une couleur, comme red ou #ff0000. La barre reçoit un contour de cette couleur, par exemple pour une tâche en retard."
+      },
+      "gantt.lockField": {
+        label: "Champ de verrouillage",
+        helpText: "Un champ oui/non. Une barre à « Oui » peut être ouverte, mais pas déplacée, redimensionnée ni liée."
+      },
+      "gantt.objectField": {
+        label: "Champ de l’objet de la ligne",
+        helpText: "Pour un diagramme qui mélange les enregistrements de plusieurs objets : le champ qui contient le nom d’API de l’objet auquel appartient une ligne. Ouvrir la ligne ouvre alors cet enregistrement."
+      },
+      "gantt.summaryExtent": {
+        label: "Longueur d’une barre parente",
+        helpText: "D’où la barre d’une tâche parente tire ses dates. Si ce champ est vide, de ses sous-tâches. Une tâche parente sans dates propres les prend toujours de ses sous-tâches.",
+        options: {
+          children: "De ses sous-tâches",
+          self: "De ses propres dates"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Réduit à partir du niveau",
+        helpText: "Les tâches de ce niveau et des niveaux inférieurs sont réduites au départ. Le niveau le plus haut est 0. Si ce champ est vide, tout est ouvert au départ."
+      },
+      "gantt.dependencyTypes": {
+        label: "Types de liens",
+        helpText: "Laisser choisir le type d’un lien, comme début à début. Activé par défaut. Désactivez-le si le champ des prédécesseurs n’enregistre que la tâche qui vient en premier."
+      },
+      "gantt.timeZone": {
+        label: "Fuseau horaire",
+        helpText: "Le fuseau horaire du diagramme, comme Asia/Shanghai. Si ce champ est vide, c’est celui des autres pages."
+      },
+      "gantt.exportFileName": {
+        label: "Nom du fichier exporté",
+        helpText: "Le début du nom d’un fichier PNG ou PDF exporté. L’heure est ajoutée ensuite."
+      },
+      "gantt.interactions": {
+        label: "Ce que l’on peut modifier",
+        helpText: "Ce qu’une personne autorisée à modifier les enregistrements peut faire dans le diagramme. Tout est activé, sauf si vous le désactivez."
+      },
+      "gantt.interactions.move": {
+        label: "Déplacer les barres",
+        helpText: "Faire glisser une barre vers d’autres dates."
+      },
+      "gantt.interactions.resize": {
+        label: "Changer la durée",
+        helpText: "Faire glisser le début ou la fin d’une barre."
+      },
+      "gantt.interactions.progress": {
+        label: "Régler la progression",
+        helpText: "Faire glisser la progression d’une barre."
+      },
+      "gantt.interactions.link": {
+        label: "Lier les tâches",
+        helpText: "Ajouter et supprimer les lignes entre les tâches."
+      },
+      "gantt.timeSegments": {
+        label: "Équipes horaires",
+        helpText: "Diviser chaque jour en équipes horaires. Utilisé quand l’unité de temps est « Jour »."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "Le jour commence à",
+        helpText: "Quand commence la première équipe, par exemple 08:00. Si ce champ est vide, un jour commence à minuit."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Équipes d’une journée",
+        helpText: "Les équipes dans l’ordre, à partir du début du jour. Écrivez les heures comme 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Clé"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Libellé"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Début"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Fin"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Couleur"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Marquer minuit",
+        helpText: "Tracer une ligne pointillée à minuit dans une équipe qui le dépasse. Activé, sauf si vous le désactivez."
       },
       gallery: {
-        label: "Galerie"
+        label: "Galerie",
+        helpText: "Ce que chaque carte affiche, et sa taille."
+      },
+      "gallery.coverField": {
+        label: "Champ d’image",
+        helpText: "Le champ d’image ou de pièce jointe d’où vient la couverture de chaque carte."
+      },
+      "gallery.coverFit": {
+        label: "Ajustement de l’image",
+        helpText: "Une couverture remplie rogne l’image. Une image entière est dessinée en petit à côté du titre, ce qui convient aux logos et aux icônes.",
+        options: {
+          cover: "Remplir la couverture",
+          contain: "Image entière"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Taille des cartes",
+        helpText: "La taille des cartes au départ. Chacun peut la changer pour soi dans la barre d’outils.",
+        options: {
+          small: "Petite",
+          medium: "Moyenne",
+          large: "Grande"
+        }
+      },
+      "gallery.titleField": {
+        label: "Champ de titre",
+        helpText: "Le champ qui sert de titre à chaque carte. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "gallery.visibleFields": {
+        label: "Champs de la carte",
+        helpText: "Les champs que chaque carte affiche sous son titre."
       },
       timeline: {
-        label: "Chronologie"
+        label: "Chronologie",
+        helpText: "Quels champs placent un enregistrement sur la chronologie, et comment les entrées sont regroupées."
+      },
+      "timeline.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Chaque enregistrement est placé sur la chronologie à cette date."
+      },
+      "timeline.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Si elle diffère de la date de début, une entrée affiche les deux dates."
+      },
+      "timeline.titleField": {
+        label: "Champ de titre",
+        helpText: "Le texte d’une entrée."
+      },
+      "timeline.groupByField": {
+        label: "Champ de regroupement",
+        helpText: "Les entrées ayant la même valeur sont réunies. Si ce champ est vide, elles sont regroupées par date, comme « Aujourd’hui » et « Cette semaine »."
+      },
+      "timeline.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque entrée prend la couleur de l’option choisie dans ce champ."
       },
       chart: {
-        label: "Graphique"
+        label: "Graphique",
+        helpText: "Ce que le graphique dessine. Il faut un jeu de données et au moins une mesure."
+      },
+      "chart.chartType": {
+        label: "Type de graphique",
+        helpText: "Comment les chiffres sont dessinés. Si ce champ est vide, c’est un graphique à barres.",
+        options: {
+          bar: "Graphique à barres",
+          line: "Graphique en courbes",
+          pie: "Graphique circulaire",
+          area: "Graphique en aires",
+          scatter: "Nuage de points"
+        }
+      },
+      "chart.dataset": {
+        label: "Jeu de données",
+        helpText: "Le jeu de données où le graphique lit ses chiffres."
+      },
+      "chart.dimensions": {
+        label: "Dimensions d’analyse",
+        helpText: "Ce par quoi les chiffres sont regroupés, avec leurs noms dans le jeu de données."
+      },
+      "chart.values": {
+        label: "Mesures",
+        helpText: "Les chiffres à dessiner, avec leurs noms dans le jeu de données."
       },
       userFilters: {
         label: "Filtres utilisateur",
@@ -1688,10 +2101,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Couleur de ligne",
         helpText: "Autoriser les utilisateurs à configurer la coloration des lignes depuis la barre d’outils. Bascule booléenne — les règles de couleur elles-mêmes se trouvent dans le bloc `rowColor` au niveau de la vue. Désactivé par défaut : la coloration des lignes est facultative."
       },
-      "userActions.buttons": {
-        label: "Boutons",
-        helpText: "ID des boutons d’action personnalisés à afficher dans la barre d’outils"
-      },
       addRecord: {
         label: "Ajouter un enregistrement",
         helpText: "Configuration du point d’entrée d’ajout d’enregistrement"
@@ -1702,7 +2111,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Position",
-        helpText: "Position du bouton d’ajout d’enregistrement : `top` (la barre d’outils, par défaut), `bottom` (sous la liste) ou `both`"
+        helpText: "Position du bouton d’ajout d’enregistrement : `top` (la barre d’outils, par défaut), `bottom` (sous la liste) ou `both`",
+        options: {
+          top: "Dans la barre d’outils",
+          bottom: "Sous la liste",
+          both: "Aux deux endroits"
+        }
       },
       showRecordCount: {
         label: "Afficher le nombre d’enregistrements",
@@ -1741,8 +2155,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Utilisateur qui a verrouillé la configuration de la vue"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Autorisations requises",
+        helpText: "Qui voit cette vue : les capacités qu’une personne doit détenir, toutes celles de la liste. Les ensembles d’autorisations accordent les capacités, et un poste transmet celles de ses ensembles d’autorisations. Laissez vide et tous ceux qui voient la liste voient cette vue. Pour la montrer à plusieurs groupes, choisissez une capacité et accordez-la à l’ensemble d’autorisations de chaque groupe. Le serveur l’applique : les autres ne trouvent pas la vue dans la liste et sont refusés s’ils l’ouvrent directement. La règle vaut aussi pour vous : indiquez une capacité que vous n’avez pas, ou mal orthographiée, et vous ne verrez plus cette vue dans la liste non plus."
       },
       object: {
         label: "Objet"
@@ -1888,6 +2302,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Apparence",
         helpText: "Visualisations autorisées (Grille / Kanban / Calendrier / …) et visibilité de la description"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Afficher la description",
+        helpText: "Afficher la description au-dessus de la liste."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Visualisations autorisées",
+        helpText: "Les façons de regarder cette liste. Si une seule est choisie, la page s’y tient."
+      },
       "interfaceConfig.userFilters": {
         label: "Filtres utilisateur",
         helpText: "Barre de filtres de l’utilisateur final : Aucun (pas de barre) / Onglets (préréglages nommés) / Liste déroulante (par champ). Aucun supprime la configuration."
@@ -1896,19 +2318,82 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Actions utilisateur",
         helpText: "Bascules de la barre d’outils (recherche, tri, filtre, hauteur de ligne)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Tri",
+        helpText: "Autoriser les utilisateurs à trier les enregistrements"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Recherche",
+        helpText: "Autoriser les utilisateurs à rechercher des enregistrements"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filtre",
+        helpText: "Autoriser les utilisateurs à filtrer les enregistrements"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Hauteur de ligne",
+        helpText: "Permettre aux utilisateurs de changer la hauteur des lignes."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Groupe",
+        helpText: "Permettre aux utilisateurs de changer le regroupement de la liste."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Modification en ligne",
+        helpText: "Permettre à ceux qui peuvent modifier un enregistrement de le faire directement dans la liste."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Masquer les champs",
+        helpText: "Permettre à chacun de masquer et d’afficher des colonnes pour lui-même."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Couleur de ligne",
+        helpText: "Permettre aux utilisateurs de colorer les lignes depuis la barre d’outils."
+      },
       "interfaceConfig.addRecord": {
         label: "Ajouter un enregistrement",
         helpText: "Point d’entrée d’ajout d’enregistrement"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Activé"
+        label: "Activé",
+        helpText: "Afficher le bouton qui ajoute un enregistrement."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Position"
+        label: "Position",
+        helpText: "Où se trouve le bouton qui ajoute un enregistrement.",
+        options: {
+          top: "Dans la barre d’outils",
+          bottom: "Sous la liste",
+          both: "Aux deux endroits"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "État vide",
         helpText: "Ce que la page affiche lorsque sa liste ne contient aucune ligne : un titre, un message, une icône et un lien. Défini ici, il remplace l’état vide de la vue source."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Titre",
+        helpText: "Le titre affiché quand la liste n’a aucune ligne."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Texte",
+        helpText: "Une ligne de texte sous le titre, par exemple ce qu’il faut faire ensuite."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Icône",
+        helpText: "L’icône au-dessus du titre. Vide : l’icône standard est affichée."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Lien",
+        helpText: "Un lien sous le texte, par exemple vers un mode d’emploi."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Texte du lien",
+        helpText: "Les mots sur lesquels on clique."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Adresse",
+        helpText: "La page ou l’adresse web que le lien ouvre."
       },
       "interfaceConfig.buttons": {
         label: "Boutons",
@@ -1940,8 +2425,20 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Mode de remplacement de la page : full ou slotted (pour les pages d’enregistrement)"
       },
       aria: {
-        label: "Aria",
+        label: "ARIA",
         helpText: "Attributs d’accessibilité (libellés ARIA, rôles)"
+      },
+      "aria.ariaLabel": {
+        label: "Nom pour les lecteurs d’écran",
+        helpText: "Le nom qu’un lecteur d’écran donne à cette page."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Décrit par",
+        helpText: "ID de l’élément de la page dont le texte la décrit plus en détail."
+      },
+      "aria.role": {
+        label: "Rôle",
+        helpText: "Ce pour quoi un lecteur d’écran prend cette page, par exemple main ou region. Laissez vide en cas de doute."
       }
     }
   },
@@ -1965,8 +2462,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Filtres par défaut et globaux appliqués à l’ensemble des widgets."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Accès",
+        description: "Qui peut voir ce tableau de bord."
       },
       advanced: {
         label: "Avancé",
@@ -1983,7 +2480,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Le titre que les utilisateurs voient pour ce tableau de bord."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une phrase sur ce que montre ce tableau de bord, affichée sous son titre."
       },
       columns: {
         label: "Colonnes",
@@ -2096,12 +2594,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "La période affichée à l’ouverture du tableau de bord, et si les utilisateurs peuvent choisir leurs propres dates."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Champ de date",
+        helpText: "Le champ de date sur lequel la période filtre. Laissez vide pour utiliser la date de création."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Période par défaut",
+        helpText: "La période affichée à l’ouverture du tableau de bord.",
         options: {
           today: "Aujourd'hui",
           yesterday: "Hier",
@@ -2123,8 +2621,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Autoriser une période personnalisée",
+        helpText: "Laisser les lecteurs choisir eux-mêmes les dates de début et de fin."
       },
       globalFilters: {
         label: "Filtres globaux",
@@ -2166,8 +2664,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Les widgets auxquels ce filtre s'applique, par ID de widget, lorsque la portée est widget."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Autorisations requises",
+        helpText: "Qui voit ce tableau de bord : les capacités qu’une personne doit détenir, toutes celles de la liste. Les ensembles d’autorisations accordent les capacités, et un poste transmet celles de ses ensembles d’autorisations. Laissez vide et tout le monde voit ce tableau de bord. Pour le montrer à plusieurs groupes, choisissez une capacité et accordez-la à l’ensemble d’autorisations de chaque groupe. Le serveur l’applique : les autres ne trouvent pas le tableau de bord dans la liste et sont refusés s’ils l’ouvrent directement. La règle vaut aussi pour vous : indiquez une capacité que vous n’avez pas, ou mal orthographiée, et vous ne pourrez plus ouvrir ce tableau de bord non plus."
       }
     }
   },
@@ -2198,7 +2696,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Nom",
-        helpText: "snake_case, unique"
+        helpText: "Nom unique en snake_case"
       },
       label: {
         label: "Libellé",
@@ -2562,6 +3060,22 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       branding: {
         label: "Image de marque",
         helpText: "Couleurs principale/secondaire, logo, thème"
+      },
+      "branding.primaryColor": {
+        label: "Couleur principale",
+        helpText: "La couleur principale de la page tant que cette application est ouverte, en code hexadécimal, par exemple #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Couleur d’accentuation",
+        helpText: "La couleur derrière les éléments mis en évidence tant que cette application est ouverte, en code hexadécimal."
+      },
+      "branding.logo": {
+        label: "Logo de l’application",
+        helpText: "Adresse web du logo. Utilisez une image carrée d’au moins 64 pixels, si possible en SVG."
+      },
+      "branding.favicon": {
+        label: "Icône de l’onglet du navigateur",
+        helpText: "Adresse web de l’icône affichée sur l’onglet du navigateur tant que cette application est ouverte."
       },
       requiredPermissions: {
         label: "Autorisations requises",
@@ -2933,11 +3447,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Identifiant unique snake_case"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel ce rapport est affiché."
       },
       description: {
         label: "Description",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Une phrase sur ce que montre ce rapport, affichée sous son nom."
       },
       type: {
         label: "Type",
@@ -3028,17 +3543,155 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Graphique",
         helpText: "Configuration du graphique (type, légende, couleurs)"
       },
+      "chart.type": {
+        label: "Type de graphique",
+        helpText: "Comment le graphique est dessiné. Un graphique a besoin de ce choix, d’un axe horizontal et d’un axe vertical."
+      },
+      "chart.title": {
+        label: "Titre",
+        helpText: "Le titre au-dessus du graphique."
+      },
+      "chart.subtitle": {
+        label: "Sous-titre",
+        helpText: "Une ligne plus petite sous le titre."
+      },
+      "chart.description": {
+        label: "Description pour les lecteurs d’écran",
+        helpText: "Ce que montre le graphique, lu à voix haute par un lecteur d’écran."
+      },
+      "chart.xAxis": {
+        label: "Axe horizontal (groupe)",
+        helpText: "Nom de la dimension de la source de données selon laquelle le graphique est regroupé."
+      },
+      "chart.yAxis": {
+        label: "Axe vertical (mesure)",
+        helpText: "Nom de la mesure de la source de données que montre le graphique."
+      },
+      "chart.series": {
+        label: "Séries",
+        helpText: "Change l’aspect de certaines séries. Chaque ligne nomme la mesure à changer, ou une valeur de la répartition ci-dessous."
+      },
+      "chart.series.name": {
+        label: "Nom"
+      },
+      "chart.series.label": {
+        label: "Libellé"
+      },
+      "chart.series.type": {
+        label: "Type de graphique",
+        helpText: "Dessine cette série en barres, en courbe ou en aire. Tout autre type ne change rien."
+      },
+      "chart.series.color": {
+        label: "Couleur"
+      },
+      "chart.series.stack": {
+        label: "Groupe d’empilement"
+      },
+      "chart.series.yAxis": {
+        label: "Côté de l’axe",
+        options: {
+          left: "Gauche",
+          right: "Droite"
+        }
+      },
+      "chart.series.variant": {
+        label: "Rôle",
+        options: {
+          primary: "Principale",
+          comparison: "Comparaison"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Motif de tirets"
+      },
+      "chart.series.opacity": {
+        label: "Opacité"
+      },
+      "chart.colors": {
+        label: "Couleurs",
+        helpText: "Les couleurs du graphique, dans l’ordre où elles sont utilisées."
+      },
+      "chart.height": {
+        label: "Hauteur (px)",
+        helpText: "Une hauteur fixe en pixels. Vide : 280."
+      },
+      "chart.showLegend": {
+        label: "Afficher la légende",
+        helpText: "Montrer ce que représente chaque couleur."
+      },
+      "chart.showDataLabels": {
+        label: "Afficher les valeurs",
+        helpText: "Écrire les nombres sur le graphique."
+      },
+      "chart.annotations": {
+        label: "Lignes et bandes de référence",
+        helpText: "Lignes ou bandes dessinées sur le graphique, par exemple un objectif."
+      },
+      "chart.annotations.type": {
+        label: "Genre",
+        options: {
+          line: "Ligne",
+          region: "Bande"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Axe",
+        options: {
+          x: "Axe horizontal",
+          y: "Axe vertical"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Valeur"
+      },
+      "chart.annotations.endValue": {
+        label: "Valeur de fin"
+      },
+      "chart.annotations.color": {
+        label: "Couleur"
+      },
+      "chart.annotations.label": {
+        label: "Libellé"
+      },
+      "chart.annotations.style": {
+        label: "Style de ligne",
+        options: {
+          solid: "Continu",
+          dashed: "Tirets",
+          dotted: "Pointillés"
+        }
+      },
+      "chart.interaction": {
+        label: "Interactions",
+        helpText: "Ce que les utilisateurs peuvent faire sur le graphique."
+      },
+      "chart.interaction.tooltips": {
+        label: "Détails au survol",
+        helpText: "Afficher les nombres sous le pointeur."
+      },
+      "chart.interaction.brush": {
+        label: "Sélecteur de plage",
+        helpText: "Afficher sous le graphique un curseur qui en agrandit une partie."
+      },
+      "chart.seriesBy": {
+        label: "Répartir par",
+        helpText: "Nom d’une deuxième dimension ; le graphique dessine une série pour chacune de ses valeurs. Elle doit être différente de l’axe horizontal. Les graphiques circulaires, en anneau, en entonnoir, en treemap et de Sankey n’en acceptent pas."
+      },
+      "chart.showEmptyGroups": {
+        label: "Afficher les groupes vides",
+        helpText: "Afficher aussi les choix de l’axe horizontal qui n’ont aucun enregistrement. Fonctionne sur les graphiques à barres, en colonnes, à barres horizontales, en courbes, en aires, en radar et combinés."
+      },
       dateRange: {
         label: "Plage de dates",
         helpText: "Période par défaut et sélecteur de plage personnalisée. La dimension doit être une dimension de date du jeu de données ; laissez vide lorsque le jeu de données en a exactement une."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Champ de date",
+        helpText: "Le regroupement par date de la source de données auquel la période s’applique. Laissez vide si la source de données n’en a qu’un."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Période par défaut",
+        helpText: "La période affichée à l’ouverture du rapport.",
         options: {
           today: "Aujourd'hui",
           yesterday: "Hier",
@@ -3060,24 +3713,24 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Autoriser une période personnalisée",
+        helpText: "Laisser les utilisateurs choisir eux-mêmes les dates de début et de fin."
       },
       exportOptions: {
         label: "Options d’export",
         helpText: "Formats de téléchargement (csv, xlsx) et nom de fichier. Qui peut télécharger dépend de l’autorisation d’export sur l’objet du jeu de données."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Formats proposés",
+        helpText: "Les formats de téléchargement proposés. Non défini : csv et xlsx ; une liste vide désactive les téléchargements."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Inclure les en-têtes",
+        helpText: "Écrire les noms des colonnes sur la première ligne du fichier téléchargé."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Nom du fichier",
+        helpText: "Le début du nom du fichier téléchargé. Laissé vide, le fichier porte le libellé du rapport, ou son nom s’il n’a pas de libellé."
       }
     }
   },
@@ -3213,7 +3866,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Informations de base",
-        description: "Identité du flux et manière dont il démarre."
+        description: "Nom du flux et à quoi il sert."
       },
       canvas: {
         label: "Canevas",
@@ -3350,7 +4003,36 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Gestion des erreurs",
-        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue)"
+        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "Quand une étape échoue",
+        helpText: "Arrêter termine l’exécution avec une erreur. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé. Continuer marque l’étape comme échouée et passe à la suivante ; si une décision, une approbation, un écran ou une attente échoue, l’exécution se termine quand même.",
+        options: {
+          fail: "Arrêter",
+          retry: "Réessayer",
+          continue_on_error: "Continuer"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Nombre de nouvelles tentatives",
+        helpText: "Combien de fois réessayer, de 1 à 10. À remplir quand le flux réessaie."
+      },
+      "errorHandling.backoffMs": {
+        label: "Première attente (ms)",
+        helpText: "Durée d’attente avant la première nouvelle tentative, en millisecondes."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Multiplicateur d’attente",
+        helpText: "Chaque attente suivante est la précédente multipliée par ce nombre. Avec 1, elles sont toutes égales."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Attente maximale (ms)",
+        helpText: "Aucune attente entre deux nouvelles tentatives ne dépasse cette durée, en millisecondes."
+      },
+      "errorHandling.jitter": {
+        label: "Faire varier l’attente",
+        helpText: "Raccourcit chaque attente d’une durée aléatoire, pour que les exécutions qui ont échoué ensemble ne réessaient pas toutes au même moment."
       },
       successMessage: {
         label: "Message de réussite",
@@ -3403,6 +4085,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Activé",
         helpText: "Désactivez pour conserver la tâche sans l’exécuter."
       },
+      organization: {
+        label: "Organisation",
+        helpText: "ID de l’organisation pour laquelle la tâche s’exécute. Obligatoire pour un import lorsque le déploiement sert plusieurs organisations ; sinon, laissez vide."
+      },
       schedule: {
         label: "Planification",
         helpText: "Choisissez comment la tâche se répète, puis remplissez les champs qui s’affichent."
@@ -3439,10 +4125,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "Mappage d’import",
         helpText: "Nom du mappage d’import, en snake_case. Il doit lire depuis un connecteur ou une source de données ; il détermine dans quel objet les lignes sont écrites et comment."
-      },
-      organization: {
-        label: "Organisation",
-        helpText: "ID de l’organisation pour laquelle la tâche s’exécute. Obligatoire pour un import lorsque le déploiement sert plusieurs organisations ; sinon, laissez vide."
       },
       timeoutMs: {
         label: "Limite de temps (ms)",
@@ -3497,7 +4179,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Gestionnaire",
-        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert."
+        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert. Videz ce champ pour transformer la tâche en import ; une tâche avec du code ne peut pas être enregistrée ici."
       }
     }
   },
@@ -3533,15 +4215,24 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Traduction",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de cette traduction et sa langue. Les textes à traduire s’ajoutent après l’enregistrement."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes, par exemple Application Ventes, japonais."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case, par exemple sales_ja_jp. Il ne peut plus être modifié après la création."
       },
       locale: {
-        label: "Langue"
+        label: "Langue",
+        helpText: "Code de la langue de traduction, par exemple zh-CN ou ja-JP."
       }
     }
   },
@@ -3566,7 +4257,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Variables déclarées. Affichées comme indications dans App Studio et validées par sendTemplate() lorsqu’elles sont obligatoires."
+        description: "Les valeurs dont ce modèle a besoin. L’envoi est refusé tant qu’une valeur obligatoire manque."
       },
       delivery_overrides: {
         label: "Remplacements d’envoi",
@@ -3582,31 +4273,69 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case à points (par ex. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes."
       },
       locale: {
         label: "Langue",
         helpText: "Étiquette BCP-47 — par ex. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert l’e-mail. Les destinataires ne le voient pas."
       },
       subject: {
-        label: "Objet"
+        label: "Objet",
+        helpText: "Une seule ligne. Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyHtml: {
-        label: "Corps HTML"
+        label: "Corps HTML",
+        helpText: "Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyText: {
-        label: "Corps texte"
+        label: "Corps texte",
+        helpText: "Pour les logiciels de messagerie qui n’affichent pas le HTML. Vide : créé à partir du corps HTML."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Une ligne par valeur écrite entre accolades, par exemple {{user.name}}."
+      },
+      "variables.name": {
+        label: "Nom",
+        helpText: "Écrit comme entre les accolades, par exemple user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Nature de la valeur. Vide : texte.",
+        options: {
+          string: "Texte",
+          number: "Nombre",
+          boolean: "Oui ou non",
+          date: "Date, avec ou sans heure",
+          url: "Adresse web",
+          user: "Utilisateur",
+          record: "Enregistrement"
+        }
+      },
+      "variables.required": {
+        label: "Obligatoire",
+        helpText: "Refuser l’envoi tant que cette valeur manque."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Remarque pour les personnes qui modifient ce modèle."
       },
       fromOverride: {
         label: "Remplacement de l’expéditeur",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envoie cet e-mail depuis une autre adresse. Vide : l’expéditeur habituel."
+      },
+      "fromOverride.name": {
+        label: "Nom de l’expéditeur",
+        helpText: "Nom affiché à côté de l’adresse."
+      },
+      "fromOverride.address": {
+        label: "Adresse e-mail",
+        helpText: "Adresse d’où part l’e-mail."
       },
       replyTo: {
         label: "Répondre à",
@@ -3614,49 +4343,143 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Actif",
-        helpText: "Lorsque la case est décochée, sendTemplate() renvoie TEMPLATE_INACTIVE."
+        helpText: "Désactivé, l’envoi avec ce modèle est refusé."
       }
     }
   },
   doc: {
     label: "Documentation",
     description: "Une page d’aide rédigée en Markdown, fournie par un package ou écrite par vous-même",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de la page et comment les lecteurs la trouvent."
+      },
+      page: {
+        label: "Contenu de la page",
+        description: "Le texte de la page, ses traductions et sa place dans un livre."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le titre que voient les lecteurs. Vide : le nom de la page."
       },
-      group: {
-        label: "Groupe"
-      },
-      tags: {
-        label: "Mots-clés"
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case, qui sert aussi d’adresse à la page. Il ne peut plus être modifié une fois la page créée."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une ligne sur le contenu de la page, affichée dans les listes de pages."
+      },
+      order: {
+        label: "Ordre",
+        helpText: "Position de la page dans son groupe : les plus petits nombres d’abord, puis par titre."
+      },
+      tags: {
+        label: "Mots-clés",
+        helpText: "Un groupe du livre peut réunir ses pages par mot-clé : il affiche alors toutes celles qui le portent."
+      },
+      group: {
+        label: "Groupe",
+        helpText: "Clé du groupe du livre auquel appartient cette page. Laissez vide si le groupe réunit déjà la page par nom ou par mot-clé."
+      },
+      content: {
+        label: "Contenu",
+        helpText: "Le texte de la page, en Markdown."
+      },
+      translations: {
+        label: "Traductions",
+        helpText: "La page dans d’autres langues, une entrée par langue, par exemple zh-CN. Si la langue du lecteur manque, le texte ci-dessus s’affiche."
+      },
+      "translations.label": {
+        label: "Libellé",
+        helpText: "Le titre dans cette langue."
+      },
+      "translations.description": {
+        label: "Description courte",
+        helpText: "La description d’une ligne dans cette langue."
+      },
+      "translations.content": {
+        label: "Contenu",
+        helpText: "Le texte de la page dans cette langue, en Markdown."
       }
     }
   },
   book: {
     label: "Livre de documentation",
     description: "Une table des matières qui regroupe les pages d’aide en sections ordonnées",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom du livre et qui peut le lire."
+      },
+      contents: {
+        label: "Table des matières",
+        description: "Les groupes que voient les lecteurs. Chaque groupe réunit ses pages par nom ou par mot-clé, ou les prend dans une liste que vous donnez."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le titre que voient les lecteurs. Vide : le nom du livre."
       },
-      audience: {
-        label: "Public"
-      },
-      groups: {
-        label: "Groupes"
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case. Il ne peut plus être modifié une fois le livre créé."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Ce que couvre le livre."
+      },
+      audience: {
+        label: "Public",
+        helpText: "Qui peut lire le livre. Vide : toutes les personnes connectées. Pour le réserver à un ensemble d’autorisations ou à une capacité, indiquez-le dans la source du livre.",
+        options: {
+          org: "Toutes les personnes connectées",
+          public: "Tout le monde, sans connexion"
+        }
+      },
+      slug: {
+        label: "Adresse",
+        helpText: "Dernière partie de l’adresse web du livre. Vide : créée à partir du nom."
+      },
+      icon: {
+        label: "Icône",
+        helpText: "Affichée à côté du titre."
+      },
+      order: {
+        label: "Ordre",
+        helpText: "Position du livre dans la liste des livres : les plus petits nombres d’abord."
+      },
+      groups: {
+        label: "Groupes",
+        helpText: "Une entrée par groupe, dans l’ordre de lecture."
+      },
+      "groups.label": {
+        label: "Libellé",
+        helpText: "Titre du groupe."
+      },
+      "groups.key": {
+        label: "Clé",
+        helpText: "Identifiant court en snake_case, unique dans ce livre. Une page peut l’indiquer pour rejoindre le groupe."
+      },
+      "groups.include": {
+        label: "Pages à réunir",
+        helpText: "Noms des pages à réunir ; * remplace n’importe quel texte. Par exemple, crm_guide_* réunit toutes les pages dont le nom commence par crm_guide_. Pour réunir par mot-clé, indiquez-le dans la source du livre."
+      },
+      "groups.pages": {
+        label: "Pages dans cet ordre",
+        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas. Si elle est vidée, ils servent à nouveau."
+      },
+      "groups.order": {
+        label: "Ordre",
+        helpText: "Position du groupe dans le livre : les plus petits nombres d’abord. Vide : l’ordre de cette liste."
+      },
+      "groups.package": {
+        label: "Package d’origine",
+        helpText: "ID du package dont les pages sont réunies. Vide : le package du livre."
       }
     }
   },
@@ -3711,7 +4534,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "Objets",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Création, lecture, modification et suppression par objet, par exemple { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Champs",
@@ -3738,13 +4561,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Nom",
-        helpText: "snake_case"
+        helpText: "Identifiant unique en snake_case, par exemple sales_manager."
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom que les utilisateurs voient, par exemple Responsable des ventes."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert ce poste."
       },
       permissionSets: {
         label: "Ensembles d’autorisations",
@@ -3752,7 +4577,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Délégable",
-        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Par défaut : false — la délégation est réservée aux administrateurs."
+        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Désactivé, seuls les administrateurs le peuvent."
       }
     }
   },
@@ -3847,8 +4672,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Compétences et sources de connaissances que l’agent peut utiliser."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Réécriture",
+        description: "Où une exécution écrit sa réponse dans l’enregistrement concerné : un objet et jusqu’à cinq de ses champs."
       },
       trigger: {
         label: "Déclencheur en arrière-plan",
@@ -3874,7 +4699,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       description: {
         label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        helpText: "Ce que fait cet agent, pour les administrateurs qui le choisissent, le vérifient ou le désactivent"
       },
       avatar: {
         label: "Avatar",
@@ -3893,33 +4718,110 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Modèle",
         helpText: "Configuration du modèle d’IA (nom du modèle, température, etc.)"
       },
+      "model.model": {
+        label: "Modèle",
+        helpText: "Le modèle d’IA que cet agent utilise. Vide : le modèle par défaut de cet environnement."
+      },
+      "model.temperature": {
+        label: "Température",
+        helpText: "À quel point les réponses varient, de 0 à 2. Plus bas, plus stable ; plus haut, plus libre. Vide : 0,7."
+      },
+      "model.maxTokens": {
+        label: "Réponse la plus longue (jetons)",
+        helpText: "La réponse la plus longue que le modèle peut écrire, en jetons."
+      },
+      "model.topP": {
+        label: "Valeur Top P",
+        helpText: "Une autre façon de dire à quel point les réponses varient, au-dessus de 0 et jusqu’à 1. Réglez cette valeur ou la température, pas les deux ; certains modèles n’acceptent ni l’une ni l’autre."
+      },
       planning: {
         label: "Planification",
         helpText: "Configuration du raisonnement autonome : un fusible contre les boucles incontrôlées, compté en appels au modèle (chacun, un appel au modèle plus son lot d’outils), après lequel l’agent s’arrête (1–1000, 10 par défaut)."
+      },
+      "planning.maxIterations": {
+        label: "Limite d’étapes",
+        helpText: "Combien de fois une exécution peut appeler le modèle avant de s’arrêter, de 1 à 1000. Vide : 10."
       },
       memory: {
         label: "Mémoire",
         helpText: "Mémoire à long terme : notes synthétisées conservées par utilisateur, rappelées avant chaque conversation et rédigées par une réflexion toutes les reflectionInterval interactions menées à terme. Lorsque la mémoire à long terme est activée, maxEntries et reflectionInterval sont obligatoires. Appliqué par l’environnement d’exécution IA cloud."
       },
+      "memory.longTerm": {
+        label: "Mémoire à long terme",
+        helpText: "Notes gardées pour chaque personne et rappelées au début d’une conversation."
+      },
+      "memory.longTerm.enabled": {
+        label: "Activée",
+        helpText: "Garder des notes d’une conversation à l’autre. Si c’est activé, remplissez les deux nombres ci-dessous."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Notes conservées",
+        helpText: "Combien de notes sont gardées pour chaque personne. Les plus anciennes disparaissent en premier."
+      },
+      "memory.reflectionInterval": {
+        label: "Réponses entre deux notes",
+        helpText: "Une nouvelle note est écrite chaque fois que l’agent a donné ce nombre de réponses. Laissez vide si la mémoire à long terme est désactivée."
+      },
       structuredOutput: {
         label: "Sortie structurée",
         helpText: "Contrat de sortie de la réponse finale de l’agent : format JSON, le JSON Schema par rapport auquel elle est vérifiée, les nouvelles tentatives, le format de repli et les étapes de transformation. Appliqué par l’environnement d’exécution IA cloud."
+      },
+      "structuredOutput.format": {
+        label: "Format de réponse",
+        helpText: "Ce que doit être la réponse finale. À remplir dès que vous réglez autre chose ici.",
+        options: {
+          json_object: "Objet JSON",
+          json_schema: "JSON conforme à un schéma"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "Schéma JSON",
+        helpText: "La forme que doit avoir la réponse, écrite en JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Correspondance stricte",
+        helpText: "La réponse doit correspondre exactement au schéma."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Réessayer si la vérification échoue",
+        helpText: "Redemander au modèle quand sa réponse ne passe pas la vérification."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Nombre de nouvelles tentatives",
+        helpText: "Combien de fois redemander au modèle. Vide : 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Format de repli",
+        helpText: "Une fois les nouvelles tentatives épuisées, la dernière réponse est vérifiée selon ce format.",
+        options: {
+          json_object: "Objet JSON",
+          json_schema: "JSON conforme à un schéma"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Traitement de la réponse",
+        helpText: "Ce qui est fait à la réponse avant de l’utiliser.",
+        options: {
+          trim: "Supprimer les espaces aux extrémités",
+          parse_json: "Lire comme du JSON",
+          validate: "Vérifier selon le schéma"
+        }
       },
       skills: {
         label: "Compétences",
         helpText: "Noms des compétences (architecture Agent→Compétence→Outil)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "Recherche web",
+        helpText: "Autorise une exécution à chercher sur le web avec l’outil de recherche du fournisseur du modèle. Désactivé par défaut. Le modèle rédige les requêtes à partir de ce que lit l’exécution, l’enregistrement et tout ce que lisent ses compétences, et le fournisseur les lance comme recherches web : ce texte quitte donc l’appel au modèle. Les résultats sont du texte du web public : ils entrent dans l’exécution et peuvent changer la réponse. Pas encore effectif : tant que l’environnement d’exécution hébergé qui lit ce réglage n’est pas disponible, une exécution ne cherche pas et n’est pas refusée. Ensuite, une exécution est refusée si les paramètres d’IA de cet environnement ou le fournisseur du modèle n’autorisent pas la recherche web."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Cible de réécriture",
+        helpText: "L’objet et ses champs (1 à 5) dans lesquels une exécution écrit chacun une valeur : texte, zone de texte, markdown, nombre, booléen ou sélection à valeur unique. La publication refuse un objet ou un champ qui n’existe pas, un champ d’un autre type ou cité deux fois, une sélection à valeurs multiples, une sélection sans options propres et un nombre sans minimum et maximum à la fois."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "Objet",
+        helpText: "L’objet dont une exécution modifie les enregistrements."
       },
       "writeBack.fields": {
         label: "Champs",
@@ -3934,8 +4836,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Champs de sélection uniquement : les valeurs d'option qu'une exécution peut écrire, par leur valeur stockée. Laissez vide pour autoriser toutes les options."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Champ (ancienne forme à un seul champ)",
+        helpText: "Cet agent désigne son unique champ de réécriture à l’ancienne manière, qui fonctionne toujours. Pour écrire dans d’autres champs, videz celui-ci et listez tous les champs sous « Champs » : une cible ne peut pas utiliser les deux formes."
       },
       trigger: {
         label: "Déclencheur",
@@ -3952,14 +4854,23 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Condition",
-        helpText: "Facultatif. Une expression CEL qui doit être vraie pour lancer une exécution : record est l’enregistrement tel qu’il est sauvegardé, previous l’enregistrement avant la modification (p. ex. record.status == 'open'). Laissez vide pour exécuter à chaque modification de ce type."
+        helpText: "Facultatif. Une expression CEL qui doit être vraie pour lancer une exécution : record est l’enregistrement tel qu’il est sauvegardé, previous l’enregistrement avant la modification (p. ex. record.status == 'open'). Un nouvel enregistrement n’a pas de previous : une condition qui lit un de ses champs ne lance aucune exécution pour lui. Laissez vide pour exécuter à chaque modification de ce type."
       },
       guardrails: {
         label: "Garde-fous",
         helpText: "Règles de sécurité et politiques de contenu"
       },
-      "model.model": {
-        label: "Modèle"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Limite de jetons",
+        helpText: "Le nombre maximal de jetons qu’un tour peut utiliser. Le tour s’arrête quand il est atteint."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Limite de temps (secondes)",
+        helpText: "La durée maximale d’un tour, en secondes."
+      },
+      "guardrails.blockedTopics": {
+        label: "Outils et actions bloqués",
+        helpText: "Ce que l’agent ne peut pas utiliser. Saisissez le nom exact d’un outil, une catégorie d’outils, ou action_ suivi du type d’action."
       }
     }
   },
@@ -4097,42 +5008,42 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Pack de contexte IA",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Informations de base",
+        description: "L’identité du pack et l’objet dont il lit les enregistrements."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Contenu",
+        description: "Ce qui, de l’enregistrement, est transmis au modèle. Chaque sélecteur propose les champs de l’objet racine, ou ceux de l’objet de la liste associée."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "Nom",
+        helpText: "Identifiant unique (snake_case). La clé context d’une compétence et l’outil get_record_context désignent le pack par ce nom."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Libellé",
+        helpText: "Nom affiché, et titre de la réponse de l’outil. Un pack n’a pas de description : indiquez ici à quoi il sert."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Objet racine",
+        helpText: "L’objet racine : le pack en lit un enregistrement."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Champs",
+        helpText: "Les champs de l’objet racine transmis au modèle, dans l’ordre (30 au plus). Pour un champ de recherche, la réponse donne le nom de l’enregistrement vers lequel il pointe."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Listes associées",
+        helpText: "Listes enfants qui pointent vers l’enregistrement, sur un seul niveau (3 au plus). Chaque liste indique son objet enfant, le champ de référence qui pointe vers la racine et les colonnes lues pour chaque ligne (10 au plus) ; sans colonne, seul le nom de la ligne est lu."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Corps",
+        helpText: "Le champ de texte long lu comme corps de l’enregistrement."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Champ du corps",
+        helpText: "Un champ de texte long de l’objet racine (textarea, markdown, html, richtext). Tout autre champ est signalé à l’enregistrement du pack, qui n’a alors pas de corps."
       }
     }
   },
@@ -4140,77 +5051,77 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Source de connaissances",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Informations de base",
+        description: "L’identité de la source, si les agents peuvent y chercher, et le stockage qui contient son index."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Enregistrements",
+        description: "Quels enregistrements de quel objet sont indexés, et lesquels de leurs champs. Chaque sélecteur propose les champs de l’objet choisi ici."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Actualisation",
+        description: "Comment l’index suit les enregistrements."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "Nom",
+        helpText: "Identifiant unique (snake_case). search_knowledge liste la source sous ce nom, et son argument sourceIds la désigne par ce nom."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Libellé",
+        helpText: "Nom affiché dans la liste des sources d’une réponse de search_knowledge."
       },
       description: {
         label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        helpText: "Ce que contient la source, affiché à côté de son nom dans la liste des sources d’une réponse de search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Consultable par les agents IA",
+        helpText: "Indique si search_knowledge peut chercher dans cette source pour les agents IA. Activé par défaut."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Stockage",
+        helpText: "Le stockage qui contient l’index, par son identifiant d’adaptateur (pgvector, turso, memory). Laissez vide pour celui du déploiement : pgvector sur PostgreSQL, sinon turso, sinon le seul stockage monté. Un stockage que ce déploiement ne monte pas est refusé à l’enregistrement. Le stockage memory ne garde rien après un redémarrage : chaque démarrage reconstruit l’index et renvoie toute la source au fournisseur d’embeddings."
       },
       source: {
         label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        helpText: "Ce que la source indexe : les enregistrements d’un objet."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Type",
+        helpText: "Ce que la source indexe. Une source indexe les enregistrements d’un seul objet.",
         options: {
           object: "Enregistrements d'un objet"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Objet",
+        helpText: "L’objet dont les enregistrements sont indexés. Chaque enregistrement correspondant devient un document."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Champs de contenu",
+        helpText: "Les champs dont le texte est indexé, dans l’ordre. Chaque champ est nommé : il n’y a pas de caractère générique. L’embedding envoie des données à l’extérieur, et une construction coûte de l’argent : la première lit chaque enregistrement retenu par le filtre et envoie le texte de chaque champ listé à votre fournisseur d’embeddings, qui le facture ; ce texte est conservé dans un index en dehors du stockage des enregistrements. Reconstruire après avoir changé le modèle d’embedding ou le découpage renvoie tout. Un champ ajouté plus tard à l’objet n’est indexé que lorsque vous l’ajoutez ici. Les champs d’identifiants secrets et les champs internes ne sont jamais indexés, même s’ils sont listés."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Champs de filtre",
+        helpText: "Champs conservés à côté de chaque passage pour qu’une recherche puisse filtrer dessus (par exemple un statut ou un propriétaire). Chacun doit être un champ que vous avez le droit d’interroger."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Unité de document",
+        helpText: "Facultatif. Le champ qui relie chaque enregistrement à l’enregistrement parent dont il fait partie (une clause à sa politique) : un champ de recherche ou maître-détail à valeur unique, présent aussi dans Champs de filtre. Une recherche au niveau des enregistrements donne alors un résultat par parent au lieu d’un par enregistrement ; un enregistrement sans parent est son propre résultat. Ce réglage ne reconstruit rien ; ajouter le champ à Champs de filtre, si."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Ordre selon le demandeur",
+        helpText: "Facultatif. Entrées qui font remonter dans la réponse les résultats liés à la personne qui demande. Par exemple, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] place d’abord sa propre unité, puis les unités parentes, puis le reste, et [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] laisse un résultat dont elle est propriétaire en dépasser jusqu’à 3 autres (1 à 20). Chaque champ doit figurer dans Champs de filtre et pointer vers des utilisateurs (caller user) ou des unités commerciales (caller business_unit) ; un seul nearest au plus. Rien n’est écarté ni noté autrement, et ce réglage ne reconstruit rien."
       },
       "source.retrieval": {
         label: "Recherche",
-        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du magasin. Le modifier ne reconstruit rien."
+        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du stockage. Le modifier ne reconstruit rien."
       },
       "source.retrieval.mode": {
         label: "Mode de recherche",
-        helpText: "Vide : le mode par défaut du magasin (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le magasin n'exécute pas est refusé à l'enregistrement.",
+        helpText: "Vide : le mode par défaut du stockage (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le stockage n'exécute pas est refusé à l'enregistrement.",
         options: {
           vector: "Vectoriel seul (par le sens)",
           keyword: "Mot-clé seul (par les mots)",
@@ -4218,28 +5129,28 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Fournir avec un résultat",
+        helpText: "Ce qu’un résultat apporte avec lui, pour qu’une réponse ne soit pas coupée au milieu d’un passage. Laissez vide pour ne rien ajouter. Ce réglage ne reconstruit rien."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Passages voisins",
+        helpText: "Facultatif. Combien de passages de chaque côté du passage trouvé, dans le même document, le résultat apporte avec lui (1 à 9). Ils ne comptent pas dans le nombre de résultats, et un passage déjà présent dans la réponse n’est pas fourni deux fois. Interdit avec le découpage Entier, où un document est un seul passage."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Enregistrements liés",
+        helpText: "Facultatif. Champs de recherche ou maître-détail, présents aussi dans Champs de filtre : un résultat apporte l’enregistrement vers lequel chacun pointe, avec son objet, son identifiant et son nom affiché, lu avec les droits de la personne qui demande. Un enregistrement qu’elle ne peut pas lire n’est pas fourni. Un champ de recherche à valeurs multiples apporte ses 10 premiers enregistrements. Un seul niveau."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Enregistrements à indexer",
+        helpText: "Un filtre ObjectQL sur l’objet, par exemple {\"status\": {\"$ne\": \"done\"}}. Seuls les enregistrements retenus sont indexés. Vide : tous les enregistrements."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Découpage en passages",
+        helpText: "Comment chaque document est découpé en passages. Laissez tout le groupe vide pour un découpage récursif avec la taille de bloc de la page de réglages (800 caractères sauf modification). Pour fixer une longueur, choisissez aussi une stratégie : une longueur sans stratégie est refusée à l’enregistrement."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Stratégie",
+        helpText: "Entier : un passage par document. Récursif : coupe aux lignes vides, puis aux sauts de ligne, puis aux fins de phrase. Markdown : un passage par titre, avec le chemin de ce titre.",
         options: {
           whole: "Document entier",
           recursive: "Récursif",
@@ -4247,20 +5158,251 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Passage le plus long",
+        helpText: "En caractères. Nécessite une stratégie. L’emporte sur la taille de bloc de la page de réglages ; la limite d’entrée du modèle d’embedding peut l’abaisser. Sans effet avec la stratégie Entier."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Passage le plus court",
+        helpText: "En caractères. Nécessite une stratégie. Les morceaux voisins plus courts sont fusionnés jusqu’à cette longueur (200 par défaut). Récursif et Markdown seulement ; en Markdown, une section qui tient est un seul passage, donc seuls les morceaux d’une section trop longue sont fusionnés."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Actualisation",
+        helpText: "Comment l’index reste en phase avec les enregistrements."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Synchroniser à chaque modification",
+        helpText: "Garder l’index à jour quand des enregistrements sont créés, modifiés et supprimés (activé par défaut). Désactivé : un indexeur externe tient l’index, et la plateforme ne le synchronise pas et ne le construit pas."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Comment s’appelle le connecteur et s’il est utilisé."
+      },
+      connection: {
+        label: "Connexion",
+        description: "Comment le connecteur joint l’autre système et s’y authentifie."
+      },
+      actions: {
+        label: "Actions possibles",
+        description: "Ce qu’un flux peut demander au connecteur."
+      },
+      limits: {
+        label: "Limite de temps et nouvelles tentatives",
+        description: "Combien de temps attendre l’autre système et quand réessayer."
+      },
+      notes: {
+        label: "Remarques"
+      }
+    },
+    fields: {
+      label: {
+        label: "Libellé",
+        helpText: "Le nom affiché, par exemple : API de facturation."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case. Les flux appellent le connecteur par ce nom, qui ne peut plus être modifié après la création."
+      },
+      type: {
+        label: "Type de système",
+        helpText: "Ce à quoi le connecteur se connecte.",
+        options: {
+          saas: "Application métier",
+          database: "Base de données",
+          file_storage: "Stockage de fichiers",
+          message_queue: "File de messages",
+          api: "Service web (API)",
+          custom: "Autre"
+        }
+      },
+      icon: {
+        label: "Icône",
+        helpText: "Affichée à côté du nom."
+      },
+      description: {
+        label: "Description",
+        helpText: "À quoi sert le connecteur."
+      },
+      enabled: {
+        label: "Activé",
+        helpText: "Désactivez pour conserver le connecteur sans l’utiliser."
+      },
+      provider: {
+        label: "Fournisseur",
+        helpText: "Ce qui effectue les appels : rest, openapi ou mcp, ou un fournisseur ajouté par un plugin. Vide : l’entrée décrit seulement un système et ne peut pas être appelée."
+      },
+      providerConfig: {
+        label: "Paramètres du fournisseur",
+        helpText: "Paramètres du fournisseur, en JSON. Pour rest, l’adresse de base : {\"baseUrl\": \"https://api.example.com\"}. Pour openapi, ajoutez \"spec\" avec l’adresse de la description de l’API. Pour mcp, \"transport\". N’indiquez jamais de mot de passe ni de clé ici."
+      },
+      auth: {
+        label: "Authentification",
+        helpText: "Comment le connecteur s’authentifie. Si le système ne demande pas d’authentification, choisissez none ou laissez tout vide."
+      },
+      "auth.type": {
+        label: "Méthode",
+        helpText: "none : aucune authentification. bearer : un jeton. api-key : une clé dans un en-tête ou dans l’adresse. basic : un nom d’utilisateur et un mot de passe. oauth2 : OAuth 2.0. app-credential : une application Feishu, DingTalk ou WeCom. signed : chaque requête est signée avec une clé."
+      },
+      "auth.grant": {
+        label: "Parcours OAuth",
+        helpText: "Un administrateur se connecte une fois, ou le connecteur s’authentifie lui-même.",
+        options: {
+          authorization_code: "Un administrateur se connecte",
+          client_credentials: "Le connecteur s’authentifie lui-même"
+        }
+      },
+      "auth.vendor": {
+        label: "Plateforme",
+        helpText: "La plateforme à laquelle appartient l’application.",
+        options: {
+          feishu: "Application Feishu",
+          dingtalk: "Application DingTalk",
+          wecom: "Application WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Méthode de signature",
+        helpText: "aliyun-acs3-hmac-sha256 : Alibaba Cloud. tencentcloud-tc3-hmac-sha256 : Tencent Cloud. alipay-v3 : Alipay."
+      },
+      "auth.username": {
+        label: "Nom d’utilisateur",
+        helpText: "Le nom d’utilisateur pour l’authentification."
+      },
+      "auth.appId": {
+        label: "ID de l’application",
+        helpText: "Feishu : l’App ID. DingTalk : l’AppKey. WeCom : l’ID d’entreprise."
+      },
+      "auth.keyId": {
+        label: "ID de la clé",
+        helpText: "Alibaba Cloud : l’AccessKey ID. Tencent Cloud : le SecretId. Alipay : l’ID de l’application."
+      },
+      "auth.clientSource": {
+        label: "Origine du client",
+        helpText: "À choisir quand l’administrateur de chaque déploiement enregistre son propre client OAuth et le saisit sur la connexion. L’ID du client et le nom du secret ne sont alors plus demandés ici.",
+        options: {
+          installer: "L’administrateur qui établit la connexion"
+        }
+      },
+      "auth.clientId": {
+        label: "ID du client",
+        helpText: "ID du client OAuth enregistré auprès de l’autre système."
+      },
+      "auth.credentialRef": {
+        label: "Nom du secret",
+        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du même nom."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Nom de la clé publique Alipay",
+        helpText: "Le nom sous lequel la clé publique d’Alipay est enregistrée. Elle sert à vérifier les réponses d’Alipay."
+      },
+      "auth.headerName": {
+        label: "En-tête",
+        helpText: "En-tête HTTP qui transporte la clé. Vide : X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Paramètre d’adresse",
+        helpText: "À remplir quand le système attend la clé dans un paramètre de requête plutôt que dans un en-tête."
+      },
+      "auth.authorizationUrl": {
+        label: "Adresse d’autorisation",
+        helpText: "Page où l’administrateur se connecte. Ne laissez vide que pour mcp en HTTP, qui la trouve."
+      },
+      "auth.tokenUrl": {
+        label: "Adresse des jetons",
+        helpText: "Adresse qui délivre les jetons. Ne laissez vide que pour mcp en HTTP, qui la trouve."
+      },
+      "auth.scopes": {
+        label: "Portées",
+        helpText: "Les autorisations à demander, telles que l’autre système les nomme."
+      },
+      "auth.resource": {
+        label: "Ressource",
+        helpText: "Adresse de l’API à laquelle le jeton est destiné. À remplir seulement si l’autre système demande resource ou audience."
+      },
+      actions: {
+        label: "Actions possibles",
+        helpText: "Une entrée par action. Avec un fournisseur, les actions viennent du fournisseur et ne figurent pas ici."
+      },
+      "actions.label": {
+        label: "Libellé",
+        helpText: "Le nom affiché."
+      },
+      "actions.key": {
+        label: "Clé",
+        helpText: "Identifiant de l’action, unique dans ce connecteur."
+      },
+      "actions.description": {
+        label: "Description",
+        helpText: "Ce que fait l’action."
+      },
+      "actions.effect": {
+        label: "Effet",
+        helpText: "Si l’action modifie quelque chose dans l’autre système. Vide : inconnu.",
+        options: {
+          read: "Lecture seule",
+          write: "Modifie des données"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Entrée",
+        helpText: "Ce que l’action reçoit, sous forme de JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Sortie",
+        helpText: "Ce que l’action renvoie, sous forme de JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Limite de temps (ms)",
+        helpText: "Durée d’attente d’une réponse, en millisecondes, de 1000 à 300000."
+      },
+      retryConfig: {
+        label: "Nouvelles tentatives",
+        helpText: "Quand renvoyer une requête qui a échoué."
+      },
+      "retryConfig.strategy": {
+        label: "Stratégie",
+        helpText: "Comment l’attente change d’une tentative à l’autre. Fixe : chaque attente est égale à la première.",
+        options: {
+          exponential_backoff: "De plus en plus longue, multipliée",
+          linear_backoff: "De plus en plus longue, du même pas",
+          fixed_delay: "Fixe",
+          no_retry: "Ne pas réessayer"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Tentatives",
+        helpText: "Combien de fois envoyer la requête au total, la première comprise, 10 au maximum."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Première attente (ms)",
+        helpText: "Durée d’attente avant la première nouvelle tentative, en millisecondes."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Attente maximale (ms)",
+        helpText: "Aucune attente entre deux tentatives ne dépasse cette durée, en millisecondes."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Multiplicateur d’attente",
+        helpText: "Chaque attente suivante est la précédente multipliée par ce nombre. Utilisé uniquement par la stratégie multipliée."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Codes de statut à réessayer",
+        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli sous « Nouvelles tentatives »."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Réessayer après une erreur réseau",
+        helpText: "Réessayer aussi quand l’autre système est injoignable."
+      },
+      "retryConfig.jitter": {
+        label: "Faire varier l’attente",
+        helpText: "Ajoute un peu de temps au hasard à chaque attente, pour que de nombreuses requêtes ne soient pas renvoyées au même moment."
+      },
+      metadata: {
+        label: "Informations supplémentaires",
+        helpText: "Vos propres remarques, en JSON. Elles ne changent pas le fonctionnement du connecteur."
       }
     }
   }

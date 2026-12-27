@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -25,11 +25,14 @@ import {
   groupFieldOptions,
   isGroupableField,
   type ViewSettingsField,
+  type ViewSettingsFieldCreation,
   type ViewSettingsKanban,
   type ViewSettingsKanbanSummaryFields,
   PHONE_TOUCH_TARGET,
   useBelowSm,
 } from './components/ViewSettingsPopover';
+import { FieldEditPopover, type ListFieldEditing } from './components/FieldEditPopover';
+import { ExportGrantNotice, isExportGrantMissing, type ExportGrantLink } from './exportGrant';
 import type { RelatedFieldGroup } from './conditions/FieldList';
 import {
   ListPhonePanelsContext,
@@ -54,6 +57,7 @@ import {
   type RelatedConditionScope,
   type RelatedConditionSource,
 } from './conditions/ListConditionControls';
+import { fieldNamesOf } from './conditions/conditionModel';
 import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
   TOOLBAR_ROW,
@@ -79,10 +83,10 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -364,6 +368,14 @@ export type ListPersonalizationPart =
   | 'rowColor'
   | 'inlineEdit';
 
+/** What a list needs to offer creating a field ({@link ListViewProps.fieldCreation}). */
+export interface ListFieldCreation extends ViewSettingsFieldCreation {
+  atTableEnd?: boolean;
+  columnMarks?: Readonly<Record<string, React.ReactNode>>;
+  /** The name of a column whose field is renamed and not saved yet, by field. */
+  columnLabels?: Readonly<Record<string, string>>;
+}
+
 export interface ListViewProps {
   schema: ListViewSchema;
   className?: string;
@@ -585,6 +597,30 @@ export interface ListViewProps {
    * A HOST prop, never a schema key.
    */
   toolbarTrailing?: (tools: React.ReactNode, state: ListToolbarTrailingState) => React.ReactNode;
+  /**
+   * objectstack#44901 — where the export right is given. A host passes it only
+   * for a reader who may edit permission sets: a list that would offer Export
+   * but for this reader's missing grant then draws the entry disabled, with
+   * the reason and this link. Absent ⇒ no Export entry for that reader.
+   *
+   * A HOST prop, never a schema key: the list knows no host address.
+   */
+  exportGrantLink?: ExportGrantLink;
+  /**
+   * objectstack#45521 — creating a field of the listed object from the list,
+   * for a reader who may: 「Add column」 ends with the row that opens the
+   * host's form. `atTableEnd` also draws the table's own 「+」 after its last
+   * column, which opens the same level; `columnMarks` is what a column's
+   * header carries after its label (a column not saved yet), by field.
+   * Desktop only: a phone's list has no columns.
+   */
+  fieldCreation?: ListFieldCreation;
+  /**
+   * objectstack#45521 — editing the field of a column from its header menu,
+   * for a reader who may: the menu ends with the entry, and the host's form
+   * opens under the header. Desktop only, as `fieldCreation` is.
+   */
+  fieldEditing?: ListFieldEditing;
   /**
    * objectstack#35878 — the right end of the condition row under the view
    * bar, drawn by the host: the console's 「Personalized · Reset」. Given, it
@@ -876,7 +912,7 @@ export interface ListViewProps {
   /**
    * The page a paged grid shows, 1-based, for a host that keeps it
    * (objectstack#30850): the console keeps it in the address, so Back from a
-   * record opened as a full page, a reload and a copied link land on it.
+   * record opened as a full page and a copied link land on it.
    * Passing it makes the page CONTROLLED: the list reads this value every
    * render and keeps no page of its own, so the host answers every
    * `onPageChange` by passing the new value back. A whole number from 1 up.
@@ -1639,6 +1675,7 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // objectstack#31893 — a 400 `INVALID_FIELD` that names the refused field.
   'list.loadErrorUnknownColumnMessage': 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
   'list.loadErrorUnknownFieldMessage': 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+  'list.loadErrorConditionRefusedMessage': 'The condition on “{{field}}” cannot be used in this list. Remove it to see the list. If the view itself sets it, an administrator has to change the view.',
   'list.loadErrorRelatedLimitTitle': 'Too many related records match',
   'list.loadErrorRelatedLimitMessage': 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
   'list.loadErrorRelatedUnsupportedTitle': 'This list cannot be filtered by a related record’s field',
@@ -1715,6 +1752,9 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'list.groupBy': 'Group By',
   'list.export': 'Export',
   'list.exportAs': 'Export as {{format}}',
+  // The disabled Export entry's reason and link (objectstack#44901, `./exportGrant`).
+  'list.exportGrantNeeded': 'Exporting needs its own permission. You can turn it on in a permission set.',
+  'list.openPermissionSets': 'Open permission sets',
   // The export doors' refusal sentence, shared with `ObjectGrid` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
@@ -1724,6 +1764,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
   'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
   'view.exportNoFile': 'No file was exported. {{reasons}}',
+  'view.exportFewerRecords': 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+  'view.exportTooLarge': 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
   // Between the column names of the sentences above.
   'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
@@ -1986,25 +2028,36 @@ type RefusedRelatedCondition =
   /** The data API does not list the records these reference fields lead to. */
   | { reason: 'object_not_listed'; lookups: readonly string[] }
   /** The server does not filter by the related field a condition through these reference fields names, as a formula field. */
-  | { reason: 'field_not_filtered'; lookups: readonly string[] };
+  | { reason: 'field_not_filtered'; lookups: readonly string[] }
+  /** The server does not check the list's own condition on this field, as on a formula field (objectstack#45129). */
+  | { reason: 'own_condition'; field: string }
+  /** The server refused a field the listed object has, and not (only) a condition on it: the general panel, without a retry. */
+  | { reason: 'own_use' };
 
 /** What the refused query asked for, to tell whose refusal it was. */
 interface RefusedListQuery {
   objectName: string | undefined;
   /** The filter's conditions on related records. */
   related: () => ReadonlyArray<NonNullable<ReturnType<typeof parseRelatedColumn>>>;
-  /** Whether a refusal of this field of the listed object may be about the query's own use of it. */
-  asksItself: (field: string) => boolean;
+  /**
+   * What of the query's own a refusal of this field of the listed object may be
+   * about: `condition` when the object has the field and the filter alone names
+   * it, `other` for any other use of it, `null` when the query does not order,
+   * group, bound, search or filter by it. A field it only reads is `null`: a
+   * read is refused only for a field the object does not have.
+   */
+  ownUse: (field: string) => 'condition' | 'other' | null;
 }
 
 /**
- * Why the server refused a condition on a related record's field, or `null`
- * for any other failure (objectstack#43834). Read from the answer's structured
+ * Why the server refused a condition on a related record's field, or one on a
+ * field the listed object has (objectstack#45129), or `null` for any other
+ * failure (objectstack#43834). Read from the answer's structured
  * `details` only, never its sentence, as {@link refusedQueryField} does.
  *
- * An object whose `enable` closes its list, and a field that cannot be filtered
- * by, answer under the same codes whether they are the listed object's or a
- * related one's. The answer's `object` is the one it is about, so another name
+ * An object whose `enable` closes its list, one of a disabled package, and a
+ * field that cannot be filtered by, answer under the same codes whether they
+ * are the listed object's or a related one's. The answer's `object` is the one it is about, so another name
  * than the listed object's says that a condition on a related record was
  * refused. Its `field`, on `INVALID_FIELD`, is the related record's field, and
  * so tells which condition it was among several that reach that object.
@@ -2015,12 +2068,16 @@ interface RefusedListQuery {
  */
 function refusedRelatedCondition(err: unknown, query: RefusedListQuery): RefusedRelatedCondition | null {
   const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown; object?: unknown } } | null | undefined;
-  const closed = isApiAccessDeniedError(err);
+  const closed = isApiAccessDeniedError(err) || e?.code === 'OBJECT_PACKAGE_DISABLED';
   if (closed || e?.code === 'INVALID_FIELD') {
     const { object, field } = e?.details ?? {};
     if (!query.objectName || typeof object !== 'string' || object === '') return null;
     const ofTheList = object === query.objectName;
-    if (ofTheList && (closed || typeof field !== 'string' || query.asksItself(field))) return null;
+    if (ofTheList) {
+      if (closed || typeof field !== 'string') return null;
+      const use = query.ownUse(field);
+      if (use) return use === 'condition' ? { reason: 'own_condition', field } : null;
+    }
     const reaching = query.related().filter((c) => c.target === object);
     const named = closed ? [] : reaching.filter((c) => c.field === field);
     if (ofTheList && named.length === 0) return null;
@@ -2604,11 +2661,17 @@ export interface ListExportDoor {
   busy: boolean;
   /** The last export's failure, said in the list's words; `null` ⇒ none. A toast says it too, the menu having closed. */
   error: string | null;
+  /**
+   * objectstack#44901 — the host's own `exportGrantLink`, handed back where
+   * this reader lacks only the export grant: `formats` is then empty, and the
+   * host draws Export disabled, with the reason and this link.
+   */
+  grantLink?: ExportGrantLink;
 }
 
 /** What `toolbarTrailing` is called with besides the tools (objectstack#36113). */
 export interface ListToolbarTrailingState {
-  /** Absent ⇒ no format is offered or the reader may not export. */
+  /** Absent ⇒ no format is offered, or the reader may not export and is offered no `grantLink`. */
   export?: ListExportDoor;
 }
 
@@ -2653,6 +2716,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   initialSearchTerm,
   toolbarLeading,
   toolbarTrailing,
+  exportGrantLink,
+  fieldCreation,
+  fieldEditing,
   conditionRowEnd,
   rowAdornment,
   recordLinkAdornment,
@@ -2970,6 +3036,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // toolbar row and opens its sort, filter and view-settings panels as
   // bottom sheets (`./phone/PhoneListPanels.tsx`); which one is open.
   const belowSm = useBelowSm();
+  // objectstack#45521 — the table's 「+」 the view settings' 「Add column」 is open from.
+  const [addColumnFrom, setAddColumnFrom] = React.useState<{ readonly button: HTMLElement } | null>(null);
   const [phonePanel, setPhonePanel] = React.useState<'sort' | 'filter' | 'settings' | null>(null);
 
   // Sort State
@@ -3696,9 +3764,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // down. A missing set (unrestricted object / old backend / no provider) and
   // an object definition still in flight keep the default, which offers
   // export in every bucket. The frontend consumes the effective set the server
-  // resolved; it never reads the raw `apiMethods`. Every export door below —
-  // the wide toolbar, the Display panel's footer and `handleExport` — reads
-  // this one name.
+  // resolved; it never reads the raw `apiMethods`. `handleExport` reads this
+  // name, and every spot that draws the entry reads `exportOffered` /
+  // `exportGrant` below, which fold it with the view's formats.
   const affordancePerms = usePermissions();
   const { getObjectApiOperations } = affordancePerms;
   const effectiveApiOps = schema.objectName ? getObjectApiOperations(schema.objectName) : undefined;
@@ -3724,16 +3792,18 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // owner's delete door (the platform's tasks and notes) is offered the bar's
   // Delete through that door (the `listBulkDeleteOwn` row), over the selected
   // rows they own alone (`bulkDeleteEligibility` below).
-  const bulkDeletesThroughOwnDoor = resolveOwnRowDelete('listBulkDeleteOwn', {
-    objectName: schema.objectName,
-    perms: affordancePerms,
-    userId: affordancePerms.userId,
-  });
+  // ADR-0148 D2 — so is a caller whose whole say is `allowDeleteOwn`, through
+  // the data door.
+  const ownBulkDelete = React.useMemo(
+    () => ownRowDeleteOf('listBulkDeleteOwn', {
+      objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms, userId: affordancePerms.userId,
+    }),
+    [objectDef, schema.objectName, affordancePerms],
+  );
   const bulkDeleteVerdict = React.useMemo<AffordanceVerdict>(
-    () => bulkDeletesThroughOwnDoor
-      ? { allowed: true }
-      : resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
-    [objectDef, schema.objectName, affordancePerms, bulkDeletesThroughOwnDoor],
+    () => ownBulkDelete?.verdict
+      ?? resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
+    [objectDef, schema.objectName, affordancePerms, ownBulkDelete],
   );
   // [objectstack#36496] The bar's actions are the object's actions placed at
   // `selection`, in the order its `actionLayout.selection` gives, then the
@@ -3852,17 +3922,23 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const deleteVisibleWhen = bulkDeleteVerdict.predicates?.visibleWhen;
   const predicateScope = usePredicateScope();
   const bulkDeleteEligibility = React.useMemo(() => {
-    const partition = partitionRowsByPredicate(deleteVisibleWhen as never, selectedRows as Array<Record<string, unknown>>, {
+    // objectstack#40996, ADR-0148 D2 — a caller who may delete only their own
+    // rows: the others are left out, and the notice below says how many.
+    const selected = selectedRows as Array<Record<string, unknown>>;
+    const own = ownBulkDelete ? selected.filter((row) => ownBulkDelete.owns(row)) : selected;
+    const partition = partitionRowsByPredicate(deleteVisibleWhen as never, own, {
       scope: predicateScope,
       fields: objectDef?.fields,
       label: 'delete',
     });
-    if (!bulkDeletesThroughOwnDoor) return partition;
-    // objectstack#40996 — through the owner's door, only the caller's own
-    // rows: the rest are skipped, and the notice below says how many.
-    const owned = partition.eligible.filter((row) => ownsOwnRowDoorRow(schema.objectName, row, affordancePerms.userId));
-    return { ...partition, eligible: owned, skipped: partition.skipped + (partition.eligible.length - owned.length) };
-  }, [deleteVisibleWhen, selectedRows, predicateScope, objectDef, bulkDeletesThroughOwnDoor, schema.objectName, affordancePerms.userId]);
+    const others = selected.length - own.length;
+    // A task's owner is who made it, and its assignee is a field of its own, so
+    // through the owner's door "not owned by you" would deny a task assigned to
+    // the reader: there the row counts as not eligible, as it did before.
+    return ownBulkDelete?.through === 'door'
+      ? { ...partition, skipped: partition.skipped + others, notOwned: 0 }
+      : { ...partition, notOwned: others };
+  }, [deleteVisibleWhen, selectedRows, predicateScope, objectDef, ownBulkDelete]);
 
   /**
    * Is the grid editable in place? (objectstack#35684: there is no mode and no
@@ -3948,6 +4024,24 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       console.warn(`[ObjectUI] ListView export: unsupported format(s) hidden from the menu: ${dropped.join(', ')}`);
     }
   }, [resolvedExportOptions, exportableFormats]);
+
+  // The one verdict every spot that draws the Export entry reads: offered, or
+  // (objectstack#44901) drawn disabled with its reason, where the view offers
+  // a format, only the caller's export grant is missing, and the host says
+  // this reader may give it. `exportOptions: { formats: [] }`,
+  // `allowExport: false`, `operations.export: false` and the object's
+  // `userActions.exportCsv: false` leave neither.
+  const exportOffered = exportPermitted && exportableFormats.length > 0;
+  const exportGrant = !exportOffered
+    && exportGrantLink
+    && exportableFormats.length > 0
+    && schema.allowExport !== false
+    && schema.operations?.export !== false
+    && !!schema.objectName
+    && isExportGrantMissing(objectDef as SchemaLike | null, effectiveApiOps, affordancePerms.can(schema.objectName, 'read'))
+    ? exportGrantLink
+    : undefined;
+  const exportEntryShown = exportOffered || !!exportGrant;
 
   // Toolbar density, resolved from the spec-canonical `rowHeight` (#2890). The
   // legacy `densityMode` is folded into it by `normalizeListViewSchema` above —
@@ -4155,9 +4249,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
       if (read.expand) collected.add(read.field);
     }
-    // objectstack#41073 — the fields a phone card draws whether or not a
-    // column shows them: the object's `highlightFields` (its body lines,
-    // objectstack#37891) and its declared name field (its title,
+    // objectstack#41073 — the fields a card may draw beyond the shown
+    // columns: the object's `highlightFields` (a board whose view leaves it no
+    // card field, or the phone card of a list that declares no columns,
+    // objectstack#45792) and its declared name field (a phone card's title,
     // objectstack#40742). The `$select` twin below already asks for both; a
     // reference among them arrived as its bare id, so the card's lookup line
     // read `4lB0r8Ys…` with the unresolved marker where the table, showing
@@ -4411,6 +4506,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     quietRereadRef.current = true;
     setQuietNonce((n) => n + 1);
   };
+  // What the rows on screen asked of each related record, and whether that was
+  // part of it.
+  const askedOfRelatedRef = React.useRef<QueryParams['$expandFields']>(undefined);
+  const [relatedInPart, setRelatedInPart] = React.useState(false);
+  // Another view that draws these same rows needs the whole of each related
+  // record, so they are read again. Said while rendering, so that a view that
+  // reads its rows again anyway makes one read of it.
+  if (relatedInPart && currentView !== 'grid' && surfaceDrawsFetchedRows) {
+    setRelatedInPart(false);
+    setRefreshKey((k) => k + 1);
+  }
   const rowEdits = React.useMemo(createOpenRowEdits, []);
   // What waits for an edit to be over, its save included: the rows a quiet read
   // kept as they were, or a surface that takes its rows whole and so is told
@@ -4611,19 +4717,22 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const related = refusedRelatedCondition(err, {
       objectName: schema.objectName,
       related: () => relatedConditionPaths(sentFilter()).flatMap((path) => parseRelatedColumn(path, objectDef?.fields) ?? []),
-      asksItself: (field) => {
-        // Not the columns: one is refused only for a field the object does not
-        // have, and no condition on such a field is sent.
+      ownUse: (field) => {
+        // Not the columns, nor what a card or a block shows: one is refused only
+        // for a field the object does not have, and no condition on such a
+        // field is sent.
         const names = [
           ...serverSort.map((item) => item.field),
           ...collectGroupingFieldRefs(groupingConfig),
-          ...viewBindingFieldRefs(...activeViewBindingBlocks(currentView, schema)),
+          kanbanLaneField,
+          ...(calendarWindowed ? [calendarWindowStartField, calendarWindowEndField] : []),
           ...(searchTerm ? [...(searchFieldsSent ?? []), ...(objectDef?.searchableFields ?? [])] : []),
         ];
-        if (names.includes(field)) return true;
+        if (names.includes(field)) return 'other';
         const inFilter = new Set<string>();
         omitFilterFieldsNamed(sentFilter(), new Set([field]), inFilter);
-        return inFilter.size > 0;
+        if (inFilter.size === 0) return null;
+        return objectDef?.fields?.[field] ? 'condition' : 'other';
       },
     });
     // Not this list's object: its filter reaches a closed one, so the filter is what was refused.
@@ -4633,9 +4742,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const isSearchRefusal = !related && !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
     setLoadErrorIsSearchRefusal(isSearchRefusal);
     // The search path above keeps its own panel; this read is for every
-    // other `INVALID_FIELD` (objectstack#31893).
-    setLoadErrorRefusedField(isSearchRefusal || related ? null : refusedQueryField(err));
-    setLoadErrorRelated(related);
+    // other `INVALID_FIELD` (objectstack#31893). Its sentence says that the
+    // object does not have the field, so a field the definition holds never
+    // takes it, and the same query would be refused again (objectstack#45129).
+    const refusedField = related ? null : refusedQueryField(err);
+    const ownFieldRefused = !!refusedField && !!objectDef?.fields?.[refusedField];
+    setLoadErrorRefusedField(isSearchRefusal || ownFieldRefused ? null : refusedField);
+    setLoadErrorRelated(ownFieldRefused ? { reason: 'own_use' } : related);
   };
 
   // Fetch data effect — supports schema.data (ViewDataSchema) provider modes
@@ -5105,16 +5218,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // grid owns.
           addSpeculative(declaredNameField(objectDef));
 
-          // [objectstack#37891] The object's `highlightFields` (ADR-0085). On
-          // a phone the grid draws each row this fetch hands it as a card
-          // whose amount and subtitle are those fields, in that order, whether
-          // or not a column shows them. Fetched, never drawn as columns; asked
-          // whatever the viewport, like the name field above. Through
-          // `addSpeculative`, like every binding here. `ObjectGrid`'s
+          // [objectstack#37891] The object's `highlightFields` (ADR-0085). A
+          // board whose view leaves it no card field draws them, and so does
+          // the phone card of a list that declares no columns; a list that
+          // declares them draws its own (objectstack#45792). Fetched, never
+          // drawn as columns; asked whatever the viewport, like the name field
+          // above. Through `addSpeculative`, like every binding here. `ObjectGrid`'s
           // `getSelectFields` carries the same arm for the fetch a grouped
           // grid owns.
           const highlights = (objectDef as { highlightFields?: unknown } | undefined)?.highlightFields;
           if (Array.isArray(highlights)) for (const f of highlights) addSpeculative(f);
+
+          // ADR-0148 D2 — the owner, where the caller may delete only the rows
+          // they own: the row menu and the bulk bar tell their rows by it.
+          const ownerField = ownRowDeleteField({ objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms, userId: perms?.userId });
+          if (ownerField) addSpeculative(ownerField);
 
           for (const f of collectPredicateFieldRefs(listViewPredicates({
             conditionalFormatting: schema.conditionalFormatting as unknown[] | undefined,
@@ -5234,6 +5352,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // Every row this run asks for, across its windows.
         const windowSize = rereadWindows * effectivePageSize;
 
+        // Of each related record, only what the table draws of it. The other
+        // views draw a related record in ways of their own and ask for it whole.
+        const drawnOfRelated = currentView === 'grid' && expandFields.length > 0
+          ? relatedReadFields({
+              objectDef, expand: expandFields, columns: schema.columns, definitionOf: definitionsInHand(dataSource),
+            })
+          : undefined;
+        // A quiet read is compared with the rows on screen, and one more window
+        // joins them, so both ask for what those rows were asked for.
+        const besideRowsOnScreen = quiet || appendWindow;
+        const expandedFields = besideRowsOnScreen && carriesRelatedFields(askedOfRelatedRef.current, drawnOfRelated)
+          ? askedOfRelatedRef.current
+          : drawnOfRelated;
+
         // Hoisted out of the `find` call so the exact params that produced this
         // window can be handed down with it (objectui#4501). One object, one
         // query — a second literal reconstructed for the consumer would be a
@@ -5250,6 +5382,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            ...(totalDeclined ? { $count: false } : {}),
            ...(selectFields ? { $select: selectFields } : {}),
            ...(expandFields.length > 0 ? { $expand: expandFields } : {}),
+           ...(expandedFields ? { $expandFields: expandedFields } : {}),
            ...(searchTerm ? {
              $search: searchTerm,
              ...(searchFieldsSent && searchFieldsSent.length > 0
@@ -5355,6 +5488,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         else if (!shown || !sameRows(shown, items)) setData(items);
         heldRequestRef.current = undefined;
         quietOutRef.current = false;
+        askedOfRelatedRef.current = expandedFields;
+        setRelatedInPart((held) => expandedFields !== undefined || (appendWindow && held));
         setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
@@ -6824,7 +6959,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     defs: objectDef?.fields,
     perms,
     objectName: schema.objectName,
-    held: new Set((currentFilters.conditions ?? []).map((c) => c.field)),
+    held: fieldNamesOf(currentFilters.conditions),
     columnOrder: effectiveFields.map((column) => columnIdentity(column)).filter((name): name is string => !!name),
     draftOnly: draftOnlyFields,
   }), [candidateFields, currentFilters.conditions, effectiveFields, objectDef, schema.objectName, perms, draftOnlyFields]);
@@ -7125,7 +7260,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       const refused = relatedColumnRefused(err);
       sayExportFailure(refused ? columnsLeftOutText(refused, false, t, labelsOf)
         : isPermissionError(err) ? t('view.exportNotPermitted')
+          : exportTooLarge(err) ? t('view.exportTooLarge')
           : err instanceof Error ? err.message : String(err));
+    };
+
+    // objectstack#45725 — said once the file is there, on a toast as the
+    // columns left out are: the menu that ran the export has closed by now.
+    // `known` is the total that came with the rows of the file.
+    const sayFewerRecords = async (held: number, query: Record<string, unknown>, known?: number | null) => {
+      const count = async () => (known != null ? { total: known } : dataSource!.find(schema.objectName!, { ...query, $top: 0 }));
+      const text = await exportedFewerText(held, count, t, displayLocale);
+      if (text) toast.warning(text, { duration: EXPORT_NOTICE_MS });
     };
 
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
@@ -7204,6 +7349,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // On a toast: the menu that ran the export has closed by now.
           const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
           if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
+          void sayFewerRecords(exportRowLimit(maxRecords), {
+            ...(finalFilter !== undefined ? { $filter: finalFilter } : {}),
+            ...(searchTerm ? {
+              $search: searchTerm,
+              ...(searchFieldsSent && searchFieldsSent.length > 0 ? { $searchFields: searchFieldsSent } : {}),
+            } : {}),
+          });
         } catch (err) {
           showExportFailure(err);
         } finally {
@@ -7214,7 +7366,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
 
     // Client-side fallback (csv / json only).
-    const writeClientFile = (rows: ReadonlyArray<Record<string, unknown>>) => {
+    const writeClientFile = (rows: ReadonlyArray<Record<string, unknown>>, total: number | null | undefined) => {
       const exportData = maxRecords > 0 ? rows.slice(0, maxRecords) : rows;
 
       if (format === 'csv') {
@@ -7262,12 +7414,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         URL.revokeObjectURL(url);
       }
       setShowExport(false);
+      // Only the rows the list has loaded are in this file.
+      if (dataSource && schema.objectName && lastFindParams) {
+        const { $filter, $search, $searchFields } = lastFindParams;
+        void sayFewerRecords(exportData.length, {
+          ...($filter !== undefined ? { $filter } : {}),
+          ...($search !== undefined ? { $search } : {}),
+          ...($searchFields !== undefined ? { $searchFields } : {}),
+        }, total);
+      }
     };
     // objectstack#42687 — a grouped grid asks for its own rows and this list
     // holds none, so the window the file is written from is read here, with
     // the query the list would have sent for it.
     if (!gridOwnsGroupedFetch || !dataSource || !schema.objectName || !lastFindParams) {
-      writeClientFile(data);
+      writeClientFile(data, fetchedTotal);
       return;
     }
     const objectName = schema.objectName;
@@ -7275,7 +7436,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setExportBusy(true);
     void (async () => {
       try {
-        writeClientFile(readListRows(await dataSource.find(objectName, lastFindParams)));
+        const window = await dataSource.find(objectName, lastFindParams);
+        writeClientFile(readListRows(window), window?.total);
       } catch (err) {
         showExportFailure(err);
       } finally {
@@ -7284,7 +7446,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms, relatedColumn, relatedScope]);
+  }, [data, fetchedTotal, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, displayLocale, queryDropFields, affordancePerms, relatedColumn, relatedScope]);
 
   // All available fields for hide/show (with i18n)
   //
@@ -7329,7 +7491,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (related) {
         if (!related.readable) return [];
         const own = f && typeof f === 'object' ? resolveInlineI18nLabel(f.label, displayLocale) : undefined;
-        return [{ name: columnIdentity(f)!, label: own || related.label, groupable: false, colorable: false }];
+        return [{ name: columnIdentity(f)!, label: related.header(own), groupable: false, colorable: false }];
       }
       if (typeof f === 'string') {
         if (!canReadField(perms, schema.objectName, f)) return [];
@@ -7811,8 +7973,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#43834 — a refused related-record condition says which reference
   // field to narrow, by its label. The filter bar above stays usable. A field
   // that no condition of this list crosses (a deeper hop's), or one the reader
-  // is not offered, is not named: the general panel stands.
+  // is not offered, is not named: the general panel stands. The list's own
+  // field is always named, a hidden one too: the condition is on this list, and
+  // the definition served to this reader holds its label.
   const relatedRefusalCopy = (() => {
+    if (loadErrorRelated?.reason === 'own_use') return null;
+    if (loadErrorRelated?.reason === 'own_condition') {
+      const refused = loadErrorRelated.field;
+      const field = candidateFields.find((f) => f.value === refused)?.label ?? refused;
+      return { title: t('list.loadErrorRejectedTitle'), message: t('list.loadErrorConditionRefusedMessage', { field }) };
+    }
     if (loadErrorRelated && 'lookups' in loadErrorRelated) {
       const refused = ownFilterFields.filter((f) => loadErrorRelated.lookups.includes(f.value));
       if (refused.length === 0) return null;
@@ -7994,7 +8164,41 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayOffered = toolbarFlags.compactToolbar && !!(
     viewSwitcherOffered || toolbarFlags.showGroup || toolbarFlags.showColor || toolbarFlags.showDensity
     || toolbarFlags.showHideFields || currentView === 'grid'
-    || (resolvedExportOptions && exportPermitted && exportableFormats.length > 0)
+    || exportEntryShown
+  );
+  // A design host around the list (Studio) keeps its own authoring.
+  const hostAuthoring = useGridFieldAuthoring();
+  // Below the app's own breakpoint the grid draws cards, which have no table to end.
+  const drawsCards = useIsViewportBelow(768);
+  const createsFieldAtEnd = !belowSm && !drawsCards && !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
+  // The 「+」 goes (a phone's width, a host that takes it away): nothing stays opened from it.
+  if (addColumnFrom && !createsFieldAtEnd) setAddColumnFrom(null);
+  const fieldCreationMarks = fieldCreation?.columnMarks;
+  const stagedColumnLabels = fieldCreation?.columnLabels;
+  // The column whose field is being edited, by field.
+  const [editedField, setEditedField] = React.useState<string | null>(null);
+  const addColumnLabel = t('list.optionsMenu.addColumn', { defaultValue: 'Add column' });
+  const gridAuthoring = React.useMemo(
+    () => hostAuthoring ?? (createsFieldAtEnd || fieldCreationMarks || fieldEditing
+      ? {
+          ...(createsFieldAtEnd ? { onAddColumnFrom: (button: HTMLElement) => setAddColumnFrom({ button }), addColumnLabel } : {}),
+          columnMarks: fieldCreationMarks,
+          columnLabels: stagedColumnLabels,
+          ...(fieldEditing
+            ? {
+                columnMenuEntry: {
+                  label: fieldEditing.label,
+                  note: fieldEditing.note,
+                  offers: fieldEditing.offers,
+                  onSelect: (field: string) => { if (fieldEditing.onStart()) setEditedField(field); },
+                },
+              }
+            : {}),
+          // An image, so the header keeps its opaque ground over the rows scrolling under it.
+          markedColumnClassName: 'bg-linear-to-b from-primary/10 to-primary/10',
+        }
+      : null),
+    [hostAuthoring, createsFieldAtEnd, fieldCreationMarks, stagedColumnLabels, fieldEditing, addColumnLabel],
   );
   // The condition controls (objectstack#35549, objectstack#35550): the Filter
   // and Sort triggers open the shared field list, and the condition row under
@@ -8148,7 +8352,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const phoneSearch = toolbarFlags.showSearch ? (phoneSearchOpen ? (
               <div className="relative flex items-center sm:hidden" data-testid="phone-search">
                 <Search
-                  className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-muted-foreground"
+                  className="pointer-events-none absolute start-2 h-3.5 w-3.5 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <Input
@@ -8164,14 +8368,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     if (!searchTerm) setPhoneSearchOpen(false);
                   }}
                   // 16px text: a smaller font makes iOS Safari zoom on focus.
-                  className="h-7 w-36 pl-7 pr-7 text-base max-sm:h-11 max-sm:pr-11 [&::-webkit-search-cancel-button]:hidden"
+                  className="h-7 w-36 ps-7 pe-7 text-base max-sm:h-11 max-sm:pe-11 [&::-webkit-search-cancel-button]:hidden"
                   autoFocus
                   data-testid="phone-search-input"
                 />
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="absolute right-0 h-7 w-7 p-0 text-muted-foreground hover:text-primary max-sm:h-11 max-sm:w-11"
+                  className="absolute end-0 h-7 w-7 p-0 text-muted-foreground hover:text-primary max-sm:h-11 max-sm:w-11"
                   aria-label={t('list.clearSearch')}
                   title={t('list.clearSearch')}
                   onClick={() => {
@@ -8224,27 +8428,32 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     : undefined;
   // The lanes the lane field offers: its options, in their own order, under
   // the labels the board draws. A field with no options (a person, a linked
-  // record) has its lanes from the data, and the panel lists none.
-  const boardLaneOptions: Array<{ value: string; label: string }> = (() => {
+  // record) has its lanes from the data, and the panel lists none. One removed
+  // from the field is left out, unless the view lists it: hiding a lane would
+  // write it as chosen.
+  const boardLaneOptions: Array<{ value: string; label: string; removed: boolean }> = (() => {
+    const listed: unknown[] = Array.isArray(kanbanBlock?.lanes) ? kanbanBlock!.lanes : [];
     const raw = Array.isArray(boardLaneDef?.options) ? (boardLaneDef!.options as unknown[]) : [];
     const translated = schema.objectName && boardLaneField ? translateOptions(schema.objectName, boardLaneField, raw as any[]) : raw;
-    return (translated as Array<{ value?: unknown; label?: unknown } | string>).flatMap((option) => {
+    return (translated as Array<{ value?: unknown; label?: unknown; visibleWhen?: unknown } | string>).flatMap((option) => {
       const value = typeof option === 'string' ? option : option?.value;
-      if (typeof value !== 'string' || value === '') return [];
+      const removed = typeof option === 'object' && isOptionWithdrawn(option);
+      if (typeof value !== 'string' || value === '' || (removed && !listed.includes(value))) return [];
       const label = typeof option === 'object' && typeof option?.label === 'string' && option.label ? option.label : value;
-      return [{ value, label }];
+      return [{ value, label, removed }];
     });
   })();
   const boardShownLanes: string[] = Array.isArray(kanbanBlock?.lanes) && kanbanBlock!.lanes.length > 0
     ? (kanbanBlock!.lanes as unknown[]).filter((v): v is string => typeof v === 'string')
     : boardLaneOptions.map((o) => o.value);
   // `lanes` is written only while it differs from every option in its own
-  // order: the view with no `lanes` draws exactly that.
+  // order: the view with no `lanes` draws exactly that, but for the lane of a
+  // removed option, which it has only while a card is in it.
   const writeShownLanes = writeKanban
     ? (lanes: string[]) => {
         if (lanes.length === 0) return;
         const all = boardLaneOptions.map((o) => o.value);
-        writeKanban({ lanes: lanes.length === all.length && lanes.every((v, i) => v === all[i]) ? undefined : lanes });
+        writeKanban({ lanes: lanes.length === all.length && !boardLaneOptions.some((o) => o.removed) && lanes.every((v, i) => v === all[i]) ? undefined : lanes });
       }
     : undefined;
   const boardCardFields: string[] = Array.isArray(kanbanBlock?.columns) && kanbanBlock!.columns.length > 0
@@ -8452,6 +8661,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onAddField={addListedField}
       relatedFields={offeredRelatedFields}
       onFieldsOpen={() => setRelatedFieldsAskedOf(schema.objectName)}
+      fieldCreation={belowSm ? undefined : fieldCreation}
+      addColumnFrom={addColumnFrom}
+      onAddColumnFromClose={() => setAddColumnFrom(null)}
+      addColumnWithin={createsFieldAtEnd ? pullRef : undefined}
       changedCount={displayChangedCount}
       // objectstack#35551 — the view's name and its rename head the
       // menu; the field order is the grid's column order, the state
@@ -8470,7 +8683,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onReset={onResetView ?? (onPersonalizationChange ? () => {} : resetDisplayToViewDefault)}
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
-      exportFormats={resolvedExportOptions && exportPermitted && exportableFormats.length > 0 ? exportableFormats : undefined}
+      exportFormats={exportOffered ? exportableFormats : undefined}
+      exportGrantLink={exportGrant}
       onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
       exportError={exportError}
@@ -8478,7 +8692,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   );
   // objectstack#36113 — the same door, for a host that draws it at the view
   // bar's end too (`toolbarTrailing`'s state).
-  const exportDoor: ListExportDoor | undefined = resolvedExportOptions && exportPermitted && exportableFormats.length > 0
+  const exportDoor: ListExportDoor | undefined = exportGrant
+    ? { formats: [], run: () => {}, busy: false, error: null, grantLink: exportGrant }
+    : exportOffered
     ? {
         formats: exportableFormats,
         // A format outside `formats` (one the server cannot stream, say) is
@@ -8759,10 +8975,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   offeredHiddenFields.size > 0 && "text-primary"
                 )}
               >
-                <EyeOff className="h-3.5 w-3.5 mr-1.5" />
+                <EyeOff className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.hideFields')}</span>
                 {offeredHiddenFields.size > 0 && (
-                  <span className="ml-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
+                  <span className="ms-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
                     {offeredHiddenFields.size}
                   </span>
                 )}
@@ -8841,10 +9057,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   chosenGroupingConfig && "text-foreground font-medium"
                 )}
               >
-                <Group className="h-3.5 w-3.5 mr-1.5" />
+                <Group className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.group')}</span>
                 {chosenGroupingConfig && chosenGroupingConfig.fields?.length > 0 && (
-                  <span className="ml-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
+                  <span className="ms-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
                     {chosenGroupingConfig.fields.length}
                   </span>
                 )}
@@ -8899,7 +9115,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   offeredRowColorConfig && "text-foreground font-medium"
                 )}
               >
-                <Paintbrush className="h-3.5 w-3.5 mr-1.5" />
+                <Paintbrush className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.color')}</span>
               </Button>
             </PopoverTrigger>
@@ -9007,7 +9223,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
 
           {/* --- Separator: Appearance | Export (wide form) --- */}
-          {!toolbarFlags.compactToolbar && (toolbarFlags.showColor || toolbarFlags.showDensity) && resolvedExportOptions && exportPermitted && exportableFormats.length > 0 && (
+          {!toolbarFlags.compactToolbar && (toolbarFlags.showColor || toolbarFlags.showDensity) && exportEntryShown && (
             <div className="h-5 w-px bg-border/50 mx-1 shrink-0" />
           )}
 
@@ -9032,7 +9248,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           )}
 
           {/* Export — wide form only; the Display form's footer carries it. */}
-          {!toolbarFlags.compactToolbar && resolvedExportOptions && exportPermitted && exportableFormats.length > 0 && (
+          {!toolbarFlags.compactToolbar && exportEntryShown && (
             <Popover open={showExport} onOpenChange={setShowExport}>
               <PopoverTrigger asChild>
                 <Button
@@ -9041,13 +9257,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   className="h-7 px-2 text-muted-foreground hover:text-primary text-xs transition-colors duration-150"
                   aria-label={t('list.export')}
                 >
-                  <Download className="h-3.5 w-3.5 mr-1.5" />
+                  <Download className="h-3.5 w-3.5 me-1.5" />
                   <span className="hidden sm:inline">{t('list.export')}</span>
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-48 p-2">
+              <PopoverContent align="start" className={cn('p-2', exportGrant ? 'w-64' : 'w-48')}>
                 <div className="space-y-1">
-                  {exportableFormats.map((format: any) => (
+                  {exportGrant && <ExportGrantNotice link={exportGrant} t={t} />}
+                  {exportOffered && exportableFormats.map((format: any) => (
                     <Button
                       key={format}
                       variant="ghost"
@@ -9057,8 +9274,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                       onClick={() => exportAs(format)}
                     >
                       {exportBusy
-                        ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                        : <Download className="h-3.5 w-3.5 mr-2" />}
+                        ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" />
+                        : <Download className="h-3.5 w-3.5 me-2" />}
                       {t('list.exportAs', { format: format.toUpperCase() })}
                     </Button>
                   ))}
@@ -9092,7 +9309,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 title={lockedLabel}
                 data-testid="sharing-locked-by"
               >
-                <Lock className="h-3 w-3 mr-1" aria-hidden="true" />
+                <Lock className="h-3 w-3 me-1" aria-hidden="true" />
                 <span className="hidden sm:inline">{lockedLabel}</span>
               </span>
             );
@@ -9118,7 +9335,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 title={printHint}
                 data-testid="print-button"
               >
-                <Printer className="h-3.5 w-3.5 mr-1.5" />
+                <Printer className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.print')}</span>
               </Button>
             );
@@ -9127,7 +9344,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           {/* --- Separator: Print/Share/Export | Search --- */}
           {(() => {
             const hasLeftSideItems = schema.allowPrinting || sharingLockedBy(schema.sharing) !== undefined
-              || (!toolbarFlags.compactToolbar && resolvedExportOptions && exportPermitted && exportableFormats.length > 0);
+              || (!toolbarFlags.compactToolbar && exportEntryShown);
             return toolbarFlags.showSearch && hasLeftSideItems ? (
               <div className="h-5 w-px bg-border/50 mx-1 shrink-0" />
             ) : null;
@@ -9144,7 +9361,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               aria-label={t('list.addRecord')}
               onClick={() => props.onAddRecord?.()}
             >
-              <Plus className="h-3.5 w-3.5 mr-1.5" />
+              <Plus className="h-3.5 w-3.5 me-1.5" />
               <span className="hidden sm:inline">{t('list.addRecord')}</span>
             </Button>
           )}
@@ -9183,7 +9400,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                         trigger so the active search is visible without opening it. */}
                     {searchTerm && (
                       <span
-                        className="ml-1.5 max-w-[8rem] truncate text-xs @max-[48rem]/list:hidden"
+                        className="ms-1.5 max-w-[8rem] truncate text-xs @max-[48rem]/list:hidden"
                         data-testid="search-active-keyword"
                       >
                         {searchTerm}
@@ -9193,19 +9410,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-[calc(100vw-2rem)] sm:w-64 p-2" data-testid="search-popover">
                   <div className="relative">
-                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                     <Input
                       placeholder={t('table.search')}
                       value={searchTerm}
                       onChange={(e) => handleSearchChange(e.target.value)}
-                      className="pl-7 h-8 text-xs"
+                      className="ps-7 h-8 text-xs"
                       autoFocus
                     />
                     {searchTerm && (
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="absolute right-0.5 top-1/2 -translate-y-1/2 h-5 w-5 p-0 hover:bg-muted-foreground/20"
+                        className="absolute end-0.5 top-1/2 -translate-y-1/2 h-5 w-5 p-0 hover:bg-muted-foreground/20"
                         onClick={() => handleSearchChange('')}
                       >
                         <X className="h-3 w-3" />
@@ -9471,7 +9688,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // a pure function of the object's metadata, the second a grant
               // only an administrator can give), so every retry re-fetches the
               // identical refusal (as it does for a refused related-record
-              // condition, objectstack#43834) — offering the button is the same wrong
+              // condition, objectstack#43834, and for any refused field the
+              // object has, objectstack#45129) — offering the button is the same wrong
               // advice as "check your connection", just spelled as a control.
               // A transient failure (network, 5xx) keeps it.
               <Button
@@ -9480,7 +9698,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 data-testid="list-error-retry"
                 onClick={() => setRefreshKey((k) => k + 1)}
               >
-                <RotateCw className="h-4 w-4 mr-1.5" />
+                <RotateCw className="h-4 w-4 me-1.5" />
                 {t('list.retry')}
               </Button>
             )}
@@ -9600,6 +9818,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             onRowClick={navigation.handleClick}
           />
         ) : (
+          <GridFieldAuthoringProvider value={gridAuthoring}>
           <SchemaRenderer
             schema={viewComponentSchema}
             {...props}
@@ -9798,6 +10017,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 }
               : {})}
           />
+          </GridFieldAuthoringProvider>
         )}
       </div>
 
@@ -9819,7 +10039,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             aria-label={t('list.addRecord')}
             onClick={() => props.onAddRecord?.()}
           >
-            <Plus className="h-3.5 w-3.5 mr-1.5" />
+            <Plus className="h-3.5 w-3.5 me-1.5" />
             <span className="hidden sm:inline">{t('list.addRecord')}</span>
           </Button>
         </div>
@@ -9830,14 +10050,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         <div
           className="border-t border-primary/30 px-4 py-2 flex items-center gap-2 text-xs bg-primary/10 text-foreground shrink-0 shadow-sm"
           role="region"
-          aria-label="Bulk actions"
+          aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
           data-testid="bulk-actions-bar"
         >
           <CheckSquare className="h-3.5 w-3.5 text-primary shrink-0" />
           <span className="font-medium">
-            {selectedRows.length} {selectedRows.length === 1 ? 'item' : 'items'} selected
+            {t('grid.bulkSelected', { count: selectedRows.length, defaultValue: '{{count}} selected' })}
           </span>
-          <div className="flex items-center gap-1.5 ml-3">
+          <div className="flex items-center gap-1.5 ms-3">
             {nonGridBulkBar.drawn.map(({ name: action, label }) => {
               const actionStr = action.toLowerCase();
               const isDestructive = actionStr.includes('delete') || actionStr.includes('remove') || actionStr.includes('destroy');
@@ -9878,7 +10098,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           {bulkDeleteEligibility.skipped > 0
             && nonGridBulkBar.drawn.some(({ name }) => name.toLowerCase() === 'delete') && (
             <span
-              className="text-muted-foreground ml-3"
+              className="text-muted-foreground ms-3"
               data-testid="bulk-skipped-notice"
             >
               {/* The grid dialog's own key, deliberately: this is the same
@@ -9891,14 +10111,27 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               })}
             </span>
           )}
+          {/* The records someone else owns, where the caller may delete only their own: the grid dialog's own sentence. */}
+          {bulkDeleteEligibility.notOwned > 0
+            && nonGridBulkBar.drawn.some(({ name }) => name.toLowerCase() === 'delete') && (
+            <span
+              className="text-muted-foreground ms-3"
+              data-testid="bulk-not-owned-notice"
+            >
+              {t('grid.bulk.skippedNotOwned', {
+                count: bulkDeleteEligibility.notOwned,
+                defaultValue: `${bulkDeleteEligibility.notOwned} selected record(s) are not owned by you and will be skipped.`,
+              })}
+            </span>
+          )}
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs ml-auto gap-1"
+            className="h-7 px-2 text-xs ms-auto gap-1"
             onClick={() => setSelectedRows([])}
           >
             <X className="h-3 w-3" />
-            Clear
+            {t('list.clear')}
           </Button>
         </div>
       )}
@@ -9956,7 +10189,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           {/* Nor on a board that pages its own lanes (objectui#12619): each
               lane asks its own page, so a page size changes nothing it draws. */}
           {currentView !== 'grid' && !calendarWindowed && !kanbanLanesPaged && schema.pagination?.pageSizeOptions && schema.pagination.pageSizeOptions.length > 0 && (
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ms-auto flex items-center gap-2">
               <span>{t('table.rowsPerPage', { defaultValue: 'Rows per page' })}</span>
               <ListOptionPicker
                 className="h-7 w-[72px] px-2 text-xs"
@@ -10017,6 +10250,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             );
           }}
         </NavigationOverlay>
+      )}
+      {editedField !== null && fieldEditing && (
+        <FieldEditPopover key={editedField} field={editedField} editing={fieldEditing} onClose={() => setEditedField(null)} />
       )}
     </div>
     </OpenRowEditsContext.Provider>

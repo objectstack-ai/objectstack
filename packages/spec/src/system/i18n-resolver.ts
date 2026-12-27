@@ -2038,6 +2038,7 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'picklist',
   'position',
   'permission',
+  'queue',
   'report',
   'book',
   'mapping',
@@ -2064,6 +2065,10 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // whole wiring.
   position: translatePosition,
   permission: translatePermissionSet,
+  // Every console queue picker, the change-owner dialog and a queue member's
+  // label read the declared queues from `GET /meta/queue`, so registering
+  // here (and in the name list) is the whole wiring.
+  queue: translateQueue,
   // The console's report index and report page both read `GET /meta/report`,
   // so registering here (and in the name list) is the whole wiring.
   report: translateReport,
@@ -2884,10 +2889,10 @@ export function translateDataset<T extends DatasetLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Security catalog resolvers (position / permission set: label + description)
+// Security catalog resolvers (position / permission set / queue: label + description)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Minimal shape of a security-catalog document — a position or a permission set. */
+/** Minimal shape of a security-catalog document — a position, a permission set or a declared queue. */
 export interface SecurityCatalogItemLike {
   name: string;
   label?: string;
@@ -2895,8 +2900,8 @@ export interface SecurityCatalogItemLike {
   [key: string]: any;
 }
 
-/** The two bundle groups addressing a security-catalog document, by its own name. */
-type SecurityCatalogGroup = 'positions' | 'permissions';
+/** The bundle groups addressing a security-catalog document, by its own name. */
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -2966,6 +2971,24 @@ export function translatePermissionSet<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('permissions', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a declared ownership queue — its `label` and
+ * `description` against `queues.<name>.label` / `.description`. Same posture as
+ * {@link translatePosition}: no mutation, the same reference when nothing
+ * matched, and registered so `GET /meta/queue` (the declared half of every
+ * console queue picker) is localized at the REST boundary.
+ *
+ * Only a DECLARED queue is this document. An organization's own queue is a
+ * `sys_queue` row, whose label is data and is never looked up in a bundle.
+ */
+export function translateQueue<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('queues', doc, bundle, opts);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -4426,6 +4449,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
+  nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
   [key: string]: any;
 }
@@ -4449,7 +4474,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description',
+  attr: 'label' | 'help' | 'description' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -4953,8 +4978,8 @@ function lookupObjectFieldOption(
  * `injectedSystemColumnDefs` (`../data/injected-system-column-provenance`)
  * spreads onto every eligible object with English labels: the tenant scope
  * anchor `organization_id`, the audit family `created_*` / `updated_*`,
- * `owner_id`, `owning_business_unit_id` and the ownership `queue` (ADR-0142
- * D3). Custom objects carry no
+ * `owner_id`, `owning_business_unit_id`, `owning_company_id` and the ownership
+ * `queue` (ADR-0142 D3). Custom objects carry no
  * per-object translation entries for these, so without a fallback every
  * localized surface — list headers, export files, import templates, the
  * `/meta` read exits — leaks the English default (e.g. an otherwise
@@ -4976,7 +5001,9 @@ function lookupObjectFieldOption(
  * `owning_business_unit_id` has no bundle leaf of its own (injected, hidden,
  * declared by no platform object), so its wording composes the bundles'
  * `sys_business_unit` label with the ownership qualifier their
- * `sys_user.primary_business_unit_id` leaves use.
+ * `sys_user.primary_business_unit_id` leaves use. `owning_company_id` has none
+ * either: its wording composes that qualifier with their `sys_business_unit`
+ * kind option `company`.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
@@ -4991,6 +5018,7 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
     'ja-JP': '所属ビジネスユニット',
     'es-ES': 'Unidad de negocio propietaria',
   },
+  owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
   queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
 };
 
@@ -5550,8 +5578,8 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * Apply the active locale to an object metadata document. Translates the
  * object's `label` / `pluralLabel` / `description`, walks each field to
  * translate its `label`, its authored `inlineHelpText` or else its
- * `description` (from the bundle's field `help` entry — see below), and per-option
- * `label`s, walks any
+ * `description` (from the bundle's field `help` entry — see below), its
+ * authored `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -5769,6 +5797,14 @@ export function translateObject<T extends ObjectLike>(
         slotCatalog('description', def.description), objectName, name, 'help', opts,
       );
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The word an empty value reads. Only an authored one is translated: a
+    // catalog entry alone never gives a field a word its author did not.
+    if (typeof def.nullLabel === 'string' && def.nullLabel.length > 0) {
+      const translatedNullLabel = lookupObjectFieldAttr(
+        slotCatalog('nullLabel', def.nullLabel), objectName, name, 'nullLabel', opts,
+      );
+      if (translatedNullLabel) next.nullLabel = translatedNullLabel;
     }
     if (Array.isArray(def.options)) {
       // A picklist-bound field is served with its list's options resolved
@@ -7034,6 +7070,34 @@ export function resolveFlowApprovalStepLabel(
     // the map's prototype member.
     if (!Object.prototype.hasOwnProperty.call(entry, nodeId)) continue;
     const candidate = (entry as Record<string, { label?: unknown } | undefined>)[nodeId]?.label;
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+  }
+  return literal;
+}
+
+/**
+ * Resolve an approver group's name against
+ * `flows.<flow_name>.approvals.<node_id>.groups.<group>` — the group being the
+ * free text an approver's `group` carries — falling back to `literal`, and to
+ * `undefined` when none is given: the order, the locale chain and the
+ * document-free address of {@link resolveFlowApprovalStepLabel}.
+ */
+export function resolveFlowApprovalGroupLabel(
+  bundle: TranslationBundle | undefined,
+  flowName: string,
+  nodeId: string,
+  group: string,
+  literal?: string,
+  opts?: ResolveOptions,
+): string | undefined {
+  if (!bundle || !flowName || !nodeId || !group) return literal;
+  for (const code of localeChain(opts)) {
+    const steps = pickData(bundle, code)?.flows?.[flowName]?.approvals;
+    // Own keys only, for the reason the step label's reader states.
+    if (!steps || !Object.prototype.hasOwnProperty.call(steps, nodeId)) continue;
+    const groups = (steps as Record<string, { groups?: Record<string, unknown> } | undefined>)[nodeId]?.groups;
+    if (!groups || !Object.prototype.hasOwnProperty.call(groups, group)) continue;
+    const candidate = groups[group];
     if (typeof candidate === 'string' && candidate.length > 0) return candidate;
   }
   return literal;

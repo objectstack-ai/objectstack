@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { ObjectStackDefinitionSchema } from '../stack.zod';
-import { externalPullTargetRefusal, sourcedMappingFindings } from './sourced-mapping';
+import { MappingSchema } from './mapping.zod';
+import { externalPullTargetRefusal, rereadStretchRefusal, sourcedMappingFindings } from './sourced-mapping';
 
 const mapping = {
   name: 'pull', label: 'Pull', targetObject: 'copy', mode: 'upsert', upsertKey: ['external_id'],
@@ -43,6 +44,59 @@ describe('sourcedMappingFindings (#32062)', () => {
   });
 });
 
+describe('rereadStretchRefusal (ADR-0153 D2)', () => {
+  const block = (watermark: Record<string, unknown>) => ({ watermark: { field: 'at', ...watermark } });
+  const kept = (type: string) => ({ field: "target field 'at'", type });
+
+  it('takes the key the type of the position takes, and refuses the other', () => {
+    for (const [type, key] of [['datetime', 'rereadSeconds'], ['date', 'rereadSeconds'], ['number', 'rereadAmount'], ['currency', 'rereadAmount'], ['rating', 'rereadAmount']] as const) {
+      const other = key === 'rereadSeconds' ? 'rereadAmount' : 'rereadSeconds';
+      expect(rereadStretchRefusal('connectorSource', block({ [key]: 5 }), kept(type)), type).toBeUndefined();
+      expect(rereadStretchRefusal('connectorSource', block({ [other]: 5 }), kept(type)), type)
+        .toMatchObject({ path: ['connectorSource', 'watermark', other], message: expect.stringContaining(`Write ${key}`) });
+    }
+  });
+
+  // Every type outside the date and numeric ones keeps its position as text.
+  it.each(['text', 'select', 'time', 'boolean', 'lookup'])('a %s position takes neither', (type) => {
+    for (const key of ['rereadSeconds', 'rereadAmount']) {
+      expect(rereadStretchRefusal('connectorSource', block({ [key]: 5 }), kept(type))?.message).toContain('which a pull keeps as text');
+    }
+  });
+
+  it('judges what it can without the type, and any shape without throwing', () => {
+    expect(rereadStretchRefusal('connectorSource', block({ rereadSeconds: 5 }))).toBeUndefined();
+    for (const value of [0, -1, 1.5, '5', null, {}]) {
+      expect(rereadStretchRefusal('datasourceSource', block({ rereadSeconds: value }))?.message).toContain('is a positive whole number');
+    }
+    expect(rereadStretchRefusal('connectorSource', block({ rereadSeconds: 5, rereadAmount: 5 }))?.message)
+      .toContain('states both rereadSeconds and rereadAmount');
+    expect(rereadStretchRefusal('datasourceSource', { ...block({ rereadAmount: 5 }), full: true })?.message).toContain('put it back when you take full: true out');
+    for (const shape of [undefined, null, 3, {}, { watermark: null }, block({})]) expect(rereadStretchRefusal('connectorSource', shape)).toBeUndefined();
+  });
+
+  it('a caller that cannot see the object says so, and refuses nothing about the type', () => {
+    const pull = {
+      ...mapping, fieldMapping: [...mapping.fieldMapping, { source: 'at', target: 'at' }],
+      connectorSource: { ...mapping.connectorSource, deletePolicy: 'ignore', watermark: { field: 'at', param: 'since', rereadAmount: 5 } },
+    };
+    expect(judge(pull).map((f) => f.kind)).toEqual(['unresolved']);
+    expect(judge(pull, { ...copy, fields: { ...copy.fields, at: { type: 'date' } } } as never).map((f) => [f.kind, f.path.join('.')]))
+      .toEqual([['refused', 'connectorSource.watermark.rereadAmount']]);
+  });
+
+  it('neither key has a default, and each is a positive whole number at parse', () => {
+    const parse = (watermark: Record<string, unknown>) => MappingSchema.safeParse({
+      ...mapping, connectorSource: { ...mapping.connectorSource, deletePolicy: 'ignore', watermark: { field: 'at', param: 'since', ...watermark } },
+    });
+    expect(parse({}).data?.connectorSource?.watermark).toEqual({ field: 'at', param: 'since' });
+    expect(parse({ rereadSeconds: 600 }).data?.connectorSource?.watermark).toEqual({ field: 'at', param: 'since', rereadSeconds: 600 });
+    for (const key of ['rereadSeconds', 'rereadAmount']) {
+      for (const value of [0, -1, 1.5, '5']) expect(parse({ [key]: value }).success, `${key}: ${value}`).toBe(false);
+    }
+  });
+});
+
 describe('a built artifact that carries a new defect still loads', () => {
   // The artifact door parses with this schema (`MetadataPlugin`, `resolveArtifactPackageEntries`), and what it
   // refuses stops the boot of every package of the artifact. So a rule of `sourcedMappingFindings` that the parse
@@ -55,6 +109,9 @@ describe('a built artifact that carries a new defect still loads', () => {
     }],
     ['a source that is the target', { connectorSource: undefined, datasourceSource: { object: 'copy', watermark: { field: 'at', start: 'x' }, full: true } }],
     ['an external target', { targetObject: 'elsewhere' }],
+    ['a re-read stretch beside full: true', {
+      connectorSource: undefined, datasourceSource: { object: 'elsewhere', watermark: { field: 'at', start: 'x', rereadSeconds: 5 }, full: true },
+    }],
   ])('%s', (_what, defect) => {
     const m = { ...mapping, ...defect };
     const elsewhere = { ...copy, name: 'elsewhere', external: { remoteName: 'c' } };

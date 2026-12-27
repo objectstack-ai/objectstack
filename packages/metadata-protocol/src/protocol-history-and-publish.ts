@@ -27,6 +27,7 @@ import { organizationCustomizationTypeRefusal } from './protocol-organization-cu
 import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, oldShapeFormRowNames, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
+import { holdItemRows } from './stored-item-rows.js';
 import { DraftConflictError, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { ConflictError, hashSpec } from '@objectstack/metadata-core';
 import type { MetadataItem } from '@objectstack/metadata-core';
@@ -50,6 +51,7 @@ import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { readPublishBackfillRequest } from './protocol-publish-backfill-request.js';
@@ -760,7 +762,7 @@ export class ProtocolHistoryAndPublishFacet {
      * `recordPendingDenialAudit`, rethrow. Skip it and the refusal is silent
      * again — the pre-#7748 state, not merely a worse one.
      */
-    static async promoteDraftForPublish(host: Pick<ProtocolHost, 'authoringChannel' | 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'expandStoredViewContainers' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'restoreArtifactRegistryView' | 'storedOverlayEntries' | 'assertRuntimeAuthoringRules' | 'classifyObjectContribution' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'engine' | 'ensureOverlayIndex' | 'expandRuntimeViewContainer' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isSealedManagedItem' | 'isWritablePackage' | 'lockWriteRefusal' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'optimisticConflictAuditEntry' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'resolveSduiManifest' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storedParentForToken' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>, request: {
+    static async promoteDraftForPublish(host: Pick<ProtocolHost, 'authoringChannel' | 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'expandStoredViewContainers' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'restoreArtifactRegistryView' | 'storedOverlayEntries' | 'assertRuntimeAuthoringRules' | 'classifyObjectContribution' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'engine' | 'ensureOverlayIndex' | 'expandRuntimeViewContainer' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isSealedManagedItem' | 'isWritablePackage' | 'lockWriteRefusal' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'optimisticConflictAuditEntry' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'resolveSduiManifest' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storedParentForToken' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'facade' | 'overlayLockLayerAt' | 'findEnvironmentRows'>, request: {
             type: string; name: string; actor?: string; message?: string;
             /**
              * [#8907] ADR-0048 — the package binding of the draft being promoted,
@@ -940,6 +942,7 @@ export class ProtocolHistoryAndPublishFacet {
         let addressRefusal: Error | undefined;
         // [#43328] Thrown only when the draft is an admitted override (below).
         let disabledOverrideRefusal: Error | undefined;
+        let hiddenPairRefusal: Error | undefined;
         if ('packageId' in request) {
             draftKey = request.packageId ?? null;
             promoteInto = draftKey;
@@ -1052,10 +1055,23 @@ export class ProtocolHistoryAndPublishFacet {
                     // package, else `NOT_OVERRIDABLE`); a declared override, which the store
                     // admits, is refused below, where the draft is judged one.
                     if (addressRefusal === undefined) {
-                        const disabled = disabledPublishAddressRefusal(host, request.type, request.name, address);
+                        const intoDisabled = disabledPublishAddressRefusal(host, request.type, request.name, address);
+                        // [#43855] …or a row no read shows while every holder
+                        // of the name is disabled
+                        // ({@link hiddenWithDisabledHoldersRefusal}). For a
+                        // pair's draft, below the override write gate, whose
+                        // refusal comes first, as with the package enabled.
+                        const disabled = intoDisabled
+                            ?? hiddenWithDisabledHoldersRefusal(host, 'publish', request.type, singularType, request.name, {
+                                target: address.key,
+                                candidates: [...new Set([...active.candidates, ...address.drafts.candidates])],
+                                unbound: address.key === null,
+                            });
                         if (host.isSealedManagedItem(singularType, request.name)
                             && !isOwnPackageItem(host.engine, singularType, request.name, address.into)) {
                             disabledOverrideRefusal = disabled;
+                        } else if (intoDisabled === undefined && address.key !== null) {
+                            hiddenPairRefusal = disabled;
                         } else {
                             addressRefusal = disabled;
                         }
@@ -1063,12 +1079,18 @@ export class ProtocolHistoryAndPublishFacet {
                 }
             }
         }
+        // [#44844] The item's stored rows, read once here and held for this
+        // publish: the `_lock` gate, the draft every rule below judges and the
+        // published row the caller's pin names are picked from the one answer.
+        // `repo.promoteDraft` reads them again inside its transaction and judges
+        // both rows there ({@link holdItemRows}).
+        const held = holdItemRows(host, singularType, request.name);
         // ADR-0010 L3 — lock blocks publish too (publishing is a write).
         //
         // [#8594] `lockWriteRefusal`, not `assertLockAllowsWrite`: the row rides
         // OUT on the error and each caller records it on its own side of its own
         // transaction. See this method's header for why it cannot be written here.
-        const _publishLockRefusal = await host.lockWriteRefusal({
+        const _publishLockRefusal = await held.host.lockWriteRefusal({
             type: request.type,
             name: request.name,
             // [#21761] The promotion's address carries its package, as the read's does.
@@ -1143,7 +1165,7 @@ export class ProtocolHistoryAndPublishFacet {
                 }),
             );
         };
-        const draftForGate = await repo.get(
+        const draftForGate = await held.repo.get(
             { type: singularType, name: request.name, org: 'env' } as Parameters<typeof repo.get>[0],
             { state: 'draft', packageId: draftKey, ...memberOption(request.member) },
         );
@@ -1690,6 +1712,7 @@ export class ProtocolHistoryAndPublishFacet {
 
         // [ADR-0146 D2] The override write gate's refusal, the last before the store.
         if (overrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(overrideVerdict);
+        if (hiddenPairRefusal) throw hiddenPairRefusal;
         // [#32396] Every refusal above has had its turn; a judge-only call stops
         // here, before the one write this method makes.
         if (request.judgeOnly) {
@@ -1721,25 +1744,26 @@ export class ProtocolHistoryAndPublishFacet {
         // with no manifest promotes the draft as written, as it saves it.
         const sduiManifest = host.resolveSduiManifest();
         try {
-            // [#36601] The caller's pin on the PUBLISHED layer, judged on the
-            // active row at the address this promotion writes (`promoteInto`,
-            // the binding `repo.promoteDraft` writes the active row under):
-            // a token is matched in keyed form ({@link storedParentForToken},
-            // the save door's comparison) and handed to the store as the
-            // stored hash its `put` locks against, so a row published between
-            // this read and the write is refused there too; `null` asserts no
-            // active row. The draft's own pin is `expectedDraftHash` below:
-            // the two judge different rows. Without it the promotion replaces
-            // whatever is live, as before.
-            let expectedActiveHash: string | null | undefined;
-            if (request.parentVersion !== undefined) {
-                const activeHead = await repo.headAt(ref, {
-                    state: 'active',
-                    packageId: promoteInto,
-                    ...memberOption(request.member),
-                });
-                expectedActiveHash = await host.storedParentForToken(ref, request.parentVersion, activeHead.head?.hash ?? null);
-            }
+            // The published row this promotion replaces, at the address it
+            // writes (`promoteInto`, the binding `repo.promoteDraft` writes the
+            // active row under). [#44844] Picked from the held rows, the ones
+            // this publish was judged beside, and handed to the store as the
+            // hash its `put` locks against: a row published since is refused
+            // there, inside the transaction, whether or not the caller pinned
+            // one.
+            //
+            // [#36601] The caller's pin on it is matched in keyed form
+            // ({@link storedParentForToken}, the save door's comparison);
+            // `null` asserts no active row. The draft's own pin is
+            // `expectedDraftHash` below: the two judge different rows.
+            const activeHash = (await held.repo.get(ref, {
+                state: 'active',
+                packageId: promoteInto,
+                ...memberOption(request.member),
+            }))?.hash ?? null;
+            const expectedActiveHash = request.parentVersion === undefined
+                ? activeHash
+                : await host.storedParentForToken(ref, request.parentVersion, activeHash);
             // [ADR-0159 D5, card ② item 5] A `form` made active here removes
             // the promoted-into package's old-shape row of the name in the
             // same transaction, as the published save does
@@ -1788,8 +1812,8 @@ export class ProtocolHistoryAndPublishFacet {
                 // none), so a draft saved after the gate's read is refused as a
                 // conflict instead of being promoted unjudged.
                 expectedDraftHash: draftForGate ? draftForGate.hash : null,
-                // [#36601] …over the active row the caller pinned, when it pinned one.
-                ...(expectedActiveHash !== undefined ? { expectedActiveHash } : {}),
+                // [#36601] …over the active row the caller pinned, else the one held.
+                expectedActiveHash,
                 // [#22877] …of the member that was judged.
                 ...memberOption(request.member),
             }));

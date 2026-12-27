@@ -24,16 +24,17 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 // Paid during collection, not inside a case's clock: the menu's save path reaches both
 // through dynamic imports (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
 import '@objectstack/formula/eval-permissions';
 
 const toastError = vi.hoisted(() => vi.fn());
+const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock('sonner', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  toast: { error: toastError, success: vi.fn(), info: vi.fn() },
+  toast: { error: toastError, success: toastSuccess, info: vi.fn() },
 }));
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -111,6 +112,7 @@ const results = () => JSON.parse(screen.getByTestId('results').textContent ?? 'n
 
 beforeEach(() => {
   toastError.mockReset();
+  toastSuccess.mockReset();
 });
 
 afterEach(() => {
@@ -295,6 +297,41 @@ describe('what a reload costs is said in the bar (objectstack#39369)', () => {
     expect(screen.queryByTestId('design-mode-not-kept')).toBeNull();
     fireEvent.click(screen.getByText('stage menu'));
     expect(screen.getByTestId('design-mode-not-kept')).toHaveTextContent('Unsaved changes are not kept if the page reloads.');
+  });
+
+  it('after what a change says of itself, once another one says nothing; saved, the first says so', async () => {
+    render(
+      <Shell>
+        <Stager name="field" commit={async () => {}} options={{ note: 'Not saved: Grade.', savedNote: 'Everyone has Grade.' }} />
+        <Stager name="menu" commit={async () => {}} />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText('enter'));
+    fireEvent.click(screen.getByText('stage field'));
+    expect(screen.getByTestId('design-mode-not-kept').textContent).toBe('Not saved: Grade.');
+    fireEvent.click(screen.getByText('stage menu'));
+    expect(screen.getByTestId('design-mode-not-kept').textContent).toBe('Not saved: Grade. Unsaved changes are not kept if the page reloads.');
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Everyone has Grade.'));
+  });
+
+  it('and says it once the rest is saved too, when the first save stopped after it', async () => {
+    const view = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    render(
+      <Shell>
+        <Stager name="field" commit={async () => {}} options={{ savedNote: 'Everyone has Grade.' }} />
+        <Stager name="view" commit={view} />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText('enter'));
+    fireEvent.click(screen.getByText('stage field'));
+    fireEvent.click(screen.getByText('stage view'));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await waitFor(() => expect(staged('field')).toBe(''));
+    expect(toastSuccess).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('design-mode-save')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Everyone has Grade.'));
   });
 });
 

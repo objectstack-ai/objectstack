@@ -102,6 +102,22 @@ describe('extractHookBody', () => {
     expect(extractHookBody(bound, 'hook c6').capabilities).toEqual(['api.write']);
   });
 
+  it('infers api.write from a read that holds its records, however the option reaches it', () => {
+    const direct = async (ctx: any) => {
+      await ctx.api.object('crm_deal').findOne({ where: { id: ctx.recordId }, lockRows: true });
+    };
+    const apart = async (ctx: any) => {
+      const query = { where: { stage: 'won' }, ['lockRows']: true };
+      await ctx.api.object('crm_deal').find(query);
+    };
+    const without = async (ctx: any) => {
+      await ctx.api.object('crm_deal').find({ where: { stage: 'won' }, lockRows: false });
+    };
+    expect(extractHookBody(direct, 'hook held 1').capabilities).toEqual(['api.read', 'api.write']);
+    expect(extractHookBody(apart, 'hook held 2').capabilities).toEqual(['api.read', 'api.write']);
+    expect(extractHookBody(without, 'hook held 3').capabilities).toEqual(['api.read']);
+  });
+
   // [#35143] The shapes the publish check `action-body-write-capability-undeclared`
   // reads (`bodyApiWriteCalls`) beyond a direct chain. Each lowered without a
   // grant before, so `os build` lowered a handler and then refused it.

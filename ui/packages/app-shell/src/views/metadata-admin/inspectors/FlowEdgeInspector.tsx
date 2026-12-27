@@ -506,7 +506,7 @@ function EdgeConditionEditor({
             <PopoverTrigger asChild>
               <Button type="button" variant="outline" size="sm" disabled={disabled} data-testid="flow-edge-condition-rows"
                 className="h-8 w-full justify-between text-xs font-normal">
-                <span className="truncate text-left">
+                <span className="truncate text-start">
                   {count
                     ? tFormat(count === 1 ? 'engine.inspector.dataset.filterConditionsOne' : 'engine.inspector.dataset.filterConditionsOther', locale, { count })
                     : <span className="text-muted-foreground">{t('engine.inspector.flowEdge.conditionAdd', locale)}</span>}

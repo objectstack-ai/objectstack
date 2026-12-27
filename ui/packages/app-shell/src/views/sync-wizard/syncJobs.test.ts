@@ -6,7 +6,7 @@
 import '@objectstack/lint';
 import { expect, it } from 'vitest';
 
-import { syncJobsOf, syncReasonText } from './syncJobs';
+import { serviceReadOf, syncJobsOf, syncReasonText } from './syncJobs';
 
 const mapping = (name: string, targetObject: string, _packageId?: string) => ({ name, targetObject, _packageId });
 const job = (name: string, into: string | undefined, _packageId?: string, enabled?: boolean) => ({ name, _packageId, enabled, ...(into ? { pull: { mapping: into } } : {}) });
@@ -24,6 +24,19 @@ it('says a known reason in words, and keeps the server\'s sentence for any other
   expect(syncReasonText('source_column_missing', "orders: the source has no column 'amount' any more", 'en-US')).toContain('no longer has the column amount');
   expect(syncReasonText('source_column_missing', 'something else', 'en-US')).toBe('something else');
   expect(syncReasonText('pull_running', 'raw', 'en-US')).toBe('This sync is already running.');
-  expect(syncReasonText('upstream_not_ok', 'raw', 'en-US')).toBe('raw');
+  expect(syncReasonText('mapping_apply_refused', 'raw', 'en-US')).toBe('raw');
   expect(syncReasonText(null, null, 'en-US')).toBeNull();
+});
+
+it('names the fields a web service no longer sends', () => {
+  const sentence = `Mapping "m": source_column_missing — none of the 9 record(s) this full pull read from api.request carries 'amount' (copied onto 'amount'), 'taxTotal' (copied onto 'tax_total'). A pull that went on would report success.`;
+  expect(syncReasonText('source_column_missing', sentence, 'en-US')).toContain('no longer sends amount, taxTotal, so');
+});
+
+it('says what a run of a web service was asked for', () => {
+  const read = (connectorSource: unknown) => serviceReadOf('orders', 'api', [{ targetObject: 'other', connectorSource: { connector: 'api', input: { path: '/x' } } }, { targetObject: 'orders', connectorSource }]);
+  expect(read({ connector: 'api', action: 'request', input: { path: '/orders' } })).toBe('/orders');
+  expect(read({ connector: 'api', action: 'listOrders', input: { path: { shop: 1 } } })).toBe('listOrders');
+  expect(read({ connector: 'another', action: 'listOrders' })).toBe('');
+  expect(read(undefined)).toBe('');
 });

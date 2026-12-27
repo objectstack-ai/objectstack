@@ -451,6 +451,7 @@ export type { FilterFieldType } from './filter-field-types.js';
 // Data Management - Backend Integration
 // ============================================================================
 export type {
+  ExpandedRecordFields,
   QueryParams,
   QueryResult,
   DataSource,
@@ -469,6 +470,8 @@ export type {
   GlobalSearchResult,
   BatchRef,
   BatchTransactionOperation,
+  BatchTransactionOptions,
+  RepeatableSave,
   DataScope,
   DataContext,
   DataBinding,
@@ -485,6 +488,8 @@ export type {
   HeldListReads,
   BulkWriteRowError,
   BulkWriteResult,
+  RecordUpdate,
+  RecordUpdateOutcome,
   ImportWriteMode,
   ImportFieldMappingEntry,
   ImportRequestOptions,

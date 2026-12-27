@@ -48,6 +48,7 @@ import {
   DATE_RANGE_PRESET_MACRO_WINDOWS,
   isDateMacroToken,
   isDateRangePresetName,
+  isMultiValueField,
   referenceTargetOf,
 } from '@objectstack/spec/browser-safe';
 import { CalculatorIcon, ChevronDownIcon } from 'lucide-react';
@@ -236,6 +237,23 @@ function lowerSourceFilter(
 /** The operators whose comparands are whole stored values: a record's id on a lookup, an option's value on a select. */
 const STORED_VALUE_OPERATORS: ReadonlySet<string> = new Set(['equals', 'not_equals', 'in', 'not_in']);
 
+/**
+ * The operators that ask for one member of the list on a field that stores
+ * several values, so the comparand is a whole stored value there. On any other
+ * field it is a piece of text.
+ */
+const MEMBER_OPERATORS: ReadonlySet<string> = new Set(['contains', 'not_contains']);
+
+/** Whether a field definition says that the field stores a list of values. */
+const storesSeveral = (def: unknown): boolean =>
+  isPlainObject(def) &&
+  typeof def.type === 'string' &&
+  isMultiValueField({ type: def.type, multiple: def.multiple === true });
+
+/** Whether `operator` compares whole stored values of the field `def` defines. */
+const comparesStoredValues = (operator: string, def: unknown): boolean =>
+  STORED_VALUE_OPERATORS.has(operator) || (MEMBER_OPERATORS.has(operator) && storesSeveral(def));
+
 /** The most records one filter names per referenced object; the rest keep their ids. */
 const MAX_NAMED_RECORDS = 50;
 
@@ -301,18 +319,19 @@ async function fieldStepsOf(
 const lastStep = (steps: readonly FieldStep[] | undefined): FieldStep | undefined => steps?.[steps.length - 1];
 
 /**
- * The object a filter field's comparands name records of, with the reference
- * field's own display field; `undefined` when the path does not end on a
- * reference field.
+ * The object the comparands of a filter condition name records of, with the
+ * reference field's own display field; `undefined` when the path does not end on
+ * a reference field, or `operator` compares no whole stored value of it.
  */
 async function comparandTargetOf(
   reader: RecordNameReader,
   object: string,
   path: string,
+  operator: string,
 ): Promise<{ target: string; displayField?: string } | undefined> {
   const def = lastStep(await fieldStepsOf(reader, object, path))?.def;
   const target = fieldTargetOf(def);
-  if (!target) return undefined;
+  if (!target || !comparesStoredValues(operator, def)) return undefined;
   const displayField = (def as { displayField?: unknown }).displayField;
   return { target, displayField: typeof displayField === 'string' ? displayField : undefined };
 }
@@ -320,8 +339,8 @@ async function comparandTargetOf(
 /** What a source's parts are called; `undefined` for a part nothing names. */
 interface SourceNames {
   field: (path: string) => string | undefined;
-  /** The label of a stored value that is one of the field's options. */
-  option?: (path: string, value: FilterScalar) => string | undefined;
+  /** The label of `value`, where `operator` compares it as a stored value that is one of the field's options. */
+  option?: (path: string, operator: string, value: FilterScalar) => string | undefined;
 }
 
 const nonEmpty = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -372,18 +391,20 @@ function useObjectSourceNames(object: string, paths: readonly string[]): SourceN
         .get(path)
         ?.map((s) => fieldLabel(s.object, s.name, nonEmpty((s.def as { label?: unknown }).label) ?? s.name))
         .join('.'),
-    option: (path, value) => {
+    option: (path, operator, value) => {
       const last = lastStep(steps.get(path));
-      const authored = last && authoredOptionLabel(last.def, String(value));
-      return last && authored !== undefined
+      if (!last || !comparesStoredValues(operator, last.def)) return undefined;
+      const authored = authoredOptionLabel(last.def, String(value));
+      return authored !== undefined
         ? fieldOptionLabel(last.object, last.name, String(value), authored)
         : undefined;
     },
   };
 }
 
-/** The key a comparand's record name is kept under: its field and its id. */
-const comparandKey = (field: string, value: FilterScalar): string => JSON.stringify([field, value]);
+/** The key a comparand's record name is kept under: its field, its operator and its id. */
+const comparandKey = (field: string, operator: string, value: FilterScalar): string =>
+  JSON.stringify([field, operator, value]);
 
 /** The records `find` answered, by id. */
 function recordsById(answer: unknown): Map<string, Record<string, unknown>> {
@@ -411,20 +432,28 @@ function useComparandRecordNames(object: string | undefined, rows: readonly Filt
   // Keyed on the comparands themselves, never on the rows' identity.
   const wanted = JSON.stringify(
     rows
-      .filter((row) => STORED_VALUE_OPERATORS.has(row.operator))
-      .map((row) => [row.field, row.values.filter((v) => typeof v === 'string' || typeof v === 'number')] as const)
-      .filter(([, values]) => values.length > 0),
+      .filter((row) => STORED_VALUE_OPERATORS.has(row.operator) || MEMBER_OPERATORS.has(row.operator))
+      .map(
+        (row) =>
+          [row.field, row.operator, row.values.filter((v) => typeof v === 'string' || typeof v === 'number')] as const,
+      )
+      .filter(([, , values]) => values.length > 0),
   );
   const canRead = Boolean(object && reader?.getObjectSchema && reader?.find);
 
   React.useEffect(() => {
     if (!canRead || !object || !reader) return;
     let cancelled = false;
-    const requests = JSON.parse(wanted) as Array<[string, FilterScalar[]]>;
+    const requests = JSON.parse(wanted) as Array<[string, string, FilterScalar[]]>;
     void (async () => {
       // Each field's referenced object, then its ids grouped by that object.
       const resolved = await Promise.all(
-        requests.map(async ([field, values]) => ({ field, values, ref: await comparandTargetOf(reader, object, field) })),
+        requests.map(async ([field, operator, values]) => ({
+          field,
+          operator,
+          values,
+          ref: await comparandTargetOf(reader, object, field, operator),
+        })),
       );
       const idsByTarget = new Map<string, Set<string>>();
       for (const { values, ref } of resolved) {
@@ -445,12 +474,12 @@ function useComparandRecordNames(object: string | undefined, rows: readonly Filt
         ),
       );
       const found = new Map<string, string>();
-      for (const { field, values, ref } of resolved) {
+      for (const { field, operator, values, ref } of resolved) {
         const answer = ref ? answers.get(ref.target) : undefined;
         if (!ref || !answer) continue;
         for (const v of values) {
           const name = referencedRecordTitle(answer.schema, answer.records.get(String(v)), ref.displayField);
-          if (name) found.set(comparandKey(field, v), name);
+          if (name) found.set(comparandKey(field, operator, v), name);
         }
       }
       if (!cancelled && found.size > 0) setNames(found);
@@ -506,6 +535,7 @@ function AnswerSourceFilter({
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
   const dateWords = useDateWords();
+  const listJoiner = useListJoiner();
   const word = (v: FilterScalar): string => {
     if (typeof v === 'string') return dateWords.bound(v);
     if (typeof v !== 'boolean') return String(v);
@@ -519,9 +549,8 @@ function AnswerSourceFilter({
   // A lookup comparand reads as its record's name, the id on its tooltip, and a
   // select value as its option's label, the stored value on its tooltip.
   const comparand = ({ field, operator }: FilterRow, v: FilterScalar, i: number): React.ReactNode => {
-    const name = typeof v === 'boolean' ? undefined : recordNames.get(comparandKey(field, v));
-    const option =
-      typeof v === 'boolean' || !STORED_VALUE_OPERATORS.has(operator) ? undefined : names.option?.(field, v);
+    const name = typeof v === 'boolean' ? undefined : recordNames.get(comparandKey(field, operator, v));
+    const option = typeof v === 'boolean' ? undefined : names.option?.(field, operator, v);
     const node = name ? (
       <span title={String(v)} data-testid="answer-source-filter-record">
         {name}
@@ -535,7 +564,7 @@ function AnswerSourceFilter({
     );
     return (
       <React.Fragment key={`${String(v)}-${i}`}>
-        {i > 0 ? ', ' : null}
+        {i > 0 ? listJoiner : null}
         {node}
       </React.Fragment>
     );
@@ -583,9 +612,15 @@ function AnswerSourceFilter({
   return (
     <>
       <div className="text-muted-foreground">{and}</div>
-      <div className="pl-3">{drawn}</div>
+      <div className="ps-3">{drawn}</div>
     </>
   );
+}
+
+/** What stands between two entries of a list in the display language: the punctuation the console's other lists use. */
+function useListJoiner(): string {
+  const { t } = useObjectTranslation();
+  return t('validation.formInvalidJoiner', { defaultValue: ', ' });
 }
 
 type DateWindow = NonNullable<DatasetProvenance['dateRanges']>[number];
@@ -723,6 +758,7 @@ function AnswerSourceScope({ scope }: { scope?: string }) {
 function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
+  const listJoiner = useListJoiner();
   const aggregateWords = builtinAggregateLabels(tt) as Record<string, string>;
   const names = useObjectSourceNames(source.object, [
     ...((source.filter && lowerSourceFilter(source.filter)?.rows) ?? []).map((row) => row.field),
@@ -754,7 +790,7 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
         <AnswerSourceRow label={t('chatbot.answerSource.groupedBy', { defaultValue: 'Grouped by' })}>
           {source.groupBy.map((field, i) => (
             <React.Fragment key={`${field}-${i}`}>
-              {i > 0 ? ', ' : null}
+              {i > 0 ? listJoiner : null}
               <AnswerSourceFieldName name={field} label={names.field(field)} className="font-normal" />
             </React.Fragment>
           ))}
@@ -802,6 +838,7 @@ const memberLabel = (m: { name: string; label: string }): string => m.label || m
  */
 function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
   const { t } = useObjectTranslation();
+  const listJoiner = useListJoiner();
   const dateRanges = source.dateRanges ?? [];
   const filterFields = new Map(source.filterFields?.map((f) => [f.name, f]));
   // `{}` filters nothing.
@@ -846,7 +883,7 @@ function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
       ) : null}
       {source.dimensions.length > 0 ? (
         <AnswerSourceRow label={t('chatbot.answerSource.groupedBy', { defaultValue: 'Grouped by' })}>
-          {source.dimensions.map(memberLabel).join(', ')}
+          {source.dimensions.map(memberLabel).join(listJoiner)}
         </AnswerSourceRow>
       ) : null}
       <AnswerSourceRow label={t('chatbot.answerSource.filter', { defaultValue: 'Filter' })}>
@@ -856,7 +893,12 @@ function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
             filter={runtimeFilter}
             names={{
               field: (name) => filterFields.get(name)?.label,
-              option: (name, value) => filterFields.get(name)?.options?.find((o) => o.value === value)?.label,
+              // An option is listed only where the filter compares it as a stored value, on a
+              // field that holds several too, so a listed one is no text of a `contains`.
+              option: (name, operator, value) =>
+                STORED_VALUE_OPERATORS.has(operator) || MEMBER_OPERATORS.has(operator)
+                  ? filterFields.get(name)?.options?.find((o) => o.value === value)?.label
+                  : undefined,
             }}
             continued={dateRanges.length > 0}
           />

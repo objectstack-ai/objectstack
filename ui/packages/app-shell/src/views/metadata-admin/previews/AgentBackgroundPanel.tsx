@@ -755,7 +755,7 @@ function StatusStrip({
           {children}
         </div>
       </div>
-      {action && <div className="shrink-0 pl-8 sm:pl-0">{action}</div>}
+      {action && <div className="shrink-0 ps-8 sm:ps-0">{action}</div>}
     </div>
   );
 }

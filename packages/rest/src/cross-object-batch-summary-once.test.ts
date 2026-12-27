@@ -56,6 +56,8 @@ async function rig(mode: 'once' | 'per line', objects: unknown[] = [ORDER, LINE]
   // The stamp `ObjectQLPlugin` makes on every update: whoever the write runs as.
   engine.registerHook('beforeUpdate', async (ctx: any) => { ctx.input.data.updated_by = ctx.session?.userId ?? null; }, { object: 'b_order' });
   if (mode === 'per line') engine.deferSummaryRecompute = undefined;
+  // Every line by itself, so that its own recompute is what the two modes differ in.
+  engine.rowsSavedTogether = undefined;
 
   const noop = () => {};
   const http = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };

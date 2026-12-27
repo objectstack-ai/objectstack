@@ -5,6 +5,8 @@ import { isMatchKeySets } from '@objectstack/spec/api';
 import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-field.js';
 import { isInexactInteger } from './exact-number.js';
 import { isInexactNumberCell } from './import-coerce.js';
+import { temporalComparandKind } from './temporal-comparand.js';
+import { temporalStorageForm } from './temporal-storage-form.js';
 
 /**
  * match-key — how a write that names its record by FIELD VALUES finds it.
@@ -233,6 +235,42 @@ export async function findExisting(args: {
   if (recs.length === 0) return { match: 'none', keySet };
   if (recs.length > 1) return { match: 'ambiguous', keySet };
   return { match: recs[0]!, keySet };
+}
+
+/** Does the record hold this key value already? What cannot be told apart from a change is a change. */
+function holdsKeyValue(stored: unknown, sent: unknown, type: string | undefined): boolean {
+  if (isBlankKeyValue(sent) || isBlankKeyValue(stored)) return isBlankKeyValue(sent) && isBlankKeyValue(stored);
+  if (stored === sent) return true;
+  const kind = temporalComparandKind(type);
+  if (kind) {
+    const form = temporalStorageForm(sent, kind);
+    return typeof form === 'string' && form === temporalStorageForm(stored, kind);
+  }
+  // A database may answer a decimal as text (`'12.50'`).
+  if (NUMERIC_VALUE_TYPES.has(type ?? '')) return Number(stored) === Number(sent);
+  return typeof stored !== 'object' && typeof sent !== 'object' && String(stored) === String(sent);
+}
+
+/**
+ * [#45679] What an update writes of a row that was matched by `keySet`: the row
+ * without the key fields whose value is the one the record holds. The row names
+ * the record by them and changes nothing in them, so a caller who may not edit
+ * the key may still write the rest. A key field the record holds in another
+ * form stays, and is written and judged as any field: a database that does not
+ * tell cases apart finds `ab-1` by `AB-1`.
+ */
+export function withoutHeldKey(
+  data: Readonly<Record<string, any>>,
+  keySet: readonly string[],
+  record: Readonly<Record<string, unknown>>,
+  typeOf: (field: string) => string | undefined,
+): Record<string, any> {
+  const patch = { ...data };
+  for (const f of keySet) {
+    // A field the caller's read leaves out is not known to be the same.
+    if (Object.prototype.hasOwnProperty.call(record, f) && holdsKeyValue(record[f], data[f], typeOf(f))) delete patch[f];
+  }
+  return patch;
 }
 
 /**

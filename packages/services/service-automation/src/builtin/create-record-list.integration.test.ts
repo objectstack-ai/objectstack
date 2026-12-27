@@ -15,7 +15,7 @@
  * package: the change that landed the cells carries its local PostgreSQL run.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { AutomationContext, FlowDryRunWriteStep } from '@objectstack/spec/contracts';
@@ -209,6 +209,22 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             expect(await crm.total()).toBe(59);
         });
 
+        it('hands a hook with `batch: true` the records of a group at once, and one by one after a refusal', async () => {
+            const crm = await boot(dialect);
+            const sizes: number[] = [];
+            declareHook(crm.ql, 'beforeInsert', 'abort', async (ctx) => {
+                sizes.push(ctx.records.length);
+                for (const { index, input } of ctx.records) {
+                    if (input.person === 'p003') throw refuse('p003 is not welcome');
+                    input.place = index;
+                }
+            }, { batch: true });
+            expect((await crm.run(people(3))).enrolled).toMatchObject({ created: 3, refused: 0 });
+            expect((await crm.members()).map((r) => Number(r.place))).toEqual([0, 1, 2]);
+            expect((await crm.run(people(5).slice(3))).enrolled).toMatchObject({ created: 1, refused: 1 });
+            expect([sizes, await crm.names()]).toEqual([[3, 2, 1, 1], ['p000', 'p001', 'p002', 'p004']]);
+        });
+
         it.each(['beforeInsert', 'afterInsert'])('a declared %s hook that refuses one record costs the others nothing', async (event) => {
             const crm = await boot(dialect);
             declareHook(crm.ql, event, 'abort', async (ctx) => {
@@ -253,6 +269,18 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             expect(step?.metrics).toEqual({ acted: 57 });
             expect(output.seen).toMatchObject({ total: 70, created: 57, refused: 0 });
             expect(await crm.names()).toEqual(nameList(57));
+        });
+
+        it('stops at a hook that refuses in its own words and declares no status (#44709)', async () => {
+            const crm = await boot(dialect);
+            const thrown = Object.assign(new Error("hook 'gate' threw: Error: p002 is not welcome"), { name: 'SandboxError', innerMessage: 'p002 is not welcome' });
+            crm.ql.registerHook('beforeInsert', async (ctx: Rec) => {
+                if (ctx.input.data.person === 'p002') throw thrown;
+            }, { object: 'crm_member' });
+            const { success, error } = await crm.run(people(5));
+            expect(success).toBe(false);
+            expect(error).toContain('failed at item 2:');
+            expect(await crm.names()).toEqual(['p000', 'p001']);
         });
 
         // A hook that runs after the write and declares no `onError` throws with
@@ -534,15 +562,32 @@ describe('create_record over a list — where no group is possible', () => {
         expect(counts).toEqual({ insertMany: 0, insert: 3 });
     });
 
-    it('stops at the first refusal inside a transaction that takes no savepoint', async () => {
-        const crm = await boot('sqlite', { driver: await withoutSavepoints() });
+    it.each([['commits', ['p000']], ['rolls back', []]])('stops at the first refusal inside a transaction that takes no savepoint, and what it created before stays if that %s', async (end, stored) => {
+        const crm = await boot('sqlite', {
+            driver: await withoutSavepoints(),
+            nodes: (list) => ({
+                nodes: [list, { id: 'read', type: 'assignment', label: 'Read', config: { assignments: { seen: cel('enrolled') } } }],
+                edges: [
+                    { id: 'e1', source: 'start', target: 'enroll' }, { id: 'e2', source: 'enroll', target: 'end' },
+                    { id: 'e3', source: 'enroll', target: 'read', type: 'fault' }, { id: 'e4', source: 'read', target: 'end' },
+                ],
+            }),
+        });
         crm.ql.registerHook('beforeInsert', async (ctx: Rec) => {
             if (ctx.input.data.person === 'p001') throw refuse('no');
         }, { object: 'crm_member' });
-        const { success, error } = await crm.ql.transaction(() => crm.run(people(3)), SYS.context);
-        expect(success).toBe(false);
-        expect(error).toContain('failed at item 1: no');
-        expect(error).toContain('takes no savepoint');
+        let ran: Awaited<ReturnType<typeof crm.run>> | undefined;
+        const unit = crm.ql.transaction(async () => {
+            ran = await crm.run(people(3));
+            if (end === 'rolls back') throw new Error('changed my mind');
+        }, SYS.context);
+        await (end === 'commits' ? unit : expect(unit).rejects.toThrow('changed my mind'));
+        expect(ran?.step?.status).toBe('failure');
+        expect(ran?.step?.error.message).toContain('failed at item 1: no');
+        expect(ran?.step?.error.message).toContain('takes no savepoint');
+        // The refusal that ends the step is the step's error, not one of its results.
+        expect(ran?.output.seen).toMatchObject({ total: 3, created: 1, refused: 0, refusals: [] });
+        expect(await crm.names()).toEqual(stored);
     });
 });
 
@@ -593,8 +638,10 @@ describe('create_record over a list — more limits the docs state', () => {
         declareHook(crm.ql, 'afterInsert', 'abort', async (ctx) => { if (ctx.result.person === 'p001') throw refuse('no'); });
         const { enrolled } = await crm.ql.transaction(() => crm.run(people(2)), SYS.context);
         expect(enrolled).toMatchObject({ created: 1, refused: 1 });
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        expect(ran.filter((name) => name === 'p000').length).toBe(2);
+        // The commit releases the async runs and they start one a turn of the
+        // event loop, so wait for the runs themselves, never for a fixed time.
+        // Two stays exact: both `p000` runs were dispatched before the commit.
+        await vi.waitFor(() => expect(ran.filter((name) => name === 'p000').length).toBe(2), { timeout: 3000 });
     });
 });
 

@@ -183,6 +183,38 @@ describe('the holders of an old name move to the new one, in every organization'
     expect(report.carried[0]).toMatchObject({ rows: 2, byOrganization: { org_a: 2 }, alreadyHolds: [{ id: 'south', organization: 'org_a' }] });
   });
 
+  it('[#46078] one read tells which of the old names somebody holds; only those are carried', async () => {
+    const engine = await boot();
+    await seed(engine, 'sys_user_position', [holder('h1', 'u1', 'old_3', 'org_a'), holder('h2', 'u2', 'old_3', 'org_b')]);
+    const entries = Array.from({ length: 12 }, (_, i) => entry(`new_${i}`, CRM, [`old_${i}`]));
+    const find = vi.spyOn(engine, 'find');
+    const holderReads = () => find.mock.calls.filter(([object, q]) => object === 'sys_user_position'
+      && !(q as { where?: { user_id?: unknown } }).where?.user_id).length;
+
+    const report = await carryRenamedPositionHolders(engine as never, { catalog: catalogOf(...entries) });
+    expect(report.carried.map((c) => [c.from, c.rows])).toEqual(entries.map((_, i) => [`old_${i}`, i === 3 ? 2 : 0]));
+    expect(holderReads()).toBe(2);
+    expect(await positionsById(engine)).toEqual({ h1: 'new_3', h2: 'new_3' });
+
+    find.mockClear();
+    const again = await carryRenamedPositionHolders(engine as never, { catalog: catalogOf(...entries) });
+    expect(again.carried).toHaveLength(12);
+    expect(holderReads()).toBe(1);
+  });
+
+  it('[#46078] when that read fails, each claim reads for itself', async () => {
+    const engine = await boot();
+    await seed(engine, 'sys_user_position', [holder('h1', 'u1', 'old_0', 'org_a')]);
+    const find = engine.find.bind(engine);
+    vi.spyOn(engine, 'find').mockImplementation(async (object: string, q: any, ...rest: any[]) => {
+      if (object === 'sys_user_position' && q?.where && JSON.stringify(q.where).includes('$in')) throw new Error('unreachable');
+      return (find as any)(object, q, ...rest);
+    });
+    const report = await carryRenamedPositionHolders(engine as never, { catalog: catalogOf(entry('new_0', CRM, ['old_0']), entry('new_1', CRM, ['old_1'])) });
+    expect(report.failed).toEqual([]);
+    expect(report.carried.map((c) => c.rows)).toEqual([1, 0]);
+  });
+
   it('reads nothing when no position declares `renamedFrom`', async () => {
     const engine = await boot();
     const find = vi.spyOn(engine, 'find');

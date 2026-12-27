@@ -81,6 +81,8 @@ const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
     schedule: { type: 'interval', intervalMs: 3_600_000 },
     pull: { mapping: 'conf_mapping' },
   },
+  // `connector` (objectstack#44830): what kind of system it is, the author's to say.
+  connector: { type: 'api' },
 };
 
 // A key the type declares as seed stand-in text (`createSeedPlaceholders`,

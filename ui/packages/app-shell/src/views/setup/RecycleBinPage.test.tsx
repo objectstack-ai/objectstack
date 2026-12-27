@@ -132,7 +132,7 @@ const PACKS = {
 const fill = (template: string, vars: Record<string, string | number>) =>
   interpolateNames(template, vars);
 
-function grants(objectsMap: Record<string, Record<string, boolean>>): MePermissionsResponse {
+function grants(objectsMap: Record<string, Record<string, boolean | string[]>>): MePermissionsResponse {
   return {
     authenticated: true,
     userId: 'u_1',
@@ -470,5 +470,48 @@ describe('Setup → Recycle bin: times in the workspace zone (objectstack#43098)
       ['—', '—'],
       ['some day', 'a later day'],
     ]);
+  });
+});
+
+describe("Setup → Recycle bin: an action the object's required permission refuses is not offered (objectstack#45208)", () => {
+  const pack = PACKS.en;
+  const lead = (apiOperations?: string[]) =>
+    grants({ crm_lead: { allowRead: true, manageRecycleBin: true, ...(apiOperations ? { apiOperations } : {}) } });
+  const restoreButtons = () => screen.queryAllByRole('button', { name: pack.recycleBin.page.restore });
+
+  it.each([
+    ['restore refused: no Restore, Empty stays', ['get', 'list', 'delete', 'purge'], 0, true],
+    ['purge refused: no Empty, Restore stays', ['get', 'list', 'update', 'restore'], 2, false],
+    ['both refused: the records alone', ['get', 'list'], 0, false],
+    ['control: both served', ['get', 'list', 'update', 'delete', 'restore', 'purge'], 2, true],
+    ['control: no apiOperations on the entry', undefined, 2, true],
+  ])('one object, %s', async (_label, operations, restores, empties) => {
+    renderPage('en', lead(operations), '?object=crm_lead');
+    await waitFor(() => expect(screen.getAllByTestId('recycle-bin-entry')).toHaveLength(2));
+    expect(restoreButtons()).toHaveLength(restores);
+    expect(screen.queryByTestId('recycle-bin-empty-action') !== null).toBe(empties);
+  });
+
+  it('the overview offers Restore per entry, by its own object', async () => {
+    const entries = [
+      entry(1),
+      entry(2, { object: 'crm_note', recordId: 'n_2', rows: [{ object: 'crm_note', id: 'n_2', values: { id: 'n_2', name: 'Note 2' } }] }),
+    ];
+    const overview = vi.fn(async () => ({
+      counts: [{ object: 'crm_lead', count: 1 }, { object: 'crm_note', count: 1 }],
+      entries,
+      hasMore: false,
+    }));
+    Object.assign(doors, { overview });
+    try {
+      renderPage('en', grants({
+        crm_lead: { allowRead: true, manageRecycleBin: true, apiOperations: ['get', 'list', 'delete', 'purge'] },
+        crm_note: { allowRead: true, manageRecycleBin: true, apiOperations: ['get', 'list', 'update', 'restore'] },
+      }));
+      const rows = await screen.findAllByTestId('recycle-bin-overview-entry');
+      expect(rows.map((row) => within(row).queryByRole('button', { name: pack.recycleBin.page.restore }) !== null)).toEqual([false, true]);
+    } finally {
+      delete (doors as { overview?: unknown }).overview;
+    }
   });
 });

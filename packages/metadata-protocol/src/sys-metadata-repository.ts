@@ -98,6 +98,7 @@ import type { IObjectQLEngine } from '@objectstack/core';
 // lifecycle gate read, so a third read-only signal added there reaches this
 // door too (that shared-rule argument is the module's whole reason to exist).
 import { isWritablePackage } from './package-writability.js';
+import { pickItemRow, pickItemRows, type StoredItemRow } from './stored-item-rows.js';
 import { isOriginGatedType, managedItemSealedSentence, packagedBaseRegimePrescription } from './packaged-base-regime.js';
 // [#22877] The bundled type's member — the column, and the one derivation of
 // its value from a selector or a body — owned by the migration that keys the
@@ -398,7 +399,7 @@ export class DraftConflictError extends ConflictError {}
 export interface SysMetadataEngine {
   find(
     table: string,
-    options: { where: Record<string, unknown>; limit?: number; orderBy?: any; context?: any },
+    options: { where: Record<string, unknown>; fields?: string[]; limit?: number; orderBy?: any; context?: any },
   ): Promise<any[]>;
   findOne(
     table: string,
@@ -440,6 +441,36 @@ export interface SysMetadataEngine {
    * without them withholds no package's draft.
    */
   readonly registry?: DraftWithholdingRegistry;
+}
+
+/** What {@link SysMetadataRepository.put} takes beside the shared contract's options; each addition is LOCAL. */
+interface OverlayPutOptions extends PutOptions {
+  state?: OverlayState;
+  opType?: ExtendedOperation;
+  /**
+   * [#24395] The authoring surface a `draft` put records as `by` on every
+   * key path it changes (`sys_metadata.draft_changes`, served as the
+   * strict draft read's `draftChanges`). A LOCAL extension, as `state` is.
+   * Omitted → the put records nothing and leaves the row's entries as
+   * they are, which is what a write that is not authoring (the
+   * `migrate-stored` rewrite) states. Ignored on an `active` put.
+   */
+  draftChangesBy?: MetadataAuthoringSurface;
+  /**
+   * [#27176] The OAuth client a `draft` put by `draftChangesBy: 'mcp'`
+   * records beside `by` on every key path it changes. The caller has
+   * already checked it is stated only with `mcp`; ignored wherever
+   * `draftChangesBy` is.
+   */
+  draftChangesClient?: MetadataAuthoringClient;
+  /**
+   * [#44844, #39998] A question of the caller's own, asked inside the put's
+   * transaction under the name's lock, of the rows the put judges and before
+   * it judges them: an error answered is thrown as it is and rolls the
+   * transaction back, with nothing written. It reads through the `headAt`
+   * handed to it and ⛔ writes nothing.
+   */
+  refusalAt?: (heads: Pick<SysMetadataRepository, 'headAt'>) => Promise<Error | undefined>;
 }
 
 export interface SysMetadataRepositoryOptions {
@@ -1073,7 +1104,13 @@ export class SysMetadataRepository implements MetadataRepository {
      * canonical member, which is what a bare-name read answers. Ignored for
      * every other type. A LOCAL extension, as `state` and `packageId` are.
      */
-    opts?: { state?: OverlayState; packageId?: string | null; member?: string | null },
+    opts?: {
+      state?: OverlayState;
+      packageId?: string | null;
+      member?: string | null;
+      /** [#44844] The item's rows, already read ({@link itemRows}): the answer is picked from them. */
+      rows?: readonly StoredItemRow[];
+    },
   ): Promise<MetadataItem | null> {
     this.assertOpen();
     const state = opts?.state ?? 'active';
@@ -1089,17 +1126,55 @@ export class SysMetadataRepository implements MetadataRepository {
     // platform plumbing under a door that already authorized the caller, and
     // it scopes its own rows by organization. None of them reaches the data
     // engine as a principal-less context.
-    const row = await this.findEnvironmentRow({
-      where: this.whereFor(
-        ref,
-        state,
-        opts && 'packageId' in opts ? (opts.packageId ?? null) : undefined,
-        overlayMemberValue(ref.type, opts?.member),
-      ),
-      context: { isSystem: true },
-    });
+    const where = this.whereFor(
+      ref,
+      state,
+      opts && 'packageId' in opts ? (opts.packageId ?? null) : undefined,
+      overlayMemberValue(ref.type, opts?.member),
+    );
+    const row = opts?.rows
+      ? pickItemRow(opts.rows, where)
+      : await this.findEnvironmentRow({ where, context: { isSystem: true } });
     if (!row) return null;
     return this.rowToItem(ref, row);
+  }
+
+  /**
+   * [#44844] Every stored row of one item in ONE read: both lifecycles, every
+   * package and every bundle member, without a legacy organization's
+   * ({@link findEnvironmentRow}). The rows {@link headAt} and {@link get} pick
+   * from when they are handed them (`rows`), and the ones {@link put} reads
+   * inside its transaction (`ctx`), where it is always asked anew. Never cached
+   * here: how long an answer is held is its caller's.
+   *
+   * @throws The driver's error, unchanged.
+   */
+  private async itemRows(ref: { type: string; name: string }, ctx?: Record<string, unknown>): Promise<StoredItemRow[]> {
+    this.assertOpen();
+    const context = { ...ctx, isSystem: true };
+    return this.withoutLegacyOrganizationRows<StoredItemRow>(
+      await this.engine.find('sys_metadata', { where: { type: ref.type, name: ref.name }, context }),
+      context,
+    );
+  }
+
+  /**
+   * [#44844] The rows an address that states its whole key is resolved from:
+   * the one row stored at it, or none. One statement, as {@link itemRows} is,
+   * for a question no other row of the item bears on.
+   */
+  private async rowsAtKey(
+    ref: Pick<MetaRef, 'type' | 'name'>,
+    state: OverlayState,
+    packageId: string | null | undefined,
+    member: string | null | undefined,
+    ctx?: Record<string, unknown>,
+  ): Promise<StoredItemRow[]> {
+    const row = await this.findEnvironmentRow({
+      where: this.whereFor(ref, state, packageId ?? null, member),
+      context: { ...ctx, isSystem: true },
+    });
+    return row ? [row] : [];
   }
 
   /**
@@ -1141,12 +1216,19 @@ export class SysMetadataRepository implements MetadataRepository {
        * put writes. Omitted, the binding is inherited by name.
        */
       body?: unknown;
+      /** [#44844] The item's rows, already read ({@link itemRows}): the answer is picked from them. */
+      rows?: readonly StoredItemRow[];
     },
   ): Promise<{ head: MetadataItem | null; packageId: string | null }> {
     this.assertOpen();
-    const { row, targetPackageId } = await this.resolveWriteHead(
-      ref, opts.state ?? 'active', opts.packageId, undefined, overlayMemberValue(ref.type, opts.member), opts.body,
-    );
+    const state = opts.state ?? 'active';
+    const member = overlayMemberValue(ref.type, opts.member);
+    // A caller that states the whole key asks for that one row; a draft naming
+    // no package takes its package from the item's other rows.
+    const rows = opts.rows ?? (state === 'draft' && opts.packageId == null
+      ? await this.itemRows(ref)
+      : await this.rowsAtKey(ref, state, opts.packageId, member));
+    const { row, targetPackageId } = this.resolveWriteHead(ref, rows, state, opts.packageId, member, opts.body);
     return { head: row ? this.rowToItem(ref, row) : null, packageId: targetPackageId };
   }
 
@@ -1156,6 +1238,10 @@ export class SysMetadataRepository implements MetadataRepository {
    * binding it stamps on a create (`targetPackageId`). {@link put} runs it
    * inside its transaction for its lock and its stamp; {@link headAt} runs it
    * for a caller that needs the parent the lock will judge.
+   *
+   * [#44844] It reads nothing: every row it weighs is picked from `rows`, the
+   * item's rows as one {@link itemRows} answered them, by the `where` it used
+   * to send the store for each.
    *
    * ADR-0048 — a write is not a search: it upserts exactly one
    * `(org, type, name, package_id)` row, so its scope is always a concrete
@@ -1216,14 +1302,12 @@ export class SysMetadataRepository implements MetadataRepository {
    * it (`null` the canonical one), and every lookup below — the inherited
    * base included — is narrowed to it. `undefined` for every other type, whose
    * lookups carry no member predicate at all.
-   *
-   * @param ctx - The transaction handle when the caller holds one.
    */
-  private async resolveWriteHead(
+  private resolveWriteHead(
     ref: Pick<MetaRef, 'type' | 'name'>,
+    rows: readonly StoredItemRow[],
     state: OverlayState,
     packageId: string | null | undefined,
-    ctx?: Record<string, unknown>,
     member?: string | null,
     /**
      * [ADR-0150 D4] The body the write carries, when the caller has it
@@ -1232,8 +1316,7 @@ export class SysMetadataRepository implements MetadataRepository {
      * by name, as before.
      */
     body?: unknown,
-  ): Promise<{ row: any | null; targetPackageId: string | null; ambiguousPackages?: readonly string[] }> {
-    const context = { ...ctx, isSystem: true };
+  ): { row: any | null; targetPackageId: string | null; ambiguousPackages?: readonly string[] } {
     let targetPackageId: string | null = packageId ?? null;
     let ambiguousPackages: readonly string[] | undefined;
     if (state === 'draft' && packageId == null) {
@@ -1250,20 +1333,16 @@ export class SysMetadataRepository implements MetadataRepository {
       };
       if (member !== undefined) activeWhere[OVERLAY_MEMBER_COLUMN] = member;
       // [#23297] Every active row, never the first one: see this method's
-      // header. A failed read propagates (the caller's write fails), as the
-      // single-row read did.
-      const activeRows = await this.withoutLegacyOrganizationRows(
-        await this.engine.find('sys_metadata', { where: activeWhere, context }),
-        context,
-      );
+      // header.
+      const activeRows = pickItemRows(rows, activeWhere);
       const bindings = new Set<string>();
-      for (const activeRow of (activeRows ?? []) as Array<{ package_id?: unknown }>) {
+      for (const activeRow of activeRows) {
         if (typeof activeRow?.package_id === 'string' && activeRow.package_id !== '') bindings.add(activeRow.package_id);
       }
       // [ADR-0150 D4, ruling 6902014292] An action draft whose body binds an
       // object no package's active row binds the name to is the environment's
       // own draft: it inherits no package, and no package's row is touched.
-      if (body !== undefined && actionHeldOnlyOnOtherObjects(ref.type, body, (activeRows ?? []) as ReadonlyArray<{ package_id?: unknown; metadata?: unknown }>)) {
+      if (body !== undefined && actionHeldOnlyOnOtherObjects(ref.type, body, activeRows)) {
         targetPackageId = null;
       } else if (bindings.size === 1) targetPackageId = [...bindings][0] ?? null;
       else if (bindings.size > 1) ambiguousPackages = [...bindings].sort();
@@ -1277,29 +1356,21 @@ export class SysMetadataRepository implements MetadataRepository {
         // minted beside it, unless a disable withholds that draft beside the
         // environment's own published row (#42826); two or more packages'
         // drafts is refused by {@link put}, as for two packages' active rows.
-        const draftWhere: Record<string, unknown> = { ...activeWhere, state: 'draft' };
-        const draftRows = await this.withoutLegacyOrganizationRows(
-          await this.engine.find('sys_metadata', { where: draftWhere, context }),
-          context,
-        );
         const draftBindings = new Set<string>();
         let unbound = false;
-        for (const draftRow of (draftRows ?? []) as Array<{ package_id?: unknown }>) {
+        for (const draftRow of pickItemRows(rows, { ...activeWhere, state: 'draft' })) {
           if (typeof draftRow?.package_id === 'string' && draftRow.package_id !== '') draftBindings.add(draftRow.package_id);
           else unbound = true;
         }
         const address = unboundItemDraftAddress(
           { candidates: [...draftBindings].sort(), unbound },
-          draftsWithheldBesideEnvironmentItem(this.engine.registry, ref.type, ref.name, activeRows ?? []),
+          draftsWithheldBesideEnvironmentItem(this.engine.registry, ref.type, ref.name, activeRows),
         );
         if (address.kind === 'ambiguous') ambiguousPackages = address.candidates;
         else targetPackageId = address.key;
       }
     }
-    let row = await this.findEnvironmentRow({
-      where: this.whereFor(ref, state, targetPackageId, member),
-      context,
-    });
+    let row = pickItemRow(rows, this.whereFor(ref, state, targetPackageId, member));
     // [#11087] Orphan-draft adoption: when the package binding above was
     // INHERITED (caller named none), a pre-fix draft for the same
     // (org, type, name) sits at `package_id NULL` and the scoped lookup
@@ -1307,10 +1378,7 @@ export class SysMetadataRepository implements MetadataRepository {
     // That package-less row is the one the write updates; `put`'s stamp
     // (`existingPkg ?? targetPackageId`) then adopts it into the package.
     if (!row && state === 'draft' && packageId == null && targetPackageId !== null) {
-      row = await this.findEnvironmentRow({
-        where: this.whereFor(ref, state, null, member),
-        context,
-      });
+      row = pickItemRow(rows, this.whereFor(ref, state, null, member));
       // [ADR-0150 D4, ruling 6902014292] …but never an action draft bound to
       // another object than the body: that is the environment's own pending
       // draft of its own item, not a pre-fix draft of the package's, and it
@@ -1320,31 +1388,31 @@ export class SysMetadataRepository implements MetadataRepository {
         row
         && body !== undefined
         && pluralToSingular(ref.type) === 'action'
-        && actionRowsBindingObjectOf(body, [row as { metadata?: unknown }]).length === 0
+        && actionRowsBindingObjectOf(body, [row]).length === 0
       ) {
         row = null;
       }
     }
-    return { row: row ?? null, targetPackageId, ...(ambiguousPackages ? { ambiguousPackages } : {}) };
+    return { row, targetPackageId, ...(ambiguousPackages ? { ambiguousPackages } : {}) };
   }
 
   /**
    * The ACTIVE row a draft bound to `targetPackageId` replaces once published
    * ({@link promoteDraft} writes the draft's binding): that package's row,
    * else the package-less one a read of that package is served (ADR-0048
-   * prefer-local), else `null`, and the draft is a new item. Read inside the
-   * caller's transaction, so the row answered is the one the save sees.
+   * prefer-local), else `null`, and the draft is a new item. Picked from the
+   * `rows` the caller read inside its transaction, so the row answered is the
+   * one the save sees.
    */
-  private async activeRowUnderDraft(
+  private activeRowUnderDraft(
     ref: Pick<MetaRef, 'type' | 'name'>,
+    rows: readonly StoredItemRow[],
     targetPackageId: string | null,
     member: string | null | undefined,
-    ctx: Record<string, unknown>,
-  ): Promise<any | null> {
-    const context = { ...ctx, isSystem: true };
-    const own = await this.findEnvironmentRow({ where: this.whereFor(ref, 'active', targetPackageId, member), context });
-    if (own || targetPackageId === null) return own ?? null;
-    return (await this.findEnvironmentRow({ where: this.whereFor(ref, 'active', null, member), context })) ?? null;
+  ): StoredItemRow | null {
+    const own = pickItemRow(rows, this.whereFor(ref, 'active', targetPackageId, member));
+    if (own || targetPackageId === null) return own;
+    return pickItemRow(rows, this.whereFor(ref, 'active', null, member));
   }
 
   /**
@@ -1443,9 +1511,12 @@ export class SysMetadataRepository implements MetadataRepository {
   /**
    * [#39998 follow-up] Take the name's store lock inside the caller's open
    * (ambient) transaction, so the reads that follow it there see every
-   * committed write of the name. A create's check takes it before it reads
-   * (`createOnlyTaken`); {@link put} takes it itself. Outside a transaction,
-   * or on a store that needs none, nothing runs: this never opens one.
+   * committed write of the name. Outside a transaction, or on a store that
+   * needs none, nothing runs: this never opens one.
+   *
+   * For a caller outside this package that opens its own transaction and reads
+   * the name in it before it writes. {@link put} needs no such call: it takes
+   * the lock itself, before the rows it reads.
    */
   async lockName(ref: Pick<MetaRef, 'type' | 'name'>): Promise<void> {
     this.assertOpen();
@@ -1463,63 +1534,87 @@ export class SysMetadataRepository implements MetadataRepository {
     await lockMetadataNames(this.engine, refs);
   }
 
-  async put(
-    ref: MetaRef,
-    spec: unknown,
-    opts: PutOptions & {
-      state?: OverlayState;
-      opType?: ExtendedOperation;
-      /**
-       * [#24395] The authoring surface a `draft` put records as `by` on every
-       * key path it changes (`sys_metadata.draft_changes`, served as the
-       * strict draft read's `draftChanges`). A LOCAL extension, as `state` is.
-       * Omitted → the put records nothing and leaves the row's entries as
-       * they are, which is what a write that is not authoring (the
-       * `migrate-stored` rewrite) states. Ignored on an `active` put.
-       */
-      draftChangesBy?: MetadataAuthoringSurface;
-      /**
-       * [#27176] The OAuth client a `draft` put by `draftChangesBy: 'mcp'`
-       * records beside `by` on every key path it changes. The caller has
-       * already checked it is stated only with `mcp`; ignored wherever
-       * `draftChangesBy` is.
-       */
-      draftChangesClient?: MetadataAuthoringClient;
-    },
-  ): Promise<PutResult> {
+  async put(ref: MetaRef, spec: unknown, opts: OverlayPutOptions): Promise<PutResult> {
     this.assertOpen();
     // [#7682] The base the caller NAMED is part of the authorization question,
     // not just of the row key: `assertAllowed` reports the package door when
     // that base is read-only. `opts.packageId` (not the `targetPackageId`
-    // resolution below) on purpose — `undefined` means "the caller named no
-    // base", which is the ordinary env-local overlay and must keep the
+    // resolution of {@link write}) on purpose — `undefined` means "the caller
+    // named no base", which is the ordinary env-local overlay and must keep the
     // type-door codes; `?? null` there is a ROW-KEY default, a different fact.
     this.assertAllowed(ref, 'save', opts.intent, opts.packageId);
+    // [#44844] A published row is written at the key its caller stated, so
+    // that row is all this write judges. A draft weighs the item's other rows
+    // (its package, the published row it edits), and so does a caller's own
+    // question (`refusalAt`).
+    const key = opts.state !== 'draft' && !opts.refusalAt
+      ? { packageId: opts.packageId, member: overlayMemberOfBody(ref.type, (spec ?? {}) as Record<string, unknown>) }
+      : undefined;
+    return this.write(ref, () => ({ spec, opts }), key);
+  }
 
-    const state: OverlayState = opts.state ?? 'active';
-    const body = (spec ?? {}) as Record<string, unknown>;
-    // [#21790] Hashed AS ITS TYPE: a map the spec declares ordered (an
-    // object's `fields`) keeps its key order, so a pure reorder is a change.
-    const hash = hashSpec(body, ref.type);
-    // [#22877] The bundle member this write addresses, from the BODY it
-    // writes (`itemDiscriminator`, the identity's one declaration) — never a
-    // caller's say-so, so a row's member and its body cannot disagree. Two
-    // locales of one email template are two rows; `undefined` for every type
-    // whose identity is `name` alone, whose rows never carry the column.
-    const member = overlayMemberOfBody(ref.type, body);
-
+  /**
+   * [#44844] THE write of one row: one transaction in which the item's rows are
+   * read once, `prepare` says from them what is written, and the lock, the
+   * parent row and the history append follow. {@link put} states its write as
+   * it was handed it; {@link promoteDraft} takes the draft it promotes, and the
+   * published row it replaces, from the rows read here, so what it judges and
+   * what the write locks are one read. A `prepare` that throws writes nothing.
+   *
+   * @param key - The published row the write judges, when it judges no other;
+   *        omitted, every row of the item is read.
+   */
+  private async write(
+    ref: MetaRef,
+    prepare: (rows: readonly StoredItemRow[]) => { spec: unknown; opts: OverlayPutOptions },
+    key?: { packageId: string | null | undefined; member: string | null | undefined },
+  ): Promise<PutResult> {
     // Run all reads + writes inside one transaction so the optimistic
     // lock, the parent-row mutation, and the history append are atomic.
     const result = await this.withTxn(async (ctx) => {
       // [#39998 follow-up] The writers of one name take turns, across both
       // lifecycles, before anything below reads (`sys-metadata-name-lock.ts`).
       await lockMetadataName(this.engine, ref, ctx);
+      // [#44844] Where no transaction serializes the writers (remote Turso,
+      // the one face where each statement is a round trip), the two history
+      // counters are asked for together with the item's rows. They judge
+      // nothing: a taken number is refused by the unique index and derived
+      // again ({@link appendHistoryRow}), as before. Inside a transaction they
+      // are read after the judgement, one after the other, so that a write
+      // refused or unchanged never takes the event log's lock (#42731).
+      const counters = (ctx as { transaction?: unknown } | undefined)?.transaction == null
+        ? {
+          version: this.newestHistoryNumber('version', { type: ref.type, name: ref.name }, ctx),
+          eventSeq: this.newestHistoryNumber('event_seq', {}, ctx),
+        }
+        : undefined;
+      // Awaited where the number is needed; a write that ends before that
+      // reads neither, and says nothing of a history it did not need.
+      counters?.version.catch(() => undefined);
+      counters?.eventSeq.catch(() => undefined);
+      const rows = key
+        ? await this.rowsAtKey(ref, 'active', key.packageId, key.member, ctx)
+        : await this.itemRows(ref, ctx);
+      const { spec, opts } = prepare(rows);
+      const state: OverlayState = opts.state ?? 'active';
+      const body = (spec ?? {}) as Record<string, unknown>;
+      // [#21790] Hashed AS ITS TYPE: a map the spec declares ordered (an
+      // object's `fields`) keeps its key order, so a pure reorder is a change.
+      const hash = hashSpec(body, ref.type);
+      // [#22877] The bundle member this write addresses, from the BODY it
+      // writes (`itemDiscriminator`, the identity's one declaration) — never a
+      // caller's say-so, so a row's member and its body cannot disagree. Two
+      // locales of one email template are two rows; `undefined` for every type
+      // whose identity is `name` alone, whose rows never carry the column.
+      const member = overlayMemberOfBody(ref.type, body);
+      const refusal = await opts.refusalAt?.({ headAt: (at, asked) => this.headAt(at, { ...asked, rows }) });
+      if (refusal) throw refusal;
       // [#22128] The row this write upserts and the binding it stamps on a
       // create, from THE write-address resolution ({@link resolveWriteHead}):
       // the one {@link headAt} answers too, so the head a caller was served
       // for this address is the head this lock judges.
-      const { row: existing, targetPackageId, ambiguousPackages } = await this.resolveWriteHead(
-        ref, state, opts.packageId, ctx, member, body,
+      const { row: existing, targetPackageId, ambiguousPackages } = this.resolveWriteHead(
+        ref, rows, state, opts.packageId, member, body,
       );
       // [#23297] A draft that names no package, of an item whose active rows
       // are bound to two or more packages, has no single row to write: refused
@@ -1557,7 +1652,7 @@ export class SysMetadataRepository implements MetadataRepository {
       // The published row this draft's first save edits, `null` for any other
       // write. Read once, for the operation and the draft's provenance.
       const published = state === 'draft' && !existing
-        ? await this.activeRowUnderDraft(ref, targetPackageId, member, ctx)
+        ? this.activeRowUnderDraft(ref, rows, targetPackageId, member)
         : null;
       // [#43648] `create` is for an item that did not exist. The write may be
       // an edit with no row of its own yet: the first draft after a publish,
@@ -1569,9 +1664,9 @@ export class SysMetadataRepository implements MetadataRepository {
       // Per-(org,type,name) lineage counter. Use MAX from history so
       // delete+recreate continues incrementing instead of restarting
       // at 1 (which the prior `sys_metadata.version` semantics did).
-      const version = await this.nextItemVersion(ref, ctx);
+      const version = await this.nextItemVersion(ref, ctx, counters?.version);
       // Per-org monotonic event log cursor.
-      const eventSeq = await this.nextEventSeq(ctx);
+      const eventSeq = await this.nextEventSeq(ctx, counters?.eventSeq);
       // [#27539, ADR-0073 D3] The context every write below runs under. The
       // write is AUTHORIZED as the system (the door already authorized the
       // save), so the actor rides as `attributedUserId` — the attribution
@@ -1735,6 +1830,7 @@ export class SysMetadataRepository implements MetadataRepository {
         source: opts.source ?? 'sys-metadata-repo',
         message: opts.message,
         actor: opts.actor,
+        state,
       };
     });
 
@@ -1749,7 +1845,7 @@ export class SysMetadataRepository implements MetadataRepository {
     // the live overlay surface. A draft is a private staging buffer
     // until `promoteDraft()` records a `publish` event. Subscribers
     // (cache layers, HMR clients) should not react to drafts.
-    if (state === 'active') {
+    if (result.state === 'active') {
       this.broadcast({
         seq: result.seq,
         op: result.op,
@@ -1912,8 +2008,8 @@ export class SysMetadataRepository implements MetadataRepository {
 
   /**
    * Promote the pending draft row for `ref` into the live (`active`)
-   * overlay. Atomic: reads the draft inside the same transaction, runs
-   * the canonical `put` to upsert the active row (which appends a
+   * overlay. Atomic: reads the draft inside the transaction that writes, runs
+   * the canonical {@link write} to upsert the active row (which appends a
    * history event with `operation_type='publish'`), then deletes the
    * draft row.
    *
@@ -2042,70 +2138,86 @@ export class SysMetadataRepository implements MetadataRepository {
     // so a second package's same-name draft can no longer be the row this
     // promotion picks up. Omitted → unchanged "match any package" behaviour for
     // callers that have no package in hand (`publishMetaItem`).
-    const draftRow = await this.findEnvironmentRow({
-      where: this.whereFor(
-        ref,
-        'draft',
-        'packageId' in opts ? (opts.packageId ?? null) : undefined,
-        overlayMemberValue(ref.type, opts.member),
-      ),
-      context: { isSystem: true },
-    });
-    if (!draftRow) {
-      const err: any = new Error(
-        `No pending draft exists for ${ref.type}/${ref.name} — nothing to publish.`,
+    const draftWhere = this.whereFor(
+      ref,
+      'draft',
+      'packageId' in opts ? (opts.packageId ?? null) : undefined,
+      overlayMemberValue(ref.type, opts.member),
+    );
+    // [#44844] The draft and the published row it replaces are taken from the
+    // rows the write itself reads, inside its transaction: the draft judged
+    // here is the one promoted, and the parent stated is the row locked.
+    let promoted: { draftHash: string; draftPackageId: string | null; activePackageId: string | null } | undefined;
+    const result = await this.write(ref, (rows) => {
+      const draftRow = pickItemRow(rows, draftWhere);
+      if (!draftRow) {
+        const err: any = new Error(
+          `No pending draft exists for ${ref.type}/${ref.name} — nothing to publish.`,
+        );
+        err.code = 'NO_DRAFT';
+        err.status = 404;
+        throw err;
+      }
+      const draftPackageId = (draftRow as { package_id?: string | null }).package_id ?? null;
+      // [#23495] The binding the ACTIVE row is written under: the draft row's
+      // own, else the package an unbound draft is adopted into (`adoptInto`).
+      const activePackageId: string | null = draftPackageId ?? opts.adoptInto ?? null;
+      const draft = this.rowToItem(ref, draftRow);
+      // [#21934] The draft the caller judged, and no other: a caller that read
+      // the draft to judge it states that draft's hash, and the row read here
+      // must still be it.
+      if (opts.expectedDraftHash !== undefined && draft.hash !== opts.expectedDraftHash) {
+        throw new DraftConflictError(this.fullRef(ref), opts.expectedDraftHash, draft.hash);
+      }
+      // [ADR-0168 D4.7] A pair adjustment draft that cannot be read has no
+      // content to publish: storing its stand-in would replace what the published
+      // row still says (the names an unreadable set keeps closed among it).
+      const unreadable = unreadableStoredBodyReason(draft.body);
+      if (unreadable !== undefined) {
+        const err: any = new Error(
+          `The pending draft of ${ref.type}/${ref.name} cannot be published: ${unreadable}. `
+          + 'Nothing was published. Discard the draft and make the change again.',
+        );
+        err.code = 'INVALID_METADATA';
+        err.status = 422;
+        throw err;
+      }
+      // The active row of the SAME package scope we will write, so the
+      // optimistic-lock `parentVersion` matches the exact row the write upserts.
+      // (Package-less drafts → packageId null → identical to the prior behaviour.)
+      // [#23495] The scope written is `activePackageId`: the draft's own binding,
+      // or the package an unbound draft is adopted into.
+      const activeRow = pickItemRow(
+        rows, this.whereFor(ref, 'active', activePackageId, overlayMemberValue(ref.type, opts.member)),
       );
-      err.code = 'NO_DRAFT';
-      err.status = 404;
-      throw err;
-    }
-    const draftPackageId = (draftRow as { package_id?: string | null }).package_id ?? null;
-    // [#23495] The binding the ACTIVE row is written under: the draft row's
-    // own, else the package an unbound draft is adopted into (`adoptInto`).
-    const activePackageId: string | null = draftPackageId ?? opts.adoptInto ?? null;
-    const draft = this.rowToItem(ref, draftRow);
-    // [#21934] The draft the caller judged, and no other: a caller that read
-    // the draft to judge it states that draft's hash, and the row read here
-    // must still be it.
-    if (opts.expectedDraftHash !== undefined && draft.hash !== opts.expectedDraftHash) {
-      throw new DraftConflictError(this.fullRef(ref), opts.expectedDraftHash, draft.hash);
-    }
-    // [ADR-0168 D4.7] A pair adjustment draft that cannot be read has no
-    // content to publish: storing its stand-in would replace what the published
-    // row still says (the names an unreadable set keeps closed among it).
-    const unreadable = unreadableStoredBodyReason(draft.body);
-    if (unreadable !== undefined) {
-      const err: any = new Error(
-        `The pending draft of ${ref.type}/${ref.name} cannot be published: ${unreadable}. `
-        + 'Nothing was published. Discard the draft and make the change again.',
-      );
-      err.code = 'INVALID_METADATA';
-      err.status = 422;
-      throw err;
-    }
-    // Read the active row through the SAME package scope we will write, so the
-    // optimistic-lock `parentVersion` matches the exact row `put` upserts.
-    // (Package-less drafts → packageId null → identical to the prior behaviour.)
-    // [#23495] The scope written is `activePackageId`: the draft's own binding,
-    // or the package an unbound draft is adopted into.
-    const currentActive = await this.get(ref, { state: 'active', packageId: activePackageId, member: opts.member });
-    // The active row a publish writes carries no position a save drains (the
-    // type's redactor marks it withheld AND not carried forward): the same
-    // removal a history snapshot gets (`historySnapshotBody`), by reference
-    // when there is none.
-    const promotable = historySnapshotBody(ref.type, draft.body);
-    const activeBody = opts.deriveActiveBody ? opts.deriveActiveBody(promotable) : promotable;
-    const result = await this.put(ref, activeBody, {
-      // [#36601] The caller's pin on the active row, when it states one.
-      parentVersion: opts.expectedActiveHash !== undefined ? opts.expectedActiveHash : currentActive?.hash ?? null,
-      actor: opts.actor,
-      source: opts.source ?? 'sys-metadata-repo.publish',
-      message: opts.message ?? `publish draft (hash ${draft.hash})`,
-      intent: opts.intent ?? 'override-artifact',
-      state: 'active',
-      opType: 'publish',
-      packageId: activePackageId,
+      // The active row a publish writes carries no position a save drains (the
+      // type's redactor marks it withheld AND not carried forward): the same
+      // removal a history snapshot gets (`historySnapshotBody`), by reference
+      // when there is none.
+      const promotable = historySnapshotBody(ref.type, draft.body);
+      const activeBody = opts.deriveActiveBody ? opts.deriveActiveBody(promotable) : promotable;
+      const intent = opts.intent ?? 'override-artifact';
+      // As {@link put} asks it of the write it is handed.
+      this.assertAllowed(ref, 'save', intent, activePackageId);
+      promoted = { draftHash: draft.hash, draftPackageId, activePackageId };
+      return {
+        spec: activeBody,
+        opts: {
+          // [#36601] The caller's pin on the active row, when it states one.
+          parentVersion: opts.expectedActiveHash !== undefined
+            ? opts.expectedActiveHash
+            : activeRow ? this.rowToItem(ref, activeRow).hash : null,
+          actor: opts.actor,
+          source: opts.source ?? 'sys-metadata-repo.publish',
+          message: opts.message ?? `publish draft (hash ${draft.hash})`,
+          intent,
+          state: 'active',
+          opType: 'publish',
+          packageId: activePackageId,
+        },
+      };
     });
+    const { draftHash, draftPackageId, activePackageId } = promoted!;
     // Drop the draft row — it has been promoted.
     //
     // [#8907] Drained under the binding of the row we actually PROMOTED
@@ -2119,9 +2231,9 @@ export class SysMetadataRepository implements MetadataRepository {
     // read and the write name one row by construction.
     let draftDrainFailed: DraftDrainFailure | undefined;
     try {
-      await this.dropPromotedDraftRow(ref, draft.hash, opts, draftPackageId);
+      await this.dropPromotedDraftRow(ref, draftHash, opts, draftPackageId);
     } catch (error) {
-      draftDrainFailed = this.draftDrainVerdict(error, ref, draft.hash);
+      draftDrainFailed = this.draftDrainVerdict(error, ref, draftHash);
     }
     // Surface the promoted draft's package binding so publish-time
     // materializers (ADR-0086 P2 — package-door permission sets) can stamp
@@ -3406,7 +3518,8 @@ export class SysMetadataRepository implements MetadataRepository {
 
   /**
    * The environment's monotonic event sequence. Reads `MAX(event_seq) + 1`
-   * from `sys_metadata_history`. Its callers are the put/delete bodies run
+   * from `sys_metadata_history`, as the newest row only
+   * ({@link newestHistoryNumber}). Its callers are the put/delete bodies run
    * through {@link withTxn}, and a transaction does NOT always surround them:
    * on a connection that gives none (remote Turso declares
    * `supports.transactionsUnsupported`, ADR-0119 D1) two concurrent writers
@@ -3436,12 +3549,14 @@ export class SysMetadataRepository implements MetadataRepository {
    * transaction *does* give us is the clean remedy: throw, and the whole write
    * rolls back rather than committing an invented number.
    *
+   * @param asked - [#44844] The newest number, when {@link write} asked for it
+   *        already; the verdict on a failed read is given here either way.
    * @throws The underlying driver error, unchanged, for every non-benign read
    *         failure — aborting the enclosing put/delete. Deliberate: a sequence
    *         number this method cannot derive from data it actually read is not
    *         a number it may invent.
    */
-  private async nextEventSeq(ctx: any): Promise<number> {
+  private async nextEventSeq(ctx: any, asked?: Promise<number>): Promise<number> {
     try {
       // [#42731] Inside a transaction on PostgreSQL or MySQL the number is
       // taken under the event log's lock, held to commit, and read from what
@@ -3454,15 +3569,7 @@ export class SysMetadataRepository implements MetadataRepository {
         this.noteHistoryReadable();
         return newest + 1;
       }
-      const rows = await this.engine.find(this.historyTable, {
-        where: {},
-        context: { ...ctx, isSystem: true },
-      });
-      let max = 0;
-      for (const row of rows as Array<{ event_seq?: number | null }>) {
-        const v = typeof row.event_seq === 'number' ? row.event_seq : 0;
-        if (v > max) max = v;
-      }
+      const max = await (asked ?? this.newestHistoryNumber('event_seq', {}, ctx));
       this.noteHistoryReadable();
       return max + 1;
     } catch (error) {
@@ -3635,20 +3742,10 @@ export class SysMetadataRepository implements MetadataRepository {
   private async nextItemVersion(
     ref: Pick<MetaRef, 'type' | 'name'>,
     ctx: any,
+    asked?: Promise<number>,
   ): Promise<number> {
     try {
-      const rows = await this.engine.find(this.historyTable, {
-        where: {
-          type: ref.type,
-          name: ref.name,
-        },
-        context: { ...ctx, isSystem: true },
-      });
-      let max = 0;
-      for (const row of rows as Array<{ version?: number | null }>) {
-        const v = typeof row.version === 'number' ? row.version : 0;
-        if (v > max) max = v;
-      }
+      const max = await (asked ?? this.newestHistoryNumber('version', { type: ref.type, name: ref.name }, ctx));
       this.noteHistoryReadable();
       return max + 1;
     } catch (error) {
@@ -3658,6 +3755,47 @@ export class SysMetadataRepository implements MetadataRepository {
         `the ${ref.type}/${ref.name} lineage counter that rollback resolves a snapshot by`,
       );
     }
+  }
+
+  /**
+   * [#44844] The highest `event_seq`, or the highest `version` of one item,
+   * the history table holds; `0` when it holds no row under `where`.
+   *
+   * One number of one row is asked for, newest first, which every engine
+   * answers from the unique index the history object declares on exactly these
+   * columns (`event_seq`; `type, name, version`). It used to be every row under
+   * `where`, each with the body it recorded, to keep one number of them: the
+   * whole history of the environment for `event_seq`, on every save.
+   *
+   * What refuses a second writer that read the same number is unchanged: the
+   * two unique indexes, and {@link appendHistoryRow}'s re-read.
+   *
+   * A newest row whose number is not a number settles nothing: PostgreSQL
+   * orders NULL first descending, so a legacy row without one would hide every
+   * numbered row under it. Every row is read then, as before.
+   *
+   * @throws The driver's error, unchanged; its callers judge it by type.
+   */
+  private async newestHistoryNumber(
+    counter: 'event_seq' | 'version',
+    where: Record<string, unknown>,
+    ctx: any,
+  ): Promise<number> {
+    const context = { ...ctx, isSystem: true };
+    const highest = (rows: Array<Record<string, unknown>>) =>
+      rows.reduce((max, row) => {
+        const value = row[counter];
+        return typeof value === 'number' && value > max ? value : max;
+      }, 0);
+    const newest: Array<Record<string, unknown>> = await this.engine.find(this.historyTable, {
+      where,
+      fields: [counter],
+      orderBy: [{ field: counter, order: 'desc' }],
+      limit: 1,
+      context,
+    });
+    if (newest.every((row) => typeof row[counter] === 'number')) return highest(newest);
+    return highest(await this.engine.find(this.historyTable, { where, fields: [counter], context }));
   }
 
   /**

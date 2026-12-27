@@ -21,7 +21,9 @@ import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupa
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
+import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import { composeRedactionSeal } from '../../utils/audit-redaction-seal.js';
+import { printRedactionSigning, sealedRewriteBoot, syncRewrittenTables } from '../../utils/redaction-seal-boot.js';
 import { sealerStoppedFlag, underAuditSealLock } from '../../utils/audit-seal-lock.js';
 
 async function confirm(question: string): Promise<boolean> {
@@ -92,7 +94,19 @@ export default class MigrateAuditMetadataBodies extends Command {
     'sealer-stopped': sealerStoppedFlag,
   };
 
+  /**
+   * The process must end when the run does, as its twins do: the boot runs the
+   * `init()` of the host's plugins and connects the declared datasources
+   * (`sealedRewriteBoot`), and what those opened can keep the event loop alive
+   * after the kernel reports a clean shutdown. The failure paths exit through
+   * oclif's own signal and do not come back here.
+   */
   async run(): Promise<void> {
+    await this.rewrite();
+    await exitOneShotCommand(typeof process.exitCode === 'number' ? process.exitCode : 0);
+  }
+
+  private async rewrite(): Promise<void> {
     const { flags } = await this.parse(MigrateAuditMetadataBodies);
     const timer = createTimer();
     const apply = flags.apply;
@@ -156,12 +170,14 @@ export default class MigrateAuditMetadataBodies extends Command {
       // takes: `deferSchemaDdl` holds schema DDL back and suppresses the
       // artifact's inline seed loader (whose upserts rewrite every seeded row
       // of the app's tables), and `readOnlyProbe` keeps a missing sqlite file
-      // from being created. `--apply` keeps the plain boot, unchanged.
+      // from being created. `--apply` holds schema DDL back too:
+      // the tables it writes are synced below, and no other.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         extraPlugins: [...(await buildDataMigrationPlugins({ audit: true })), ...redaction.plugins],
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        // The host's own plugins too: one of them may register the checkpoint signer and sink.
+        ...sealedRewriteBoot(apply),
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -191,8 +207,7 @@ export default class MigrateAuditMetadataBodies extends Command {
       // true contents (no rows) without issuing the read. Read anyway, each
       // audited table of a project whose database does not exist yet counted as
       // a failed read and the dry run exited 1 over rows that do not exist.
-      // `--apply` booted plain, so there every table exists and every read is
-      // real; its writes go to the engine itself.
+      // `--apply` reads the same way; its writes go to the engine itself.
       // ⚠️ `sys_activity` is the exception the boot cannot measure: it is
       // rotation-managed, its base name a view over time-sharded tables, and the
       // deferred sync lists a view as a table to create. It is read, and only
@@ -210,6 +225,8 @@ export default class MigrateAuditMetadataBodies extends Command {
       };
 
       const seal = await redaction.seal(stack.kernel, engine);
+      const signing = redaction.signing(seal, stack.composition);
+      if (apply) await syncRewrittenTables(engine, STORED_METADATA_BODY_REWRITTEN_OBJECTS);
       // [ADR-0154 D3 amended] An --apply run holds the audit seal lock from before its first rewrite to after its
       // last, archive runs included, so no sealer pass seals a row it rewrites; where the database offers no session
       // lock, a run on a sealed object needs --sealer-stopped (seat ruling 6885005594, E + B).
@@ -221,13 +238,14 @@ export default class MigrateAuditMetadataBodies extends Command {
 
       if (flags.json) {
         reads.notice(true);
-        await emitJson({ database: stack.dbLabel, apply, report, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
+        await emitJson({ database: stack.dbLabel, apply, report, signing, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
         if (report.failures > 0 || report.refused > 0 || lostLock) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       reads.notice(false);
+      printRedactionSigning(signing);
       console.log('');
       for (const [object, stats] of Object.entries(report.byObject)) {
         console.log(

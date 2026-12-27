@@ -13,7 +13,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { announceActionWrite } from '@object-ui/core';
-import { OpenRowEditsContext, createOpenRowEdits } from '@object-ui/react';
+import { OpenRowEditsContext, RelatedReadersContext, createOpenRowEdits, createRelatedReaders } from '@object-ui/react';
 import type { DataSource, HeldListAnswer, HeldListAsk } from '@object-ui/types';
 import { useWholeSetSummary, type WholeSetSummaryInput } from '../useWholeSetSummary';
 
@@ -114,6 +114,22 @@ describe("the footer figures when the assistant's turn is over (objectstack#4438
     await act(async () => announceActionWrite());
     expect(s.asks).toHaveLength(1);
     await act(async () => announceActionWrite({ reread: true }));
+    await waitFor(() => expect(s.asks).toHaveLength(2));
+    expect(grid.result.current).toEqual({ status: 'answered', row: { count: 300, sum_amount: 40 } });
+    await act(async () => s.asks[1].answer([{ count: 300, sum_amount: 55 }]));
+    expect(grid.result.current.row).toEqual({ count: 300, sum_amount: 55 });
+  });
+
+  it('on a record page, are asked for once more when the page asks its parts (objectstack#45464)', async () => {
+    const s = source();
+    const readers = createRelatedReaders();
+    const grid = renderHook(() => useWholeSetSummary(input(s.dataSource)), {
+      wrapper: ({ children }) => <RelatedReadersContext.Provider value={readers}>{children}</RelatedReadersContext.Provider>,
+    });
+    await waitFor(() => expect(s.asks).toHaveLength(1));
+    await act(async () => s.asks[0].answer([{ count: 300, sum_amount: 40 }]));
+    // The rows are the list's to compare: no object is named for the figures.
+    await act(async () => expect(await readers.readAgain()).toEqual([]));
     await waitFor(() => expect(s.asks).toHaveLength(2));
     expect(grid.result.current).toEqual({ status: 'answered', row: { count: 300, sum_amount: 40 } });
     await act(async () => s.asks[1].answer([{ count: 300, sum_amount: 55 }]));

@@ -262,6 +262,10 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
         ? tr('systemActor', 'System')
         : a.actor_name ?? formatIdentity(a.actor_id);
 
+  /** The whole id on hover, only where the line itself has no name and shows the id shortened. */
+  const unnamedActorId = (a: ApprovalActionLite): string | undefined =>
+    a.actor_name || a.actor_id === 'system:sla' ? undefined : a.actor_id || undefined;
+
   const actionStepText = (a: ApprovalActionLite): string | null => stepText?.(a) ?? null;
 
   // The people an out-of-office substitution names, looked up by user id in
@@ -308,7 +312,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
           <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="font-medium">{actionText(a)}</span>
             <span className="text-muted-foreground">·</span>
-            <span title={a.actor_id || ''}>{actorName(a)}</span>
+            <span title={unnamedActorId(a)}>{actorName(a)}</span>
             {/* The marker framework#4466 wrote and nothing read. Only an
                 explicit `via_override: true` earns it — see
                 `isViaOverrideRow` for why "not recorded" must not
@@ -342,10 +346,10 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             </div>
           )}
           {ooo ? (
-            // The stored note's ids stay on hover; the line names the people
-            // and the reason reads as the row's note.
+            // The line names the people and the reason reads as the row's note;
+            // the stored note itself names them by id, so it is not drawn.
             <>
-              <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="ooo-substitute-people">
+              <div className="text-muted-foreground mt-0.5" data-testid="ooo-substitute-people">
                 {tr('reassignFromTo', 'from {{from}} to {{to}}', {
                   from: ooo.from,
                   to: ooo.to,

@@ -146,6 +146,9 @@ export interface IScopedObjectRepository {
      *
      * An unpredicated `find` is legitimate — returning every row is an honest
      * answer to a question that asked for every row.
+     *
+     * `lockRows: true` holds the records it answers until the transaction ends
+     * (`ReadLockOptions`, `./data-engine.ts`). `findOne` takes it too.
      */
     find(query?: Record<string, unknown>): Promise<any[]>;
 

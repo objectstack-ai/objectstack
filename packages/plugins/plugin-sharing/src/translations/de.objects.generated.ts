@@ -38,12 +38,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           user: "Benutzer",
           group: "Gruppe",
           position: "Position",
-          unit_and_subordinates: "Geschäftsbereich und untergeordnete"
+          unit_and_subordinates: "Geschäftsbereich und untergeordnete",
+          business_unit: "Geschäftsbereich"
         }
       },
       recipient_id: {
         label: "Empfänger",
-        help: "ID des Benutzers, der Gruppe oder der Position, die Zugriff erhält"
+        help: "ID des Benutzers, der Gruppe, der Position oder des Geschäftsbereichs mit Zugriff"
       },
       access_level: {
         label: "Zugriffsebene",

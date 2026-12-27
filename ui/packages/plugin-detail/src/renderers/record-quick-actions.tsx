@@ -29,7 +29,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@object-ui/components';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { Loader2 } from 'lucide-react';
 import type { ActionDef, ActionLocation } from '@object-ui/core';
 import { actionFoldedIntoMenu, resolveDeclaredActionIds } from '@object-ui/types';
@@ -140,6 +140,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
   className,
   ...props
 }) => {
+  const { t } = useObjectTranslation();
   const ctx = useRecordContext();
   const { designer } = splitDesigner(props);
   /**
@@ -326,7 +327,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
     return (
       <div className={className} {...designer} role="status" aria-live="polite">
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view quick actions.
+          {t('detail.notPermitted.quickActions', { defaultValue: 'Insufficient permissions to view quick actions.' })}
         </p>
       </div>
     );

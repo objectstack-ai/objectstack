@@ -53,6 +53,18 @@ export function managesRecycleBin(effectiveObjects: EffectiveObjects, objectName
   return objectPermissionGrants(perm as EffectiveObjectPermission | undefined, 'manageRecycleBin');
 }
 
+/**
+ * Whether the server lets the caller empty `objectName`'s recycle bin. Emptying
+ * is the `purge` operation, which an object's `requiredPermissions` can refuse
+ * to a caller who manages the bin; the map's entry then leaves it out of
+ * `apiOperations`. An entry without `apiOperations` is served every operation.
+ */
+export function mayEmptyRecycleBin(effectiveObjects: EffectiveObjects, objectName: string): boolean {
+  if (!managesRecycleBin(effectiveObjects, objectName)) return false;
+  const operations = (effectiveObjects?.[objectName.toLowerCase()] ?? effectiveObjects?.[objectName])?.apiOperations;
+  return !Array.isArray(operations) || operations.includes('purge');
+}
+
 /** The catalog entries whose recycle bin the caller manages. */
 export function managedRecycleBinObjects(entries: readonly CatalogEntry[], effectiveObjects: EffectiveObjects): CatalogEntry[] {
   return entries.filter((e) => managesRecycleBin(effectiveObjects, e.name));

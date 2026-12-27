@@ -38,6 +38,7 @@ import {
   DraftChip,
   NewAccessItemDialog,
   StudioAccessReadOnlyLine,
+  useAccessCreateDialog,
   useCustomizedIn,
   useStudioAccessReadOnly,
   type StudioAccessReadOnly,
@@ -115,7 +116,7 @@ function StudioAccessPositionsList({
 }): React.ReactElement {
   const { c } = useStudioAccessCopy();
   const navigate = useNavigate();
-  const [creating, setCreating] = React.useState(false);
+  const [creating, setCreating] = useAccessCreateDialog(readOnlyReason === null);
   const positions = React.useMemo(() => orderAccessItems(data.positions), [data.positions]);
   const setsByName = React.useMemo(() => new Map(data.sets.map((s) => [s.name, s])), [data.sets]);
 
