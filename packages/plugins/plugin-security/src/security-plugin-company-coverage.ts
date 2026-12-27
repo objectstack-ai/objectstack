@@ -21,9 +21,10 @@ import { resolveCompanyCoverages, type CompanyCoverage } from '@objectstack/core
 import type { CompanyCoverageAnswer, PostCompanyCoverage } from '@objectstack/spec/contracts';
 import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
-import { PermissionDeniedError } from './errors.js';
+import { isPermissionDeniedError } from './errors.js';
 import { describableAmong } from './security-plugin-explain-access.js';
 
+const SYSTEM_CTX = { isSystem: true } as const;
 const UNIT_OBJECT = 'sys_business_unit';
 /** The most ids one read names. */
 const IN_CHUNK = 500;
@@ -49,11 +50,18 @@ async function readableUnitNames(ql: any, ids: readonly string[], organizationId
       });
       for (const row of Array.isArray(rows) ? rows : []) names.set(String(row.id), String(row.name ?? ''));
     } catch (error) {
-      if (!(error instanceof PermissionDeniedError)) throw error;
+      if (!isPermissionDeniedError(error)) throw error;
       return names;
     }
   }
   return names;
+}
+
+/** Those of `userIds` that name a user. A failed read throws: it is not "no such user". */
+async function existingUsers(ql: any, userIds: ReadonlySet<string>): Promise<Set<string>> {
+  if (userIds.size === 0) return new Set();
+  const rows = await ql.find('sys_user', { where: { id: { $in: [...userIds] } }, fields: ['id'], context: SYSTEM_CTX });
+  return new Set((Array.isArray(rows) ? rows : []).map((row: any) => String(row.id)));
 }
 
 /** The body of `SecurityPlugin#describeCompanyCoverage`; the spec member's docblock is its contract. */
@@ -77,7 +85,10 @@ export async function describeCompanyCoverage(
   const others = [...new Set(userIds)].filter((id) => id !== callerContext.userId);
   const [names, told] = await Promise.all([
     readableUnitNames(this.ql, [...new Set(unitIds)], organizationId, callerContext),
-    others.length > 0 ? describableAmong.call(this, others, callerContext) : new Set<string>(),
+    // Whether a person exists is asked only of those the gate admits, so nobody else learns it.
+    others.length > 0
+      ? describableAmong.call(this, others, callerContext).then((admitted) => existingUsers(this.ql, admitted))
+      : new Set<string>(),
   ]);
   const mayRead = (userId: string) => userId === callerContext.userId || told.has(userId);
   const coverage = await resolveCompanyCoverages(this.ql, {

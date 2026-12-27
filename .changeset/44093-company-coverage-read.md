@@ -1,5 +1,5 @@
 ---
-"@objectstack/spec": patch
+"@objectstack/spec": minor
 "@objectstack/core": patch
 "@objectstack/plugin-security": patch
 "@objectstack/rest": patch
@@ -13,4 +13,4 @@
 **New:** `security.describeCompanyCoverage(...)` in `@objectstack/client`; the optional member `ISecurityService.describeCompanyCoverage` with `CompanyCoverageAnswer`, `PostCompanyCoverage`, `CompanyCoverageRequestSchema` and `COMPANY_COVERAGE_MAX_IDS` (also from `@objectstack/spec/browser-safe`) in `@objectstack/spec`; `resolveCompanyCoverages` in `@objectstack/core`, which answers many posts in as many reads as one. A deployment whose security service does not have the member answers `501`.
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added

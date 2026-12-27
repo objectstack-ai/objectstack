@@ -166,7 +166,8 @@ export async function mayDescribeAnotherUser(
 
 /**
  * {@link mayDescribeAnotherUser} for several people at once: those of `userIds`
- * the caller may describe. The caller's own sets are resolved once for all.
+ * the caller may describe. The caller's own sets and scopes are resolved once
+ * for all, and each read names every person.
  */
 export async function describableAmong(
   this: Pick<ExplainAccessHost, 'delegatedAdminGate' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
@@ -179,11 +180,10 @@ export async function describableAmong(
   const gate = this.delegatedAdminGate;
   if (!gate) return new Set();
   const covered = await gate.organizationAdminCoversUsers(callerSets, userIds, callerContext).catch(() => new Set<string>());
-  for (const userId of userIds) {
-    if (covered.has(userId)) continue;
-    if (await gate.scopesCoverUser(callerSets, userId, callerContext).catch(() => false)) covered.add(userId);
-  }
-  return covered;
+  const others = userIds.filter((id) => !covered.has(id));
+  if (others.length === 0) return covered;
+  const delegated = await gate.scopesCoverUsers(callerSets, others, callerContext).catch(() => new Set<string>());
+  return new Set([...covered, ...delegated]);
 }
 
 /** The members of the security plugin the explain answer reads. */

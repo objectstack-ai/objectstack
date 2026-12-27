@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator';
+import { DelegatedAdminGate } from './delegated-admin-gate';
 import { describeCompanyCoverage, type CompanyCoverageHost } from './security-plugin-company-coverage';
 import { PermissionDeniedError } from './errors';
 
@@ -25,6 +26,7 @@ const TABLES: Record<string, Array<Record<string, unknown>>> = {
     { user_id: 'u_east', business_unit_id: 'east', organization_id: ORG }, { user_id: 'u_finance', business_unit_id: 'finance', organization_id: ORG },
   ],
   sys_member: [{ user_id: 'u_none', organization_id: ORG, role: 'member' }],
+  sys_user: [{ id: 'u_east' }, { id: 'u_finance' }, { id: 'u_none' }],
 };
 
 /** The fixed rows, read as the engine reads them. */
@@ -45,7 +47,7 @@ function host(opts: { reads?: readonly string[]; covers?: string; fails?: Error 
   return {
     delegatedAdminGate: {
       organizationAdminCoversUsers: async () => new Set<string>(),
-      scopesCoverUser: async (_sets: unknown, userId: string) => userId === opts.covers,
+      scopesCoverUsers: async (_sets: unknown, userIds: readonly string[]) => new Set(userIds.filter((id) => id === opts.covers)),
     } as any,
     permissionEvaluator: new PermissionEvaluator(),
     ql: {
@@ -64,7 +66,7 @@ const ask = (h: CompanyCoverageHost, request: CompanyCoverageRequest, caller: un
 
 describe('[ADR-0117 D6] describeCompanyCoverage', () => {
   it('answers in the order asked, and names each company once', async () => {
-    expect(await ask(host(), { unitIds: ['group', 'finance', 'east'], userIds: ['u_finance', 'u_east', 'u_none'] }, ADMIN)).toEqual({
+    expect(await ask(host(), { unitIds: ['group', 'finance', 'east'], userIds: ['u_finance', 'u_east', 'u_none', 'u_unknown'] }, ADMIN)).toEqual({
       organizationId: ORG,
       units: [
         { unitId: 'group', coverage: { companyIds: ['east', 'south'] } },
@@ -75,6 +77,7 @@ describe('[ADR-0117 D6] describeCompanyCoverage', () => {
         { userId: 'u_finance', coverage: { companyIds: [] } },
         { userId: 'u_east', coverage: { companyIds: ['east'] } },
         { userId: 'u_none', coverage: { companyIds: [] } },
+        { userId: 'u_unknown', coverage: null },
       ],
       companies: [{ id: 'east', name: 'The east' }, { id: 'south', name: 'The south' }],
     });
@@ -86,6 +89,22 @@ describe('[ADR-0117 D6] describeCompanyCoverage', () => {
       (await ask(h, people, caller)).users.filter(({ coverage }) => coverage !== null).map(({ userId }) => userId);
     expect(await toldTo(host(), MEMBER)).toEqual(['u_east']);
     expect(await toldTo(host({ covers: 'u_finance' }), MEMBER)).toEqual(['u_east', 'u_finance']);
+  });
+
+  it('a delegated administrator is told about the people in their units, in as many reads for many people as for one', async () => {
+    const reads: string[] = [];
+    const ql = { find: async (object: string, query: any) => { reads.push(object); return store.find(object, query); } };
+    const gate = new DelegatedAdminGate({ ql, resolveSets: async () => [] } as any);
+    const sets = [PermissionSetSchema.parse({
+      name: 'east_admin', objects: {}, adminScope: { businessUnit: 'The east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [] },
+    })];
+    const covered = async (userIds: string[]) => {
+      reads.length = 0;
+      return { users: [...await gate.scopesCoverUsers(sets, userIds, { userId: 'u_delegate', organizationId: ORG })], reads: [...reads] };
+    };
+    const one = await covered(['u_none']);
+    expect(one.users).toEqual([]);
+    expect(await covered(['u_none', 'u_finance', 'u_east', 'u_unknown'])).toEqual({ users: ['u_east'], reads: one.reads });
   });
 
   it('a unit is told to who may read it; a covered company they may not read has no name, and is not left out', async () => {

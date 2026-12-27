@@ -2218,9 +2218,11 @@ export interface ISecurityService {
    * their own read of `sys_business_unit`; a person to a caller who may read
    * that person's access, by the caller gate of {@link explain}, and to the
    * person. Everything else asked about answers `null`, the same for an id that
-   * does not exist. A person of another organization covers nothing in this one.
+   * does not exist. A person who belongs to no unit of this organization covers
+   * nothing in it.
    *
-   * A store read that fails rejects: "could not be read" is never "covers none".
+   * A store read that fails rejects, or answers `null` where it was to decide
+   * who may be told: "could not be read" is never "covers none".
    *
    * **OPTIONAL, and absence is a defined state**: callers feature-detect and
    * answer that the read is not served (a REST door answers 501).
