@@ -115,27 +115,63 @@ interface MinimalLogger {
 
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
+/** The parts of a name that bind nothing in {@link nestVariables}. */
+const SKIPPED_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', '$answered']);
+
+/** A container with no prototype, holding the own keys of `from` when given. */
+function nameContainer(from?: object): Record<string, unknown> {
+  return Object.assign(Object.create(null) as Record<string, unknown>, from);
+}
+
+/** Whether `segment` is a position `list` has, or the one right after its end. */
+function isListPosition(list: readonly unknown[], segment: string): boolean {
+  const position = Number(segment);
+  return String(position) === segment && Number.isInteger(position) && position >= 0 && position <= list.length;
+}
+
 /**
  * Rebuild the nested object the engine's CEL conditions see from the flow's
  * flat variable Map — dotted keys (`get_rec.record`) become nested paths, so an
  * `expression` approver's `vars.get_rec.record.owner_id` reads exactly like a
- * condition's. Mirrors the engine's own evaluateCondition rebuild; kept local
- * because this plugin deliberately does not depend on service-automation.
+ * condition's.
+ *
+ * It follows the rules `scope-key-segments.ts` of
+ * `@objectstack/service-automation` states for every scope builder there: the
+ * containers have no prototype, a name with a part in {@link SKIPPED_SEGMENTS}
+ * binds nothing, no name writes into a value the run holds (the walk descends
+ * into a copy of it), and a part of a name is a position in a list only inside
+ * the list or right after its end. Kept local because this plugin deliberately
+ * does not depend on service-automation; one table of cases in
+ * `approval-node.test.ts` holds this walk and the engine's to the same answers.
  */
 function nestVariables(variables: Map<string, unknown>): Record<string, unknown> {
-  const vars: Record<string, unknown> = {};
+  const vars = nameContainer();
+  const owned = new WeakSet<object>([vars]);
   for (const [key, value] of variables) {
     const segs = key.split('.');
-    let cursor = vars;
-    for (let i = 0; i < segs.length - 1; i++) {
-      if (typeof cursor[segs[i]] !== 'object' || cursor[segs[i]] === null) {
-        cursor[segs[i]] = {};
-      }
-      cursor = cursor[segs[i]] as Record<string, unknown>;
-    }
-    cursor[segs[segs.length - 1]] = value;
+    if (!segs.some((seg) => SKIPPED_SEGMENTS.has(seg))) bindName(vars, segs, value, owned);
   }
   return vars;
+}
+
+/** Bind `value` at the path `segs` below `root`; every object on the way is one `owned` lists. */
+function bindName(root: Record<string, unknown>, segs: readonly string[], value: unknown, owned: WeakSet<object>): void {
+  let cursor = root;
+  for (const [i, seg] of segs.entries()) {
+    if (Array.isArray(cursor) && !isListPosition(cursor, seg)) return;
+    if (i === segs.length - 1) {
+      cursor[seg] = value;
+      return;
+    }
+    const held = cursor[seg];
+    let next: object;
+    if (typeof held !== 'object' || held === null) next = nameContainer();
+    else if (owned.has(held)) next = held;
+    else next = Array.isArray(held) ? held.slice() : nameContainer(held);
+    owned.add(next);
+    cursor[seg] = next;
+    cursor = next as Record<string, unknown>;
+  }
 }
 
 /**
